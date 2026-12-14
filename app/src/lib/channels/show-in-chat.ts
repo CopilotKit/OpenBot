@@ -91,21 +91,37 @@ export function findChatPlace(
   return null;
 }
 
-/** How long what Show in chat landed on stays ringed (`[data-shown-in-chat]` in styles.css). */
-export const SHOWN_IN_CHAT_MS = 2_000;
+/**
+ * How long what Show in chat landed on stays marked (`[data-shown-in-chat]` in styles.css, whose
+ * fade ends with it).
+ */
+export const SHOWN_IN_CHAT_MS = 3_000;
+
+/** The one element marked now, and when its mark is taken away. One at a time, as a jump is. */
+let marked: { element: HTMLElement; timer: number } | null = null;
+
+function unmark(): void {
+  if (!marked) return;
+  window.clearTimeout(marked.timer);
+  marked.element.removeAttribute("data-shown-in-chat");
+  marked = null;
+}
 
 /**
- * Scroll `viewport` so `element` is in the middle of it, and ring the element for a moment. Instant,
+ * Scroll `viewport` so `element` is in the middle of it, and mark the element for a moment. Instant,
  * never smooth: the transcript holds the reader's place as rows go in above, and a smooth scroll
- * would fight it (`goToTurn` in chat-transcript.tsx).
+ * would fight it (`goToTurn` in chat-transcript.tsx). Marking one takes the mark off the last.
  */
 export function landOn(viewport: HTMLElement, element: HTMLElement): void {
   const view = viewport.getBoundingClientRect();
   const box = element.getBoundingClientRect();
   viewport.scrollTop += box.top - view.top - (view.height - box.height) / 2;
+  unmark();
+  // Read once between, so the same element shown again fades in again rather than carrying on.
+  void element.offsetWidth;
   element.setAttribute("data-shown-in-chat", "");
-  window.setTimeout(
-    () => element.removeAttribute("data-shown-in-chat"),
-    SHOWN_IN_CHAT_MS,
-  );
+  const timer = window.setTimeout(() => {
+    if (marked?.element === element) unmark();
+  }, SHOWN_IN_CHAT_MS);
+  marked = { element, timer };
 }

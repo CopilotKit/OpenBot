@@ -475,29 +475,40 @@
 }
 
 /*
- * What Show in chat took the person to (Files and links, `lib/channels/show-in-chat.ts`): ringed
- * in `ring` for a moment, then let go, as Slack and iMessage mark a message a search or a file's
- * "Show in chat" landed on. An outline, so nothing the scroller measured moves; it stands still,
- * ringed, when less motion is asked for.
+ * What Show in chat took the person to (Files and links, `lib/channels/show-in-chat.ts`): a tint
+ * laid over it, edged in `ring`, held a moment and then faded, as a jump to a message is marked in
+ * Discord and GitLab. Laid over it (`::after`) rather than behind it, so a file's tile, an artifact's
+ * card and a person's bubble, which paint their own fill, are marked as plainly as a Bot's words;
+ * and drawn outside the box, so nothing the scroller measured moves. `ring` is the app's one colour
+ * for what is picked out, the same in light and dark. Less motion asked for: the tint is held, with
+ * no fade, and taken away when the mark is.
  */
 [data-shown-in-chat] {
-  outline: 2px solid var(--ring);
-  outline-offset: 4px;
-  border-radius: var(--radius-md);
-  animation: shown-in-chat 2s ease-out both;
+  position: relative;
+}
+
+[data-shown-in-chat]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in oklab, var(--ring) 14%, transparent);
+  box-shadow: 0 0 0 2px var(--ring);
+  pointer-events: none;
+  animation: shown-in-chat 3s ease-out both;
 }
 
 @keyframes shown-in-chat {
-  70% {
-    outline-color: var(--ring);
+  75% {
+    opacity: 1;
   }
   to {
-    outline-color: transparent;
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-shown-in-chat] {
+  [data-shown-in-chat]::after {
     animation: none;
   }
 }

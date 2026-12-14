@@ -592,6 +592,31 @@ async function inView(target: Locator): Promise<boolean> {
   });
 }
 
+/**
+ * Whether Show in chat's mark is painted on this element now: its attribute, and over it a tint
+ * edged in a ring (the `::after` styles.css draws), not just an attribute nobody can see.
+ */
+function markPainted(target: Locator): Promise<boolean> {
+  return target.evaluate((element) => {
+    if (!element.hasAttribute("data-shown-in-chat")) return false;
+    const over = getComputedStyle(element, "::after");
+    return (
+      over.content !== "none" &&
+      over.boxShadow !== "none" &&
+      over.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+      over.backgroundColor !== "transparent" &&
+      Number(over.opacity) > 0.5
+    );
+  });
+}
+
+/** A screenshot taken at once, while a mark that goes in a moment is still showing. */
+async function shootNow(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
 /** A link that opens its address in a new tab, with no opener and no referrer. */
 async function opensOutside(link: Locator, href: string) {
   await expectSettled(() => link.getAttribute("href")).toBe(href);
@@ -719,27 +744,54 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
             await viewer.waitFor({ state: "detached" });
 
             // Show in chat: the person's file, many pages up, is put in view and marked.
+            const tile = page.locator('[data-attachment-id="att_notes"]');
             await uploads
               .getByRole("button", { name: `Show ${NOTES} in chat` })
               .click();
-            const tile = page.locator('[data-attachment-id="att_notes"]');
             await tile.waitFor({ timeout: 15_000 });
             if (phone)
               await page
                 .locator('[data-slot="sheet-content"]')
                 .waitFor({ state: "detached" });
-            await style(page);
             await expectSettled(() => inView(tile)).toBe(true);
-            await shoot(
+            // Marked so it shows: a tint edged in the ring is painted over it, and gone once let go.
+            await expectSettled(() => markPainted(tile)).toBe(true);
+            await shootNow(
               page,
               `files-shown-in-chat-${engine}-${theme}-${width}`,
+            );
+
+            // Shown again, on a link: the mark moves to it, and only one thing is ever marked.
+            const said = page.locator('[data-message-id="m-reply-notes"]');
+            if (phone) {
+              await page
+                .getByRole("button", { name: "Files and links" })
+                .click();
+              await listIn(page, phone)
+                .getByRole("region", { name: /Links/ })
+                .waitFor();
+              await still(page);
+            }
+            await listIn(page, phone)
+              .getByRole("region", { name: /Links/ })
+              .getByRole("button", {
+                name: "Show Q3 pricing announcement in chat",
+              })
+              .click();
+            await expectSettled(() => markPainted(said)).toBe(true);
+            await expectSettled(() =>
+              page.locator("[data-shown-in-chat]").count(),
+            ).toBe(1);
+            await expectSettled(() => markPainted(tile)).toBe(false);
+            await shootNow(
+              page,
+              `files-shown-link-in-chat-${engine}-${theme}-${width}`,
             );
 
             // A link carries its message: opened again at the end, Show in chat goes back to it.
             await page.reload();
             await page.getByText("Answer 30.").waitFor({ timeout: 20_000 });
             await style(page);
-            const said = page.locator('[data-message-id="m-reply-notes"]');
             const again = listIn(page, phone);
             if ((await again.count()) === 0)
               await page
