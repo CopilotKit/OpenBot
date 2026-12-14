@@ -49,6 +49,7 @@ pub fn acquire(credential: &Path) -> io::Result<File> {
             if error.kind() != io::ErrorKind::WouldBlock || Instant::now() >= deadline {
                 return Err(error);
             }
+            // exact-wait: retries a lock file on this machine.
             std::thread::sleep(Duration::from_millis(25));
         }
     }
@@ -64,6 +65,7 @@ pub fn acquire(credential: &Path) -> io::Result<File> {
                     return Ok(file);
                 }
                 Err(error) if error.raw_os_error() == Some(32) && Instant::now() < deadline => {
+                    // exact-wait: retries a lock file on this machine.
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(error) => return Err(error),

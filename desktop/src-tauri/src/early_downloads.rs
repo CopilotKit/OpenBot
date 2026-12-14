@@ -363,7 +363,8 @@ fn download_resuming(
                         "[download] attempt {attempts} of {}: {error}; trying again",
                         waits.len() + 1
                     );
-                    std::thread::sleep(*wait);
+                    // Equal jitter on the step, as `deployment::get_with` waits.
+                    std::thread::sleep(crate::backoff::jittered(*wait));
                     attempts += 1;
                 }
                 None if attempts == 1 => return Err(error),
@@ -719,6 +720,7 @@ pub fn measured(limit: Duration) -> Summary {
         && table().state == State::Idle
         && since.elapsed() < limit
     {
+        // exact-wait: polls this app's own in-memory download table.
         std::thread::sleep(Duration::from_millis(100));
     }
     summary()
@@ -771,6 +773,7 @@ pub fn wait_for_room(on_hold: &dyn Fn(), wanted: &dyn Fn() -> bool) {
         }
         match free_for_room() {
             Some(free) if free < crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES => {
+                // exact-wait: polls this machine's own free disk space.
                 std::thread::sleep(ROOM_RECHECK);
             }
             _ => room_again(),
@@ -1325,6 +1328,7 @@ pub fn run(
     loop {
         // The disk is moving: the room it frees comes before the engine answers again.
         if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
+            // exact-wait: waits for this machine's engine disk move.
             std::thread::sleep(recheck);
             continue;
         }
@@ -1345,6 +1349,7 @@ pub fn run(
                     needed.downloads
                 );
                 said(summary());
+                // exact-wait: polls this machine's own free disk space.
                 std::thread::sleep(recheck);
             }
             _ => break,
@@ -1390,6 +1395,7 @@ pub fn run(
         scope.spawn(move || {
             while ticking.load(std::sync::atomic::Ordering::SeqCst) {
                 said(summary());
+                // exact-wait: repaints this app's own download progress.
                 std::thread::sleep(Duration::from_millis(500));
             }
         });
@@ -1570,6 +1576,7 @@ pub fn wait_for_images(said: impl Fn(&crate::pull_metrics::Downloads), holding: 
                 told = true;
                 holding();
             }
+            // exact-wait: polls this app's own image pull lock.
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
@@ -1598,6 +1605,7 @@ pub fn wait_for_images(said: impl Fn(&crate::pull_metrics::Downloads), holding: 
                 said(&paced);
             }
         }
+        // exact-wait: polls this app's own image pull lock.
         std::thread::sleep(Duration::from_millis(250));
     }
 }
@@ -1658,6 +1666,7 @@ pub fn machine_image_waiting(
                         said(paced);
                     }
                 }
+                // exact-wait: repaints this app's own download progress.
                 std::thread::sleep(Duration::from_millis(250));
             }
         });

@@ -2081,6 +2081,7 @@ pub mod local_api {
                             }
                             break;
                         }
+                        // exact-wait: polls its own Podman API child exiting.
                         std::thread::sleep(Duration::from_millis(20));
                     }
                 }
