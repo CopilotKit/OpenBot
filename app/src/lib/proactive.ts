@@ -38,6 +38,7 @@ import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
+import { type TasksList, tasksListKeys } from "@/lib/tasks-list/queries";
 
 /**
  * A Bot's newest check-in, from the run ledger: how it ended, and for one that was skipped or
@@ -347,6 +348,10 @@ export const resolveSuggestionMutationOptions = (
  * Useful or Not useful on an item, and for Not useful, why. Both write a line in the Bot's note.
  * Not useful also hides the item, so it leaves every list as Hide does; Useful leaves it where it is,
  * marked.
+ *
+ * Every list that shows the item takes the server's answer at once: the suggestions (the Bots page,
+ * the panel) and the Needs you board (the Tasks list), whose entry carries the same `feedback`. Each
+ * is then read again behind the screen, so a reload shows what the server saved, never a guess.
  */
 export const feedbackMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -370,7 +375,24 @@ export const feedbackMutationOptions = (queryClient: QueryClient) =>
             ? items?.map((item) => (item.id === id ? checkInItem : item))
             : items?.filter((item) => item.id !== id),
       );
+      queryClient.setQueryData<TasksList>(tasksListKeys.list, (list) => {
+        if (!list) return list;
+        const mine = (entry: TasksList["entries"][number]) =>
+          entry.kind === "item" && entry.sourceId === id;
+        return {
+          ...list,
+          entries:
+            checkInItem.status === "open"
+              ? list.entries.map((entry) =>
+                  mine(entry)
+                    ? { ...entry, feedback: checkInItem.feedback ?? null }
+                    : entry,
+                )
+              : list.entries.filter((entry) => !mine(entry)),
+        };
+      });
       inBackground(
+        queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
         queryClient.invalidateQueries({ queryKey: proactiveKeys.note(botId) }),
         queryClient.invalidateQueries({ queryKey: proactiveKeys.pause(botId) }),
         queryClient.invalidateQueries({
