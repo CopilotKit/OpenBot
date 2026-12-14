@@ -1,6 +1,7 @@
 import { ARTIFACT_COMMENTS_READ_TOOL } from "@openbot/shared/artifacts/comment-tools";
 import {
   routinesToolOf,
+  settingsResult,
   settingsToolOf,
 } from "@/components/settings-tools/registry";
 
@@ -64,4 +65,78 @@ export function isLookupCard(
   if (OWN_LOOKUPS.has(name)) return true;
   const tool = settingsToolOf(name) ?? routinesToolOf(name);
   return tool !== null && LOOKUP_TOOLS.has(tool);
+}
+
+/*
+ * A GUIDE THE BOT READ BEFORE DOING THE JOB ITSELF IS ITS OWN REFERENCE, NOT STEPS FOR THE PERSON.
+ * FOUND IN DOGFOODING (14 Dec 2026, P2): asked "Create a daily routine to produce this report at 5:15
+ * every day", a Bot asked `how_do_i` first, then made the routine. Above "Routines worked through 2
+ * steps" stood the guide's card, "Here's how to do it yourself", with seven steps for a different
+ * job, which the person read as instructions they had to follow for a job already done.
+ *
+ * The guide's card stays in view when it is the answer: the Bot looked the job up and pointed at the
+ * card. When the same turn goes on to do the job (the tool an answer named, or any OpenBot tool that
+ * changes something), the guide was a lookup like any other, and folds with the turn's steps, where
+ * it still opens. The leaders keep what an assistant read for itself out of the answer: Claude folds
+ * its tool calls into a collapsed "Used <app> integration" panel (github.com/anthropics/claude-code/
+ * issues/22127), ChatGPT keeps the pages it searched behind a Sources button
+ * (help.openai.com/en/articles/9237897-searching-the-web), and OpenAI's Apps SDK shows only a
+ * "render" tool's UI, never a "data" tool's (developers.openai.com/apps-sdk/build/custom-ux). Keyed
+ * on tool names alone, so a Bot connected over plain AG-UI that calls OpenBot's tools folds exactly
+ * as a built-in one does.
+ */
+
+/** OpenBot's guides: a Bot reads them to learn where and how a job is done. */
+const GUIDE_TOOLS: ReadonlySet<string> = new Set([
+  "how_do_i",
+  "where_do_i_change",
+]);
+
+/** The tools a guide's answers say do each job (`routines/create_routine`, `manage_chief_of_staff`). */
+function toolsTheGuideNamed(result: string): string[] {
+  const { output } = settingsResult(result);
+  const answers = Array.isArray(output?.answers) ? output.answers : [];
+  return answers.flatMap((answer: unknown) =>
+    answer &&
+    typeof answer === "object" &&
+    typeof (answer as { tool?: unknown }).tool === "string"
+      ? [(answer as { tool: string }).tool]
+      : [],
+  );
+}
+
+/** Whether a call is the tool a guide named: `app/tool` is that app's tool, a bare name OpenBot's. */
+function isNamedTool(call: string, named: string): boolean {
+  const [app, tool] = named.includes("/")
+    ? (named.split("/", 2) as [string, string])
+    : [null, named];
+  if (call === tool) return true;
+  if (!call.endsWith(`__${tool}`)) return false;
+  return app === null || call.startsWith(`mcp__${app}__`);
+}
+
+/** Whether a call changes something in OpenBot: a settings or Routines tool that isn't a lookup. */
+function changesOpenBot(call: string): boolean {
+  const tool = settingsToolOf(call) ?? routinesToolOf(call);
+  return tool !== null && !LOOKUP_TOOLS.has(tool) && !GUIDE_TOOLS.has(tool);
+}
+
+/**
+ * Whether a finished guide call is one the Bot read for itself: the same turn went on to call a tool
+ * its answers named, or any OpenBot tool that changes something. `later` is the names of the calls
+ * made after it in the same turn.
+ */
+export function isGuideTheBotFollowed(
+  name: string,
+  result: string | undefined,
+  later: readonly string[],
+): boolean {
+  if (result === undefined) return false;
+  const tool = settingsToolOf(name);
+  if (tool === null || !GUIDE_TOOLS.has(tool)) return false;
+  const named = toolsTheGuideNamed(result);
+  return later.some(
+    (call) =>
+      changesOpenBot(call) || named.some((one) => isNamedTool(call, one)),
+  );
 }

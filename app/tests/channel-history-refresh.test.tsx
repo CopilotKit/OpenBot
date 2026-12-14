@@ -4,7 +4,12 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { taskReportMessageId } from "@openbot/shared/orchestration";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  type InfiniteData,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
@@ -82,6 +87,10 @@ let runEvents: (input: RunAgentInput) => unknown[];
 /** A run's response as it streams, when a test holds part of it back. */
 let runStream: ((input: RunAgentInput) => Response) | null = null;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
+/** When the conversation's own read says it was last spoken in. */
+let saidAt: string | null = channel.lastMessageAt;
+/** How many times the conversation's own read was asked. */
+let conversationReads = 0;
 
 function CoreProbe() {
   core = useCopilotKit().copilotkit;
@@ -171,6 +180,17 @@ beforeAll(() => {
         )
       )
         return NativeResponse.json({ sessions: [], nextCursor: null });
+      // The conversation's own read, which says when it was last spoken in (`catch-up.ts`).
+      if (
+        url.pathname ===
+        `/api/v2/organizations/default/conversations/${channel.id}`
+      ) {
+        conversationReads += 1;
+        const { agentIds, ...rest } = channel;
+        return NativeResponse.json({
+          conversation: { ...rest, botIds: agentIds, lastMessageAt: saidAt },
+        });
+      }
       const match = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
       if (match) {
         const threadId = match[1];
@@ -192,6 +212,10 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   core = undefined;
+  saidAt = channel.lastMessageAt;
+  conversationReads = 0;
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -1758,4 +1782,71 @@ test("a conversation with an unreadable message still says so when it is opened 
   expect(await view.findByText("Fresh stored reply")).toBeTruthy();
   expect(await view.findByText(oneHole)).toBeTruthy();
   expect(historyAsked[0]?.searchParams.has("after")).toBe(false);
+});
+
+/*
+ * A CONVERSATION THAT HEARD NOTHING CATCHES UP BY ITSELF. Found in dogfooding (14 Dec 2026): a Chief
+ * of Staff conversation left open since Friday still showed Friday's morning brief on Monday. The
+ * socket that announces news had gone quiet without closing, so the list never announced Monday's
+ * brief and the conversation never read it; the header above, read on its own, was current. Here the
+ * list says nothing at all (no `announce`): only the conversation's own read knows it was spoken in
+ * since. Seen again, or back online, the conversation asks that read, and reads what's new.
+ */
+test.each([
+  [
+    "seen again",
+    () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    },
+  ],
+  [
+    "back online",
+    () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    },
+  ],
+])(
+  "a conversation whose news the socket never brought shows it once the page is %s",
+  async (_moment, comeBack) => {
+    const view = await mounted();
+    await waitFor(() => expect(conversationReads).toBeGreaterThan(0));
+    const before = historyReads.length;
+
+    // Said while the page heard nothing: the store and the conversation's own read have it.
+    history = async () => stored([initial, fresh]);
+    saidAt = "2026-09-14T15:27:08.000Z";
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(view.queryByText("Fresh stored reply")).toBeNull();
+
+    await act(async () => comeBack());
+    expect(
+      await view.findByText("Fresh stored reply", {}, { timeout: 5_000 }),
+    ).toBeTruthy();
+    expect(historyReads.length - before).toBe(1);
+    expect(currentAgent().messages.map((message) => message.id)).toEqual([
+      "initial",
+      "fresh",
+    ]);
+  },
+  10_000,
+);
+
+test("a conversation seen again with nothing said since reads its history no more", async () => {
+  await mounted();
+  await waitFor(() => expect(conversationReads).toBeGreaterThan(0));
+  const reads = conversationReads;
+  const before = historyReads.length;
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(conversationReads).toBe(reads + 1));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(historyReads.length).toBe(before);
 });
