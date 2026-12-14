@@ -546,7 +546,7 @@ function createStates(where: Where): States {
       case "upgrade_and_start":
         if (databaseCrashing && !databaseRepaired)
           throw {
-            said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. Your computer's container engine is running out of memory, and Repair alone may not stop it. Repair backs up your data first.",
+            said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. Your computer's container engine is running out of memory, and Repair alone may not stop it.",
             detail:
               "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
             repair_database: true,

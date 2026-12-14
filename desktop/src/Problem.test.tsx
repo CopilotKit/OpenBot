@@ -191,7 +191,7 @@ test("an update with no room is said with its figures", () => {
 
 /** What the shell says when an update holds back over a database that keeps crashing. */
 const DATABASE_CRASHING = {
-  said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. Repair backs up your data and rebuilds the database from it.",
+  said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed.",
   detail:
     "database health: crashed (4 crash restarts in the window, last signal 11, 0 container restarts)",
   repair_database: true,
@@ -219,7 +219,7 @@ test("a database that keeps crashing offers Repair, which repairs and then retri
   );
   const card = view.getByRole("alert");
   expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: "Repair" }));
+  fireEvent.click(view.getByRole("button", { name: "Repair database" }));
   const said = await view.findByRole("status");
   expect(said.textContent).toBe(
     "OpenBot's database is repaired. Your backup is in your OpenBot folder.",
@@ -229,7 +229,7 @@ test("a database that keeps crashing offers Repair, which repairs and then retri
   ]);
   expect(retried).toBe(1);
   // Repaired once: no second Repair on the same card.
-  expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Repair database" })).toBeNull();
   expect(card.contains(said)).toBe(true);
 });
 
@@ -244,7 +244,7 @@ test("a repair that couldn't back up says so and can be tried again", async () =
   const view = render(
     <Failure problem={DATABASE_CRASHING} onRetry={() => (retried += 1)} />,
   );
-  fireEvent.click(view.getByRole("button", { name: "Repair" }));
+  fireEvent.click(view.getByRole("button", { name: "Repair database" }));
   await waitFor(() =>
     expect(view.getAllByRole("alert").length).toBeGreaterThan(1),
   );
@@ -252,7 +252,7 @@ test("a repair that couldn't back up says so and can be tried again", async () =
   expect(said.textContent).toContain("couldn't back up your data");
   expect(retried).toBe(0);
   expect(
-    (view.getByRole("button", { name: "Repair" }) as HTMLButtonElement)
+    (view.getByRole("button", { name: "Repair database" }) as HTMLButtonElement)
       .disabled,
   ).toBe(false);
 });
@@ -264,7 +264,7 @@ test("Repair is offered only for a database that keeps crashing", () => {
       onRetry={() => {}}
     />,
   );
-  expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Repair database" })).toBeNull();
 });
 
 test("problem_ui_has_no_credential_restore_action", () => {

@@ -389,13 +389,13 @@ pub fn run(root: &Path, steps: &mut dyn Steps) -> Ran {
 /// What the window says when the database keeps crashing, with Repair offered beside it. A cause
 /// that points at memory says so: Repair rebuilds the database, and can't give the engine more.
 pub fn unhealthy_problem(health: &crate::database_health::Health) -> Problem {
+    // What Repair does is said beside its button, in the window.
     let said = if health.cause.memory() {
         "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. \
          Your computer's container engine is running out of memory, and Repair alone may not stop \
-         it. Repair backs up your data first."
+         it."
     } else {
-        "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. \
-         Repair backs up your data and rebuilds the database from it."
+        "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed."
     };
     let mut problem = Problem::with(
         said,

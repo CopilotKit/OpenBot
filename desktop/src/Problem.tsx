@@ -201,7 +201,7 @@ function RepairDatabase({ onRepaired }: { onRepaired?: () => void }) {
   const repaired = outcome !== null && !outcome.failed;
   return (
     <div className="repair-database">
-      <p>{REPAIR_SAID}</p>
+      {!repaired && <p>{REPAIR_SAID}</p>}
       {!repaired && (
         <div className="row">
           <button
@@ -213,7 +213,9 @@ function RepairDatabase({ onRepaired }: { onRepaired?: () => void }) {
               try {
                 const said = await invoke<string>("repair_database");
                 setOutcome({
-                  text: onRepaired ? said : `${said} Start OpenBot again.`,
+                  text: onRepaired
+                    ? said
+                    : `${said} Choose Retry to start OpenBot again.`,
                   failed: false,
                 });
                 onRepaired?.();
@@ -224,7 +226,7 @@ function RepairDatabase({ onRepaired }: { onRepaired?: () => void }) {
               }
             }}
           >
-            {busy ? "Repairing…" : "Repair"}
+            {busy ? "Repairing…" : "Repair database"}
           </button>
         </div>
       )}
