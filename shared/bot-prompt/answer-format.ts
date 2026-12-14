@@ -38,6 +38,12 @@ import { asParagraphs, promptSection } from "./format";
  * tick off": a how-to read as an explanation, which is words. So the steps line names the how-to
  * ("how to set something up or turn it on") and what to draw, numbered steps.
  *
+ * THE WORDS BESIDE A DRAWING ARE A TAKEAWAY (14 Dec 2026, real-model eval). Told "do not repeat in
+ * text what it shows", Sonnet 5.5 drew a comparison table and then wrote every row out again as a
+ * bulleted list, in 28 of its 94 drawn runs. "Do not repeat" leaves the model to judge what counts;
+ * a size and a ban on the forms the repeat takes (a list, a table, the figures) does not. OpenAI's
+ * Apps SDK guidelines say the same: the text after a card does not restate it.
+ *
  * A CHOICE CARD IS HOW TO ASK, NOT WHETHER. When to ask stays the asking section's rule; this says
  * only that a question with a few possible answers is asked on a card rather than in text.
  *
@@ -78,8 +84,9 @@ export const ANSWER_SHAPES: readonly string[] = [
 ];
 
 const RULES_LINES = [
-  "Draw one piece per reply, the smallest that fits. Say what it is in a sentence, then draw it, and do",
-  "not repeat in text what it shows. Put no card around a plain answer: an alert only for an alert,",
+  "Draw one piece per reply, the smallest that fits. Say what it is in a sentence, then draw it. Your",
+  "words beside it are one or two sentences, the takeaway: never a list, table or figures it already",
+  "shows. Put no card around a plain answer: an alert only for an alert,",
   "and two or three short items stay text. Do not draw for small talk, or when the person is only",
   "talking about what you drew. Draw only with what your tools on this turn offer. Figures you draw",
   "still follow the rules above about where figures come from.",

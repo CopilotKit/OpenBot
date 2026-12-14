@@ -87,7 +87,11 @@ describe("when a Bot draws a component", () => {
   test("holds drawing back: one piece, no card around a plain answer, none on small talk", () => {
     const said = flat(COMPONENT_GUIDANCE);
     expect(said).toContain("one piece per reply, the smallest that fits");
-    expect(said).toContain("do not repeat in text what it shows");
+    // A size and the forms a repeat takes, not "do not repeat": Sonnet 5.5 wrote a drawn table's
+    // rows out again as a list in 28 of 94 drawn runs under that (14 Dec 2026).
+    expect(said).toContain(
+      "your words beside it are one or two sentences, the takeaway: never a list, table or figures it already shows",
+    );
     expect(said).toContain("put no card around a plain answer");
     expect(said).toContain("do not draw for small talk");
     expect(said).toContain("draw only with what your tools on this turn offer");
