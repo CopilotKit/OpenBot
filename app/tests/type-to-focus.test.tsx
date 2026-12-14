@@ -296,7 +296,7 @@ describe.skipIf(!asked)("typing anywhere in a conversation", () => {
         await page.keyboard.type("e");
         await settle(page);
         expect(await inBox(page)).toBe("");
-        expect(await menu.count()).toBe(1);
+        await expectSettled(() => menu.count()).toBe(1);
         await page.keyboard.press("Escape");
         await expectSettled(() => menu.count()).toBe(0);
       } finally {

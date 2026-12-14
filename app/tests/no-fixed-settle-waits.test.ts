@@ -50,6 +50,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "proves Back on the window's first page stays in OpenBot and does not go to the page before it",
   },
+  "type-to-focus.test.tsx": {
+    most: 1,
+    why: "proves a key that isn't typing (Enter, Escape, Space, ⌘A, a key in a dialog or menu, a key an input method composes) does not go to the message box, and Shift+N does not start a new conversation",
+  },
   "bots-panel-start-conversation.test.tsx": {
     most: 1,
     why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
