@@ -21,6 +21,11 @@ import {
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import {
+  ConversationGone,
+  type ConversationNotHere,
+  useConversationElsewhere,
+} from "@/components/channels/conversation-gone";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -104,6 +109,12 @@ function RouteComponent() {
           (one) => one.id === organizations.currentId,
         )?.name
       : undefined;
+  /*
+   * Not where the person works: looked for in their other organizations, and opened in the one that
+   * has it (a notification or a link from before addresses named their organization), or said plainly
+   * to be gone.
+   */
+  const notHere = useConversationElsewhere(channelId, channel.error);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -314,7 +325,10 @@ function RouteComponent() {
                   }}
                 >
                   {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                  {named?.name ?? (channel.error ? "Conversation" : null)}
+                  {named?.name ??
+                    (channel.error && notHere !== "looking"
+                      ? "Conversation"
+                      : null)}
                 </motion.span>
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (
@@ -366,6 +380,7 @@ function RouteComponent() {
           <ChannelBody
             channel={channel.data}
             isPending={channel.isPending}
+            notHere={notHere}
             waitingForOpenBot={lost}
             failure={
               channel.error
@@ -389,11 +404,14 @@ function RouteComponent() {
 function ChannelBody({
   channel,
   isPending,
+  notHere,
   waitingForOpenBot,
   failure,
 }: {
   channel: AgentChannel | undefined;
   isPending: boolean;
+  /** The organization the person works in answered it isn't there (`useConversationElsewhere`). */
+  notHere: ConversationNotHere | undefined;
   /** The connection line shows: the read waits for OpenBot, however long that takes. */
   waitingForOpenBot: boolean;
   /**
@@ -411,6 +429,9 @@ function ChannelBody({
       </p>
     ) : null;
   }
+  // Nothing while another organization of the person's is asked for it, or the app moves there.
+  if (notHere === "looking") return null;
+  if (notHere === "gone") return <ConversationGone />;
   if (failure || !channel) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">
