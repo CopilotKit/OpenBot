@@ -8,7 +8,7 @@
  * that doubles on a fixed beat (1, 2, 4 s), or steps through a fixed table, sends them all back in
  * the same second. The leaders draw each wait at random (scripts/retry-jitter-scan.ts names them).
  *
- * Flagged, unless the function it is in (or one around it) draws something at random
+ * Flagged, unless the function it is in (or, for a callback, the function that passed it) draws at random
  * (`Math.random()`, `crypto.getRandomValues`, or a call or parameter named for jitter, a spread or a
  * random draw):
  * - `exponential`: `2 ** n` or `Math.pow(2, n)`;
@@ -23,6 +23,8 @@
  *
  * Not read: tests, declaration files, and the browser Recorder extension (out of scope for OpenBot,
  * David, 8 Dec 2026).
+ *
+ * ci-reads: ** (every tracked TypeScript file, found by git ls-files)
  */
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -71,14 +73,19 @@ export function scanTypeScript(file: string, text: string): Finding[] {
   const lineOf = (node: ts.Node) =>
     source.getLineAndCharacterOfPosition(node.getStart(source)).line;
   /** Whether any function around `node` (or the file, outside any function) draws at random. */
+  // Only the innermost named function counts, with any callbacks inside it (a setTimeout's arrow
+  // reads the function that scheduled it): one jitter call anywhere in a large component must not
+  // excuse every other wait in it.
   const drawsAtRandom = (node: ts.Node): boolean => {
-    let around = false;
     for (let at: ts.Node | undefined = node.parent; at; at = at.parent)
       if (ts.isFunctionLike(at) || ts.isClassLike(at)) {
-        around = true;
         if (RANDOM.test(at.getText(source))) return true;
+        const isCallback =
+          (ts.isArrowFunction(at) || ts.isFunctionExpression(at)) &&
+          ts.isCallExpression(at.parent);
+        if (!isCallback) return false;
       }
-    return !around && RANDOM.test(text);
+    return RANDOM.test(text);
   };
   const statementLine = (node: ts.Node): number => {
     let at: ts.Node = node;

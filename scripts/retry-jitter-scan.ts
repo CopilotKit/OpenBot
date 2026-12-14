@@ -34,6 +34,8 @@
  * Kubernetes' CrashLoopBackOff and Job backoffLimit (the kubelet's), and probes (each probe worker
  * starts at a random point in its period). Compose `restart:`, `healthcheck:` and Helm probe values
  * therefore carry no wait we choose; any shell they run is read like the rest.
+ *
+ * ci-reads: ** (every tracked shell, YAML, Dockerfile, Python and Rust file, found by git ls-files)
  */
 
 import { readFileSync } from "node:fs";
@@ -147,7 +149,7 @@ function anyRandom(code: string[], ranges: Range[], random: RegExp): boolean {
 
 const SHELL_RANDOM = /\bRANDOM\b|\/dev\/u?random|\bshuf\b|\brand\(|jitter/i;
 const WAIT_NAME =
-  /wait|delay|backoff|sleep|pause|interval|ceiling|retry|cap\b|nap/i;
+  /wait|delay|backoff|sleep|pause|interval|ceiling|retry|cap\b|nap|every|poll/i;
 
 /** A line with its comment taken off: `#` at the start or after a space, outside `${#...}`. */
 function shellCode(line: string): string {
@@ -166,7 +168,7 @@ export function scanShell(file: string, text: string): Finding[] {
   const sleeps: { index: number; enclosing: number[] }[] = [];
   const doublings: { index: number; enclosing: number[] }[] = [];
   const event =
-    /(?:^|[\s;&|({`"'=:])(while|until|for)\s|(?:^|;|&&|\|\|)\s*(do)(?=\s|$|;)|(?:^|;|&&|\|\|)\s*(done)(?=\s|$|;|\||>|<|\)|&|`|")|(?:^|[\s;&|({`"'-])(sleep)\}?\s+(?=[0-9$"'.({])/g;
+    /(?:^|[\s;&|({`"'=:])(while|until|for)\s|(?:^|;|&&|\|\|)\s*(do)(?=\s|$|;)|(?:^|;|&&|\|\|)\s*(done)(?=\s|$|;|\||>|<|\)|&|`|"|')|(?:^|[\s;&|({`"'-])(sleep)\}?\s+(?=[0-9$"'.({])/g;
   for (let index = 0; index < code.length; index++) {
     const line = code[index] ?? "";
     pending = pending.filter((at) => index - at <= 3);
@@ -478,15 +480,18 @@ export function scanRepository(root: string): Finding[] {
     throw new Error(`git ls-files failed in ${root}: ${listed.stderr}`);
   const found: Finding[] = [];
   for (const file of listed.stdout.toString().split("\0").filter(Boolean)) {
-    const full = `${root}/${file}`;
+    const name = file.split("/").pop() ?? file;
+    // Only files a reader could take: a known extension, or no extension (a script with a shebang).
+    if (name.includes(".") && !languageOf(file)) continue;
     let text: string;
     try {
-      text = readFileSync(full, "utf8");
+      text = readFileSync(`${root}/${file}`, "utf8");
     } catch {
-      continue; // listed but gone from the working tree (a deletion not yet committed)
+      continue; // listed but not a file here: a deletion not yet committed, or a submodule
     }
-    if (text.includes("\u0000")) continue;
-    found.push(...scanFile(file, text));
+    // A raw NUL in a source file (a test's tar header, say) does not make it binary to us: a file
+    // skipped for one hid an unjittered download retry in Desktop's deployment.rs until 14 Dec 2026.
+    found.push(...scanFile(file, text.replaceAll("\u0000", " ")));
   }
   return found;
 }

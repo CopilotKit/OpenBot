@@ -36,6 +36,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
       'if [ "$waited" -lt 1 ]; then wait=1; else wait=$((waited * 2)); fi',
       "left=$wait",
       'while [ "$left" -gt 0 ]; do',
+      // Timed on purpose: shell text the jitter scanner reads, never run.
       "  sleep 1",
       "  left=$((left - 1))",
       "done",
@@ -52,6 +53,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
       "roll=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')",
       "left=$((roll % (ceiling + 1)))",
       'while [ "$left" -gt 0 ]; do',
+      // Timed on purpose: shell text the jitter scanner reads, never run.
       "  sleep 1",
       "  left=$((left - 1))",
       "done",
@@ -65,6 +67,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
       "for ((attempt = 1; attempt <= 5; attempt++)); do",
       '  "$@" && exit 0',
       "  # no jitter here",
+      // Timed on purpose: shell text the jitter scanner reads, never run.
       '  sleep "$delay"',
       "  delay=$((delay * 2))",
       "done",
@@ -96,6 +99,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
         'while kill -0 "$pid"; do sleep 0.1; done',
         "# jittered: the caller draws DELAY from a random range",
         'while ! ready; do sleep "$DELAY"; done',
+        // Timed on purpose: shell text the jitter scanner reads, never run.
         "sleep 5",
       ]),
     ).toEqual([
@@ -114,6 +118,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
         "        run: |",
         "          for _ in $(seq 1 30); do",
         '            gh release view "$TAG" && break',
+        // Timed on purpose: shell text the jitter scanner reads, never run.
         "            sleep 10",
         "          done",
         "      - name: Then do nothing",
@@ -125,6 +130,7 @@ describe("every retry and restart wait is jittered, in every language", () => {
         "FROM alpine:3.22",
         "RUN for i in 1 2 3; do \\",
         "      apk add --no-cache curl && break; \\",
+        // Timed on purpose: shell text the jitter scanner reads, never run.
         "      sleep 5; \\",
         "    done",
       ]),
