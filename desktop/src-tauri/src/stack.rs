@@ -12562,7 +12562,7 @@ fn main() {
                 dies_starting: false,
             };
             let ran = crate::upgrade::run(&root, &mut steps);
-            assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+            assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
 
             // The new version was tried under its own file: asked for no `migrate` or `worker`,
             // and for the artifacts store its file defines.
@@ -13153,7 +13153,7 @@ fn main() {
             to: &this,
         };
         let ran = crate::upgrade::run(&root, &mut steps);
-        assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+        assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
         assert_eq!(
             crate::deployment::installed(&root).unwrap().version,
             "v1.0.3"

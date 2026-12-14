@@ -30,9 +30,9 @@ mod test_support;
 
 use openbot_desktop_lib::{
     acquire, app_location, app_update, database_health, deployment, deployment_release,
-    docker_config,
-    early_downloads, engine, engine_versions, env as openbot_env, harness, host_access, install,
-    local_eval, local_eval_state, logging, machine_size, own_machine, preparation,
+    docker_config, early_downloads, engine, engine_versions, env as openbot_env, harness,
+    host_access, install, local_eval, local_eval_state, logging, machine_size, own_machine,
+    preparation,
     problem::{LeftoverReset, Problem},
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
     security_floor, stack, superseded_images, telemetry, tray, troubleshooting, uninstall,
@@ -2246,7 +2246,8 @@ impl upgrade::Steps for DesktopSteps {
     }
 
     fn database_health(&mut self) -> Option<database_health::Health> {
-        let health = database_health::check(&self.address, &self.root, std::time::SystemTime::now());
+        let health =
+            database_health::check(&self.address, &self.root, std::time::SystemTime::now());
         desktop_telemetry::database_checked(&self.app, &health);
         Some(health)
     }

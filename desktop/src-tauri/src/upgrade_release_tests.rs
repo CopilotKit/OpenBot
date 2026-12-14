@@ -326,7 +326,16 @@ kill -9 "$pid""#;
                 .command()
                 .current_dir(&self.root)
                 .args(["compose", "-p", &self.project])
-                .args(["exec", "-T", "postgres", "pg_isready", "-U", "openbot", "-d", "openbot"])
+                .args([
+                    "exec",
+                    "-T",
+                    "postgres",
+                    "pg_isready",
+                    "-U",
+                    "openbot",
+                    "-d",
+                    "openbot",
+                ])
                 .output()
                 .is_ok_and(|output| output.status.success());
             if ready {
@@ -760,7 +769,10 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
         "opendots",
         "what {from} wrote survived Repair and the upgrade"
     );
-    assert!(dump.is_file(), "the upgrade leaves Repair's backup where it is");
+    assert!(
+        dump.is_file(),
+        "the upgrade leaves Repair's backup where it is"
+    );
     println!(
         "{from}: crashing ({:?}) held the upgrade back; Repair kept {}; {} after; moved to {}",
         crashing,

@@ -488,10 +488,7 @@ pub fn repair_waiting(
     if let Err(failed) = backed_up {
         let _ = std::fs::remove_file(&dump);
         let _ = std::fs::remove_dir(&folder);
-        return unchanged(
-            steps,
-            Problem::with(REPAIR_UNBACKED, detail(&failed)),
-        );
+        return unchanged(steps, Problem::with(REPAIR_UNBACKED, detail(&failed)));
     }
     if let Err(failed) = said(steps, Now::Restoring, |steps| steps.restore(&dump)) {
         return Repair {
@@ -1048,7 +1045,12 @@ mod tests {
     #[test]
     fn an_update_never_moves_over_a_database_that_keeps_crashing() {
         use crate::database_health::Cause;
-        for cause in [Cause::Killed, Cause::Crashed, Cause::OomKilled, Cause::Restarting] {
+        for cause in [
+            Cause::Killed,
+            Cause::Crashed,
+            Cause::OomKilled,
+            Cause::Restarting,
+        ] {
             let (root, mut steps) = installation();
             steps.health = Some(crash_looping(cause));
             let ran = run(&root, &mut steps);
@@ -1110,7 +1112,7 @@ mod tests {
         );
         assert_eq!(waits.len(), 2, "a wait before each try after the first");
         let dump = repaired.dump.unwrap();
-        assert_eq!(repair_dumps(&root), [dump.clone()]);
+        assert_eq!(repair_dumps(&root), std::slice::from_ref(&dump));
         assert_eq!(std::fs::read_to_string(&dump).unwrap(), "rows at v0.3.0");
         assert_eq!(steps.database, "rows at v0.3.0; started v0.3.0");
         assert!(root.join(crate::database_health::RECORD).is_file());
@@ -1424,7 +1426,12 @@ mod tests {
         let (root, mut steps) = installation();
         steps.fail = Some("start");
         let ran = run(&root, &mut steps);
-        let Ran::Back { failed, start, step } = ran else {
+        let Ran::Back {
+            failed,
+            start,
+            step,
+        } = ran
+        else {
             panic!("{ran:?}")
         };
         assert_eq!(failed.detail.as_deref(), Some("start"));
@@ -1451,7 +1458,10 @@ mod tests {
             let (root, mut steps) = installation();
             steps.fail = Some(fail);
             let ran = run(&root, &mut steps);
-            assert!(matches!(ran, Ran::Kept { step, .. } if step == at), "{fail}: {ran:?}");
+            assert!(
+                matches!(ran, Ran::Kept { step, .. } if step == at),
+                "{fail}: {ran:?}"
+            );
             assert_eq!(ran.failed_step(), Some(at), "{fail}");
             std::fs::remove_dir_all(root).unwrap();
         }

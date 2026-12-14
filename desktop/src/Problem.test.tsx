@@ -6,11 +6,14 @@ let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 let invokeFailure: string | null = null;
 /** What the shell answers a command, where a test needs more than nothing. */
 let answers: Record<string, unknown> = {};
+/** What the shell refuses a command with, as a problem, where a test needs one. */
+let refusals: Record<string, unknown> = {};
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     if (invokeFailure) return Promise.reject(invokeFailure);
+    if (command in refusals) return Promise.reject(refusals[command]);
     return Promise.resolve(answers[command] ?? null);
   },
 }));
@@ -30,6 +33,7 @@ afterEach(() => {
   invokeCalls = [];
   invokeFailure = null;
   answers = {};
+  refusals = {};
   if (previousSupportUrl === undefined)
     delete process.env.VITE_OPENBOT_SUPPORT_URL;
   else process.env.VITE_OPENBOT_SUPPORT_URL = previousSupportUrl;
@@ -220,7 +224,9 @@ test("a database that keeps crashing offers Repair, which repairs and then retri
   expect(said.textContent).toBe(
     "OpenBot's database is repaired. Your backup is in your OpenBot folder.",
   );
-  expect(invokeCalls).toEqual([{ command: "repair_database", args: undefined }]);
+  expect(invokeCalls).toEqual([
+    { command: "repair_database", args: undefined },
+  ]);
   expect(retried).toBe(1);
   // Repaired once: no second Repair on the same card.
   expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
@@ -228,13 +234,10 @@ test("a database that keeps crashing offers Repair, which repairs and then retri
 });
 
 test("a repair that couldn't back up says so and can be tried again", async () => {
-  answers = {
+  refusals = {
     repair_database: {
-      then: (_: unknown, reject: (problem: unknown) => void) =>
-        reject({
-          said: "OpenBot couldn't back up your data, so nothing was changed. Try Repair again.",
-          detail: "pg_dump failed: server closed the connection unexpectedly",
-        }),
+      said: "OpenBot couldn't back up your data, so nothing was changed. Try Repair again.",
+      detail: "pg_dump failed: server closed the connection unexpectedly",
     },
   };
   let retried = 0;
@@ -256,7 +259,10 @@ test("a repair that couldn't back up says so and can be tried again", async () =
 
 test("Repair is offered only for a database that keeps crashing", () => {
   const view = render(
-    <Failure problem={{ said: "OpenBot couldn't start." }} onRetry={() => {}} />,
+    <Failure
+      problem={{ said: "OpenBot couldn't start." }}
+      onRetry={() => {}}
+    />,
   );
   expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
 });

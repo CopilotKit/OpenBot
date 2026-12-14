@@ -2406,7 +2406,8 @@ pub fn schema_json() -> serde_json::Value {
     let services = ComposeService::ALL.map(ComposeService::as_str);
     let service_states = ServiceState::ALL.map(ServiceState::as_str);
     let update_steps = crate::upgrade::Now::ALL.map(crate::upgrade::Now::as_str);
-    let database_causes = crate::database_health::Cause::ALL.map(crate::database_health::Cause::as_str);
+    let database_causes =
+        crate::database_health::Cause::ALL.map(crate::database_health::Cause::as_str);
     serde_json::json!({
         "schema_version": STATE_SCHEMA_VERSION,
         "event_name_prefix": "oss.desktop.",
@@ -5080,21 +5081,51 @@ mod tests {
             assert!(event.event_name().starts_with("oss.desktop."));
         }
         for (index, path, value) in [
-            (0, "service", serde_json::json!("openbot-desktop-postgres-1")),
-            (0, "service_state", serde_json::json!("Exited (137) 2 minutes ago")),
+            (
+                0,
+                "service",
+                serde_json::json!("openbot-desktop-postgres-1"),
+            ),
+            (
+                0,
+                "service_state",
+                serde_json::json!("Exited (137) 2 minutes ago"),
+            ),
             (0, "exit_code", serde_json::json!("137")),
-            (1, "failed_step", serde_json::json!("pulling ghcr.io/copilotkit/openbot")),
-            (3, "cause", serde_json::json!("terminated by signal 9: Killed")),
-            (3, "log", serde_json::json!("all server processes terminated")),
-            (4, "outcome", serde_json::json!("/Users/someone/OpenBot/.openbot-repairs")),
+            (
+                1,
+                "failed_step",
+                serde_json::json!("pulling ghcr.io/copilotkit/openbot"),
+            ),
+            (
+                3,
+                "cause",
+                serde_json::json!("terminated by signal 9: Killed"),
+            ),
+            (
+                3,
+                "log",
+                serde_json::json!("all server processes terminated"),
+            ),
+            (
+                4,
+                "outcome",
+                serde_json::json!("/Users/someone/OpenBot/.openbot-repairs"),
+            ),
             (4, "path", serde_json::json!("/Users/someone/OpenBot")),
         ] {
             let mut open = samples[index].clone();
             open[path] = value;
             assert!(serde_json::from_value::<EventData>(open).is_err(), "{path}");
         }
-        assert_eq!(ComposeService::named("agent-computer"), ComposeService::AgentComputer);
-        assert_eq!(ComposeService::named("my-own-sidecar"), ComposeService::Other);
+        assert_eq!(
+            ComposeService::named("agent-computer"),
+            ComposeService::AgentComputer
+        );
+        assert_eq!(
+            ComposeService::named("my-own-sidecar"),
+            ComposeService::Other
+        );
         assert_eq!(ComposeService::named("other"), ComposeService::Other);
     }
 

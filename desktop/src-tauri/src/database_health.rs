@@ -266,7 +266,8 @@ impl Record {
     /// Where the window starts: a day ago, or the last Repair when that was later.
     fn since_ms(&self, now_ms: u64) -> u64 {
         let day_ago = now_ms.saturating_sub(WINDOW.as_millis() as u64);
-        self.repaired_at_ms.map_or(day_ago, |repaired| repaired.max(day_ago))
+        self.repaired_at_ms
+            .map_or(day_ago, |repaired| repaired.max(day_ago))
     }
 
     /// Keep `found` beside what was kept, once each (a line read twice has the same time), and
@@ -448,7 +449,10 @@ mod tests {
         let running = container(ServerContainer::Running, false, 0);
         let health = judge(Some(&running), &crashed);
         assert_eq!(health.cause, Cause::Crashed);
-        assert!(!health.crash_looping(), "two crashes in a day are not a loop");
+        assert!(
+            !health.crash_looping(),
+            "two crashes in a day are not a loop"
+        );
 
         let oom = container(
             ServerContainer::Exited {
@@ -491,7 +495,10 @@ mod tests {
         record_repair(&root, UNIX_EPOCH + Duration::from_millis(now - 500));
         let mut record = Record::read(&root);
         record.keep(vec![recent], now);
-        assert!(record.crashes.is_empty(), "a crash before the Repair counts");
+        assert!(
+            record.crashes.is_empty(),
+            "a crash before the Repair counts"
+        );
         assert_eq!(record.since_ms(now), now - 500);
         std::fs::remove_dir_all(root).unwrap();
     }

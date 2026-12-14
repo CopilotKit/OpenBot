@@ -774,7 +774,9 @@ pub fn container_report<R: tauri::Runtime>(
     .ok()?;
     let report = telemetry::ContainerReport::most_telling(&containers);
     if report.is_some() {
-        *LAST_CONTAINERS.lock().unwrap_or_else(|held| held.into_inner()) = report;
+        *LAST_CONTAINERS
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()) = report;
     }
     report
 }
@@ -1525,7 +1527,9 @@ pub fn database_checked<R: tauri::Runtime>(
         }
     );
     {
-        let mut said = UNHEALTHY_SAID.lock().unwrap_or_else(|held| held.into_inner());
+        let mut said = UNHEALTHY_SAID
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
         if said.contains(&health.cause) {
             return;
         }
@@ -2632,13 +2636,33 @@ mod tests {
             ))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        update_restored(app.handle(), "v1.0.4", "v1.1.0-rc.2");
-        update_restored(app.handle(), "internal-1263-gabc1234", "v1.1.0");
+        update_restored(app.handle(), "v1.0.4", "v1.1.0-rc.2", None, None);
+        update_restored(
+            app.handle(),
+            "internal-1263-gabc1234",
+            "v1.1.0",
+            Some(openbot_desktop_lib::upgrade::Now::Installing),
+            None,
+        );
+        // Install 9c34d521: the move failed at its start, with the database restart-looping.
+        update_restored(
+            app.handle(),
+            "v1.2.7",
+            "v1.2.20",
+            Some(openbot_desktop_lib::upgrade::Now::Starting),
+            Some(telemetry::ContainerReport {
+                service: telemetry::ComposeService::Postgres,
+                state: telemetry::ServiceState::Restarting,
+                exit_code: None,
+            }),
+        );
         update_not_restored(
             app.handle(),
             "v1.0.4",
             "v1.1.0",
             std::time::Duration::from_millis(4200),
+            Some(openbot_desktop_lib::upgrade::Now::Restoring),
+            None,
         );
         let queued: Vec<_> = app
             .state::<DesktopTelemetry>()
@@ -2655,11 +2679,20 @@ mod tests {
                     "to_version": "1.1.0-rc.2"
                 }),
                 serde_json::json!({
+                    "kind": "update_restored",
+                    "from_version": "1.2.7",
+                    "to_version": "1.2.20",
+                    "failed_step": "starting",
+                    "service": "postgres",
+                    "service_state": "restarting"
+                }),
+                serde_json::json!({
                     "kind": "update_failed",
                     "from_version": "1.0.4",
                     "to_version": "1.1.0",
                     "duration_ms": 4200,
-                    "failure_class": "restore_failed"
+                    "failure_class": "restore_failed",
+                    "failed_step": "restoring"
                 }),
             ]
         );
