@@ -484,12 +484,17 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
-        // Unticked, and Continue waits for it. Sign out is the only other way.
+        // Unticked, and Continue waits for it. The page's Sign out is the only other way.
         expect(await agree(page).isChecked()).toBe(false);
         expect(await primary(page).isDisabled()).toBe(true);
         expect(
-          await page.locator("[data-onboarding-secondary]").textContent(),
+          await page.locator("[data-onboarding-sign-out]").textContent(),
         ).toBe("Sign out");
+        expect(
+          await page
+            .locator("[data-terms-card] [data-onboarding-sign-out]")
+            .count(),
+        ).toBe(0);
         // Both names link to their page, in a new tab.
         for (const [name, href] of [
           ["Terms of Service", "https://open.bot/legal/terms"],
@@ -940,6 +945,94 @@ describe.skipIf(!asked)("On a phone", () => {
         await page.close();
       }
     }, 60_000);
+});
+
+/** OpenBot Desktop's script for its Mac window, whose title bar lies over the page. */
+const MAC_TITLE_BAR = (() => {
+  const source = readFileSync(
+    join(APP, "..", "desktop", "src-tauri", "src", "main.rs"),
+    "utf8",
+  );
+  const found = source.match(
+    /const OVERLAY_TITLE_BAR_PAGE: &str = r#"([\s\S]*?)"#;/,
+  );
+  if (!found?.[1]) throw new Error("OVERLAY_TITLE_BAR_PAGE is not in main.rs");
+  return found[1];
+})();
+
+describe.skipIf(!asked)("The page's Sign out", () => {
+  /*
+   * Small, at the top right of the terms and of every onboarding step: inside the window at every
+   * width, never over the heading, and pressed, not dragged, under the Mac's overlay title bar.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of [WIDE, PHONE])
+        for (const [where, start, path, name] of [
+          ["the terms", "toAgree", "/terms", "Welcome to OpenBot"],
+          [
+            "About you",
+            "toAgree",
+            "/onboarding?step=about",
+            "Tell us about yourself",
+          ],
+        ] as const)
+          test(`sits clear of ${where}'s heading, ${theme} at ${window.width}, in ${engine}`, async () => {
+            const server = new FakeServer(start);
+            if (path.startsWith("/onboarding"))
+              server.terms.acceptanceNeeded = false;
+            const page = await open(path, server, engine, theme, window);
+            try {
+              await heading(page, name);
+              const button = page.locator("[data-onboarding-sign-out]");
+              await button.waitFor();
+              await style(page);
+              const box = await button.boundingBox();
+              const title = await page
+                .getByRole("heading", { level: 1, name })
+                .boundingBox();
+              if (!box || !title) throw new Error("no Sign out or no heading");
+              expect(await button.textContent()).toBe("Sign out");
+              expect(box.x).toBeGreaterThanOrEqual(0);
+              expect(box.y).toBeGreaterThanOrEqual(0);
+              expect(box.x + box.width).toBeLessThanOrEqual(window.width);
+              const apart =
+                box.y + box.height <= title.y ||
+                title.y + title.height <= box.y ||
+                box.x + box.width <= title.x ||
+                title.x + title.width <= box.x;
+              expect(apart).toBe(true);
+              // Under OpenBot Desktop's Mac title bar, a press there is the button's, not the strip's.
+              await page.evaluate(MAC_TITLE_BAR);
+              await page.evaluate(
+                () =>
+                  new Promise((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(done)),
+                  ),
+              );
+              const pressed = await button.evaluate((element) => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                const top = document.elementFromPoint(
+                  x + width / 2,
+                  y + height / 2,
+                );
+                return {
+                  overlay: document.documentElement.dataset.desktopTitlebar,
+                  mine: top !== null && element.contains(top),
+                  dragged:
+                    top?.closest("[data-tauri-drag-region]") !== null &&
+                    top?.closest("[data-tauri-drag-region]") !== undefined,
+                };
+              });
+              expect(pressed).toEqual({
+                overlay: "overlay",
+                mine: true,
+                dragged: false,
+              });
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
 });
 
 describe.skipIf(!asked)("No terms to agree to", () => {

@@ -2509,8 +2509,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.close();
       }
 
-      // In one organization there is no list. Who is signed in, and Sign out, are the account
-      // menu's: the step has neither.
+      // In one organization there is no list. Who is signed in is the account menu's, and Sign
+      // out is the page's, at its top right: the step has neither.
       const alone = new FakeServer("none", true);
       const single = await open("/", alone, engine, "light", WIDE);
       try {
@@ -2525,8 +2525,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           await single.getByText("Signed in as dana@example.com").count(),
         ).toBe(0);
         expect(
-          await single.getByRole("button", { name: "Sign out" }).count(),
+          await single
+            .locator("[data-ai-scope]")
+            .getByRole("button", { name: "Sign out" })
+            .count(),
         ).toBe(0);
+        expect(
+          await single.getByRole("button", { name: "Sign out" }).count(),
+        ).toBe(1);
       } finally {
         await single.close();
       }

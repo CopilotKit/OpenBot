@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
-import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import {
   FollowSystemMotion,
   Part,
@@ -70,7 +70,8 @@ export const Route = createFileRoute("/_authed/terms")({
  * person who agreed to an earlier version is told the terms changed, and sees only the card.
  *
  * The box starts unticked and Continue waits for it. Both names open in a new tab, which OpenBot
- * Desktop opens in the person's browser. Sign out is the way out for somebody who won't agree.
+ * Desktop opens in the person's browser. The page's Sign out, at its top right (`PageSignOut`), is
+ * the way out for somebody who won't agree.
  *
  * The tick is for one version: it is kept as the version ticked, so terms that change while the
  * screen is open (the server refuses with SERVICE_TERMS_CHANGED, and the terms are read again)
@@ -91,7 +92,6 @@ function TermsScreen() {
   const { next } = Route.useSearch();
   const terms = useQuery(serviceTermsQueryOptions());
   const accept = useMutation(acceptServiceTermsMutationOptions(queryClient));
-  const signOut = useSignOut();
   const [agreedTo, setAgreedTo] = React.useState<string | null>(null);
   // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
   const [pressed, setPressed] = React.useState(false);
@@ -185,14 +185,6 @@ function TermsScreen() {
       {notice}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
-          data-onboarding-secondary=""
-          disabled={signOut.pending}
-          onClick={signOut.run}
-          variant="ghost"
-        >
-          {signOut.pending ? "Signing out…" : "Sign out"}
-        </Button>
-        <Button
           data-onboarding-primary=""
           disabled={!checked || accept.isPending || leaving}
           onClick={() => {
@@ -211,7 +203,7 @@ function TermsScreen() {
     // Outside `_app` like onboarding: no sidebar and no app frame until the person is in.
     <motion.div
       animate={leaving ? STEP_LEAVING : STEP_HERE}
-      className="min-h-dvh w-full bg-background"
+      className="relative min-h-dvh w-full bg-background"
       data-terms-screen=""
       initial={false}
       transition={
@@ -249,6 +241,7 @@ function TermsScreen() {
           </div>
         )}
       </Stage>
+      <PageSignOut />
     </motion.div>
   );
 }

@@ -173,11 +173,13 @@ test("elsewhere it can be skipped, and reads Continue once an AI is connected", 
   expect(view.queryByRole("button", { name: "Skip for now" })).toBeNull();
 });
 
-test("the step has no Signed in as, and no Sign out", async () => {
+test("the step has no Signed in as, and no Sign out of its own: the page's is the one", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
   await chooser(view);
-  expect(view.queryByRole("button", { name: "Sign out" })).toBeNull();
+  const signOuts = await view.findAllByRole("button", { name: "Sign out" });
+  expect(signOuts).toHaveLength(1);
+  expect(signOuts[0].closest("[data-onboarding-step]")).toBeNull();
   expect(view.queryByText(/^Signed in as/)).toBeNull();
 });
 

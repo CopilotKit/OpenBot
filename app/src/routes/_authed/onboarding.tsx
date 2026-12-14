@@ -13,6 +13,7 @@ import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
+import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { PreviewBar } from "@/components/onboarding/preview-bar";
 import {
@@ -181,21 +182,30 @@ function DecidedSteps({
         switched={switched}
       />
     );
-  if (!error) return null;
+  /*
+   * Sign out is drawn from the wait on, not only once a read has failed: drawn first at the
+   * failure, its read of the deployment would be a new one, which asks a failed read again and
+   * reads as waiting, so the failure would take itself off the page and come back, round and round.
+   */
   return (
-    <Stage>
-      <div className="flex flex-col items-start gap-3">
-        <p className="text-pretty text-destructive" role="alert">
-          {loadFailure(
-            error,
-            "Couldn't load your setup. Try again to continue.",
-          )}
-        </p>
-        <Button onClick={retry} variant="outline">
-          Try again
-        </Button>
-      </div>
-    </Stage>
+    <div className="relative">
+      {error ? (
+        <Stage>
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-pretty text-destructive" role="alert">
+              {loadFailure(
+                error,
+                "Couldn't load your setup. Try again to continue.",
+              )}
+            </p>
+            <Button onClick={retry} variant="outline">
+              Try again
+            </Button>
+          </div>
+        </Stage>
+      ) : null}
+      <PageSignOut />
+    </div>
   );
 }
 
@@ -428,7 +438,7 @@ function OnboardingSteps({
       {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
         animate={{ opacity: leaving ? 0 : 1 }}
-        className={`min-h-dvh w-full overflow-clip bg-background ${leaving ? "pointer-events-none" : ""}`}
+        className={`relative min-h-dvh w-full overflow-clip bg-background ${leaving ? "pointer-events-none" : ""}`}
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >
@@ -460,6 +470,8 @@ function OnboardingSteps({
             {screen}
           </motion.div>
         </AnimatePresence>
+        {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
+        <PageSignOut className={preview ? "top-12" : undefined} />
       </motion.div>
     </>
   );

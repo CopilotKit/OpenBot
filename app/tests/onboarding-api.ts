@@ -96,8 +96,10 @@ export type OnboardingServer = {
   renames: string[];
   askFirstChanges: unknown[];
   accepted: number;
+  /** How many sign-outs reached the server and were answered. */
+  signOuts: number;
   /** Make a read or a write fail with a 503 until set back. */
-  failing: Set<"deployment" | "complete" | "apps" | "personal-ai">;
+  failing: Set<"deployment" | "complete" | "apps" | "personal-ai" | "sign-out">;
   /** Every request, as `METHOD path`. */
   requests: string[];
   /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
@@ -255,6 +257,7 @@ export function serveOnboarding(
     connects: [],
     confirms: [],
     accepted: 0,
+    signOuts: 0,
     failing: new Set(),
     requests: [],
   };
@@ -303,6 +306,11 @@ export function serveOnboarding(
             completedAt: state.user.completedAt,
           },
         });
+      }
+      if (path === "/api/auth/sign-out" && method === "POST") {
+        if (server.failing.has("sign-out")) return unavailable();
+        server.signOuts += 1;
+        return NativeResponse.json({ success: true });
       }
       if (path === TERMS_PATH && method === "GET") {
         const terms = state.terms;

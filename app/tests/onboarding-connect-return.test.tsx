@@ -178,6 +178,8 @@ test("the sign-in's page is let through while onboarding is open, confirms, and 
   );
   expect(server.confirms).toEqual(["composio-gmail"]);
   expect(app.page.queryByText("The app's page")).toBeNull();
+  // Not a place to leave from: onboarding's Sign out is in the other tab.
+  expect(app.page.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
 
 /** As a Home Screen web app on an iPhone: one window, where the sign-in ran. */
