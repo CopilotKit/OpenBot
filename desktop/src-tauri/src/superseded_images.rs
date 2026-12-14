@@ -6,13 +6,17 @@ stays on the engine's disk for good: a container engine never removes an image b
 update a Mac under Podman and a Windows computer each kept the previous server (1.62 GB) and
 computer (1.45 GB) images beside the new 2.29 GB one.
 
-WHICH IMAGES. Only what this app pulled for the release the update replaced, and only OpenBot's own:
-the images that release's finished install recorded (`preparation::installed_images`) that its
-image list (`container-images.json`) publishes. So never an image the release only named by a tag
-anybody may use (the database's, say), never the back end's, which its own tool pulls and keeps, and
-never an image of somebody else's. Of those, never one the installed release runs: whatever its own
-install pulled or its image list names stays, whichever release pulled it first. Nothing is found by
-asking the engine what looks unused, and nothing is pruned.
+WHICH IMAGES. Only what this app pulled for the release the update replaced: the images that
+release's finished install recorded (`preparation::installed_images`) that are its own, either
+published in its image list (`container-images.json`) or named by its Compose file by digest
+(`pinned`). A digest names one exact image, pulled for that release and named by nobody else by
+that name: since OpenBot #3622 the database, the Compose stand-ins and Intelligence's object store
+are pinned so, and each release that moves one would otherwise leave the last one behind, 400 MB
+and more for the database each time. So never an image the release only named by a tag anybody may
+use (an earlier release's `pgvector/pgvector:pg17`, say), never the back end's, which its own tool
+pulls and keeps, and never an image of somebody else's. Of those, never one the installed release
+runs: whatever its own install pulled or its image list names stays, whichever release pulled it
+first. Nothing is found by asking the engine what looks unused, and nothing is pruned.
 
 WHEN. The list is written (`record`) once an update's new release has started and answered, at the
 moment the previous version's files are no longer kept (`upgrade::run`). Until then every image a
@@ -93,9 +97,25 @@ fn published(release: &Path) -> Option<BTreeSet<String>> {
     )
 }
 
+/// Named by digest (`name@sha256:<hex>`, a tag beside it or not): one exact image, which this app
+/// pulled by that name and nobody names by it with a tag that could move.
+fn pinned(image: &str) -> bool {
+    image.split_once("@sha256:").is_some_and(|(name, hex)| {
+        !name.is_empty() && hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// Of the images a release's install pulled, the ones that are this installation's own to remove
+/// once a later release runs without them: published in its image list, or pinned by digest.
+fn own_of(pulled: Vec<String>, published: &BTreeSet<String>) -> impl Iterator<Item = String> + '_ {
+    pulled
+        .into_iter()
+        .filter(move |image| published.contains(image) || pinned(image))
+}
+
 /**
 Note the images the release set aside in `previous` leaves behind, now that the update of `root`
-from it has started and answered: OpenBot's own images that its install pulled. Added to whatever
+from it has started and answered: its own images (`own_of`) that its install pulled. Added to whatever
 earlier updates left on the list, so an installation several releases on still removes them all.
 
 Called before `previous` is cleared. A release whose records cannot be read adds nothing, and a
@@ -110,10 +130,7 @@ pub fn record(root: &Path, previous: &Path) {
         );
         return;
     };
-    let superseded: Vec<String> = pulled
-        .into_iter()
-        .filter(|image| published.contains(image))
-        .collect();
+    let superseded: Vec<String> = own_of(pulled, &published).collect();
     if superseded.is_empty() {
         return;
     }
@@ -134,16 +151,16 @@ fn needed(root: &Path) -> Option<BTreeSet<String>> {
 }
 
 /**
-Every image OpenBot pulled for the installation at `root` that is OpenBot's own: what its finished
-install recorded that its image list publishes (the rule `record` keeps for an earlier release),
-and what earlier releases left on the list. Never an image the release only named by a tag anybody
-may use, never the back end's, never somebody else's.
+Every image OpenBot pulled for the installation at `root` that is its own: what its finished install
+recorded that its image list publishes or its Compose file pins by digest (`own_of`, the rule
+`record` keeps for an earlier release), and what earlier releases left on the list. Never an image
+the release only named by a tag anybody may use, never the back end's, never somebody else's.
 */
 pub fn own(root: &Path) -> BTreeSet<String> {
     let mut images = listed(root);
     if let (Some(pulled), Some(published)) = (preparation::installed_images(root), published(root))
     {
-        images.extend(pulled.into_iter().filter(|image| published.contains(image)));
+        images.extend(own_of(pulled, &published));
     }
     images
 }
@@ -262,4 +279,47 @@ pub fn remove(engine: &Address, root: &Path) -> Vec<String> {
         log::warn!("[update] could not update the list of earlier releases' images: {error}");
     }
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A digest names one exact image; a tag, even a version-looking one, names whatever its
+    /// publisher points it at, and may be anybody's.
+    #[test]
+    fn only_a_reference_by_digest_is_pinned() {
+        let hex = "5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061";
+        for reference in [
+            format!("pgvector/pgvector:1.0.0-pg17-trixie@sha256:{hex}"),
+            format!("busybox:1.37@sha256:{hex}"),
+            format!("ghcr.io/copilotkit/intelligence/local-object-storage@sha256:{hex}"),
+        ] {
+            assert!(pinned(&reference), "{reference}");
+        }
+        for reference in [
+            "pgvector/pgvector:pg17".to_string(),
+            "pgvector/pgvector:1.0.0-pg17-trixie".to_string(),
+            "redis:7-alpine".to_string(),
+            format!("@sha256:{hex}"),
+            "busybox@sha256:abc".to_string(),
+        ] {
+            assert!(!pinned(&reference), "{reference}");
+        }
+        let published: BTreeSet<String> = [format!("ghcr.io/copilotkit/openbot@sha256:{hex}")]
+            .into_iter()
+            .collect();
+        let pulled = vec![
+            format!("ghcr.io/copilotkit/openbot@sha256:{hex}"),
+            format!("pgvector/pgvector:1.0.0-pg17-trixie@sha256:{hex}"),
+            "pgvector/pgvector:pg16".to_string(),
+        ];
+        assert_eq!(
+            own_of(pulled, &published).collect::<Vec<_>>(),
+            [
+                format!("ghcr.io/copilotkit/openbot@sha256:{hex}"),
+                format!("pgvector/pgvector:1.0.0-pg17-trixie@sha256:{hex}"),
+            ]
+        );
+    }
 }

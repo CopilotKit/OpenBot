@@ -101,9 +101,12 @@ function filesOf(value: unknown): SentFile[] {
 export function ShareText({
   text,
   files = [],
+  label = "What it would send",
 }: {
   text: string | undefined;
   files?: readonly SentFile[];
+  /** What the text is, for a screen reader: a preview of the thing an action names is not a send. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const { ref, long } = useOverflows<HTMLQuoteElement>();
@@ -112,7 +115,7 @@ export function ShareText({
     <div className="space-y-2">
       <div className="rounded bg-muted p-3 text-xs">
         <blockquote
-          aria-label="What it would send"
+          aria-label={label}
           className={cn(
             "relative break-words text-foreground text-sm",
             open ? "" : "max-h-40 overflow-hidden",

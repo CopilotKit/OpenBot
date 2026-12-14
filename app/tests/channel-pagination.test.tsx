@@ -29,6 +29,7 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -54,7 +55,7 @@ class OfflineWebSocket extends EventTarget implements WebSocket {
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
-  readyState = 0;
+  readyState: WebSocket["readyState"] = 0;
   onclose: WebSocket["onclose"] = null;
   onerror: WebSocket["onerror"] = null;
   onmessage: WebSocket["onmessage"] = null;
@@ -72,6 +73,7 @@ class ScrollObserver implements IntersectionObserver {
   static active = new Set<ScrollObserver>();
   readonly root;
   readonly rootMargin;
+  readonly scrollMargin;
   readonly thresholds = [0];
   private targets = new Set<Element>();
   constructor(
@@ -80,6 +82,7 @@ class ScrollObserver implements IntersectionObserver {
   ) {
     this.root = options.root ?? null;
     this.rootMargin = options.rootMargin ?? "0px";
+    this.scrollMargin = options.scrollMargin ?? "0px";
     ScrollObserver.active.add(this);
   }
   observe(target: Element) {
@@ -228,6 +231,15 @@ function renderSidebar(
   queryClient.setQueryData(botLifecycleKeys.attention, {
     bots: [],
     lastPingId: null,
+  });
+  // The Chief of Staff's count in the menu reads the Tasks list; answered here, nothing waiting.
+  queryClient.setQueryDefaults(tasksListKeys.list, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(tasksListKeys.list, {
+    entries: [],
+    counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
   });
   // The Browser button reads whether there is a browser once; answered here so only channel requests are counted.
   queryClient.setQueryData(browserKeys.state, {

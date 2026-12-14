@@ -24,6 +24,7 @@ import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
   ADD_MINE_CHANGE,
+  ALLOW_ELSEWHERE,
   CALLS,
   type Call,
   type Scene,
@@ -264,6 +265,64 @@ test("adding a boundary waits on a card that says it tightens protection, and tu
   expect(trial?.getByText("Trial mode")).toBeTruthy();
 });
 
+test("what you allowed for a conversation reads as the lines above its composer, and turning one off tightens protection and opens that conversation", async () => {
+  const view = draw("allows");
+  // Waiting: it leads with tightening, then the row it turns off.
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(
+    region
+      .querySelector("[data-governance-change]")
+      ?.firstElementChild?.getAttribute("data-protection"),
+  ).toBe("tightens");
+  expect(region.querySelectorAll("[data-protection=loosens]").length).toBe(0);
+
+  const cards = [
+    ...view.container.querySelectorAll<HTMLElement>(
+      "[data-slot=admin-change-card], [data-settings-card]",
+    ),
+  ];
+  expect(cards.length).toBe(3);
+  const [here, everywhere, turnedOff] = cards as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  const sections = (card: HTMLElement) =>
+    [...card.querySelectorAll("[data-section]")].map((section) =>
+      section.getAttribute("data-section"),
+    );
+  const allows = (card: HTMLElement, state: "on" | "off") =>
+    card.querySelectorAll(`[data-allow=${state}]`).length;
+  // This conversation's: two lines, each still allowed, under the card's title with no second
+  // heading saying it again. Nothing to open: the person is there.
+  expect(sections(here)).toEqual(["allows"]);
+  expect(allows(here, "on")).toBe(2);
+  expect(here.querySelector("a")).toBeNull();
+  // Every conversation's: one more, in another conversation.
+  expect(sections(everywhere)).toEqual(["allows"]);
+  expect(allows(everywhere, "on")).toBe(3);
+  // Turned off: tightens, said once as its before and after, and its conversation is one press
+  // away. The conversation is named in the title and on the link, nowhere else.
+  expect(turnedOff.dataset.state).toBe("done");
+  expect(
+    turnedOff
+      .querySelector("[data-governance-change]")
+      ?.firstElementChild?.getAttribute("data-protection"),
+  ).toBe("tightens");
+  expect(allows(turnedOff, "on") + allows(turnedOff, "off")).toBe(0);
+  expect(
+    (turnedOff.textContent ?? "").split(ALLOW_ELSEWHERE.conversation.title)
+      .length - 1,
+  ).toBe(2);
+  expect(
+    [...turnedOff.querySelectorAll("a")].map((link) =>
+      link.getAttribute("href"),
+    ),
+  ).toEqual([`/channel/${ALLOW_ELSEWHERE.conversation.channelId}`]);
+});
+
 test("a tool's approval body draws the badge from the preview's protection, carried through as the server sent it", async () => {
   const body = settingsApprovalBodyFor(
     "openbot-settings/manage_approval_rules",
@@ -318,6 +377,7 @@ test("a result read back from history after a reload draws the same card as it d
     "call-boundaries-draft",
     "call-what-if",
     "call-activity-trail",
+    "call-allows-remove-done",
   ]) {
     const one = call(id);
     const live = await drawCall(one);

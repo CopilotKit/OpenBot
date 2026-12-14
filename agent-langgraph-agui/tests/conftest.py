@@ -9,14 +9,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-def pytest_configure(config):
-    config.addinivalue_line(
-        "markers",
-        "live_chatgpt: reaches the real chatgpt.com on a plan someone signed in to; "
-        "skipped unless that sign-in is given",
-    )
-
-
 @pytest.fixture(autouse=True)
 def _short_retry_waits():
     """A step asked again after a passing failure waits milliseconds, not Claude Code's 500 ms
@@ -33,21 +25,17 @@ def _short_retry_waits():
 
 
 @pytest.fixture(autouse=True)
-def _no_real_chatgpt_backend(monkeypatch, request):
+def _no_real_chatgpt_backend(monkeypatch):
     """No test reaches chatgpt.com, and no test sees another's ChatGPT plan listing.
 
     A test with a ChatGPT store reads the plan's model listing before it answers. One that serves
     a fake Codex backend (`test_model_choice.CodexBackend`) answers it; any other is refused here,
-    which the harness treats as a listing it cannot read. A `live_chatgpt` test, run by hand with a
-    real sign-in, is the one exception.
+    which the harness treats as a listing it cannot read. There is no exception: no test reaches a
+    real model provider or a real plan.
     """
     from src import chatgpt_models
 
     chatgpt_models.PLAN_MODELS.clear()
-    if request.node.get_closest_marker("live_chatgpt"):
-        yield
-        chatgpt_models.PLAN_MODELS.clear()
-        return
     send = httpx.AsyncClient.send
 
     async def refuse_chatgpt(self, request, **kwargs):

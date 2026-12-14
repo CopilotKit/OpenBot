@@ -187,13 +187,16 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-function renderNew(initialEntry = "/channel/new") {
+function renderNew(
+  initialEntry = "/channel/new",
+  roster: AgentProfile[] = ROSTER,
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
     },
   });
-  queryClient.setQueryData(agentKeys.list(false), ROSTER);
+  queryClient.setQueryData(agentKeys.list(false), roster);
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
@@ -229,6 +232,43 @@ test("with nobody in To:, the conversation opens on the Bot last talked to, neve
       `/channel/${NICKY.id}-conversation`,
     ),
   );
+});
+
+/*
+ * FOUND BY THE NIGHTLY JOURNEY (12 Dec 2026): the Chief of Staff's pass made the person a Chief of
+ * Staff and its conversation between two of their messages to their own Bot, and the next new
+ * conversation opened on the Chief of Staff, because `lastConversationAt` counts any conversation's
+ * start or message. A server that says when the person last talked to each Bot themselves
+ * (`lastTalkedToAt`) is followed, so what OpenBot did on their behalf never takes it.
+ */
+test("a conversation OpenBot opened on its own never takes the Bot the person talks to", async () => {
+  const CHIEF = bot("agent-chief", "Chief of Staff", {
+    lastConversationAt: "2026-12-03T08:00:00.000Z",
+    lastTalkedToAt: null,
+  });
+  const roster = [
+    LANGGRAPH,
+    { ...PERSONAL, lastTalkedToAt: "2026-11-23T21:05:31.033Z" },
+    { ...NICKY, lastTalkedToAt: "2026-12-02T23:05:51.042Z" },
+    { ...SHARED, lastTalkedToAt: null },
+    CHIEF,
+  ];
+  const view = renderNew("/channel/new", roster);
+
+  await send(view, "Which receipts are still unfiled?");
+
+  await waitFor(() => expect(created).toEqual([{ botIds: [NICKY.id] }]));
+  // From a server older than `lastTalkedToAt`, the roster's own times are all there is.
+  const { lastTalkedToAt: _unsent, ...chiefFromAnOlderServer } = CHIEF;
+  expect(
+    newConversationBot([
+      LANGGRAPH,
+      PERSONAL,
+      NICKY,
+      SHARED,
+      chiefFromAnOlderServer,
+    ])?.id,
+  ).toBe(CHIEF.id);
 });
 
 test("a public Bot the person chose by link is still the one", async () => {

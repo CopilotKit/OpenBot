@@ -32,6 +32,7 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
+import { watchConversationView } from "./on-screen";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -786,6 +787,8 @@ export function useChannelEvents() {
     let askedAt: number | undefined;
     /** Waiting for somebody to be signed in again, after OpenBot said nobody is. */
     let stopWaiting: (() => void) | undefined;
+    /** Telling the open socket what this page shows (`on-screen.ts`), until it closes. */
+    let stopTellingView: (() => void) | undefined;
 
     const retryLater = () => {
       if (stopped) return;
@@ -863,11 +866,25 @@ export function useChannelEvents() {
       let opened = false;
       socket = new WebSocket(socketUrl());
 
+      const opening = socket;
       socket.onopen = () => {
         opened = true;
         renewal.opened();
         attempts = 0;
         askedAt = undefined;
+        /*
+         * What this page shows, and whether the person can see it, told now and on every change
+         * (`conversationView`), so the server counts a run as watched only while its own
+         * conversation is in front of them. A server from before it ignores it.
+         */
+        stopTellingView?.();
+        stopTellingView = watchConversationView((view) => {
+          try {
+            opening.send(JSON.stringify({ type: "conversationView", ...view }));
+          } catch {
+            // Closing as it is told: the next socket is told as it opens.
+          }
+        });
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
@@ -990,6 +1007,8 @@ export function useChannelEvents() {
 
       // WebSocket needs explicit reconnect handling.
       socket.onclose = (event) => {
+        stopTellingView?.();
+        stopTellingView = undefined;
         if (stopped) return;
         /*
          * The organization began to hold the person out until they sign in through their company: the server ends the
@@ -1016,6 +1035,7 @@ export function useChannelEvents() {
     return () => {
       stopped = true;
       stopWaiting?.();
+      stopTellingView?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.

@@ -12,8 +12,9 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ChiefOfStaffActivityScreen } from "@/components/chief-of-staff/activity-screen";
 import { ChiefOfStaffInstructionsPage } from "@/components/chief-of-staff/instructions";
-import { ChiefOfStaffOverview } from "@/components/chief-of-staff/overview";
+import { ChiefOfStaffSettingsPage } from "@/components/chief-of-staff/settings-page";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -23,7 +24,6 @@ import {
   CHIEF_OF_STAFF_CALLS,
   type ChiefOfStaffCall,
   cosApi,
-  STATE,
 } from "./settings-tool-cards-chief-of-staff.calls";
 
 /**
@@ -109,11 +109,12 @@ const PAIRS = [
   {
     part: "page",
     calls: ["call-status", "call-closed"],
+    // The Chief of Staff's settings (its Bots and schedule) and their Activity screen (what it closed).
     screen: (
-      <ChiefOfStaffOverview
-        chiefOfStaff={STATE.chiefOfStaff as never}
-        off={null}
-      />
+      <>
+        <ChiefOfStaffSettingsPage />
+        <ChiefOfStaffActivityScreen />
+      </>
     ),
   },
   {

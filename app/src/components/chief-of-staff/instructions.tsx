@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   PageCard,
   PageRows,
   PageSection,
   PageShell,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,11 +58,10 @@ export function ChiefOfStaffInstructionsPage() {
   const [problem, setProblem] = useState<Failure | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  // The box holds what is stored until somebody types (see standing-instructions.tsx).
-  useEffect(() => {
-    if (stored.data !== undefined && draft === null) setDraft(stored.data.text);
-  }, [stored.data, draft]);
-
+  /*
+   * The box follows what is stored until somebody types (see standing-instructions.tsx): copied in
+   * once, it froze, and a save from a stale tab wrote the old text back over a newer version.
+   */
   const text = draft ?? stored.data?.text ?? "";
   const over = text.trim().length > INSTRUCTIONS_LIMIT;
   const unchanged = stored.data !== undefined && text === stored.data.text;
@@ -69,8 +69,9 @@ export function ChiefOfStaffInstructionsPage() {
 
   const settle = (word: string) => ({
     onError: (thrown: Error) => setProblem(thrown),
-    onSuccess: (now: { text: string }) => {
-      setDraft(now.text);
+    // What was stored is the read the save just set; unedited again, the box follows it.
+    onSuccess: () => {
+      setDraft(null);
       setSaved(word);
     },
   });
@@ -81,9 +82,10 @@ export function ChiefOfStaffInstructionsPage() {
 
   return (
     <PageShell
+      className={WHOLE_ROWS}
       backButton={{
-        label: "Chief of Staff",
-        linkProps: { to: "/settings/chief-of-staff" },
+        label: "Chief of Staff settings",
+        linkProps: { to: "/chief-of-staff/settings" },
       }}
       description="How your Chief of Staff decides what needs you, and how it tells you."
       learnMore="Every save is kept as a version. Reset to default puts back OpenBot's current instructions, as a new version, so you can always go back."
@@ -125,6 +127,7 @@ export function ChiefOfStaffInstructionsPage() {
           >
             <Textarea
               aria-label="Instructions"
+              data-proactivity-setting="chief-of-staff-instructions"
               className="min-h-80"
               disabled={busy}
               onChange={(event) => {
@@ -203,7 +206,7 @@ function VersionRow({
   onUse: () => void;
 }) {
   return (
-    <Item data-slot="instructions-version" size="sm">
+    <Item data-row="instructions-version" size="sm">
       <ItemContent>
         <ItemTitle>
           Version {version.version}

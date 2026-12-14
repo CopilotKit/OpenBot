@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { PICTURES, SIZES } from "./generated-image-browser.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The picture card a Bot's `generate_image` call draws, in a real browser, beside the card a file the
@@ -180,7 +182,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class now on the page. */
 function classesOn(page: Page): Promise<string[]> {
@@ -269,12 +271,12 @@ async function open(
     });
     observer.observe(document, { childList: true, subtree: true });
   });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // A stored picture, as the server serves an attachment: its type, and its bytes.
@@ -321,20 +323,16 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             for (const card of [LOGO, BANNER]) {
               const img = page.locator(`${card} img`);
               await img.waitFor();
-              await page.waitForFunction(
-                (selector) => {
-                  const element = document.querySelector(
-                    selector,
-                  ) as HTMLImageElement | null;
-                  return (
-                    element?.complete === true &&
-                    element.naturalWidth > 0 &&
-                    getComputedStyle(element).opacity === "1"
-                  );
-                },
-                `${card} img`,
-                { timeout: 10_000 },
-              );
+              await page.waitForFunction((selector) => {
+                const element = document.querySelector(
+                  selector,
+                ) as HTMLImageElement | null;
+                return (
+                  element?.complete === true &&
+                  element.naturalWidth > 0 &&
+                  getComputedStyle(element).opacity === "1"
+                );
+              }, `${card} img`);
             }
             await still(page);
             if (shots) {
@@ -388,9 +386,9 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
               expect(card.border).toBe(sent.border);
               expect(card.fill).toBe(sent.fill);
             }
-            expect(await page.locator(LIMIT).textContent()).toContain(
-              "It resets tomorrow at",
-            );
+            await expectSettled(() =>
+              page.locator(LIMIT).textContent(),
+            ).toContain("It resets tomorrow at");
             for (const selector of [VERIFY, REFUSED, FAILED, LIMIT]) {
               const note = await box(selector);
               expect(note.radius).toBe(sent.radius);
@@ -413,29 +411,31 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             ).toBe(false);
 
             // The first picture names the others, once; the second doesn't.
-            expect(await page.locator(LOGO).textContent()).toContain(
+            await expectSettled(() =>
+              page.locator(LOGO).textContent(),
+            ).toContain(
               "You can also ask for Nano Banana 2 or Grok Imagine by name.",
             );
-            expect(await page.locator(BANNER).textContent()).not.toContain(
-              "You can also ask for",
-            );
-            expect(await page.locator(LOGO).textContent()).toContain(
-              "GPT Image 2 · 1024 × 1024",
-            );
+            await expectSettled(() =>
+              page.locator(BANNER).textContent(),
+            ).not.toContain("You can also ask for");
+            await expectSettled(() =>
+              page.locator(LOGO).textContent(),
+            ).toContain("GPT Image 2 · 1024 × 1024");
 
             // Download saves the stored picture under its name.
             const download = page.locator(
               `${LOGO} a[aria-label="Download ${PICTURES.logo.name}"]`,
             );
-            expect(await download.getAttribute("download")).toBe(
+            await expectSettled(() => download.getAttribute("download")).toBe(
               PICTURES.logo.name,
             );
-            expect(await download.getAttribute("href")).toMatch(
+            await expectSettled(() => download.getAttribute("href")).toMatch(
               new RegExp(`/attachments/${PICTURES.logo.id}$`),
             );
-            expect(await page.locator(`${VERIFY} a`).getAttribute("href")).toBe(
-              "https://platform.openai.com/settings/organization/general",
-            );
+            await expectSettled(() =>
+              page.locator(`${VERIFY} a`).getAttribute("href"),
+            ).toBe("https://platform.openai.com/settings/organization/general");
 
             // A click opens it full screen, in the lightbox the person's own pictures use.
             await page
@@ -518,11 +518,15 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             await card.screenshot({
               path: join(shots, `making-painted-${engine}-${theme}.png`),
             });
-          expect(await card.textContent()).toContain("Making the image");
-          expect(await card.textContent()).toContain(
+          await expectSettled(() => card.textContent()).toContain(
+            "Making the image",
+          );
+          await expectSettled(() => card.textContent()).toContain(
             "A tall poster for the offsite's evening",
           );
-          expect(await card.getAttribute("aria-busy")).toBe("true");
+          await expectSettled(() => card.getAttribute("aria-busy")).toBe(
+            "true",
+          );
           expect(cardFailures.get(page)).toEqual([]);
         } finally {
           await page.close();
@@ -545,7 +549,7 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
           );
           await still(page);
           expect(await shape()).toBe("1 / 1");
-          expect(await page.locator(MAKING).count()).toBe(1);
+          await expectSettled(() => page.locator(MAKING).count()).toBe(1);
         }
         // The whole word: the card takes the portrait's shape.
         await page.evaluate(() =>
@@ -559,12 +563,13 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
               ) as HTMLElement | null
             )?.style.aspectRatio === "2 / 3",
           MAKING,
-          { timeout: 5_000 },
         );
-        expect(await page.locator(MAKING).textContent()).toContain(
+        await expectSettled(() => page.locator(MAKING).textContent()).toContain(
           "A tall poster for the offsite's evening",
         );
-        expect(await page.getByText(/Couldn't show/).count()).toBe(0);
+        await expectSettled(() => page.getByText(/Couldn't show/).count()).toBe(
+          0,
+        );
         expect(cardFailures.get(page)).toEqual([]);
       } finally {
         await page.close();
@@ -587,25 +592,21 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             ready: POSTER,
           });
           try {
-            await page.waitForFunction(
-              (selector) => {
-                const element = document.querySelector(
-                  `${selector} img`,
-                ) as HTMLImageElement | null;
-                return (
-                  element?.complete === true &&
-                  element.naturalWidth > 0 &&
-                  getComputedStyle(element).opacity === "1"
-                );
-              },
-              POSTER,
-              { timeout: 10_000 },
-            );
+            await page.waitForFunction((selector) => {
+              const element = document.querySelector(
+                `${selector} img`,
+              ) as HTMLImageElement | null;
+              return (
+                element?.complete === true &&
+                element.naturalWidth > 0 &&
+                getComputedStyle(element).opacity === "1"
+              );
+            }, POSTER);
             await style(page);
             await still(page);
             const card = page.locator(POSTER);
             // Its size, from the picture itself.
-            expect(await card.textContent()).toContain(
+            await expectSettled(() => card.textContent()).toContain(
               "PNG image · 1024 × 1536",
             );
             // The picture fills the card's width at its own shape: nothing letterboxed beside it.
@@ -621,20 +622,18 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             expect(Math.abs(fit.img - (fit.card - 2))).toBeLessThan(1.5);
             expect(fit.ratio).toBeCloseTo(1.5, 1);
             // Inside the Bot's reply, in the same lightbox, with Download.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator(`[data-speaker="general-assistant"] ${POSTER}`)
                 .count(),
             ).toBe(1);
-            expect(
-              await card
+            await expectSettled(() =>
+              card
                 .locator(`a[aria-label="Download ${PICTURES.poster.name}"]`)
                 .getAttribute("download"),
             ).toBe(PICTURES.poster.name);
-            expect(
-              await page
-                .locator('figure[aria-label^="File from the Bot"]')
-                .count(),
+            await expectSettled(() =>
+              page.locator('figure[aria-label^="File from the Bot"]').count(),
             ).toBe(0);
             if (shots) {
               mkdirSync(shots, { recursive: true });
@@ -848,11 +847,13 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
           try {
             await still(page);
             const fix = page.locator(NOTE).getByRole("button");
-            expect(await fix.textContent()).toBe("Connect an image model");
-            // Never named by its address.
-            expect(await page.locator(NOTE).textContent()).not.toContain(
-              new URL(page.url()).host,
+            await expectSettled(() => fix.textContent()).toBe(
+              "Connect an image model",
             );
+            // Never named by its address.
+            await expectSettled(() =>
+              page.locator(NOTE).textContent(),
+            ).not.toContain(new URL(page.url()).host);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.locator(NOTE).screenshot({
@@ -866,7 +867,6 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
                 (window as { appPath?: () => string }).appPath?.() ===
                 "/settings/ai-providers",
               undefined,
-              { timeout: 5_000 },
             );
             // In place: no new tab, and the page was not loaded again.
             expect(page.context().pages().length).toBe(tabs);
@@ -891,16 +891,12 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             ready: LOGO,
           });
           try {
-            await page.waitForFunction(
-              (selector) => {
-                const element = document.querySelector(
-                  `${selector} img`,
-                ) as HTMLImageElement | null;
-                return element?.complete === true && element.naturalWidth > 0;
-              },
-              LOGO,
-              { timeout: 10_000 },
-            );
+            await page.waitForFunction((selector) => {
+              const element = document.querySelector(
+                `${selector} img`,
+              ) as HTMLImageElement | null;
+              return element?.complete === true && element.naturalWidth > 0;
+            }, LOGO);
             await style(page);
             await still(page);
             const edges = await page.evaluate((selector) => {
@@ -914,8 +910,8 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
               };
             }, LOGO);
             expect(Math.abs(edges.card - edges.words)).toBeLessThan(1);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator(`[data-answer-from="stock-picture-agent"] ${LOGO}`)
                 .count(),
             ).toBe(1);

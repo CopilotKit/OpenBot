@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -10,6 +17,10 @@ import {
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { movedClockEnv } from "./date-bomb-time-of-day";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (762 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * What a local stack owns (scripts/stack-own.sh): its slot and so its ports, its name, and the
@@ -38,7 +49,12 @@ afterEach(async () => {
 async function helper(expression: string, ...args: string[]) {
   const child = Bun.spawn({
     cmd: [bash, "-c", `. "${HELPER}"; ${expression}`, "helper", ...args],
-    env: { PATH: process.env.PATH ?? "", OPENBOT_STACK_SLOTS_DIR: slots },
+    // A slot's idle time is set from this test's clock: the helper reads the same one in a Date bomb leg.
+    env: {
+      PATH: process.env.PATH ?? "",
+      OPENBOT_STACK_SLOTS_DIR: slots,
+      ...movedClockEnv(),
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -79,6 +95,19 @@ const slot = (root: string, first = 1, last = 99, kind = "local") =>
     String(last),
   );
 
+/**
+ * The first slot from `from` whose ports nothing on this machine listens on. Another test file's
+ * stacks run beside these in CI (stack-worktrees.test.ts starts real servers on slots 1 and 2), so
+ * which slot is free is read here rather than assumed: these held only when that file ran at another
+ * time, and the shuffled run put them side by side.
+ */
+async function firstFreeSlot(from: number): Promise<number> {
+  for (let n = from; n <= 99; n += 1)
+    if ((await helper('stack_own_slot_in_use local "$1"', String(n))).exitCode)
+      return n;
+  throw new Error(`Every slot from ${from} is in use on this machine.`);
+}
+
 describe("the slot a checkout leases", () => {
   test("two checkouts get two slots, and each keeps its own", async () => {
     const one = await folder("one");
@@ -116,30 +145,42 @@ describe("the slot a checkout leases", () => {
 
   describe("with something else on a slot's ports", () => {
     let server: Server | undefined;
-    afterEach(() => server?.close());
+    // Closed before the next test, which may lease the slot this one listened on.
+    afterEach(
+      () =>
+        new Promise<void>((closed) =>
+          server ? server.close(() => closed()) : closed(),
+        ),
+    );
 
     test("a slot nobody holds is skipped while something listens on it", async () => {
-      // Slot 1's app port, held by something that is not a stack of these (OpenBot Desktop, say).
-      const port = Number((await helper("stack_own_port 1 app")).stdout);
+      // A free slot's app port, held by something that is not a stack of these (OpenBot Desktop, say).
+      const free = await firstFreeSlot(1);
+      const port = Number((await helper(`stack_own_port ${free} app`)).stdout);
       server = createServer();
       const listening = await new Promise<boolean>((settle) => {
         server?.once("error", () => settle(false));
         server?.listen(port, "127.0.0.1", () => settle(true));
       });
       if (!listening) return; // Somebody's real stack is there; the rule is the same.
-      expect((await slot(await folder("one"))).stdout).toBe("2");
+      expect((await slot(await folder("one"))).stdout).toBe(
+        String(await firstFreeSlot(free + 1)),
+      );
     });
   });
 
   test("every slot held is a refusal, not a shared slot", async () => {
-    expect((await slot(await folder("one"), 1, 1)).stdout).toBe("1");
-    const refused = await slot(await folder("two"), 1, 1);
+    const only = await firstFreeSlot(1);
+    expect((await slot(await folder("one"), only, only)).stdout).toBe(
+      String(only),
+    );
+    const refused = await slot(await folder("two"), only, only);
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stdout).toBe("");
   });
 
   test("the main checkout takes slot 0 and a worktree never does", async () => {
-    const main = await folder("openbot-backend");
+    const main = await folder("another-app");
     await writeFile(join(main, "file"), "x");
     git(main, "init", "-q", "-b", "main");
     git(main, "add", ".");
@@ -157,18 +198,17 @@ describe("the slot a checkout leases", () => {
     );
     // A folder inside a checkout is not that checkout.
     expect(
-      (
-        await helper(
-          'stack_own_checkout "$1"',
-          await folder("openbot-backend/sub"),
-        )
-      ).stdout,
+      (await helper('stack_own_checkout "$1"', await folder("another-app/sub")))
+        .stdout,
     ).toBe("none");
 
     const local = (root: string, kind: string) =>
       helper('stack_own_local_slot "$1" "$2"', root, kind);
-    // The worktree leases first, and still leaves slot 0 to the main checkout.
-    expect((await local(linked, "linked")).stdout).toBe("1");
+    // The worktree leases first, and still leaves slot 0 to the main checkout: it takes the first
+    // free slot from 1.
+    expect((await local(linked, "linked")).stdout).toBe(
+      String(await firstFreeSlot(1)),
+    );
     expect((await local(main, "main")).stdout).toBe("0");
     expect((await local(plain, "none")).stdout).toBe("0");
   });
@@ -262,16 +302,16 @@ describe("a .env copied from the main checkout, on a worktree's slot", () => {
 describe("a worktree's name", () => {
   test("the main checkout keeps its name, and each worktree has one of its own", async () => {
     const name = (root: string, kind: string) =>
-      helper('stack_own_name openbot-backend "$1" "$2"', root, kind);
+      helper('stack_own_name another-app "$1" "$2"', root, kind);
     const one = await folder("Fix Login");
     const two = await folder("elsewhere/Fix Login");
-    expect((await name(one, "main")).stdout).toBe("openbot-backend");
-    expect((await name(one, "none")).stdout).toBe("openbot-backend");
+    expect((await name(one, "main")).stdout).toBe("another-app");
+    expect((await name(one, "none")).stdout).toBe("another-app");
     const first = (await name(one, "linked")).stdout;
     const second = (await name(two, "linked")).stdout;
     // What Compose accepts, and different for two folders of the same name.
-    expect(first).toMatch(/^openbot-backend-fix-login-[0-9a-f]{6}$/);
-    expect(second).toMatch(/^openbot-backend-fix-login-[0-9a-f]{6}$/);
+    expect(first).toMatch(/^another-app-fix-login-[0-9a-f]{6}$/);
+    expect(second).toMatch(/^another-app-fix-login-[0-9a-f]{6}$/);
     expect(first).not.toBe(second);
     expect((await name(one, "linked")).stdout).toBe(first);
   });

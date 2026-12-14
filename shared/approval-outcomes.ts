@@ -10,7 +10,7 @@
  * sentences the server sends, and a change to one cannot leave the other behind.
  *
  * EVERY SENTENCE THE SERVER ANSWERS A STEP WITH IS EXPORTED FROM HERE, the fixed ones as constants
- * and the ones that carry a reason as functions. `server/tests/approval-outcomes-for-person.test.ts`
+ * and the ones that carry a reason as functions. The server's own test
  * walks these exports and the approval service's, and fails on any that a person would still read in
  * the words written for the Bot, so a sentence added later cannot leak by being forgotten here.
  */
@@ -95,7 +95,29 @@ export function notDoneOnRecheck(why: string): string {
 
 /** An approved step whose work ran out of tries, with what stopped it. */
 export function notCarriedOut(reason: string): string {
-  return `Not done: this action could not be carried out (${reason.slice(0, 300)}). Check whether it happened before asking the person again.`;
+  return `${NOT_CARRIED_OUT_OPENING}${reason.slice(0, 300)}${NOT_CARRIED_OUT_CLOSING}`;
+}
+
+const NOT_CARRIED_OUT_OPENING =
+  "Not done: this action could not be carried out (";
+const NOT_CARRIED_OUT_CLOSING =
+  "). Check whether it happened before asking the person again.";
+
+/**
+ * What stopped an approved step, read back out of {@link notCarriedOut}'s sentence, or undefined
+ * when the text isn't one. Beside the sentence, so a reader of it can't drift from its wording: it
+ * broke, which a card says as a failure with its reason, not as a step that didn't run.
+ */
+export function notCarriedOutReason(text: string): string | undefined {
+  const said = text.trim();
+  if (
+    !said.startsWith(NOT_CARRIED_OUT_OPENING) ||
+    !said.endsWith(NOT_CARRIED_OUT_CLOSING)
+  )
+    return undefined;
+  return said
+    .slice(NOT_CARRIED_OUT_OPENING.length, -NOT_CARRIED_OUT_CLOSING.length)
+    .trim();
 }
 
 const FOR_PERSON = new Map<string, string>([

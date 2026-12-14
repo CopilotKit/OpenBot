@@ -9,6 +9,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -428,7 +429,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -439,7 +440,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -466,7 +467,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
   const classes = await page.evaluate(() =>
@@ -529,6 +530,24 @@ async function notice(page: Page) {
       (await stopped.count()) > 0
         ? await stopped.getByRole("button", { name: "Carry on" }).count()
         : 0,
+  };
+}
+
+/** The notice under a turn that was stopped: its kind, its roles, and whether it offers Carry on. */
+async function quietStop(page: Page) {
+  const stopped = page.getByTestId("transcript-stopped");
+  const ending = page.getByRole("group", { name: "How the turn ended" });
+  return {
+    count: await stopped.count(),
+    ending:
+      (await ending.count()) > 0
+        ? await ending.first().getAttribute("data-ending")
+        : null,
+    statuses: await stopped.getByRole("status").count(),
+    alerts: await stopped.getByRole("alert").count(),
+    carryOn: await stopped
+      .getByRole("button", { name: "Carry on", exact: true })
+      .count(),
   };
 }
 
@@ -613,20 +632,37 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
     return page;
   }
 
+  /*
+   * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
+   * alert, and no Carry on. It said nothing before, which left a turn that ended part way with no
+   * word of why (one notice for every way a turn ends).
+   */
   for (const engine of engines)
-    test(`a run that was stopped says nothing after a slow reload, in ${engine}`, async () => {
+    test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
       scene = fresh({ ending: null });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await send(page, ASKED);
         await settled(page);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
         scene.replayAfterMs = 2_500;
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await settled(page);
         await shoot(page, `stopped-turn-return-stopped-slow-${engine}`);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
       } finally {
         await page.close();
       }

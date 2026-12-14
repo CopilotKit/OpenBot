@@ -14,11 +14,13 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
   spyOn,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { rmSync } from "node:fs";
 import published from "../../shared/fixtures/releases/published-v1.1.0.json";
@@ -37,6 +39,9 @@ import {
 import { DEPLOYMENT, Kube } from "../src/kube";
 import { FakeKubeApi, type KubeObject } from "./fake-kube-api";
 import { makePki, type TestPki } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (203 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const NAMESPACE = "openbot";
 const SERVER_LABELS = {
@@ -57,13 +62,16 @@ let spawn: Mock<typeof Bun.spawn>;
 const apis: FakeKubeApi[] = [];
 beforeAll(() => {
   pki = makePki("4f6e2d1c-0b9a-4c8d-8e7f-6a5b4c3d2e1f", ["127.0.0.1"]);
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   spawn = spyOn(Bun, "spawn");
 });
 afterEach(() => {
+  spawn.mockRestore();
   for (const api of apis.splice(0)) api.stop();
 });
 afterAll(() => {
-  spawn.mockRestore();
   rmSync(pki.directory, { recursive: true, force: true });
 });
 

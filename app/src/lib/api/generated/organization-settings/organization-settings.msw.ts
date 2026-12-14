@@ -10,14 +10,21 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlist,
+  McpAllowlistChange,
+  ModelAllowlist,
+  ModelAllowlistChange,
   ModelUsage,
+  OpenBotUpdate,
   OrganizationSettings,
   SetupChecklist,
   UpdateAppsSettingRequest,
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
   UpdateWindowsAllowlistRequest,
+  UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
+  WindowsComputerSettings,
 } from "../model";
 
 export const getGetDeploymentResponseMock = (): Deployment => ({
@@ -30,6 +37,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
+  learning: true,
   ssoConfigured: true,
   ssoRequired: false,
   builtInBots: true,
@@ -40,6 +48,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   runStateByReference: true,
   runHistoryByReference: true,
   managedWindowsComputers: false,
+  windowsComputerSelfService: false,
   attachmentLimits: {
     imageBytes: 104857600,
     documentBytes: 104857600,
@@ -140,6 +149,16 @@ export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
 });
 
+export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
+  enabled: true,
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+});
+
+export const getUpdateMcpAllowlistResponseMock = (): McpAllowlist => ({
+  enabled: true,
+  servers: ["linear", "https://mcp.example.com/mcp"],
+});
+
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
   enabled: false,
   apps: [],
@@ -151,6 +170,20 @@ export const getUpdateWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
   apps: ["notepad.exe"],
   available: true,
 });
+
+export const getGetWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: false,
+    selfServiceDefault: false,
+    available: true,
+  });
+
+export const getUpdateWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: true,
+    selfServiceDefault: false,
+    available: true,
+  });
 
 export const getGetModelUsageResponseMock = (): ModelUsage => ({
   days: 30,
@@ -242,6 +275,15 @@ export const getCheckSetupResponseMock = (): SetupChecklist => ({
       fix: { kind: "page", label: "Apps", path: "/admin/plugins" },
     },
   ],
+});
+
+export const getGetOpenBotUpdateResponseMock = (): OpenBotUpdate => ({
+  current: "1.2.10",
+  latest: "1.2.18",
+  updateAvailable: true,
+  security: false,
+  releaseNotesUrl: "https://open.bot/changelog",
+  checkedAt: "2026-12-11T09:00:00Z",
 });
 
 export const getGetArtifactCollaborationSettingResponseMock =
@@ -429,6 +471,66 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getUpdateModelAllowlistMockHandler = (
+  overrideResponse?:
+    | ModelAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+        >[0],
+      ) => Promise<ModelAllowlist> | ModelAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, ModelAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/model-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateModelAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMcpAllowlistMockHandler = (
+  overrideResponse?:
+    | McpAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+        >[0],
+      ) => Promise<McpAllowlist> | McpAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, McpAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/mcp-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMcpAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetWindowsAllowlistMockHandler = (
   overrideResponse?:
     | WindowsAllowlist
@@ -484,6 +586,71 @@ export const getUpdateWindowsAllowlistMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getUpdateWindowsAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetWindowsComputerSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateWindowsComputerSettingsRequest
+          >
+        >[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string },
+    UpdateWindowsComputerSettingsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateWindowsComputerSettingsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateWindowsComputerSettingsResponseMock(),
         { status: 200 },
       );
     },
@@ -595,6 +762,32 @@ export const getCheckSetupMockHandler = (
   );
 };
 
+export const getGetOpenBotUpdateMockHandler = (
+  overrideResponse?:
+    | OpenBotUpdate
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OpenBotUpdate> | OpenBotUpdate),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/openbot-update",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetOpenBotUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetArtifactCollaborationSettingMockHandler = (
   overrideResponse?:
     | ArtifactCollaborationSetting
@@ -670,12 +863,17 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getUpdateModelAllowlistMockHandler(),
+  getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
+  getGetWindowsComputerSettingsMockHandler(),
+  getUpdateWindowsComputerSettingsMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),
   getCheckSetupMockHandler(),
+  getGetOpenBotUpdateMockHandler(),
   getGetArtifactCollaborationSettingMockHandler(),
   getUpdateArtifactCollaborationSettingMockHandler(),
 ];

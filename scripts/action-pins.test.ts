@@ -10,9 +10,12 @@
  * zizmor fails every pull request. An action with no fixed release to name is replaced by the tool
  * the runner already has, as zizmor's `superfluous-actions` audit advises (Rust: rustup).
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 

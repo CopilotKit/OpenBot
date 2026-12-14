@@ -19,6 +19,7 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  CreateMyWindowsComputerHeaders,
   CreatePersonWindowsComputerHeaders,
   CreateWindowsComputerEnrollmentCodeHeaders,
   ExchangeWindowsComputerEnrollmentCodeHeaders,
@@ -40,6 +41,7 @@ import type {
   TooManyWindowsComputerEnrollmentCodesResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  WakeWindowsComputerHeaders,
   WindowsComputer,
   WindowsComputerConflictResponse,
   WindowsComputerConnectionGrant,
@@ -57,7 +59,10 @@ import type {
   WindowsComputerRecordingStart,
   WindowsComputerRecordingStop,
   WindowsComputerRemovalUnavailableResponse,
+  WindowsComputerSelfServiceOffResponse,
   WindowsComputerUnavailableResponse,
+  WindowsComputerWakeNotFoundResponse,
+  WindowsComputerWakeUnavailableResponse,
   WindowsComputersNotManagedResponse,
 } from "../model";
 
@@ -303,6 +308,314 @@ export function useGetWindowsComputer<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getWakeWindowsComputerUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computer/wake`;
+};
+
+/**
+ * Start the Windows computer OpenBot manages for the caller when it is asleep (machine.state sleeping), then wait up to 45 seconds for its link to OpenBot to open. One already waking or still being created is not started again, only waited for. The status alone doesn't say it is awake: read available and machine.
+ *
+ * 202: it is still starting when the wait ends, whether it was asleep, waking or being created. unavailableReason is starting. Read it again with getWindowsComputer to see when it is ready.
+ *
+ * 200: there was nothing more to wait for. When its link opened, already or within the wait, available and unavailableReason are what the computer itself answers. Otherwise it is the computer as it is, not available: ready but not connected, failed, being removed, or asleep again because the start was refused or failed in the wait. In that last case machine.state is sleeping and machine.error says so, and the caller can wake it again.
+ *
+ * 503: it is asleep and this OpenBot isn't set up to start Windows computers. Nothing was started. A computer in any other state is answered as above, without that setup.
+ *
+ * 409: the Idempotency-Key was used for a different request, or the first request with it is still waiting (IDEMPOTENCY_IN_PROGRESS): try it again with the same key after Retry-After. The same key after the first answer gets that answer back, so a later wake needs a new key.
+ * @summary Wake the Windows computer
+ */
+export const wakeWindowsComputer = async (
+  organizationId: string,
+  headers: WakeWindowsComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputer> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputer>(
+    getWakeWindowsComputerUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getWakeWindowsComputerMutationKey = () =>
+  ["wakeWindowsComputer"] as const;
+
+export const getWakeWindowsComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | WindowsComputerWakeNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerWakeUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof wakeWindowsComputer>>,
+    TError,
+    WakeWindowsComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof wakeWindowsComputer>>,
+  TError,
+  WakeWindowsComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWakeWindowsComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof wakeWindowsComputer>>,
+    WakeWindowsComputerMutationVariables
+  > = (props) => {
+    const { organizationId, headers } = props ?? {};
+
+    return wakeWindowsComputer(organizationId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WakeWindowsComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof wakeWindowsComputer>>
+>;
+
+export type WakeWindowsComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | WindowsComputerWakeNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | WindowsComputerWakeUnavailableResponse
+  | UnexpectedErrorResponse;
+export type WakeWindowsComputerMutationVariables = {
+  organizationId: string;
+  headers: WakeWindowsComputerHeaders;
+};
+
+/**
+ * @summary Wake the Windows computer
+ */
+export const useWakeWindowsComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | WindowsComputerWakeNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerWakeUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof wakeWindowsComputer>>,
+      TError,
+      WakeWindowsComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof wakeWindowsComputer>>,
+  TError,
+  WakeWindowsComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getWakeWindowsComputerMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCreateMyWindowsComputerUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computer/machine`;
+};
+
+/**
+ * Have OpenBot make the caller's own Windows computer, where the organization lets people make their own (getWindowsComputerSettings, selfService). It is made in the background, as an administrator's createPersonWindowsComputer makes it: the answer, 202, says it is being created (state creating), and getWindowsComputer shows it start and become ready or fail, a few minutes later. One that failed is made again in place. getWindowsComputer's canCreate says whether the caller may do this now. WINDOWS_COMPUTER_SELF_SERVICE_OFF when the organization keeps creating them to administrators; otherwise the refusals are createPersonWindowsComputer's: PERSON_ACCOUNT_BEING_DELETED, WINDOWS_COMPUTER_EXISTS, WINDOWS_COMPUTER_CONNECTED_BY_HAND, WINDOWS_COMPUTER_LIMIT and WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only where getDeployment says windowsComputerSelfService; elsewhere WindowsComputerNotFound.
+ * @summary Create the caller's own Windows computer
+ */
+export const createMyWindowsComputer = async (
+  organizationId: string,
+  headers: CreateMyWindowsComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerMachine> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputerMachine>(
+    getCreateMyWindowsComputerUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCreateMyWindowsComputerMutationKey = () =>
+  ["createMyWindowsComputer"] as const;
+
+export const getCreateMyWindowsComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | WindowsComputerSelfServiceOffResponse
+    | WindowsComputerNotFoundResponse
+    | WindowsComputerCreateConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerCreationUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createMyWindowsComputer>>,
+    TError,
+    CreateMyWindowsComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createMyWindowsComputer>>,
+  TError,
+  CreateMyWindowsComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateMyWindowsComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createMyWindowsComputer>>,
+    CreateMyWindowsComputerMutationVariables
+  > = (props) => {
+    const { organizationId, headers } = props ?? {};
+
+    return createMyWindowsComputer(organizationId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateMyWindowsComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createMyWindowsComputer>>
+>;
+
+export type CreateMyWindowsComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | WindowsComputerSelfServiceOffResponse
+  | WindowsComputerNotFoundResponse
+  | WindowsComputerCreateConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | WindowsComputerCreationUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CreateMyWindowsComputerMutationVariables = {
+  organizationId: string;
+  headers: CreateMyWindowsComputerHeaders;
+};
+
+/**
+ * @summary Create the caller's own Windows computer
+ */
+export const useCreateMyWindowsComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | WindowsComputerSelfServiceOffResponse
+    | WindowsComputerNotFoundResponse
+    | WindowsComputerCreateConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerCreationUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createMyWindowsComputer>>,
+      TError,
+      CreateMyWindowsComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createMyWindowsComputer>>,
+  TError,
+  CreateMyWindowsComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCreateMyWindowsComputerMutationOptions(options),
+    queryClient,
+  );
+};
 export const getTakeWindowsComputerControlUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computer/control/take`;
 };

@@ -12,6 +12,11 @@
  * tests/approval-words.test.ts holds each copy to the original. Apart from the screen so it is
  * testable without React Native.
  */
+import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
+import {
+  formatDateTime,
+  appName as sharedAppName,
+} from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
 export type ApprovalActionWords = {
@@ -270,6 +275,14 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }
@@ -284,27 +297,22 @@ function words(name: string): string {
     .toLowerCase();
 }
 
-/** The brokers whose apps a deployment keys `<broker>-<app>`. A copy of shared/tool-name.ts. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
-
 /** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
 function wordsIn(name: string): string[] {
   return words(name).split(" ").filter(Boolean);
 }
 
 /**
- * An app by its key, as a person says it: "composio-google-drive" as "Google Drive", "notes" as
- * "Notes". A copy of `connectorName` in shared/tool-name.ts.
+ * An app by its key, as a person says it: "composio-googlesheets" as "Google Sheets", "github" as
+ * "GitHub". The web's one naming rule (shared/app-name.ts), from the phone's generated copy: this
+ * kept a rule of its own and read "Github" where the web said "GitHub".
  */
 export function appName(server: string): string {
-  if (server === SETTINGS_APP) return "OpenBot settings";
-  const prefix = BROKER_PREFIXES.find(
-    (each) => server.startsWith(each) && server.length > each.length,
-  );
-  return wordsIn(prefix ? server.slice(prefix.length) : server)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  return sharedAppName(server);
 }
+
+/** The brokers whose apps a deployment keys `<broker>-<app>`, for taking the app's words off an action. */
+const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
@@ -422,38 +430,14 @@ export type PhoneDecision =
   | "deny"
   | "handled";
 
-/** What each answer is called, what it does, and what the answered line says: the web app's `CHOICE_WORDS`. */
+/**
+ * What each answer is called, what it does, and what the answered line says: the web app's words, from the phone's
+ * copy of shared/approval-choices.ts, each naming how far it reaches as the server saves it.
+ */
 export const DECISION_WORDS: Record<
   PhoneDecision,
   { label: string; description: string; done: string }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-  },
-};
+> = APPROVAL_CHOICES;
 
 export const DECISION_LABELS: Record<PhoneDecision, string> = {
   allow_once: DECISION_WORDS.allow_once.label,
@@ -643,8 +627,50 @@ function internalArg(key: string): boolean {
   return INTERNAL_ARGS.has(key) || key.startsWith("__");
 }
 
-/** Argument words a person reads in capitals. */
-const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
+/** Argument words a person reads in capitals, and Slack's `ts`, which is the message it names. */
+const ACRONYMS: Record<string, string> = {
+  url: "URL",
+  id: "ID",
+  ts: "message",
+};
+
+/**
+ * An argument that only stands for the person's own default (`user_id: "me"`, `calendar_id:
+ * "primary"`): left off the card. A copy of `placeholderArg` in shared/tool-name.ts.
+ */
+function placeholderArg(key: string, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const said = value.trim().toLowerCase();
+  const keyed = keyWords(key).toLowerCase().split(" ");
+  if (said === "me" || said === "self" || said === "@me")
+    return keyed.some((word) =>
+      ["user", "owner", "account", "person", "sender", "author", "id"].includes(
+        word,
+      ),
+    );
+  return said === "primary" && keyed.includes("calendar");
+}
+
+/** A message's timestamp as the time it was sent. A copy of `messageTime` in shared/tool-name.ts. */
+function messageTime(key: string, value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{9,11}\.\d{1,9}$/.test(value.trim()))
+    return undefined;
+  const last = wordList(key).at(-1);
+  if (last !== "ts" && last !== "timestamp") return undefined;
+  // Through the one way a time is written (shared/time-text.ts), never broken inside.
+  return (
+    formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") ||
+    undefined
+  );
+}
+/** A message's time, as its card writes it: "Dec 12, 2026, 9:24 AM". */
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
 
 /** What a structured message carries for its shape, not its words: a block's `type`, a run's `style`. */
 const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
@@ -902,13 +928,38 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (internalArg(key) || value === undefined || value === null) return [];
-    const text = readableValue(value);
+    if (
+      internalArg(key) ||
+      value === undefined ||
+      value === null ||
+      placeholderArg(key, value)
+    )
+      return [];
+    const text = messageTime(key, value) ?? readableValue(value);
     if (!text) return [];
     const said = keyWords(key);
     const label = said ? upperFirst(said) : key;
     return [{ label, value: text }];
   });
+}
+
+/**
+ * An app action's lines, with what its id names first: who a draft goes to, its subject, a file's
+ * name, as the server described it (`target.item`; `approvalItemOf` in shared/tool-name.ts). A
+ * "Send draft on Gmail" card showed only the draft's id (staging, 12 Dec 2026).
+ */
+export function actionDetails(
+  target: unknown,
+  args: unknown,
+): { label: string; value: string }[] {
+  const item =
+    target && typeof target === "object" && !Array.isArray(target)
+      ? (target as { item?: unknown }).item
+      : undefined;
+  return [...approvalDetails(item), ...approvalDetails(args)].filter(
+    (line, index, all) =>
+      all.findIndex((other) => other.label === line.label) === index,
+  );
 }
 
 /**
@@ -927,7 +978,8 @@ export function approvalCard(action: ApprovalActionWords): {
 } {
   const caption = approvalCaption(action);
   const change = approvalChange(action.target, action.toolRef);
-  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change)
+    return { caption, lines: actionDetails(action.target, action.args) };
   if (!change.values) return { caption: caption ?? change.summary, lines: [] };
   return {
     caption: caption ?? change.summary,

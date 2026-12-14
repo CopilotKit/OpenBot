@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -9,6 +10,7 @@ import {
   IconSparkles,
   IconTrash,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -73,8 +75,16 @@ export function CommentThreadCard({
   );
   const send = useMutation(sendCommentThreadToBotMutationOptions(queryClient));
   const remove = useMutation(deleteCommentMutationOptions(queryClient));
+  /** The comment asked about before it is deleted, kept while the dialog closes. */
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const resolved = thread.status === "resolved";
-  const failure = reply.error ?? resolve.error ?? send.error ?? remove.error;
+  const failure =
+    reply.error ??
+    resolve.error ??
+    send.error ??
+    // A refused delete is said in the dialog that asked, while it is open.
+    (asking ? null : remove.error);
   const busy = resolve.isPending || send.isPending;
   const waiting = thread.botRequest?.state === "waiting";
 
@@ -97,16 +107,38 @@ export function CommentThreadCard({
             comment={comment}
             deleting={remove.isPending}
             key={comment.id}
-            onDelete={() =>
-              remove.mutate({
-                artifactId: thread.artifactId,
-                threadId: thread.id,
-                commentId: comment.id,
-              })
-            }
+            onDelete={() => {
+              remove.reset();
+              setDeleting(comment.id);
+              setAsking(true);
+            }}
           />
         ))}
       </ol>
+      <ConfirmDialog
+        action="Delete"
+        error={remove.error}
+        onConfirm={() => {
+          if (!deleting) return;
+          remove.mutate(
+            {
+              artifactId: thread.artifactId,
+              threadId: thread.id,
+              commentId: deleting,
+            },
+            { onSuccess: () => setAsking(false) },
+          );
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={remove.isPending}
+        pendingAction="Deleting…"
+        title="Delete this comment?"
+      >
+        <p>
+          It's gone for everyone who can see this artifact. You can't undo this.
+        </p>
+      </ConfirmDialog>
       <BotRequestLine thread={thread} />
       {resolved && thread.resolvedBy ? (
         <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -214,7 +246,7 @@ function CommentRow({
           <time
             className="shrink-0 text-muted-foreground text-xs"
             dateTime={comment.createdAt}
-            title={new Date(comment.createdAt).toLocaleString()}
+            title={formatDateTime(comment.createdAt)}
           >
             {relativeTimeShort(comment.createdAt)}
           </time>

@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Idempotency-Key was already used for a different request.
+ * The Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).
  */
 export type IdempotencyConflictResponse = Problem;

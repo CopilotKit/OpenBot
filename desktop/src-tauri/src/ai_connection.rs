@@ -930,7 +930,7 @@ mod tests {
                     base_url: "https://generativelanguage.googleapis.com/v1beta/openai/".into(),
                     container_base_url: None,
                     api_key: "sentinel-key".into(),
-                    model: "gemini-3-pro".into(),
+                    model: "gemini-3.1-pro-preview".into(),
                 },
                 r#"{"login":"endpoint","provider":"google"}"#,
             ),
@@ -1062,7 +1062,7 @@ mod tests {
         Settled {
             provider: "google".into(),
             login: "endpoint".into(),
-            model: Some("gemini-3-pro".into()),
+            model: Some("gemini-3.1-pro-preview".into()),
             endpoint_host: Some("generativelanguage.googleapis.com".into()),
         }
         .write(&root)
@@ -1384,6 +1384,138 @@ mod tests {
             serde_json::from_slice(&std::fs::read(stack.root.join(PICKED_HARNESS_FILE)).unwrap())
                 .unwrap();
         assert_eq!(picked.container_url, "http://agent-harness:4212");
+    }
+
+    /// A registry on this computer, as ghcr.io is to an installation: what OpenBot pulls from.
+    struct Registry {
+        container: String,
+        host: String,
+        pushed: Vec<String>,
+    }
+
+    impl Registry {
+        fn start() -> Self {
+            let docker = |args: &[&str]| {
+                let output = std::process::Command::new("docker")
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(
+                    output.status.success(),
+                    "docker {args:?}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                String::from_utf8_lossy(&output.stdout).trim().to_string()
+            };
+            let container = docker(&[
+                "run",
+                "-d",
+                "-p",
+                "127.0.0.1::5000",
+                "docker.io/library/registry:2",
+            ]);
+            let port = docker(&["port", &container, "5000/tcp"]);
+            let host = port.lines().next().unwrap().to_string();
+            Self {
+                container,
+                host,
+                pushed: Vec::new(),
+            }
+        }
+
+        /// Push `image` as `repository:tag` and take that name off the engine again, as a release
+        /// the computer has not downloaded yet: published, and not here.
+        fn publish(&mut self, image: &str, repository: &str, tag: &str) -> String {
+            let reference = format!("{}/{repository}:{tag}", self.host);
+            self.pushed.push(reference.clone());
+            let run = |args: &[&str]| {
+                std::process::Command::new("docker")
+                    .args(args)
+                    .output()
+                    .unwrap()
+            };
+            assert!(run(&["tag", image, &reference]).status.success());
+            // The registry answers a moment after its container starts.
+            let mut pushed = run(&["push", &reference]);
+            for _ in 0..30 {
+                if pushed.status.success() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                pushed = run(&["push", &reference]);
+            }
+            assert!(
+                pushed.status.success(),
+                "{}",
+                String::from_utf8_lossy(&pushed.stderr)
+            );
+            assert!(run(&["image", "rm", &reference]).status.success());
+            reference
+        }
+    }
+
+    impl Drop for Registry {
+        fn drop(&mut self) {
+            for reference in &self.pushed {
+                let _ = std::process::Command::new("docker")
+                    .args(["image", "rm", reference])
+                    .output();
+            }
+            let _ = std::process::Command::new("docker")
+                .args(["rm", "-f", "-v", &self.container])
+                .output();
+        }
+    }
+
+    /**
+    Connecting a plan after an update downloads the plan's engine the update did not, then starts it.
+
+    An update pulls a plan's engine only for an installation already on that plan, so after one the
+    computer can have the release before's engine and not this release's. Desktop 1.2.20 started the
+    engine with `--pull never` and stopped at "No such image". Here the engine has the old image, the
+    new release's image list names one published and not downloaded, and Connect starts the engine,
+    healthy, on the new image.
+    */
+    #[test]
+    #[ignore = "needs Docker"]
+    fn real_engine_connecting_a_plan_downloads_its_engine_when_an_update_did_not() {
+        // Made first so it goes last, after the containers that run its image.
+        let mut registry = Registry::start();
+        let stack = RealStack::new("update");
+        let old = claude_sdk_image();
+        let new = registry.publish(&old, "openbot-agent-claude-sdk", "next-release");
+        assert!(!crate::preparation::image_present(&stack.engine, &new).unwrap());
+        // The new release's image list, as an update lays it out.
+        std::fs::write(
+            crate::deployment::images_path(&stack.root),
+            serde_json::json!({
+                "version": "test-next",
+                "images": { "agent-claude-sdk": { "reference": new } }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let before = stack.running();
+
+        prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap();
+
+        assert!(crate::preparation::image_present(&stack.engine, &new).unwrap());
+        let planned = stack.running();
+        assert!(
+            planned["agent-claude-plan"].ends_with(" healthy"),
+            "{planned:?}"
+        );
+        let ran = stack
+            .engine
+            .command()
+            .args(["inspect", "--format", "{{.Config.Image}}"])
+            .arg(format!("{}-agent-claude-plan-1", stack.project))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), new);
+        for service in ["postgres", "agent-harness"] {
+            assert_eq!(planned[service], before[service], "{service} was touched");
+        }
     }
 
     /// A plan's engine starts alone on a real engine, and a Claude plan never signed in to starts

@@ -34,6 +34,28 @@
 /// Injected into OpenBot's pages in the desktop window. See the module documentation.
 pub const PAGE: &str = include_str!("outside-links.js");
 
+/// The event that tells OpenBot's page a link didn't open: the shim sends it for what it opens
+/// itself, the window's guard for a site the browser refused. The page shows it
+/// (app/src/lib/desktop/link-not-opened.ts).
+pub const NOT_OPENED: &str = "openbot:link-not-opened";
+
+/**
+The script that tells the page `url` didn't open, and what the system said: `openbot:link-not-opened`
+on its window, as the shim sends it. Before, a site the browser refused was only written to the log,
+and the person's click did nothing they could see.
+*/
+pub fn not_opened_script(url: &str, said: &str) -> String {
+    #[derive(serde::Serialize)]
+    struct Detail<'a> {
+        url: &'a str,
+        said: &'a str,
+    }
+    let detail = serde_json::to_string(&Detail { url, said }).expect("strings serialise");
+    format!(
+        "window.dispatchEvent(new CustomEvent({NOT_OPENED:?}, {{ detail: {detail}, cancelable: true }}));"
+    )
+}
+
 /**
 The shim as a page gets it: `connected` when the page is the relay's, an OpenBot that runs elsewhere
 (`desktop_connected::is_relay_page`). Then only the page's own origin is OpenBot, and a link meant
@@ -330,6 +352,28 @@ mod tests {
         assert!(PAGE.contains("frame-src "));
     }
 
+    /// A link that didn't open is said to the page, from the shim and from the window's guard
+    /// alike, under one event name, and the guard's word is a script the page runs as is.
+    #[test]
+    fn a_link_that_did_not_open_is_said_to_the_page() {
+        assert!(PAGE.contains(&format!("new CustomEvent(\"{NOT_OPENED}\"")));
+        let script = not_opened_script(
+            "https://docs.open.bot/\"quoted\"</script>",
+            "Failed to open URL",
+        );
+        assert_eq!(
+            script,
+            "window.dispatchEvent(new CustomEvent(\"openbot:link-not-opened\", { detail: {\"url\":\"https://docs.open.bot/\\\"quoted\\\"</script>\",\"said\":\"Failed to open URL\"}, cancelable: true }));"
+        );
+        let main = include_str!("main.rs");
+        let open = &main[main.find("fn open_in_browser<").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        assert!(
+            open.contains("outside_links::not_opened_script(destination.as_str(), &said)"),
+            "{open}"
+        );
+    }
+
     /**
     A page artifact whose own script sends its frame to another site (`location = …`) never reaches
     the person's browser: the page's `frame-src` policy refuses the address before the guard is
@@ -389,6 +433,28 @@ mod tests {
                 "{sources}"
             );
         }
+    }
+
+    /**
+    The opener plugin puts no script of its own in OpenBot's page: its script sent a Mac's
+    Control-click on a conversation's row (the secondary click, for the row's menu) to the system
+    browser at the relay's address (Craig, OpenBot Desktop 1.2.16), past the window's guard. The
+    shim reads link clicks instead, by the platform's keys (desktop/src/windowLinkClicks.test.ts runs
+    it, with the opener's script too for as long as this file lets it in).
+    */
+    #[test]
+    fn the_opener_plugin_puts_no_link_script_in_openbots_page() {
+        let main = include_str!("main.rs");
+        let tests = main.find("#[cfg(test)]\nmod tests").unwrap_or(main.len());
+        let code = &main[..tests];
+        assert!(code.contains(".plugin(opener_without_link_script())"));
+        assert!(!code.contains("tauri_plugin_opener::init()"));
+        let builder = &code[code.find("fn opener_without_link_script<").unwrap()..];
+        let builder = &builder[..builder.find("\n}\n").unwrap()];
+        assert!(builder.contains(".open_js_links_on_click(false)"));
+        // The shim reads the Mac's Control-click as the secondary click, and the platform's keys.
+        assert!(PAGE.contains("const mac = /Mac|iPhone|iPad/.test(navigator.platform);"));
+        assert!(PAGE.contains("if (mac && event.ctrlKey && !event.metaKey && linkOf(event))"));
     }
 
     /// The log names the connected OpenBot's page it opened, address and path, and of any other

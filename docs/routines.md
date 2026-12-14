@@ -7,19 +7,23 @@ the same way any other message from that Bot does.
 
 ## One list
 
-Routines, goals and proactive checks are one list, on each Bot's Routines page (`/bots/<id>/routines`)
-and, for every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an
-outcome to reach. A proactive check is a routine that only tells you: it is how a Bot's
-**Proactivity** watches one thing. The API still calls one a check-in (`checkIn`). They stay three
-stores on the server (routines, goals in `responsibilities`, proactive checks in `proactive`
-settings), and the page reads all
-three and draws them together (`app/src/lib/routines/merged.ts`).
+Routines and goals are one list, on each Bot's Routines page (`/bots/<id>/routines`) and, for every
+Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an outcome to reach.
+
+Proactive checks are not in the list. Proactivity is what tells you and Routines is what does work,
+so a Bot's proactive checks (what it watches, each a check-in in the API, `checkIn`) are on the Bot's
+**Proactivity** tab (`/bots/<id>/proactivity`, [Proactivity](proactivity.md)). A Bot's Routines page
+keeps a row pointing to that tab, and Routines in the main menu has a **Proactivity** section with a
+row for each proactive Bot (`ProactivityPointer`). Making one from **New routine** with **Only tell
+you** opens the Bot's Proactivity tab once it is made. The server keeps routines, goals (in
+`responsibilities`) and proactive checks (in `proactive` settings) apart, and the lists draw routines
+and goals together (`app/src/lib/routines/merged.ts`, given no check-ins).
 
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
-box are the person's routines, goals and proactive checks in one group per Bot (`BotGroupSection`). A page
+box are the person's routines and goals in one group per Bot (`BotGroupSection`), then the Proactivity rows. A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
 The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
 button: the box is how a routine is made. If one of
@@ -32,9 +36,10 @@ drawn as "A Bot", without a link. A Bot that is in both lists for a moment after
 unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).
 A Bot with nothing to show has no group.
 
-Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a proactive check,
-marked **Proactive**; a spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
-fact is the first of these that applies (`rowFact`):
+Each row is one line: an icon (a clock for a routine, a target for a goal; a spinner while it is
+running, a pause mark while it is off), its name, and **one fact** about it. The rows below still
+describe a proactive check, which `mergeRoutines` can draw, though the Routines lists no longer
+pass it any. The fact is the first of these that applies (`rowFact`):
 
 1. **Running now**, while it is working: a run that has started and not finished, or for a goal, one
    of the routines that run it; for a proactive check, while it is checking.
@@ -59,7 +64,8 @@ A Bot's own Routines page keeps its rows, every one the same sentence in four pa
 
 - **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a proactive check, at most once an hour.
+  it, or when you ask; for a proactive check, its **How often**, or its Chief of Staff's schedule
+  when it reports to one.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 
@@ -200,6 +206,22 @@ in, or into another the person names, and it shows on the Bot's Routines page. A
 its own: it runs when asked, or when an event wakes it. A goal's own run is not given these copies,
 because it already holds the goal's own tools.
 
+**What starts a goal.** A Bot can change what one of the person's goal triggers listens for, as
+Triggers on the goal's page shows it, with `update_trigger`: which events start the goal, one field an
+event must match, a GitHub trigger's repository, an email trigger's allowed senders, and a Slack
+trigger's mode, phrases, reactions and channels. Only what it names changes; the trigger keeps its
+address and key, and never changes kind. Its key or signing secret never goes through a conversation:
+the person replaces it on the goal's page. The person sees the trigger before and after, and a change
+nobody asked for in a conversation asks them every time.
+
+A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
+GitHub's page in Apps) with `list_github_event_sources`, and stop one with
+`disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
+listen for GitHub events stop hearing from it. That can't be undone, so it asks every time, and a
+routine, a goal or a check-in can't do it. Both act as the person, through the same operations those
+screens call, so another person's trigger or repository is not found. These tools load when a Bot
+needs them, and any Bot gets them, a connected one included.
+
 A goal that repeats is never completed by one of its runs. It repeats when it was made `recurring`,
 or, unless it was made `endsWhenMet`, when an enabled routine of its Bot runs it or an event wakes
 it. Its run is told so, records its result with `report_goal_progress`, and is refused
@@ -251,12 +273,20 @@ model plan. The leading agents bound an unattended run the same way: Claude Code
 OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last step is an answer with
 no more tool calls.
 
-When a run reaches the ceiling, the Bot writes its answer from what it has, with no more steps, and
-OpenBot adds a note under it in the routine's conversation saying it stopped and why. The routine's
-**Runs** list shows the run as stopped, not as succeeded, with the reason under it, and so do a
-goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to finish the rest, reply
-in that conversation and the Bot carries on from where it stopped, or press **Run now** on the
-routine to start a fresh run. A conversation you are in has no ceiling.
+When a run reaches the ceiling, OpenBot pauses it and asks you whether to keep going, with what the
+run has done so far, what it found, or what it kept doing. **Keep going** carries it on from where it
+stopped; **Stop here** has the Bot write its answer from what it has, with no more steps. See
+[Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
+A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
+under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
+finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
+press **Run now** on the routine to start a fresh run.
+
+A request you make yourself has no ceiling while you can follow it. One you make in Slack or Teams
+never has one: you follow it in that chat. One you make in an OpenBot app has none while OpenBot is
+open somewhere. Close every OpenBot app while a Bot is still working on it (the phone put away, the
+last tab closed) and nobody can stop it, so at the same 100 steps, counted from your message, it
+pauses and asks you, as a routine does. A minute away, or coming back before then, changes nothing.
 
 The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
 than one run every time is better split into smaller routines, each of which fits in one.

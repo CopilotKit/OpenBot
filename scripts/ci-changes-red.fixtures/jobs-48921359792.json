@@ -1,0 +1,159 @@
+{
+  "jobs": [
+    { "conclusion": "success", "name": "app (real browser)" },
+    {
+      "conclusion": "failure",
+      "name": "app (real browser, Chromium) (shard 4 of 8)"
+    },
+    { "conclusion": "success", "name": "budget (cost of a push)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 8 of 8)"
+    },
+    {
+      "conclusion": "success",
+      "name": "python harness (agent-strands-harness)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 6 of 8)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-llamaindex)" },
+    { "conclusion": "success", "name": "python harness (agent-crewai)" },
+    { "conclusion": "success", "name": "tests" },
+    { "conclusion": "success", "name": "component list" },
+    { "conclusion": "success", "name": "python harness (agent-pydantic-ai)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 4 of 8)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 7 of 8)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 2 of 8)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-strands)" },
+    { "conclusion": "skipped", "name": "tests (changed files)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 1 of 8)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-adk)" },
+    { "conclusion": "success", "name": "component dockerfile (agent-crewai)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 3 of 8)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-llamaindex)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-claude-sdk)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 5 of 8)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 7 of 8)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-ag2)" },
+    { "conclusion": "success", "name": "component dockerfile (agent-adk)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 6 of 8)"
+    },
+    { "conclusion": "success", "name": "component dockerfile (agent-agno)" },
+    { "conclusion": "success", "name": "python harness (agent-antigravity)" },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-langgraph-agui)"
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 8 of 8)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-microsoft)" },
+    { "conclusion": "success", "name": "component dockerfile (agent-strands)" },
+    { "conclusion": "success", "name": "python harness (agent-langroid)" },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-microsoft)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-langgraph-ts)"
+    },
+    { "conclusion": "success", "name": "component dockerfile (agent-mastra)" },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-strands-harness)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-openai-agents)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-antigravity)"
+    },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-pydantic-ai)"
+    },
+    { "conclusion": "success", "name": "component dockerfile (agent-ag2)" },
+    {
+      "conclusion": "success",
+      "name": "component dockerfile (agent-langroid)"
+    },
+    { "conclusion": "success", "name": "tests (shard 1 of 3)" },
+    { "conclusion": "success", "name": "changes" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 2 of 8)"
+    },
+    { "conclusion": "success", "name": "app (real browser, memory soak)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, desktop setup window)"
+    },
+    { "conclusion": "success", "name": "format, lint, types" },
+    { "conclusion": "success", "name": "tests (shard 2 of 3)" },
+    { "conclusion": "success", "name": "compose config" },
+    { "conclusion": "success", "name": "API spec" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 5 of 8)"
+    },
+    { "conclusion": "success", "name": "typescript langgraph engine" },
+    { "conclusion": "success", "name": "python harness (agent-agno)" },
+    { "conclusion": "skipped", "name": "server serves this commit" },
+    { "conclusion": "success", "name": "build" },
+    {
+      "conclusion": "success",
+      "name": "python harness (agent-langgraph-agui)"
+    },
+    { "conclusion": "success", "name": "python harness (agent-claude-sdk)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 1 of 8)"
+    },
+    { "conclusion": "success", "name": "startup (macos-latest)" },
+    { "conclusion": "success", "name": "python harness (agent-openai-agents)" },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 3 of 8)"
+    },
+    { "conclusion": "success", "name": "native types" },
+    { "conclusion": "success", "name": "startup (windows-latest)" },
+    { "conclusion": "success", "name": "tests (shard 3 of 3)" },
+    { "conclusion": "failure", "name": "verify" }
+  ],
+  "run": 48921359792
+}

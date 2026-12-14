@@ -1,6 +1,8 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { AnyRouter, LinkOptions } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import type * as React from "react";
+import { isPlainClick } from "@/lib/link-clicks";
 
 /**
  * Where this window has been, one address per step of its history, so a Back link can go back to
@@ -70,7 +72,7 @@ export function isConversationPath(pathname: string): boolean {
 
 function save() {
   try {
-    sessionStorage.setItem(STORAGE, JSON.stringify([...trail]));
+    sessionStore().setItem(STORAGE, JSON.stringify([...trail]));
   } catch {
     // No session storage (a sandboxed frame): the trail lasts as long as the page.
   }
@@ -79,8 +81,8 @@ function save() {
 function setOpening(next: Opening | null) {
   opening = next;
   try {
-    if (next) sessionStorage.setItem(OPENING_STORAGE, JSON.stringify(next));
-    else sessionStorage.removeItem(OPENING_STORAGE);
+    if (next) sessionStore().setItem(OPENING_STORAGE, JSON.stringify(next));
+    else sessionStore().removeItem(OPENING_STORAGE);
   } catch {
     // As `save`.
   }
@@ -93,13 +95,13 @@ function freshOpening(): Opening | null {
 function load(location: TrailLocation) {
   const [index, step] = stepOf(location);
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE) ?? "[]") as [
+    const saved = JSON.parse(sessionStore().getItem(STORAGE) ?? "[]") as [
       number,
       Step,
     ][];
     const loaded = new Map(saved);
     trail = loaded.get(index)?.key === step.key ? loaded : new Map();
-    opening = JSON.parse(sessionStorage.getItem(OPENING_STORAGE) ?? "null");
+    opening = JSON.parse(sessionStore().getItem(OPENING_STORAGE) ?? "null");
   } catch {
     trail = new Map();
     opening = null;
@@ -202,6 +204,58 @@ export function useOpenedFrom(): string | null {
   return opener;
 }
 
+/**
+ * The pages drawn as tabs, each tab a page of its own with an address: a Bot's (Overview,
+ * Proactivity, Settings: `BotTabs`) and the Chief of Staff's (Chat, Tasks, Made:
+ * `ChiefOfStaffTabs`). Each answers the page's own address for one of its tabs' addresses, and
+ * nothing for any other.
+ */
+const TABBED_PAGES: ((pathname: string) => string | null)[] = [
+  (pathname) =>
+    /^(\/bots\/(?!templates$)[^/]+)(?:\/(?:proactivity|settings))?$/.exec(
+      pathname,
+    )?.[1] ?? null,
+  (pathname) =>
+    /^(\/chief-of-staff)(?:\/(?:tasks|made))?$/.exec(pathname)?.[1] ?? null,
+];
+
+/** The page `pathname` is one tab of, by the page's own address; null for any other address. */
+export function tabbedPageOf(pathname: string): string | null {
+  for (const page of TABBED_PAGES) {
+    const found = page(pathname);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * The tab a screen under a tabbed page was opened from, for its Back to go to: the last tab of
+ * `pathname`'s page in this window's history, while every step since was on that page or a screen
+ * under it. Null when `pathname` is no tab, or the person came from elsewhere (a link, the sidebar,
+ * a new window), for the Back to go to its own tab.
+ *
+ * WHY. A Back with a fixed address goes to one tab, whichever the screen was opened from. A Bot's
+ * Settings tab (Proactivity 2, decision 10) holds Skills, Setup and the rest, whose Back went to
+ * Overview; Apps opens from Settings and from Proactivity; the Chief of Staff's Settings opens from
+ * Chat, Tasks and Made and went back to Chat. Back returns to where the person was, as the browser's
+ * own Back does and as Android's back stack keeps each tab's place.
+ */
+export function tabCameFrom(
+  router: AnyRouter,
+  pathname: string,
+): string | null {
+  const page = tabbedPageOf(pathname);
+  if (!page || !router.history) return null;
+  const here = stepOf(router.history.location)[0];
+  for (let index = here - 1; trail.has(index); index--) {
+    const step = trail.get(index);
+    if (!step) return null;
+    if (tabbedPageOf(step.pathname) === page) return step.pathname;
+    if (!step.pathname.startsWith(`${page}/`)) return null;
+  }
+  return null;
+}
+
 /** Settings and Admin: the screens "Back to app" leaves. Everything else is the app. */
 export function isOutsideApp(pathname: string): boolean {
   return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
@@ -296,14 +350,7 @@ export function useWayOut(link: LinkOptions): {
 
 /** A plain press that would follow the link in this window, not open it in another. */
 function followsHere(event: React.MouseEvent): boolean {
-  return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey
-  );
+  return isPlainClick(event);
 }
 
 /**

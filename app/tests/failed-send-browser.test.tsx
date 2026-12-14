@@ -4,9 +4,11 @@ import { dirname, join } from "node:path";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { KITE_FILE } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A file a Bot tried to send that never arrived, in a real browser: folded into the one line of the
@@ -142,7 +144,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {
@@ -171,12 +173,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const read = FILE_READ.exec(path);
@@ -219,22 +221,22 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
             try {
               await shoot(page, `${name}-folded`);
               // No miss stands as a line of its own.
-              expect(await page.getByText("Didn't send a file").count()).toBe(
-                0,
-              );
-              expect(await page.getByText("Blocked: Send a file").count()).toBe(
-                0,
-              );
-              expect(
-                await page
-                  .getByText("There's no file at", { exact: false })
-                  .count(),
+              await expectSettled(() =>
+                page.getByText("Didn't send a file").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Blocked: Send a file").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page.getByText("There's no file at", { exact: false }).count(),
               ).toBe(0);
               // The one line of work, then the file. The Bot got past every miss (it wrote the
               // file and sent it), so the line counts none of them (`recoveredSteps`).
               const line = page.getByText(WORK, { exact: true });
               await line.waitFor();
-              expect(await page.getByText(/^\d+ issues?$/).count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText(/^\d+ issues?$/).count(),
+              ).toBe(0);
               const words = (await page.locator("body").innerText()).replace(
                 /\s+/g,
                 " ",
@@ -255,10 +257,12 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
-              expect(await steps.getByText("Send a file").count()).toBe(2);
-              expect(await steps.getByText("Blocked").count()).toBe(
-                tool ? 2 : 1,
-              );
+              await expectSettled(() =>
+                steps.getByText("Send a file").count(),
+              ).toBe(2);
+              await expectSettled(() =>
+                steps.getByText("Blocked").count(),
+              ).toBe(tool ? 2 : 1);
               await shoot(page, `${name}-opened`);
               // Each row fits its line at a phone's width: the reason is cut, not wrapped wide.
               const widest = await steps.evaluate(

@@ -1,3 +1,5 @@
+import { unbreakable } from "@openbot/shared/time-text";
+
 const RELATIVE_UNITS = [
   { limit: 60_000, divisor: 1_000, unit: "second" },
   { limit: 3_600_000, divisor: 60_000, unit: "minute" },
@@ -11,7 +13,8 @@ const relativeFormat = new Intl.RelativeTimeFormat(undefined, {
 });
 
 /**
- * Locale-aware relative timestamp, e.g. "2 minutes ago".
+ * Locale-aware relative timestamp, e.g. "2 minutes ago", that never breaks across lines
+ * (@openbot/shared/time-text).
  *
  * The unit is chosen after rounding, so a time that rounds up to a unit's upper bound reads in the
  * next unit: 59.7 seconds ago is "1 minute ago", not "60 seconds ago".
@@ -25,7 +28,7 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
   for (const scale of RELATIVE_UNITS) {
     const value = Math.round(elapsed / scale.divisor);
     if (Math.abs(value) * scale.divisor < scale.limit) {
-      return relativeFormat.format(-value, scale.unit);
+      return unbreakable(relativeFormat.format(-value, scale.unit));
     }
   }
   // Unreachable: the last unit's limit is infinite.

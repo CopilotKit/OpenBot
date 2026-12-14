@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page } from "playwright-core";
@@ -278,7 +279,7 @@ export async function startConversationServer({
   }
 
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
   const server = Bun.serve<{ open: boolean }>({
     hostname: "127.0.0.1",
@@ -299,7 +300,7 @@ export async function startConversationServer({
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -315,6 +316,7 @@ export async function startConversationServer({
         socket.data.open = false;
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as Frame;

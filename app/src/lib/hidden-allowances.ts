@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useState } from "react";
 
 /**
@@ -17,7 +18,7 @@ const KEY = "openbot:allowance-hidden:";
 
 function isHidden(grantId: string): boolean {
   try {
-    return localStorage.getItem(KEY + grantId) !== null;
+    return localStore().getItem(KEY + grantId) !== null;
   } catch {
     return false;
   }
@@ -25,8 +26,8 @@ function isHidden(grantId: string): boolean {
 
 function keep(grantId: string, hidden: boolean): void {
   try {
-    if (hidden) localStorage.setItem(KEY + grantId, "1");
-    else localStorage.removeItem(KEY + grantId);
+    if (hidden) localStore().setItem(KEY + grantId, "1");
+    else localStore().removeItem(KEY + grantId);
   } catch {
     // Hidden on screen for now; shown again next time.
   }

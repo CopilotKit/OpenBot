@@ -16,9 +16,11 @@ import type {
   AddAppFromDirectory,
   App,
   AppVisibility,
+  ReplaceAppRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
 import { changedList } from "@/lib/optimistic-lists";
 import {
@@ -227,9 +229,53 @@ export function appIdFor(
 }
 
 /**
+ * A change to how a server already here is reached as the person: only what the person changed.
+ * An absent part keeps what the server has now (`hostTokenFor`); a scope of "" asks for none.
+ */
+export type HostTokenChange = { tokenEndpoint?: string; scope?: string };
+
+/**
+ * Adding a server reached as the person (no `id`: its name, address and token endpoint, as typed),
+ * or changing one already here (`id`: only what changed, or null to stop).
+ */
+export type SetHostTokenInput =
+  | { id?: undefined; title: string; url: string; hostToken: HostTokenInput }
+  | { id: string; hostToken: HostTokenChange | null };
+
+/** The hostToken replaceApp is sent: a token endpoint, and a scope only where there is one. */
+function hostTokenBody(hostToken: HostTokenInput) {
+  return {
+    tokenEndpoint: hostToken.tokenEndpoint,
+    ...(hostToken.scope ? { scope: hostToken.scope } : {}),
+  };
+}
+
+/**
+ * The hostToken a change sends. replaceApp takes hostToken whole, as one setting, so a part the
+ * person left alone is filled in from the server as it is now, read at the press (`now`), never
+ * from what the screen opened with: another tab's change to that part since then stays.
+ */
+function hostTokenFor(
+  change: HostTokenChange,
+  now: App | undefined,
+): HostTokenInput {
+  return hostTokenBody({
+    tokenEndpoint: change.tokenEndpoint ?? now?.hostTokenEndpoint ?? "",
+    scope: change.scope ?? now?.hostTokenScope ?? undefined,
+  });
+}
+
+/**
  * Reach a server added by its address as the signed-in person through the app OpenBot is part of,
- * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id, with
- * its name and address as they are. An admin's, and only where getDeployment says hostTokenApps.
+ * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id. An
+ * admin's, and only where getDeployment says hostTokenApps.
+ *
+ * A CHANGE SENDS ONLY WHAT CHANGED. A server that says `partialAppChanges` keeps the title and url
+ * a replaceApp leaves out, so a change sends hostToken alone, the way every major API's partial
+ * update takes one (Google AIP-134, Microsoft Graph, GitHub, Notion, Stripe). Sent back from what
+ * the screen read, a name or address changed elsewhere since would be put back over the new one (a
+ * lost update). Only an older server, which needs both on every replaceApp, gets them, read from
+ * the server at the press, as close to the change as the app can.
  *
  * replaceApp keeps a key the server has when none is sent, and refuses hostToken beside it, so a
  * server with a key is not offered this: it is removed and added again with a token endpoint.
@@ -237,49 +283,55 @@ export function appIdFor(
  * new server, at an id made from its name that no app here has and the server doesn't keep.
  */
 export function setHostTokenMutationOptions(queryClient: QueryClient) {
+  const freshApps = () =>
+    queryClient.fetchQuery({ ...appsQueryOptions(), staleTime: 0 });
   return mutationOptions({
-    mutationFn: async (input: {
-      id?: string;
-      title: string;
-      url: string;
-      hostToken: HostTokenInput | null;
-    }): Promise<App> => {
-      const id =
-        input.id ??
-        appIdFor(
+    mutationFn: async (input: SetHostTokenInput): Promise<App> => {
+      const save = (id: string, body: ReplaceAppRequest) =>
+        replaceApp(
+          organizationId(),
+          id,
+          body,
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't save how this server is reached. Try again." },
+        );
+      if (input.id === undefined) {
+        const id = appIdFor(
           input.title,
-          new Set(
-            (
-              await queryClient.fetchQuery({
-                ...appsQueryOptions(),
-                staleTime: 0,
-              })
-            ).map((app) => app.id),
-          ),
+          new Set((await freshApps()).map((app) => app.id)),
           new Set(
             (await queryClient.fetchQuery(catalogueQueryOptions())).map(
               (entry) => entry.key,
             ),
           ),
         );
-      return replaceApp(
-        organizationId(),
-        id,
-        {
+        return save(id, {
           title: input.title,
           url: input.url,
-          hostToken: input.hostToken
-            ? {
-                tokenEndpoint: input.hostToken.tokenEndpoint,
-                ...(input.hostToken.scope
-                  ? { scope: input.hostToken.scope }
-                  : {}),
-              }
-            : null,
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't save how this server is reached. Try again." },
-      );
+          hostToken: hostTokenBody(input.hostToken),
+        });
+      }
+      const { id, hostToken } = input;
+      const partial =
+        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+          ?.partialAppChanges === true;
+      const whole =
+        hostToken === null ||
+        (hostToken.tokenEndpoint !== undefined &&
+          hostToken.scope !== undefined);
+      if (partial && whole)
+        return save(id, {
+          hostToken:
+            hostToken === null ? null : hostTokenFor(hostToken, undefined),
+        });
+      const now = (await freshApps()).find((app) => app.id === id);
+      // Removed since the screen opened: replaceApp would add it again.
+      if (!now?.address) throw new Error("This app isn't here any more.");
+      const body: ReplaceAppRequest = {
+        hostToken: hostToken === null ? null : hostTokenFor(hostToken, now),
+      };
+      if (partial) return save(id, body);
+      return save(id, { title: now.title, url: now.address, ...body });
     },
     onSettled: (app) => {
       if (app) putApp(queryClient, app);

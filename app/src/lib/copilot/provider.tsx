@@ -21,16 +21,20 @@ import { BotTools } from "./bot-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
 import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
+import { DRAWN_CARDS_PROP, drawnCards } from "./drawn-cards";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
+import { LookCardTool } from "./look-card-tool";
 import { MemoryTools } from "./memory-tool";
+import { MorningBriefTool } from "./morning-brief-tool";
 import { NextStepTool } from "./next-step-tool";
 import { OrchestrationTools } from "./orchestration-tools";
 import { OwnBrowserTools } from "./own-browser-tools";
 import { PlanTool } from "./plan-tool";
+import { RunPausedTool } from "./run-paused-tool";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SendFileTool } from "./send-file-tool";
 import { SignInTool } from "./sign-in-tool";
@@ -119,6 +123,9 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <CheckInOfferTool />
         {/* A Bot raising something for the person, with Work on it and Hide. Runs on the server. */}
         <NextStepTool />
+        {/* The Chief of Staff's morning brief, said in its conversation by OpenBot. Server-run. */}
+        <MorningBriefTool />
+        <LookCardTool />
         {/* A Bot saving to the person's memory, and their one press to confirm it. Server-run. */}
         <MemoryTools />
         {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
@@ -133,6 +140,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
+        {/*
+          A run nobody was watching, paused at its limit: Keep going or Stop here, answered as an
+          approval card is. Never offered to a Bot; OpenBot puts the call on the run.
+        */}
+        <RunPausedTool />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}
         <GalleryTools />
         {/* Browser-authored components use the same component grants as the compiled gallery. */}
@@ -152,9 +164,15 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
 /**
  * What every run this browser starts carries for the server, as its `forwardedProps`: the person's
- * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC. Nothing when the device cannot
- * say, and the server then gives the date in UTC. See `person-time-zone.ts`.
+ * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC (nothing when the device cannot
+ * say, and the server then gives the date in UTC; see `person-time-zone.ts`), and the cards this app
+ * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`).
  */
-function runProperties(timeZone: string | undefined): Record<string, unknown> {
-  return timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {};
+export function runProperties(
+  timeZone: string | undefined,
+): Record<string, unknown> {
+  return {
+    ...(timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {}),
+    [DRAWN_CARDS_PROP]: drawnCards(),
+  };
 }

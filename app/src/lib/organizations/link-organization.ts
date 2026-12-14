@@ -17,6 +17,14 @@
  *     the person works, each other organization of theirs is asked for it, with the same read the
  *     page makes (`getBot`, which the server answers by its one access rule), and the app works in
  *     the one that answers.
+ *   - An address to a conversation that names none (a notification or an email from a server before
+ *     they named it, a bookmark): when the organization the person works in answers it is not there,
+ *     each other organization of theirs is asked, and the app works in the one that has it. Travis,
+ *     OpenBot Cloud, 14 Dec 2026: a morning brief from one of his organizations, opened while he
+ *     worked in another, said "Couldn't find that conversation."
+ *
+ * A link that names an organization the person is not in is said, wherever it opens, by the
+ * signed-in app's frame (`OtherOrganizationPage`), never a page that can't find what it points to.
  *
  * Slack, Linear and GitHub carry the workspace in every link; Notion switches to the page's
  * workspace when one of yours is opened from a link.
@@ -24,6 +32,7 @@
 import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import type { QueryClient } from "@tanstack/react-query";
 import { getBot } from "@/lib/api/generated/bots/bots";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
 import { ClientError } from "@/lib/client";
 import { currentOrganizationId } from "./current";
 import { changeOver } from "./mutations";
@@ -84,8 +93,75 @@ export async function followLinkedOrganization(
   return "here";
 }
 
+/**
+ * Whether the organization a link names, still in the address, is one the person can't work in: not
+ * the one they work in and not among theirs. The signed-in gate drops the name once the app works
+ * there, so a name still in the address is one it couldn't follow. Unknown (false) until their
+ * organizations are read.
+ */
+export function linkNamesOtherOrganization(
+  linked: string | undefined,
+  own: OwnOrganizations | null | undefined,
+  here: string | undefined,
+): boolean {
+  if (linked === undefined || own === undefined) return false;
+  if (linked === here) return false;
+  return !own?.organizations.some(
+    (one) => one.id === linked || one.slug === linked,
+  );
+}
+
 const notFound = (error: unknown) =>
   error instanceof ClientError && error.status === 404;
+
+/**
+ * The most other organizations a conversation is looked for in. A person is in a few (OpenBot Cloud
+ * gives each at most three of their own, plus those they're invited to), so this only bounds a list
+ * that grew past what anybody works in.
+ */
+export const MOST_ORGANIZATIONS_ASKED = 10;
+
+/** Where a conversation the person's organization doesn't have was looked for, and what came of it. */
+export type ConversationElsewhere =
+  /** Another of their organizations has it, and the app works there now. */
+  | "moved"
+  /** None of theirs has it: it was deleted, or it was never theirs to open. */
+  | "nowhere";
+
+/**
+ * For an address to a conversation that names no organization (a notification, an email or a link
+ * from before addresses named it), once the organization the person works in has answered it is not
+ * there: each other organization of theirs is asked for it, with the read the page itself makes, so
+ * the server's access rule decides, and the app works in the one that has it. Only after a 404, so a
+ * conversation that is where the person works costs nothing more.
+ *
+ * As Slack, Teams and Notion do: an item that is in another of your workspaces opens there.
+ */
+export async function findConversationOrganization(
+  queryClient: QueryClient,
+  conversationId: string,
+): Promise<ConversationElsewhere> {
+  const here = currentOrganizationId();
+  if (here === undefined) return "nowhere";
+  const own = await mine(queryClient);
+  const others = (own?.organizations ?? [])
+    .filter((one) => one.id !== here)
+    .slice(0, MOST_ORGANIZATIONS_ASKED);
+  if (others.length === 0) return "nowhere";
+  const answers = await Promise.all(
+    others.map((one) =>
+      getConversation(one.id, conversationId).then(
+        () => one.id,
+        () => undefined,
+      ),
+    ),
+  );
+  const found = answers.filter((id): id is string => id !== undefined);
+  // A conversation id is one organization's: two answering would be a server that answers wrongly.
+  if (found.length !== 1 || found[0] === undefined) return "nowhere";
+  await arriveIn(queryClient, found[0]);
+  return "moved";
+}
 
 /**
  * For a Bot link that names no organization: when the Bot is not one the person can open where they

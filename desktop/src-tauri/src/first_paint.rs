@@ -65,22 +65,22 @@ pub struct Palette {
 /// Light: the scheme's sidebar, card, border, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
     // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0xe7, 0xea, 0xf0),
+    ground: (0xe0, 0xe1, 0xe6),
     card: (0xff, 0xff, 0xff),
     border: (0xe7, 0xe7, 0xe8),
-    ink: (0x0b, 0x12, 0x1a),
-    soft: (0x52, 0x59, 0x60),
+    ink: (0x10, 0x11, 0x16),
+    soft: (0x56, 0x58, 0x5d),
     // end of tokens/src/scheme.ts
 };
 
 /// Dark: the same five, in sRGB.
 pub const DARK: Palette = Palette {
     // tokens/src/scheme.ts, dark: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0x03, 0x05, 0x08),
-    card: (0x11, 0x18, 0x20),
-    border: (0x2b, 0x32, 0x3a),
-    ink: (0xed, 0xf3, 0xfa),
-    soft: (0x9f, 0xa5, 0xac),
+    ground: (0x09, 0x09, 0x0a),
+    card: (0x16, 0x16, 0x18),
+    border: (0x30, 0x30, 0x32),
+    ink: (0xf2, 0xf2, 0xf4),
+    soft: (0xa4, 0xa4, 0xa5),
     // end of tokens/src/scheme.ts
 };
 
@@ -95,7 +95,7 @@ page 10px in from the window's top, right and bottom edges (`margin: 10px 10px 1
 window). Its heading shares a line with the sidebar's title: under Windows' own title bar the
 sidebar starts 24px down (`--rail-top`), then the 32px lockup and the 20px gap under it, so 76px
 (`--head-top`); in a window 640px tall or less 20px, 32px and 12px, so 64px. Then the h1's line
-(24px at 1.3) and the gap after it (8px), and the lede's line (22px). Rectangles are left, top,
+(22.5px at 1.3) and the gap after it (8px), and the lede's line (22px). Rectangles are left, top,
 right, bottom.
 */
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,16 +133,16 @@ pub fn sheet(width: i32, height: i32, scale: f64) -> Sheet {
         .min(right - px(1.0 + pad))
         .max(text_left);
     let heading_top = px(head_top);
-    let heading_bottom = heading_top + px(24.0 * 1.3);
+    let heading_bottom = heading_top + px(22.5 * 1.3);
     let line_top = heading_bottom + px(8.0);
     let line_bottom = line_top + px(22.0);
     Sheet {
         card: [left, top, right, bottom],
         radius: px(14.0),
         heading: [text_left, heading_top, text_right, heading_bottom],
-        heading_px: px(24.0),
+        heading_px: px(22.5),
         line: [text_left, line_top, text_right, line_bottom],
-        line_px: px(16.0),
+        line_px: px(15.0),
     }
 }
 
@@ -909,8 +909,8 @@ mod tests {
             "--lockup-gap: 12px;",
             "--radius: 0.625rem;",
             "border-radius: calc(var(--radius) * 1.4);",
-            "--text-2xl: 1.5rem; /* 24px */",
-            "--text-base: 1rem; /* 16px */",
+            "--text-2xl: 1.40625rem; /* 22.5px */",
+            "--text-base: 0.9375rem; /* 15px */",
         ] {
             assert!(styles.contains(token), "styles.css no longer has {token}");
         }
@@ -936,7 +936,7 @@ mod tests {
         assert_eq!(at.card, [320, 10, 990, 828]);
         assert_eq!(at.heading[..2], [369, 76]);
         assert_eq!(at.heading[2], 990 - 49);
-        assert_eq!((at.heading_px, at.line_px, at.radius), (24, 16, 14));
+        assert_eq!((at.heading_px, at.line_px, at.radius), (23, 15, 14));
         // A wide window: the 36rem column centred in the page.
         let wide = sheet(1600, 1000, 1.0);
         assert_eq!(wide.heading[0], 320 + 1 + (1280 - 12 - 576) / 2);

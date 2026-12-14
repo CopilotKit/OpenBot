@@ -53,6 +53,12 @@ fn main() {
                     "restart",
                     "stop",
                     "intelligence",
+                    // The licence banner: when the local backend's evaluation licence ends, and
+                    // Renew, with the agreement and the CopilotKit sign-in it may need.
+                    "licence",
+                    "renew_licence",
+                    "licence_terms",
+                    "licence_sign_in",
                     "update_offer",
                     "check_update",
                     "dismiss_update",

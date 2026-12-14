@@ -22,9 +22,19 @@ export type Change = {
 
 export type MineCall = {
   id: string;
-  scene: "connections" | "membership" | "devices" | "browser";
+  scene:
+    | "connections"
+    | "membership"
+    | "devices"
+    | "browser"
+    | "key"
+    | "windows";
   ask: string;
-  tool: "manage_my_connections" | "manage_my_membership" | "update_my_settings";
+  tool:
+    | "manage_my_connections"
+    | "manage_my_membership"
+    | "update_my_settings"
+    | "create_my_windows_computer";
   args: Record<string, unknown>;
   /** The preview while it waits, and the change it made once it ran. */
   change?: Change;
@@ -33,6 +43,8 @@ export type MineCall = {
   state: "waiting" | "done" | "refused";
   /** What the transcript holds as the call's result, if it has one yet. */
   result?: string;
+  /** Why a waiting call asks, where it isn't its tool's own reason: a routine's, say. */
+  reason?: string;
 };
 
 const change = (
@@ -102,6 +114,28 @@ const REMOVE_PHONE = {
   ],
 };
 
+/** Checking the Ledger key, as the backend's check_key previews it: one read-only call, nothing changes. */
+const LEDGER = { id: "ledger", name: "Ledger" };
+const CHECK_LEDGER = change(
+  "Check your Ledger key with one read-only call in your Ledger account. Nothing in Ledger changes.",
+  [
+    {
+      label: "Ledger key",
+      before: "Passed its last check, Nov 2, 2026",
+      after: "Checked now",
+    },
+  ],
+);
+const LEDGER_SCREEN = { label: "Ledger", path: "/connections/ledger" };
+
+/** Why a change to the person's own settings asks, from a run nobody started in a conversation. */
+export const UNASKED_PERSONAL_CHANGE =
+  "Nobody asked for this in a conversation, so changes to your own settings ask you every time.";
+
+/** What the Re-check route says when the app turns the key down, carried to the card as the refusal. */
+export const KEY_REFUSED =
+  "Ledger didn't accept the key when it was checked. Nothing was disconnected. Press Re-check again in a few minutes, or disconnect and connect again with a new key.";
+
 const SCOUT = { id: "bot-scout", name: "Scout" };
 const SCOUT_COMPUTER = { label: "Computer", path: "/bots/bot-scout/computer" };
 
@@ -148,7 +182,12 @@ export const SIGN_INS_OUTPUT = {
 export const LIST_OUTPUT = {
   action: "list",
   summary:
-    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected.",
+    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected. 2 apps added for you aren't connected yet: Google Drive and Linear.",
+  // Apps an admin added for everybody that Dana hasn't connected yet.
+  toConnect: [
+    { id: "google-drive", name: "Google Drive" },
+    { id: "composio-linear", name: "Linear" },
+  ],
   apps: [
     {
       id: "gmail",
@@ -223,6 +262,21 @@ export const LIST_OUTPUT = {
   ],
   screen: { label: "Apps", path: "/connections" },
 };
+
+/** Creating the person's own Windows computer, as the server's create_my_windows_computer previews it. */
+const CREATE_WINDOWS = {
+  before: { windowsComputer: null },
+  after: { windowsComputer: "creating" },
+  summary:
+    "Create your Windows computer. It takes a few minutes to be ready, and your organization pays for it while it runs.",
+  changes: [
+    { label: "Your Windows computer", before: null, after: "Being created" },
+  ],
+} as unknown as Change;
+
+/** Why a Windows computer wasn't created, in the server's words: the organization keeps it to admins. */
+export const WINDOWS_SELF_SERVICE_OFF =
+  "An administrator creates Windows computers in this organization. Ask one to create yours, or connect your own.";
 
 export const MINE_CALLS: MineCall[] = [
   ran({
@@ -438,6 +492,81 @@ export const MINE_CALLS: MineCall[] = [
     change: REMOVE_PHONE as unknown as Change,
     output: {},
   }),
+  // The app page's Re-check, asked for by a routine: it waits on the person with the routine's reason.
+  {
+    id: "call-check-key-waiting",
+    scene: "key",
+    ask: "Every Monday, check my Ledger key still works.",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    change: CHECK_LEDGER,
+    state: "waiting",
+    reason: UNASKED_PERSONAL_CHANGE,
+  },
+  ran({
+    id: "call-check-key-done",
+    scene: "key",
+    ask: "Is my Ledger key still good?",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    change: CHECK_LEDGER,
+    output: {
+      action: "check_key",
+      summary: CHECK_LEDGER.summary,
+      done: {
+        kind: "key_check",
+        label: "Ledger",
+        detail:
+          "Your Ledger key works. It answered a read-only check just now.",
+      },
+      screen: LEDGER_SCREEN,
+      keyCheck: {
+        app: LEDGER,
+        verified: true,
+        verifiedAt: "2026-12-11T09:30:00.000Z",
+        checkedWith: "LEDGER_LIST_ACCOUNTS",
+      },
+    },
+  }),
+  {
+    id: "call-check-key-refused",
+    scene: "key",
+    ask: "Check it again.",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    state: "refused",
+    result: `Refused. ${KEY_REFUSED}`,
+  },
+  {
+    id: "call-windows-waiting",
+    scene: "windows",
+    ask: "Create my Windows computer.",
+    tool: "create_my_windows_computer",
+    args: {},
+    change: CREATE_WINDOWS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-windows-done",
+    scene: "windows",
+    ask: "Allowed.",
+    tool: "create_my_windows_computer",
+    args: {},
+    change: CREATE_WINDOWS,
+    output: {
+      state: "creating",
+      screen: { label: "Windows computer", path: "/windows-computer" },
+    },
+  }),
+  {
+    id: "call-windows-refused",
+    scene: "windows",
+    ask: "Make me a Windows computer.",
+    tool: "create_my_windows_computer",
+    args: {},
+    state: "refused",
+    result: `Refused. ${WINDOWS_SELF_SERVICE_OFF}`,
+  },
 ];
 
 /** Why each tool's approval asks every time, as the server says it. */
@@ -448,6 +577,8 @@ const ASKS: Record<MineCall["tool"], string> = {
     "This changes which organizations you're in, so it asks you every time.",
   update_my_settings:
     "This stops your Bots reaching you, so it asks you every time.",
+  create_my_windows_computer:
+    "It starts a Windows computer in the cloud, which your organization pays for.",
 };
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */
@@ -468,7 +599,7 @@ export function mineWaitingRequests(): unknown[] {
       policy: {
         behaviour: "ask",
         source: "safety",
-        reason: ASKS[call.tool],
+        reason: call.reason ?? ASKS[call.tool],
         closed: true,
       },
     },

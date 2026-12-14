@@ -12,7 +12,9 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
@@ -49,6 +51,9 @@ beforeAll(async () => {
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   // Each heartbeat asks the server's internal status Service, a cluster name. Off a cluster that
   // name is looked up in the runner's DNS, which can take seconds the first time and push a test
   // past its timeout; there is no such Service here, so it is refused straight away, as a cluster
@@ -65,9 +70,9 @@ beforeAll(async () => {
     return realFetch(input, init);
   }) as typeof fetch);
 });
+afterEach(() => internalStatus.mockRestore());
 const apis: FakeKubeApi[] = [];
 afterAll(() => {
-  internalStatus.mockRestore();
   for (const api of apis) api.stop();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });

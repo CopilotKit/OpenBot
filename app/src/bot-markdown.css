@@ -36,12 +36,12 @@
    * above as a paragraph.
    */
   .typeset-reply
-  > :where(
-    [data-streamdown="code-block"],
-    [data-streamdown="table-wrapper"],
-    [data-streamdown="mermaid-block"],
-    .katex-display
-  ) {
+    > :where(
+      [data-streamdown="code-block"],
+      [data-streamdown="table-wrapper"],
+      [data-streamdown="mermaid-block"],
+      .katex-display
+    ) {
     margin-block-start: var(--typeset-flow);
   }
 
@@ -122,7 +122,7 @@
 /* Streamdown positions its sticky toolbar over a padded header. Match the header
  * height here so the toolbar stays centered when the outer padding is removed. */
 [data-streamdown="code-block"]
-> div:has(> [data-streamdown="code-block-actions"]) {
+  > div:has(> [data-streamdown="code-block-actions"]) {
   margin-block-start: -2.5rem;
 }
 

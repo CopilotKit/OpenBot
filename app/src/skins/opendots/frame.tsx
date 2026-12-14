@@ -10,6 +10,7 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { DesktopAppMenuItem } from "@/components/app-sidebar/desktop-app-item";
 import { TroubleshootingLogsMenuItem } from "@/components/app-sidebar/troubleshooting-logs-item";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ChiefOfStaffNavBadge } from "@/components/chief-of-staff/needs-you-count";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import {
   IconClockHour3,
@@ -24,6 +25,7 @@ import {
 } from "@/components/icons";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -178,6 +180,16 @@ function RailDestination({
           >
             <BotsNavBadge onIcon />
           </span>
+        ) : item.id === "chief-of-staff" ? (
+          // The count of what is under its Needs you, drawn as Bots' is. Only the number.
+          <span
+            className={cn(
+              iconBadge,
+              "top-[calc(50%-9px)] left-[calc(50%+9px)] *:ring-2 *:ring-(--opendots-rail)",
+            )}
+          >
+            <ChiefOfStaffNavBadge onIcon />
+          </span>
         ) : null}
       </NavigationTarget>
     </RailTip>
@@ -204,9 +216,11 @@ function Rail({
   return (
     /*
      * In OpenBot Desktop on macOS the window's buttons sit over the rail's top, about 21–37px down
-     * (`data-desktop-titlebar`, macOS only), so the rail then starts 32px lower, below them, and
-     * the sidebar beside it moves down with it. A press on the rail itself, outside its buttons,
-     * moves the window there (`data-desktop-drag`, read by the desktop on macOS only).
+     * and 21 to 73px in (`data-desktop-titlebar`, macOS only), so the rail then starts 32px lower,
+     * below them, and the sidebar beside it moves down with it. It is 96px wide there, so it holds
+     * them over its middle with as much room on their right as on their left: at 48px its line ran
+     * between the minimise and zoom buttons. A press on the rail itself, outside its buttons, moves
+     * the window there (`data-desktop-drag`, read by the desktop on macOS only).
      *
      * Its buttons keep their size however short the window: with Agents beside Bots, a 600px window
      * squeezed every button to fit, and a badge rode up over the button above. Where they don't all
@@ -216,7 +230,7 @@ function Rail({
       aria-label="Workspace navigation"
       data-desktop-drag=""
       data-opendots-chrome
-      className="flex w-12 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-(--opendots-line) bg-(--opendots-rail) px-[5px] py-4 [scrollbar-width:none] max-md:hidden in-data-[desktop-titlebar=overlay]:pt-12"
+      className="flex w-12 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-(--opendots-line) bg-(--opendots-rail) px-[5px] py-4 [scrollbar-width:none] max-md:hidden in-data-[desktop-titlebar=overlay]:w-24 in-data-[desktop-titlebar=overlay]:pt-12"
     >
       {/* OpenBot's own mark where OpenDots puts its monogram; the deployment owns the identity. */}
       <Link
@@ -355,11 +369,11 @@ function Topbar({
         /*
          * In OpenBot Desktop on macOS the window's buttons sit over the page's top-left corner,
          * ending 81px in (`data-desktop-titlebar`, macOS only). With the sidebar hidden the bar
-         * starts beside the 48px rail, so its first control moves to 88px in; on a narrow window
-         * the menu button moves there, and the bar starts after it.
+         * starts beside the rail, which is wide enough there to hold them (`Rail`), so its first
+         * control keeps its usual inset; on a narrow window, with no rail, the menu button moves to
+         * 88px in, and the bar starts after it.
          */
         "max-md:in-data-[desktop-titlebar=overlay]:pl-[136px]",
-        navCollapsed && "md:in-data-[desktop-titlebar=overlay]:pl-10",
       )}
     >
       <button
@@ -548,6 +562,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         <MovedAppsBanner />
         <MovedBotKeysBanner />
         <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">

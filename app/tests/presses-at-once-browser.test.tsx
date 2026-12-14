@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getReplaceBotGrantResponseMock } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
@@ -26,6 +32,7 @@ import {
   handoffResponse,
 } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   LEARNING,
   learningConfigurationBody,
@@ -53,7 +60,9 @@ import {
   pressUntil,
   type Shown,
   shoot,
+  shots,
   shows,
+  style,
   THEMES,
   type Theme,
   timings,
@@ -61,6 +70,10 @@ import {
 import { test } from "./renderer-crash";
 import { ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * A press answers in the frame it was made in, and the work goes on behind it: a Bot's key for
@@ -521,7 +534,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const browserOf = (engine: string) => {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -745,14 +758,51 @@ describe.skipIf(!asked)("a press answers at once", () => {
         // Done, then Revoke key, with every read still held.
         await page.getByRole("button", { name: "Done" }).click();
         server.writes = deferred();
+        const revokes = () =>
+          server.written.filter((write) =>
+            write.includes("revoke-callback-token"),
+          );
+        /*
+         * Revoke key cuts the agent off, so it asks first, as Stripe's Expire key and Slack's Revoke
+         * do: the press opens a dialog, sends nothing, and starts on Cancel, so Enter alone can't
+         * revoke. Cancel leaves the key as it was.
+         */
+        await page.getByRole("button", { name: "Revoke key" }).click();
+        const asked = page.getByRole("dialog");
+        await asked.waitFor();
+        // Styled for the dialog's classes too, which weren't on the page when it was first styled.
+        await style(page);
+        const cancel = asked.getByRole("button", { name: "Cancel" });
+        await page.waitForFunction(
+          () => document.activeElement?.textContent?.trim() === "Cancel",
+        );
+        expect(revokes()).toEqual([]);
+        await cancel.click();
+        await asked.waitFor({ state: "hidden" });
+        expect(revokes()).toEqual([]);
+        expect(
+          await shows(
+            page,
+            { button: "Revoke key", count: 1, disabled: false },
+            0,
+          ),
+        ).toBe(true);
+        expect(
+          await shows(page, { text: "This Bot has a key", present: true }, 0),
+        ).toBe(true);
+        // Asked again, the dialog's own Revoke key (the second on the page) is the revoke.
+        await page.getByRole("button", { name: "Revoke key" }).click();
+        await asked.getByRole("button", { name: "Revoke key" }).waitFor();
         expect(
           await pressUntil(
             page,
-            { button: "Revoke key" },
+            { button: "Revoke key", nth: 1 },
             { button: "Revoking…", disabled: true },
           ),
         ).toBeLessThan(AT_ONCE_MS);
+        expect(revokes()).toHaveLength(1);
         server.writes.release();
+        await asked.waitFor({ state: "hidden" });
         // The server's answer says the Bot has no key: Generate key is back, and no Revoke at all.
         expect(
           await shows(page, { button: "Generate key", disabled: false }),
@@ -1278,11 +1328,11 @@ describe.skipIf(!asked)("a press answers at once", () => {
         ).toBeLessThan(AT_ONCE_MS);
         expect(await filled(page, "Planner")).toBe(true);
         // Every other Bot's button can still be pressed.
-        expect(
-          await page.getByRole("button", { name: "Writer" }).isDisabled(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Writer" }).isDisabled(),
         ).toBe(false);
-        expect(
-          await page.getByRole("button", { name: "Research" }).isDisabled(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Research" }).isDisabled(),
         ).toBe(false);
         server.writes.release();
         server.reads.release();
@@ -1487,5 +1537,32 @@ describe.skipIf(!asked)("a press answers at once", () => {
           }
         }
       }, 120_000);
+
+    for (const theme of THEMES)
+      test.skipIf(!shots)(
+        `Revoke key's confirm, asking and refused, in ${engine}, ${theme}`,
+        async () => {
+          const server = new Server();
+          const page = await open(server, "setup", theme);
+          try {
+            await page.getByRole("button", { name: "Generate key" }).click();
+            await page.getByRole("button", { name: "Done" }).click();
+            await page.getByRole("button", { name: "Revoke key" }).click();
+            const asked = page.getByRole("dialog");
+            await asked.waitFor();
+            await style(page);
+            await shoot(page, `revoke-confirm-asks-${engine}-${theme}`);
+            server.refuse = REFUSED;
+            await asked.getByRole("button", { name: "Revoke key" }).click();
+            await asked.getByRole("alert").waitFor();
+            await style(page);
+            await shoot(page, `revoke-confirm-refused-${engine}-${theme}`);
+          } finally {
+            server.releaseAll();
+            await page.close();
+          }
+        },
+        60_000,
+      );
   }
 });

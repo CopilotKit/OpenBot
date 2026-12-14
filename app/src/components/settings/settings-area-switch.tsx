@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { OpenBotUpdateDot } from "@/components/admin/openbot-update-notice";
 import { SidebarGroup } from "@/components/ui/sidebar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNavigationItems } from "@/lib/navigation";
@@ -31,10 +32,10 @@ export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
       <nav aria-label="Settings or Admin">
         <Tabs value={area}>
           {/*
-           * The track takes the fill these sidebars give their chosen row. The list's own `muted`
-           * is the sidebar's color in light, so on the sidebar the track would not show.
+           * The list sits in the page's card (`CARD_BESIDE_PAGE`), so the switch is drawn as the
+           * page's own tabs are: the chosen side on `card`, the track `muted`.
            */}
-          <TabsList className="w-full bg-foreground/5">
+          <TabsList className="w-full">
             <TabsTrigger
               nativeButton={false}
               render={<Link to="/settings" />}
@@ -48,6 +49,8 @@ export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
               value="admin"
             >
               Admin
+              {/* A newer OpenBot is out: said in Admin, marked here (Metabase's dot on its Admin entry). */}
+              <OpenBotUpdateDot />
             </TabsTrigger>
           </TabsList>
         </Tabs>

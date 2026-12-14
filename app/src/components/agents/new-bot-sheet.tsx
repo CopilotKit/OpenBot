@@ -78,7 +78,9 @@ import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import { testAgentConnection } from "@/lib/agents/queries";
 import { CreateBotRequestHarness } from "@/lib/api/generated/model";
-import { giveBotApp } from "@/lib/app-access/mutations";
+import { idempotencyKey } from "@/lib/api/request";
+import { sendRetrying } from "@/lib/api/retrying";
+import { giveBotApp, takeBackBotAppFor } from "@/lib/app-access/mutations";
 import {
   type GiveableApp,
   giveableAppsQueryOptions,
@@ -301,7 +303,7 @@ function NewBotFlow({
   const giveable = useQuery(giveableAppsQueryOptions()).data ?? [];
   /*
    * In the personal edition there is nothing to pick: every Bot gets every tool of every app that is
-   * turned on, at its first run (`withPersonalDefaults` in server/src/plugins/personal-defaults.ts),
+   * turned on, at its first run (`withPersonalDefaults` in the server),
    * and one Bot can't be left out of one. So the sheet lists every app that is turned on, the same
    * list Connections shows as on, and not only the ones this person could give.
    */
@@ -467,10 +469,19 @@ function NewBotFlow({
         : {}),
     });
     /*
-     * The ticked apps, given once the Bot exists, while the created view says it is ready: the Bot
-     * is made, and that is what the view says. A refusal is not a failed create: its page lists every
-     * app it could be given with a switch each. So each is tried, none holds up the others, and none
-     * stops the hand-over.
+     * The apps as the person left them, once the Bot exists, while the created view says it is
+     * ready: the Bot is made, and that is what the view says. A refusal is not a failed create: its
+     * page lists every app it could be given with a switch each. So each is tried, none holds up the
+     * others, and none stops the hand-over.
+     *
+     * AN UNTICKED APP IS A NO, AND IS SENT AS ONE. Where an organization's apps are open, OpenBot
+     * gives a person's own Bot every app they connected the first time its apps are read, unless the
+     * person decided that app on that Bot. A tick sent nothing before, so the server had nothing to
+     * keep and gave back every app the person unticked (Alex, 13 Dec 2026: a private Bot made with
+     * every app unticked opened with all twelve on). So each unticked app is taken back on the new
+     * Bot, which the server keeps as the person's decision, across runs and restarts, as the switch
+     * on the Bot's page does. Each is tried again while its failure may pass, so one dropped request
+     * doesn't leave an app on that the person said no to.
      */
     const brought = template?.skills ?? [];
     // The template's skills, offered on the new Bot as a person would on its Skills page.
@@ -485,9 +496,20 @@ function NewBotFlow({
       skillsToTell(brought.length, places),
     );
     giving.current = Promise.allSettled([
-      ...giveable
-        .filter((app) => !leftOut.has(app.key))
-        .map((app) => giveBotApp({ agentId: agent.id, app: app.key })),
+      ...giveable.map((app) => {
+        const variables = {
+          agentId: agent.id,
+          app: app.key,
+          key: idempotencyKey(),
+        };
+        return sendRetrying<unknown>(
+          () =>
+            leftOut.has(app.key)
+              ? takeBackBotAppFor(variables)
+              : giveBotApp(variables),
+          { tries: APP_CHOICE_TRIES },
+        );
+      }),
       offering,
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
@@ -805,6 +827,12 @@ export const MASTRA_UNREACHABLE =
 const CREATED_BEAT_MS = 1600;
 /** Shorter with reduced motion: nothing is moving, so the pause is only long enough to read. */
 const CREATED_BEAT_REDUCED_MS = 900;
+/**
+ * Tries for each app's give or no once the Bot exists, with backoff between (`sendRetrying`): enough
+ * for a dropped request or a busy moment to pass, few enough that the hand-over, which waits for
+ * them, is never held for long.
+ */
+const APP_CHOICE_TRIES = 3;
 const ORB_LAYOUT_ID = "new-bot-orb";
 
 /**
@@ -1221,7 +1249,7 @@ function TemplateNote({
 /**
  * The personal edition's apps: every app that is turned on, by name, with nothing to tick. A new Bot
  * gets all of them, as every Bot has, and turning one off in Connections takes it from every Bot
- * (`EVERY_BOT_REFUSAL` in server/src/plugins/personal-defaults.ts). A box to untick would promise a
+ * (`EVERY_BOT_REFUSAL` in the server). A box to untick would promise a
  * choice the server doesn't offer.
  */
 function EveryAppList({

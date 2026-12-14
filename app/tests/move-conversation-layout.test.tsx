@@ -4,9 +4,11 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationOf, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Moving a conversation to another Bot, in a real browser, every way a person does it.
@@ -164,7 +166,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One conversation on the server's side: its one Bot now, and every move it was sent. */
 type Held = {
@@ -262,12 +264,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return answer(route, server);
@@ -419,8 +421,8 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             expect(server.moves).toEqual([]);
             // A conversation the person named: its name above the Bots, every part inside.
             expect(drawn["card-named"]?.title).toBe("Move a conversation");
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator(
                   `[data-part="card-named"] [data-move-conversation="${NAMED}"]`,
                 )

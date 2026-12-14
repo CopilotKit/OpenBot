@@ -974,6 +974,7 @@ async function waitForReadiness(
     options.probe ??
     (async (url: string): Promise<ProbeResponse | undefined> => {
       try {
+        // not a download: this machine's server, polled for readiness by the loop below.
         const response = await fetch(url, {
           signal: AbortSignal.timeout(3_000),
         });

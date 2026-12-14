@@ -7,6 +7,7 @@ import {
 } from "react";
 import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * Inside a fold that draws what it holds once it is opened (`drawnWhenOpened`): the rows drawn there
@@ -31,6 +32,7 @@ const opened = new Set<string>();
 export function forgetOpenedLines(): void {
   opened.clear();
 }
+keptByThePage(forgetOpenedLines);
 
 /**
  * Whether a fold's contents are drawn: not until it is first opened, and from then on while it is on

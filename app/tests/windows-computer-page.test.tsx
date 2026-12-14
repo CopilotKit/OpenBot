@@ -23,6 +23,8 @@ import {
   windowsComputerQueryOptions,
 } from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
+import { queryClock } from "./query-clock";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -96,7 +98,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw() {
   return render(
@@ -378,6 +380,10 @@ test("the words for who is using it and why it can't be used", () => {
       .description,
   ).toBe(unavailableWords("locked"));
   expect(unavailableWords("secure_desktop")).toContain("asking for permission");
+  expect(unavailableWords("sleeping")).toBe(
+    "Your Windows computer is asleep. It wakes when a Bot needs it.",
+  );
+  expect(unavailableWords("starting")).toBe("Starting your Windows computer.");
   expect(programsFrom(" notepad.exe, excel.exe  mspaint.exe,,")).toEqual([
     "notepad.exe",
     "excel.exe",
@@ -525,6 +531,178 @@ test("a Windows computer OpenBot made says it connects by itself and offers no c
   expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
 });
 
+test("an unknown state reads as not ready", async () => {
+  server.use(managed("hibernating-later"));
+  const view = draw();
+  expect(
+    await view.findByText(
+      "Your Windows computer isn't connected right now. It connects to OpenBot by itself.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
+/** The person's own Windows computer, none yet, where they may (or may not) have OpenBot create one. */
+function noneYet(canCreate: boolean | undefined) {
+  return http.get(
+    "*/api/v2/organizations/:organizationId/windows-computer",
+    () =>
+      HttpResponse.json({
+        ...getGetWindowsComputerResponseMock(),
+        available: false,
+        connected: false,
+        enrolled: false,
+        unavailableReason: "not_enrolled",
+        control: null,
+        machine: null,
+        ...(canCreate === undefined ? {} : { canCreate }),
+      }),
+  );
+}
+
+const CREATE = "Create my Windows computer";
+
+test("a person who may create their own Windows computer is offered it beside Make a code", async () => {
+  server.use(noneYet(true));
+  const view = draw();
+  expect(await view.findByRole("button", { name: CREATE })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Make a code" })).toBeTruthy();
+});
+
+test("nobody else is offered Create: not where the server says no, nor where it doesn't say", async () => {
+  for (const canCreate of [false, undefined]) {
+    server.use(noneYet(canCreate));
+    const view = draw();
+    expect(
+      await view.findByRole("button", { name: "Make a code" }),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+    cleanup();
+    queryClient.clear();
+  }
+  // Nor while OpenBot is already creating one.
+  server.use(managed("creating"));
+  const view = draw();
+  await view.findByText(
+    "OpenBot is creating your Windows computer. This takes a few minutes.",
+  );
+  expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+});
+
+test("Create asks OpenBot once, with an Idempotency-Key, and the page then shows the computer starting", async () => {
+  const keys: string[] = [];
+  let created = false;
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(
+        created
+          ? {
+              ...getGetWindowsComputerResponseMock(),
+              available: false,
+              connected: false,
+              enrolled: false,
+              unavailableReason: "starting",
+              control: null,
+              canCreate: false,
+              machine: { provider: "azure", state: "creating", error: null },
+            }
+          : {
+              ...getGetWindowsComputerResponseMock(),
+              available: false,
+              connected: false,
+              enrolled: false,
+              unavailableReason: "not_enrolled",
+              control: null,
+              machine: null,
+              canCreate: true,
+            },
+      ),
+    ),
+    http.post(
+      "*/api/v2/organizations/:organizationId/windows-computer/machine",
+      ({ request }) => {
+        keys.push(request.headers.get("idempotency-key") ?? "");
+        created = true;
+        return HttpResponse.json(
+          {
+            personId: "dana",
+            provider: "azure",
+            state: "creating",
+            stateSince: "2026-12-13T09:00:00.000Z",
+            error: null,
+            createdAt: "2026-12-13T09:00:00.000Z",
+            createdBy: "dana",
+          },
+          { status: 202 },
+        );
+      },
+    ),
+  );
+  const view = draw();
+  fireEvent.click(await view.findByRole("button", { name: CREATE }));
+  expect(
+    await view.findByRole("progressbar", {
+      name: "Starting your Windows computer",
+    }),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+});
+
+test("a refused Create says the server's own words", async () => {
+  const detail =
+    "Your organization has reached its limit of Windows computers. Ask an admin to remove one first.";
+  server.use(
+    noneYet(true),
+    http.post(
+      "*/api/v2/organizations/:organizationId/windows-computer/machine",
+      () =>
+        HttpResponse.json(
+          {
+            type: "https://open.bot/errors/windows-computer-limit",
+            title: "Refused",
+            status: 409,
+            detail,
+            code: "WINDOWS_COMPUTER_LIMIT",
+          },
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        ),
+    ),
+  );
+  const view = draw();
+  fireEvent.click(await view.findByRole("button", { name: CREATE }));
+  expect((await view.findByRole("alert")).textContent).toBe(detail);
+  expect(view.getByRole("button", { name: CREATE })).toBeTruthy();
+});
+
+test("a Windows computer OpenBot couldn't create can be created again by a person who may", async () => {
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json({
+        ...getGetWindowsComputerResponseMock(),
+        available: false,
+        connected: false,
+        enrolled: false,
+        unavailableReason: "not_enrolled",
+        control: null,
+        canCreate: true,
+        machine: {
+          provider: "azure",
+          state: "failed",
+          error: "Quota exceeded",
+        },
+      }),
+    ),
+  );
+  const view = draw();
+  expect(await view.findByRole("button", { name: CREATE })).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
 /** The conversation panel's view of the Windows computer (computer-panel.tsx), held by `holder`. */
 function drawPanel(holder: "bot" | "human") {
   const computer = {
@@ -624,4 +802,101 @@ test("Take over in the conversation panel takes it and opens the screen full siz
       "POST /api/v2/organizations/default/windows-computer/control/take",
     ),
   );
+});
+
+/** An OpenBot-managed Windows computer that is asleep or waking, as the server answers it. */
+function asleepComputer(
+  reason: "sleeping" | "starting",
+  error: string | null = null,
+) {
+  return {
+    ...getGetWindowsComputerResponseMock(),
+    available: false,
+    connected: false,
+    enrolled: true,
+    unavailableReason: reason,
+    control: null,
+    machine: {
+      provider: "azure",
+      state: reason === "sleeping" ? "sleeping" : "waking",
+      error,
+    },
+  };
+}
+
+test("a sleeping Windows computer shows Wake it and opens no screen", async () => {
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(asleepComputer("sleeping")),
+    ),
+  );
+  const view = draw();
+  expect(await view.findByRole("button", { name: "Wake it" })).toBeTruthy();
+  expect(view.queryByText(NOT_MASKED)).toBeNull();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+  expect(sockets).toHaveLength(0);
+});
+
+test("a sleeping Windows computer whose wake failed says why next to Wake it", async () => {
+  const failed = "OpenBot couldn't start your Windows computer. Wake it again.";
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(asleepComputer("sleeping", failed)),
+    ),
+  );
+  const view = draw();
+  expect(await view.findByRole("button", { name: "Wake it" })).toBeTruthy();
+  expect(view.getByRole("alert").textContent).toBe(failed);
+});
+
+test("a starting Windows computer says so, asks again every 3 s, and shows the screen once connected", async () => {
+  let asked = 0;
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () => {
+      asked += 1;
+      return HttpResponse.json(
+        asked === 1
+          ? asleepComputer("starting")
+          : {
+              ...getGetWindowsComputerResponseMock(),
+              available: true,
+              connected: true,
+              enrolled: true,
+              unavailableReason: undefined,
+              control: {
+                holder: "bot",
+                since: "2026-11-20T09:13:41.000Z",
+                snapshotRequired: false,
+              },
+            },
+      );
+    }),
+  );
+  const clock = queryClock();
+  try {
+    const view = draw();
+    expect(
+      await view.findByRole("progressbar", {
+        name: "Starting your Windows computer",
+      }),
+    ).toBeTruthy();
+    expect(view.queryByText(NOT_MASKED)).toBeNull();
+    expect(sockets).toHaveLength(0);
+    expect(asked).toBe(1);
+
+    await clock.pass(2_999);
+    expect(asked).toBe(1);
+    await clock.pass(1);
+    expect(asked).toBe(2);
+
+    expect(await view.findByText(NOT_MASKED)).toBeTruthy();
+    expect(
+      view.queryByRole("progressbar", {
+        name: "Starting your Windows computer",
+      }),
+    ).toBeNull();
+    await waitFor(() => expect(sockets).toHaveLength(1));
+  } finally {
+    clock.stop();
+  }
 });

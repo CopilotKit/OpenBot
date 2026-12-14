@@ -75,6 +75,7 @@ import {
 } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
 import { openConversationWith } from "../src/open-conversation";
+import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
 import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
 import { useAction } from "../src/use-action";
@@ -113,6 +114,11 @@ export default function BotScreen() {
   // from before them.
   const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  // The person's checks, shared with the Proactivity screen, so its row says whether this Bot looks and how often.
+  const proactiveChecks = useLoad(
+    queries.proactiveChecks(),
+    signedIn && Boolean(chiefOfStaff.data),
+  );
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
   const published = useLoad(
@@ -132,6 +138,7 @@ export default function BotScreen() {
     items.refresh,
     proactivityPause.refresh,
     chiefOfStaff.refresh,
+    proactiveChecks.refresh,
     activity.refresh,
     published.refresh,
     reach.refresh,
@@ -494,10 +501,25 @@ export default function BotScreen() {
                     <Row
                       icon={IconRadar}
                       title="Proactivity"
+                      // Its tab's Status line, so the page says whether it looks before it is opened.
                       description={
                         proactivityPause.data
                           ? "Paused. Turn it back on here."
-                          : "What it has learned is worth raising for you"
+                          : proactiveChecks.data
+                            ? proactiveLine(
+                                proactiveChecks.data.some(
+                                  (check) =>
+                                    check.botId === botId && check.enabled,
+                                ),
+                                followsChiefOfStaff(
+                                  proactiveChecks.data,
+                                  botId,
+                                ),
+                                proactiveChecks.data.find(
+                                  (check) => check.botId === botId,
+                                )?.intervalMinutes,
+                              )
+                            : "What it watches, when it looks, and what it raised"
                       }
                       onPress={() =>
                         router.push({

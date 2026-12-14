@@ -2,13 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import {
-  IconBulb,
   IconChevronRight,
   IconDeviceMobile,
   IconUsersGroup,
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { useCheckInsBlocked } from "@/components/suggestions/proactive-panel";
 import {
   Item,
   ItemActions,
@@ -40,11 +38,6 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { memorySourcesQueryOptions } from "@/lib/memory";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { primitive, SETUP } from "@/lib/primitives";
-import {
-  proactiveSettingsQueryOptions,
-  proactivityNoteQueryOptions,
-  proactivityPauseQueryOptions,
-} from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
@@ -55,7 +48,6 @@ import { useBotPlugins } from "./use-bot-reads";
 type Row = {
   to:
     | "/bots/$agentId/routines"
-    | "/bots/$agentId/proactivity"
     | "/bots/$agentId/memory"
     | "/bots/$agentId/skills"
     | "/bots/$agentId/apps"
@@ -70,9 +62,9 @@ type Row = {
 };
 
 /**
- * Settings for this Bot: the things a Bot has, in the fixed order (`lib/primitives.ts`), then its
+ * A Bot's Settings tab: the things a Bot has, in the fixed order (`lib/primitives.ts`), then its
  * Setup, then in the team edition Sharing and Reaching you. Each row states its current answer and
- * opens the page that changes it.
+ * opens the page that changes it. Proactivity is a tab of its own (`bot-tabs.tsx`), not a row.
  *
  * Both editions draw the same rows. A row shows only where it has something to set
  * (`docs/how-openbot-works.md`): Conversations and Activity are never rows, Memory only where
@@ -87,10 +79,6 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const memory = useOffersMemory();
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  const checkIns = useQuery(proactiveSettingsQueryOptions());
-  const pause = useQuery(proactivityPauseQueryOptions(agent.id));
-  const note = useQuery(proactivityNoteQueryOptions(agent.id));
-  const blocked = useCheckInsBlocked();
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const plugins = useBotPlugins(agent.id);
   const approvals = useQuery(approvalSettingsOptions());
@@ -147,13 +135,16 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
     row(
       "routines",
       "/bots/$agentId/routines",
-      // Its routines, goals and check-ins, counted as the Routines list draws them.
-      routines.data && goals.data && checkIns.data
+      /*
+       * Its routines and goals, counted as the Routines list draws them. Its proactive checks are on
+       * its Proactivity tab, which is everything that tells you; Routines is everything that works.
+       */
+      routines.data && goals.data
         ? countLabel(
             mergeRoutines({
               routines: routines.data.routines,
               goals: goals.data,
-              checkIns: checkIns.data,
+              checkIns: [],
               agentId: agent.id,
             }).length,
             "routine",
@@ -162,29 +153,6 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           )
         : "",
     ),
-    {
-      to: "/bots/$agentId/proactivity",
-      title: "Proactivity",
-      icon: IconBulb,
-      /*
-       * Proactivity turned off for all the person's Bots, by their admin or by them, says so first:
-       * none of this Bot's looks run then, whatever else it has. Then paused, the one thing on that
-       * page the person has to act on.
-       */
-      summary: blocked
-        ? blocked
-        : pause.data
-          ? "Paused"
-          : note.data
-            ? countLabel(
-                note.data.content.split("\n").filter((line) => line.trim())
-                  .length,
-                "thing learned",
-                "things learned",
-                "Nothing learned yet",
-              )
-            : "",
-    },
     ...(memory
       ? [
           row(
@@ -293,7 +261,8 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   ];
 
   return (
-    <PageSection title="Settings for this Bot">
+    // The Settings tab's one section: the tab names it, so it has no title of its own.
+    <PageSection>
       <PageRows>
         {rows.map(({ to, title, summary }, index) => (
           <Fragment key={to}>

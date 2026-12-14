@@ -176,7 +176,7 @@ const { setSignedInPerson, ME, ORGANIZATION_ID } = await import(
   "../../src/api"
 );
 const { queries } = await import("../../src/queries");
-const { queryClient } = await import("../../src/query-client");
+const { queryClient, writePinned } = await import("../../src/query-client");
 const { NewestPages } = await import("../../src/newest-pages");
 const { pagesOptions } = await import("../../src/load-pages");
 const { heardActivity } = await import("../../src/conversation-activity");
@@ -270,6 +270,28 @@ describe("Chats: search", () => {
       lastMessage: "Budget signed off",
       lastMessageAt: "2026-12-06T10:00:00.000Z",
     });
+    stop();
+  });
+
+  test("a chat pinned from the matches shows pinned in them at once, before they are read again", async () => {
+    const search = queries.conversationSearch("budget");
+    const observer = new InfiniteQueryObserver(
+      queryClient,
+      pagesOptions(search),
+    );
+    const stop = observer.subscribe(() => {});
+    await until(() => observer.getCurrentResult().data !== undefined);
+    seen.length = 0;
+    writePinned(["conversations", "search"], "c230", true);
+    expect(asked()).toEqual([]);
+    expect(observer.getCurrentResult().data?.pages[0]?.items[0]).toMatchObject({
+      id: "c230",
+      pinned: true,
+    });
+    // A chat the matches don't have leaves them as they are.
+    const before = observer.getCurrentResult().data;
+    writePinned(["conversations", "search"], "c1", true);
+    expect(observer.getCurrentResult().data).toBe(before);
     stop();
   });
 });

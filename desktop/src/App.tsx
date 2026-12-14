@@ -19,6 +19,7 @@ import {
   type LocalStartable,
   LocalStatus,
   type StartOutcome,
+  startFailed,
   useLocalSequence,
 } from "./LocalIntelligence";
 import {
@@ -40,7 +41,16 @@ import {
   moveOffered,
 } from "./MoveToCloud";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
-import { asProblem, Failure, InlineFailure, type Problem } from "./Problem";
+import {
+  asProblem,
+  DATABASE_CRASHING_HEADING,
+  databaseCrashingSaid,
+  Failure,
+  InlineFailure,
+  type Problem,
+  RepairDatabase,
+  TroubleshootingLogs,
+} from "./Problem";
 import {
   type HeldConfiguration,
   type ModelChoice,
@@ -1948,6 +1958,19 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const returning = readyToOpen
     ? false
     : (handingOver?.returning ?? returningToInstallation);
+  /*
+   * Start keeps the native problem; the sequence otherwise only knows that Start failed. On every
+   * screen Start runs on, it is shown once, as the sequence's own failure beside its Retry: its
+   * card says why and holds the logs. The returning screen showed it twice before, once as a row
+   * that said "OpenBot did not start." with Retry and the logs, and again in a card with the logs
+   * a second time. Leftover data is a choice offered on its own, not this failure.
+   */
+  const startFailure =
+    !freshInstall &&
+    displayedFailure === recoveryFailure &&
+    leftoverVolumes.length === 0
+      ? startFailed(local, recoveryFailure)
+      : null;
 
   if (starting && returning && !refreshIntelligence) {
     // A Start that moves the installation to this app's release is an update, and says so:
@@ -1983,15 +2006,45 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
      */
     const operating = localStarting || installingAfresh;
     /*
+     * OpenBot's own database keeps crashing, so the update held back before anything ran
+     * (`upgrade::unhealthy_problem`, read from its `repair_database` marker). A screen of its own,
+     * as for room: the heading says what is wrong, one line says what Repair does, and Repair is
+     * the one action, which starts OpenBot again once it has repaired, running the update. Seen on
+     * a Mac: it sat under "OpenBot is stopped / ready to reopen" with a Failed row and its own
+     * Retry, the logs twice, and Repair installation beside Repair database.
+     */
+    const crashing =
+      !operating && !appBehind && displayedFailure?.repair_database
+        ? displayedFailure
+        : null;
+    /*
+     * A failed Start that says why (`startFailure`), not about room or the database: its card is
+     * the page, with its Retry and the logs, under a heading that says OpenBot didn't start. Room
+     * and the database say it their own way, above.
+     */
+    const failed =
+      !operating && !roomShort && !crashing && !appBehind ? startFailure : null;
+    /*
      * Where OpenBot stands, read once for the sidebar's title and the page's heading alike. Seen on
      * a Mac at Gate A: the sidebar kept the task's name, "Starting OpenBot", over a page that said
-     * "OpenBot is stopped", so the window said two things at once.
+     * "OpenBot is stopped", so the window said two things at once. An update that held back says
+     * so, and a Start that failed says that.
      */
     const phase = updatingSelf
       ? "Updating OpenBot"
       : operating
         ? "Starting OpenBot"
-        : "OpenBot is stopped";
+        : roomShort || crashing
+          ? "OpenBot didn't update"
+          : failed
+            ? "OpenBot didn't start"
+            : "OpenBot is stopped";
+    // A database to repair waits on the person, and its stage says so: nothing on the page failed.
+    const stages = local.steps
+      .filter((row) => !row.note && !row.pending)
+      .map((row) =>
+        crashing && !row.ok ? { ...row, ok: true, waiting: true } : row,
+      );
     return (
       <SetupPage
         className={`restart-layout ${operating ? "update-layout" : "returning-layout"}`}
@@ -2002,7 +2055,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             headed={operating}
             label={updatingSelf ? "Update progress" : "OpenBot progress"}
             stagesLabel={updatingSelf ? "Update stages" : "Stages"}
-            steps={local.steps.filter((row) => !row.note && !row.pending)}
+            steps={stages}
           />
         }
         heading={
@@ -2014,7 +2067,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                 : "Update OpenBot"
               : roomShort
                 ? ROOM_HEADING
-                : phase
+                : crashing
+                  ? DATABASE_CRASHING_HEADING
+                  : phase
         }
         lede={
           !appBehind &&
@@ -2026,7 +2081,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
               "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
             : roomShort
               ? resourcesShortSaid(roomShort)
-              : "Your installation and saved connections are ready to reopen.")
+              : crashing
+                ? databaseCrashingSaid(crashing)
+                : // Only while nothing stopped it: over a failure, the card under it says why.
+                  !displayedFailure &&
+                  !local.stopped &&
+                  "Your installation and saved connections are ready to reopen.")
         }
       >
         {roomShort && (
@@ -2036,9 +2096,17 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             </button>
           </div>
         )}
-        {freshInstall || appBehind || (
+        {/* Repair, then the start it held back (`local.retry`), which runs the update. Remounted
+            each time the screen comes back, so a database that crashes again offers it again. */}
+        {crashing && (
+          <div className="stop-action">
+            <RepairDatabase explained={false} onRepaired={local.retry} />
+          </div>
+        )}
+        {crashing && <TroubleshootingLogs problem={crashing} />}
+        {freshInstall || appBehind || Boolean(crashing) || (
           <LocalIntelligence
-            sequence={local}
+            sequence={failed ? { ...local, problem: failed } : local}
             presentation="rail"
             offerStart
             handOff={handOff}
@@ -2059,16 +2127,20 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         {goAhead && <PodmanGoAhead goAhead={goAhead} />}
         {pauseCard}
         {updatingLine}
+        {/* A failed Start's card is the sequence's own, above, with its Retry. */}
         {displayedFailure &&
           !roomShort &&
+          !crashing &&
+          !failed &&
           (appBehind ? (
             <AppTooOld problem={displayedFailure} headed={false} />
           ) : (
             <Failure problem={displayedFailure} />
           ))}
 
-        {/* While a local step runs, its Cancel is the only control. */}
-        {!localStarting && !installingAfresh && (
+        {/* While a local step runs, its Cancel is the only control. A database to repair has
+            Repair as its one action. */}
+        {!localStarting && !installingAfresh && !crashing && (
           <>
             <div className="row">
               <button
@@ -2120,18 +2192,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * nothing runs. Once OpenBot is up, it says so and offers Open OpenBot (`readyToOpen`).
    */
   if (starting) {
-    // Start keeps the native problem here; the sequence otherwise only knows that Start failed.
-    // Present it beside its Retry once, preserving separate notices and earlier sequence failures.
-    const startFailure =
-      !freshInstall &&
-      displayedFailure === recoveryFailure &&
-      local.at === "start" &&
-      local.stopped &&
-      !local.problem &&
-      local.blocked?.said === "OpenBot did not start." &&
-      leftoverVolumes.length === 0
-        ? recoveryFailure
-        : null;
     return (
       <main>
         <SetupRail>{!returning && <Sections at="Start" />}</SetupRail>

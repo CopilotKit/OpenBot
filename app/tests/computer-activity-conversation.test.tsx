@@ -183,7 +183,7 @@ function answering(toolCallId: string, result: unknown): Message {
 }
 
 /**
- * What the gate's computer tools answer for a command (`server/src/computer/headless-tools.ts`): `ok`, the envelope
+ * What the gate's computer tools answer for a command (the server): `ok`, the envelope
  * that marks the output as outside content, and the computer's own fields.
  */
 function commandResult(
@@ -403,7 +403,7 @@ beforeAll(() => {
         )
       )
         return new NativeResponse(null, { status: 204 });
-      // The Bot holds the approval card, as `server/src/components/routes.ts` answers for a granted one.
+      // The Bot holds the approval card, as the server answers for a granted one.
       if (url.pathname === ANNOUNCE_COMPONENTS_PATH) return announcedResponse();
       if (url.pathname === botComponentsPath(bot))
         return botComponentsResponse([

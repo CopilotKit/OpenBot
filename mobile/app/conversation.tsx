@@ -76,6 +76,7 @@ import {
   BotOrb,
   Composer,
   cn,
+  ConversationGone,
   DecisionCard,
   Icon,
   KeyboardBar,
@@ -139,6 +140,7 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
+import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
@@ -494,6 +496,12 @@ export function Conversation({
     Boolean(session && channelId),
   );
   const conversation = channels.data?.conversation;
+  // Not found where the person works: looked for in their other organizations, and opened there, or said to be gone.
+  const lost = useLostConversation(
+    channelId ?? "",
+    Boolean(channels.error) && !conversation,
+    channels.refresh,
+  );
   const bots = useLoad(queries.bots(), Boolean(session));
   // The Bot the next message goes to is always one in this conversation: opening another conversation on this screen
   // (a link, a notification) picks again rather than keep the last one's Bot.
@@ -1207,12 +1215,40 @@ export function Conversation({
     />
   ) : null;
   if (!session && !isPending) return <Redirect href="/" />;
+  if (lost === "gone")
+    return (
+      <Screen>
+        {inPane ? null : (
+          <Stack.Screen options={{ title: "", headerShown: false }} />
+        )}
+        <View className="flex-1" style={{ paddingTop: headerHeight }}>
+          <ConversationGone
+            onBack={
+              inPane
+                ? undefined
+                : () =>
+                    router.canGoBack() ? router.back() : router.replace("/")
+            }
+          />
+        </View>
+        <HidingHeader shown={hiding.shown} back={!inPane} />
+      </Screen>
+    );
   sendAsPerson.current = (said) => void send(said);
 
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
     const pendingText = given ?? text;
     if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
+    /*
+     * A model choice still saving goes first, so the message runs on what was picked: an app card carrying the task on
+     * can send while it saves. One that failed holds the message back, and its notice says why.
+     */
+    try {
+      await chatModel?.settled();
+    } catch {
+      return;
+    }
     // A file still uploading would miss this message and ride on the next one: it waits, and says so.
     const waiting = sendWaitsOn(chatFiles.files);
     if (waiting) {
@@ -1240,6 +1276,7 @@ export function Conversation({
     // What they send shows at once, wherever they had scrolled to: the newest end is offset 0.
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
+    chatModel?.clearError();
     if (given === undefined) setText("");
     try {
       const id = Crypto.randomUUID();
@@ -1392,6 +1429,7 @@ export function Conversation({
                 message={
                   error ||
                   chatFiles.error ||
+                  chatModel?.error ||
                   channels.error ||
                   history.error ||
                   undefined

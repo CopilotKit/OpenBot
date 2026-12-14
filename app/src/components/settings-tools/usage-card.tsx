@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { Fragment } from "react";
 import { IconChartBar, IconDownload } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
@@ -35,7 +36,7 @@ const BY: Record<UsageResult["interval"], string> = {
   month: "by month",
 };
 
-const DAY = new Intl.DateTimeFormat(undefined, {
+const DAY = dateTimeFormat({
   month: "short",
   day: "numeric",
   year: "numeric",

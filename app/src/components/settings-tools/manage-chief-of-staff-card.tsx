@@ -1,13 +1,27 @@
+import { botLookingState } from "@openbot/shared/bot-looking";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { LookingBadge } from "@/components/bot-proactivity/looking-badge";
 import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
-import { lookWhen } from "@/components/chief-of-staff/overview";
+import { HeldWhy } from "@/components/chief-of-staff/held-why";
+import { lookWhen } from "@/components/chief-of-staff/page-frame";
+import {
+  APPS_TITLE,
+  AppMark,
+  OPENBOT_OWN,
+  PAUSE_LABEL,
+  WHICH_BOT_LABEL,
+} from "@/components/chief-of-staff/sees-more";
 import {
   type Icon,
+  IconArrowsExchange,
   IconFileText,
   IconInbox,
   IconInfoCircle,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlug,
   IconRefresh,
   IconUsersGroup,
 } from "@/components/icons";
@@ -24,8 +38,9 @@ import { statusFill } from "@/components/ui/status-tint";
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
-import { OwnSection } from "./own-rows";
+import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { openScreen, ScreenLinks } from "./screen-link";
 import {
@@ -44,9 +59,11 @@ import {
  * `manage_chief_of_staff`, drawn: the person's Chief of Staff as its page shows it, what it raised or
  * held back, its instructions, and each change to it while it waits and once made.
  *
- * Each read is drawn in the page's own words and rows (chief-of-staff/overview.tsx): **Schedule**
- * with **How often it looks** (where the server sends it), **Last look** and **Next look**, **Instructions**, **Bots it covers** (each Bot's
- * avatar, whose it is and where it reports) and **What it closed** (each item's Bot, when, and
+ * Each read is drawn in the settings screen's own words and rows (chief-of-staff/settings-page.tsx):
+ * **Schedule** with **Pause** and **How often it looks** (where the server sends them), **Last look**
+ * and **Next look**, **Its Bot** (OpenBot's own, or the person's Bot that does the job),
+ * **Instructions**, **Bots it covers** (each Bot's avatar, whose it is and where it reports), **Apps
+ * it reads** (each app's mark, on or off, or cut off) and **What it closed** (each item's Bot, when, and
  * **Raised** or **Held back**). A change is the shared change card; a change to the instructions
  * shows the lines that change, not twenty thousand characters twice.
  *
@@ -64,6 +81,8 @@ type CoveredBot = {
   covered: boolean;
   route: Route | string;
   proactive?: boolean;
+  /** Its Proactivity paused after 14 days unanswered; missing from a server from before it. */
+  paused?: boolean;
 };
 
 type ClosedItem = {
@@ -74,7 +93,16 @@ type ClosedItem = {
   detail?: string;
   sourceApp?: string | null;
   outcome: "raised" | "held" | string;
+  /** Why it was held back; null for one raised, absent from an older server. */
+  why?: string | null;
   closedAt: string;
+};
+
+type ReadApp = {
+  appId: string;
+  name: string;
+  enabled: boolean;
+  needsReconnect: boolean;
 };
 
 type Instructions = {
@@ -106,7 +134,18 @@ export type ChiefOfStaffOutput = {
     /** How often it looks, where the server has schedules; a server from before them sends none. */
     intervalMinutes?: number;
     covered: number;
+    /** Where the server has them: how many apps it reads, paused, and whether it is OpenBot's own. */
+    apps?: number;
+    paused?: boolean;
+    builtIn?: boolean;
+    hasLooked?: boolean;
   };
+  /** Where the server has them, beside `chiefOfStaff`'s own: paused, OpenBot's own, looked yet. */
+  paused?: boolean;
+  builtIn?: boolean;
+  hasLooked?: boolean;
+  /** The apps the person connected, each with whether it reads them. */
+  apps?: ReadApp[];
   coverage?: CoveredBot[];
   instructions?: Instructions;
   versions?: Version[];
@@ -138,7 +177,7 @@ const OFF_SAID: Record<"admin" | "person", { title: string; detail: string }> =
     person: {
       title: "You turned off proactivity.",
       detail:
-        "Turn it back on in Notifications for your Chief of Staff to run.",
+        "Turn it back on in your Chief of Staff's settings for it to run.",
     },
   };
 
@@ -162,6 +201,26 @@ const CHANGES: Record<string, { title: string; icon: Icon; done: string }> = {
     title: "Reset your Chief of Staff's instructions",
     icon: IconRefresh,
     done: "Reset",
+  },
+  change_apps: {
+    title: "Change which apps your Chief of Staff reads",
+    icon: IconPlug,
+    done: "Changed",
+  },
+  choose_bot: {
+    title: "Choose which Bot is your Chief of Staff",
+    icon: IconArrowsExchange,
+    done: "Changed",
+  },
+  pause: {
+    title: "Pause your Chief of Staff",
+    icon: IconPlayerPause,
+    done: "Paused",
+  },
+  resume: {
+    title: "Start your Chief of Staff again",
+    icon: IconPlayerPlay,
+    done: "Started again",
   },
 };
 
@@ -231,12 +290,15 @@ function CosRow({
   badge,
   description,
   status,
+  children,
 }: {
   id: string;
   media?: ReactNode;
   title: string;
   badge?: ReactNode;
   description: string;
+  /** More under the line: a held-back item's reason. */
+  children?: ReactNode;
   /**
    * Where the page puts a badge at the row's end (Raised, Held back): here it leads the line under
    * the title, so a long title keeps the column's width at a phone's.
@@ -261,6 +323,7 @@ function CosRow({
             {description}
           </ItemDescription>
         )}
+        {children}
       </ItemContent>
     </Item>
   );
@@ -290,12 +353,20 @@ function CoverageSection({
           : "Not used yet";
         return (
           <CosRow
-            // As on the page: no Bot says its proactivity is on while proactivity is off for the person.
+            // The one rule its Proactivity tab and the Settings row read too (shared/bot-looking.ts).
             badge={
               <>
-                {bot.proactive && !off ? (
-                  <Badge variant="success">Proactivity on</Badge>
-                ) : null}
+                <LookingBadge
+                  state={
+                    bot.proactive === undefined
+                      ? null
+                      : botLookingState({
+                          on: bot.proactive,
+                          offForAll: Boolean(off),
+                          paused: bot.paused === true,
+                        })
+                  }
+                />
                 {bot.covered ? null : (
                   <Badge variant="muted">Not covered</Badge>
                 )}
@@ -336,8 +407,11 @@ function StatusCard({
   reason?: string;
 }) {
   const seeds = useBotSeeds();
+  const clock = usePersonClock();
   const chief = output.chiefOfStaff;
   const bots = output.coverage ?? [];
+  const paused = output.paused ?? chief?.paused;
+  const builtIn = output.builtIn ?? chief?.builtIn;
   return (
     <SettingsReadCard
       caption={output.summary ?? "Your Chief of Staff."}
@@ -349,6 +423,15 @@ function StatusCard({
       <OffNotice off={output.off} />
       {chief ? (
         <SettingsSection title="Schedule">
+          {paused === undefined ? null : (
+            <SettingsRow label={PAUSE_LABEL}>
+              {paused ? (
+                <Badge variant="warning">Paused</Badge>
+              ) : (
+                <span className="text-muted-foreground">Off</span>
+              )}
+            </SettingsRow>
+          )}
           {chief.intervalMinutes === undefined ? null : (
             <SettingsRow label="How often it looks">
               {intervalLabel(chief.intervalMinutes)}
@@ -359,9 +442,31 @@ function StatusCard({
               "Not yet. Its first look runs in its conversation."}
           </SettingsRow>
           <SettingsRow label="Next look">
-            {chief.nextSweepAt
-              ? lookWhen(chief.nextSweepAt)
-              : "None while proactivity is off."}
+            {paused
+              ? "None while it's paused."
+              : chief.nextSweepAt
+                ? lookWhen(chief.nextSweepAt, clock)
+                : "None while proactivity is off."}
+          </SettingsRow>
+        </SettingsSection>
+      ) : null}
+      {chief && builtIn !== undefined ? (
+        <SettingsSection title="Its Bot">
+          <SettingsRow label={WHICH_BOT_LABEL} stacked>
+            {builtIn ? (
+              OPENBOT_OWN
+            ) : (
+              <span className="flex items-center gap-2">
+                <BotAvatar
+                  botId={chief.botId}
+                  name={chief.name}
+                  seeds={seeds}
+                />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {chief.name}
+                </span>
+              </span>
+            )}
           </SettingsRow>
         </SettingsSection>
       ) : null}
@@ -387,8 +492,47 @@ function StatusCard({
         seeds={seeds}
         title={chief ? "Bots it covers" : "Bots it would cover"}
       />
+      {output.apps ? <AppsSection apps={output.apps} /> : null}
       <ScreenLinks links={linksOf(output)} />
     </SettingsReadCard>
+  );
+}
+
+/**
+ * The apps it reads, as its page's section lists them: each app's mark and name, whether it reads
+ * it, and a cut-off connection said in warning words with where to connect it again.
+ */
+function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
+  return (
+    <OwnSection
+      empty="No apps yet. Apps you connect join here, switched on."
+      title={APPS_TITLE}
+    >
+      {apps.map((app) => (
+        <OwnRow
+          description={
+            app.needsReconnect
+              ? "Your connection was cut off. Reconnect it in Apps."
+              : app.enabled
+                ? "It reads this app."
+                : "It doesn't read this app."
+          }
+          id={app.appId}
+          key={app.appId}
+          media={<AppMark id={app.appId} name={app.name} />}
+          tag={
+            app.needsReconnect ? (
+              <Badge variant="warning">Needs reconnecting</Badge>
+            ) : app.enabled ? (
+              <Badge variant="success">On</Badge>
+            ) : (
+              <Badge variant="muted">Off</Badge>
+            )
+          }
+          title={app.name}
+        />
+      ))}
+    </OwnSection>
   );
 }
 
@@ -446,7 +590,9 @@ function ClosedCard({
                 />
               }
               title={item.title}
-            />
+            >
+              {raised ? null : <HeldWhy why={item.why} />}
+            </CosRow>
           );
         })}
       </OwnSection>

@@ -10,9 +10,11 @@ import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BOOKING_CALENDAR_ORIGIN } from "@/lib/openbot-for-business";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A COLOUR THAT CAN'T BE READ BACK OFF A CANVAS IS A COLOUR NOT HAD, NEVER A BROKEN SCREEN.
@@ -153,7 +155,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 
@@ -224,6 +226,7 @@ async function calendarOrError(page: Page) {
     .locator("[data-booking-calendar][data-ready], [data-error-screen]")
     .first()
     .waitFor({ timeout: 20_000 });
+  // clock: a look for something that may not come, so it stops looking after this long.
   return {
     errorScreen: await page.locator("[data-error-screen]").count(),
     src: await page
@@ -286,7 +289,9 @@ describe.skipIf(!asked)("a colour that can't be read back off a canvas", () => {
           .waitFor({ timeout: 20_000 })
           .catch(() => {});
         await shoot(page, `${engine}-diagram-read-fails`);
-        expect(await diagram.getAttribute("data-state")).toBe("drawn");
+        await expectSettled(() => diagram.getAttribute("data-state")).toBe(
+          "drawn",
+        );
         const words = await diagram
           .locator("svg")
           .evaluate((svg) => (svg.textContent ?? "").replace(/\s+/g, " "));

@@ -1,3 +1,5 @@
+import { DEFAULT_THEME } from "@/components/artifacts/kinds/designs";
+import { resolveThemeVariables } from "@/components/artifacts/kinds/theme-colors";
 import {
   capabilities as appCapabilities,
   CapabilityError,
@@ -48,7 +50,7 @@ export type BridgeHostOptions = {
   /** Open a link the page followed. Web addresses in a new tab by default. */
   onOpenLink?: (url: string) => void;
   onReady?: () => void;
-  /** The theme to pass in. OpenBot's own, read from the document, by default. */
+  /** The theme to pass in. OpenBot's own, read from the document, in the default design, by default. */
   getTheme?: () => Theme;
 };
 
@@ -105,6 +107,22 @@ export function documentTheme(
   };
 }
 
+/**
+ * The theme a page artifact is given: OpenBot's as the document draws it, with the default artifact
+ * design ("Ink and blue", shared/artifacts/default-design.ts) over it, as a deck, a dashboard or a
+ * document nobody themed is drawn. A page has no theme of its own to set; one that wants other
+ * colours sets them in its own CSS, which comes after these.
+ */
+export function pageTheme(root: HTMLElement = document.documentElement): Theme {
+  const theme = documentTheme(root);
+  const overlay = resolveThemeVariables(DEFAULT_THEME, theme.mode);
+  for (const token of THEME_TOKENS) {
+    const value = overlay[`--${token}`];
+    if (value && safeTokenValue(value)) theme.tokens[token] = value;
+  }
+  return theme;
+}
+
 /** How long `args` is as JSON, or Infinity when it can't be written as JSON at all. */
 function jsonLength(value: unknown): number {
   try {
@@ -130,7 +148,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     onResize,
     onOpenLink = openLinkInNewTab,
     onReady,
-    getTheme = () => documentTheme(),
+    getTheme = () => pageTheme(),
   } = options;
 
   let port: MessagePort | null = null;

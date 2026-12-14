@@ -16,7 +16,7 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
-import { ProactivityPage } from "@/components/suggestions/proactivity-page";
+import { LearnedNote } from "@/components/suggestions/proactivity-page";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -27,13 +27,13 @@ import {
 } from "./settings-tool-cards-proactivity.calls";
 
 /**
- * `manage_bot`'s Proactivity cards in a real conversation, beside the Bot's own Proactivity page,
+ * `manage_bot`'s Proactivity cards in a real conversation, beside the Bot's What it has learned screen,
  * for settings-tool-cards-proactivity-layout.test.tsx to load in a browser.
  *
  * Each conversation is the app's own transcript (`ChatTranscript`) given the messages a turn leaves:
  * a call still waiting on the person, drawn as the approval card from the approvals the test serves,
  * and calls that ran or were refused, with the result the server wrote. The same transcript draws a
- * conversation live and after a reload. The screen is the real Proactivity page, with the server's
+ * conversation live and after a reload. The screen is the real learned screen of the Bot's Proactivity tab, with the server's
  * answers the test serves.
  */
 setCurrentOrganization("default");
@@ -82,14 +82,14 @@ function Conversation() {
   );
 }
 
-/** The Bot's Proactivity page, as its route lays it out. */
+/** What the Bot has learned, on its own screen of the Proactivity tab, as its route lays it out. */
 function BotProactivity() {
   return (
     <PageShell
-      description="This Bot checks the apps it can read and tells you when something needs you. Say whether what it raises is useful, and it learns what's worth raising."
-      title="Proactivity"
+      description="It reads this every time it looks. Change anything that's wrong, one point a line."
+      title="What it has learned"
     >
-      <ProactivityPage agentId="inbox" />
+      <LearnedNote agentId="inbox" titled={false} />
     </PageShell>
   );
 }

@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import {
   afterAll,
   afterEach,
@@ -52,7 +53,7 @@ function daysFromNow(days: number): string {
 
 /** The day as the page writes it. */
 function shown(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return formatDate(iso, {
     weekday: "long",
     month: "long",
     day: "numeric",

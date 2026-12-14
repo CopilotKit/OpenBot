@@ -1,15 +1,18 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserServer, CDPSession, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { measuredPage } from "./renderer-memory";
 
 /**
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
@@ -27,7 +30,7 @@ import { test } from "./renderer-crash";
  * the first run and follows every one after it live, as the tab in the soak did, the gateway sending
  * each join only what it had not heard (its `last_seen_event_id`), as Intelligence does. Then:
  *
- * - the page never crashes, keeps up with the turn ({@link FOLLOW_MS}), and shows the answer;
+ * - the page never crashes, keeps up with the turn ({@link TEST_MS}), and shows the answer;
  * - following a step allocates under {@link STEP_BYTES}, garbage included, however long the turn
  *   has run, and the renderer stays under {@link PEAK_BYTES};
  * - its JavaScript, its garbage collected, holds under {@link LIVE_HEAP_BYTES} at the end, and no
@@ -86,11 +89,13 @@ const STEP_BYTES = 64 * 1024 ** 2;
 /** The renderer's peak, from the operating system: under the roughly 4 GiB a Chromium tab may take. */
 const PEAK_BYTES = 3 * 1024 ** 3;
 /**
- * How long following the turn may take: 8 minutes for the soak's 31 runs, which took 3.6 on CI's
- * runners with the page keeping up. A page whose every event costs more as the turn grows falls
- * further and further behind it, and is said to here rather than left to the file's timeout.
+ * How long the whole test may take: 15 minutes, for following the soak's 31 runs (3.6 minutes on
+ * CI's runners with the page keeping up) and the fresh tab after. A page whose every event costs
+ * more as the turn grows falls further and further behind it, and meets this timeout; no timer is
+ * raced against the following itself, as a slow runner would lose that race with the page right
+ * (tests/real-clock-bounds.test.ts).
  */
-const FOLLOW_MS = 8 * 60_000;
+const TEST_MS = 15 * 60_000;
 
 const ORGANIZATION = "/api/v2/organizations/default";
 const THREAD = "carried-turn-thread";
@@ -138,10 +143,17 @@ function connectorResult(body: string): string {
 }
 
 /**
- * The turn's runs: the person's ask, then each meeting's transcript read part by part and a DM to its
- * organizer, which stops the run for the approval; the next run starts with the DM's result.
+ * How the person answered the DMs, as the soak's two conversations do: each allowed once (a run for
+ * each meeting), or the first allowed for the conversation (one run for all the rest).
  */
-function turnRuns(): Stored[][] {
+type Decision = "once" | "conversation";
+
+/**
+ * The turn's runs: the person's ask, then each meeting's transcript read part by part and a DM to its
+ * organizer, which stops the run for the approval; the next run starts with the DM's result. With the
+ * first DM allowed for the conversation, the rest of the turn is that next run.
+ */
+function turnRuns(decision: Decision): Stored[][] {
   const runs: Stored[][] = [];
   let calls = 0;
   let run: Stored[] = [
@@ -186,6 +198,18 @@ function turnRuns(): Stored[][] {
       recipient: `organizer${m + 1}@example.com`,
       text: `Notes from Weekly sync ${m + 1}: decisions and action items are in the transcript.`,
     });
+    // Allowed for the conversation at the first DM: every later one goes at once, in the same run.
+    if (decision === "conversation" && m > 0) {
+      run.push({
+        id: `r${calls}`,
+        role: "tool",
+        toolCallId: dm,
+        content: connectorResult(
+          JSON.stringify({ ok: true, channel: `D${m + 1}` }),
+        ),
+      });
+      continue;
+    }
     runs.push(run);
     run = [
       {
@@ -311,8 +335,8 @@ const thread = {
   olderReads: 0,
 };
 
-function reset() {
-  const runs = turnRuns();
+function reset(decision: Decision = "once") {
+  const runs = turnRuns(decision);
   thread.runs = runEvents(runs);
   thread.events = [];
   thread.messages = [];
@@ -358,21 +382,32 @@ function approve(index: number) {
 /**
  * Run `index`, as the server carries the turn on: live on the thread while it goes, each step's
  * events at a step's pace, then idle. Its approval is `completed` once it has ended, and the next
- * DM's is decided (as the person on their phone does at once).
+ * DM's is decided (as the person on their phone does at once). `crashed` says the page has crashed,
+ * so it will never join. `drawn`, where given, waits for each step to be drawn before the next comes,
+ * as a real Bot's steps do.
  */
-async function carryOn(index: number) {
+async function carryOn(
+  index: number,
+  crashed: () => boolean,
+  drawn?: () => Promise<void>,
+) {
   const sent = thread.runs[index] ?? [];
   thread.live = `${THREAD}-run-${index}`;
   // Its start, then the rest once the page following the turn has joined it (as in the soak, where
   // each run took a minute and the page joined it within seconds).
   const [start, ...rest] = sent;
   if (start) await emit(start);
-  const joined = Date.now() + 20_000;
-  while (thread.open.size === 0 && Date.now() < joined) await Bun.sleep(100);
+  await waitUntil(
+    () => thread.open.size > 0 || crashed(),
+    `the page to join run ${index}`,
+    { every: 100 },
+  );
   for (const [at, one] of rest.entries()) {
     await emit(one);
-    // Ten steps a second, five times the soak's Bots: each step is about seven events.
-    if (at % 7 === 6) await Bun.sleep(100);
+    // Ten steps a second, five times the soak's Bots: each step is about seven events. Or, as a
+    // real Bot's steps come, each one drawn before the next (`drawn`).
+    if (one.completes?.role === "tool" && drawn) await drawn();
+    else if (!drawn && at % 7 === 6) await Bun.sleep(100);
   }
   thread.live = null;
   const latest = thread.events.at(-1)?.metadata as { cpki_event_id: string };
@@ -763,6 +798,7 @@ beforeAll(async () => {
         draining.get(socket)?.();
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as [string | null, string | null, string, string, unknown];
@@ -832,41 +868,7 @@ afterAll(async () => {
   await browser?.close();
   await launched?.close();
   server?.stop(true);
-});
-
-/** The largest renderer's resident memory under the launched browser, from the operating system. */
-function rendererBytes(): number {
-  const root = launched?.process().pid;
-  if (!root) return 0;
-  const ps = spawnSync("ps", ["-e", "-o", "pid=,ppid=,rss=,args="], {
-    encoding: "utf8",
-  });
-  const rows = ps.stdout.split("\n").flatMap((line) => {
-    const row = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
-    return row
-      ? [
-          {
-            pid: Number(row[1]),
-            ppid: Number(row[2]),
-            bytes: Number(row[3]) * 1024,
-            args: row[4] ?? "",
-          },
-        ]
-      : [];
-  });
-  const under = new Set([root]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const row of rows)
-      if (!under.has(row.pid) && under.has(row.ppid)) {
-        under.add(row.pid);
-        grew = true;
-      }
-  }
-  return rows
-    .filter((row) => under.has(row.pid) && /--type=renderer/.test(row.args))
-    .reduce((most, row) => Math.max(most, row.bytes), 0);
-}
+}, BROWSER_TEARDOWN_MS);
 
 /** The page's JavaScript once its garbage is collected, through the DevTools protocol. */
 async function liveHeap(devtools: CDPSession): Promise<number> {
@@ -898,20 +900,22 @@ async function openFirstStep(
   page: Page,
 ): Promise<{ whole: boolean; cut: boolean }> {
   const messages = page.getByRole("region", { name: "Messages" });
+  /*
+   * The line the turn's reads fold into ("Used Fireflies"). The DMs the person answered stay lines of
+   * their own beside it ("Allowed once: ..."), never inside it (tasks/turn-work.ts).
+   */
   await messages
-    .locator("[data-slot=worked-for] details > summary")
+    .locator("details > summary", { hasText: /Used Fireflies/ })
     .first()
     .click();
-  const first = messages
-    .locator("[data-slot=worked-for] details[open] li")
-    .first();
+  const first = messages.locator("details[open] li").first();
   await first.waitFor({ timeout: 15_000 });
   await first.locator("summary").first().click();
   try {
     await page.waitForFunction(
       (ends) =>
         document
-          .querySelector("[data-slot=worked-for] details[open] li")
+          .querySelector("details[open] li")
           ?.textContent?.includes(ends) ?? false,
       FIRST_RESULT_ENDS,
       { timeout: 15_000 },
@@ -926,14 +930,21 @@ async function openFirstStep(
   }, FIRST_RESULT_ENDS);
 }
 
-/** Until no older page has been read for three seconds, or a minute has gone by. */
+/**
+ * Until no older page has been read for three seconds. No deadline of its own: a page that never
+ * stops reading its history meets the test's own limit ({@link TEST_MS}).
+ */
 async function historySettled() {
-  const until = Date.now() + 60_000;
   let reads = -1;
-  while (Date.now() < until && reads !== thread.olderReads) {
-    reads = thread.olderReads;
-    await Bun.sleep(3_000);
-  }
+  await waitUntil(
+    () => {
+      const quiet = reads === thread.olderReads;
+      reads = thread.olderReads;
+      return quiet;
+    },
+    "no older page read for three seconds",
+    { every: 3_000 },
+  );
 }
 
 /** A heap snapshot of the page, for `OPENBOT_LIVE_TURN_SNAPSHOT`. */
@@ -999,145 +1010,245 @@ async function allocations(devtools: CDPSession): Promise<number> {
 describe.skipIf(!asked)(
   "a very long turn carried on after approval upon approval, followed live",
   () => {
-    test("holds no more than a fresh tab on the same conversation, and never crashes", async () => {
-      if (!browser) throw new Error("no browser");
-      reset();
-      storeFirstRun();
-      const page = await browser.newPage({
-        viewport: { width: 390, height: 844 },
-      });
-      let crashed = "";
-      page.on("crash", () => {
-        crashed = "The page crashed following the turn.";
-      });
-      page.on("pageerror", (error) =>
-        console.error(`page: ${String(error).slice(0, 400)}`),
-      );
-      const devtools = await page.context().newCDPSession(page);
-      await devtools.send("HeapProfiler.startSampling", {
-        samplingInterval: 256 * 1024,
-        includeObjectsCollectedByMajorGC: true,
-        includeObjectsCollectedByMinorGC: true,
-      });
-      let peak = rendererBytes();
-      const watch = setInterval(() => {
-        peak = Math.max(peak, rendererBytes());
-      }, 500);
-      const held: { run: number; bytes: number; joins: number }[] = [];
-      const askShown: boolean[] = [];
-      let fresh: Page | undefined;
-      try {
-        await page.goto(`${origin()}/channel/${CONVERSATION}`);
-        await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
-        // Settled on the first run, as a page whose person has just allowed its DM.
-        await Bun.sleep(1_500);
-        const runs = thread.runs.length;
-        const started = Date.now();
-        for (let index = 1; index < runs; index += 1) {
-          // The page joins the run the server carries on as it starts, and reads it as it goes: a
-          // page that can't keep up holds the gateway back, and is said to before the file's limit.
-          const behind = `The page had not followed ${index} of ${runs - 1} runs after ${FOLLOW_MS / 60_000} minutes: it can't keep up with the turn.`;
-          let late: ReturnType<typeof setTimeout> | undefined;
-          await Promise.race([
-            carryOn(index),
-            new Promise<never>((_, reject) => {
-              late = setTimeout(
-                () => reject(new Error(behind)),
-                Math.max(0, started + FOLLOW_MS - Date.now()),
-              );
-            }),
-          ]).finally(() => clearTimeout(late));
-          if (crashed) break;
-          // A beat between runs, as the server takes the next approval and starts again.
-          await Bun.sleep(600);
-          if (index === Math.floor(runs / 2)) {
-            // Half way: the conversation is drawn as it always was, the person's ask still on it.
-            askShown.push(
-              await page.evaluate(
-                () =>
-                  document.querySelector('[data-message-id="ask"]') !== null,
-              ),
-            );
-            if (shots) {
-              mkdirSync(shots, { recursive: true });
-              await page.screenshot({
-                path: join(shots, "live-turn-memory-following.png"),
-              });
-            }
-          }
-          // While the turn goes on: once it has answered, the page reads its history back.
-          if (index < runs - 1 && (index % 5 === 0 || index === runs - 2))
-            held.push({
-              run: index,
-              bytes: await liveHeap(devtools),
-              joins: thread.joins.length,
-            });
-        }
-        expect(crashed).toBe("");
-        await answerShown(page, ANSWER, 60_000);
-        if (shots) {
-          mkdirSync(shots, { recursive: true });
-          await page.screenshot({
-            path: join(shots, "live-turn-memory-followed.png"),
-          });
-        }
-        const allocated = await allocations(devtools);
-        const steps = thread.messages.filter(
-          (message) => message.role === "tool",
-        ).length;
-        const during = held.at(-1)?.bytes ?? 0;
-        // Its turn answered, it reads its history back as the person is at its top, as a page
-        // opened fresh does: measured once that has settled.
-        await historySettled();
-        const following = await liveHeap(devtools);
-        await snapshot(devtools, "following");
-        const followingJoins = thread.joins.slice();
-        const olderReads = thread.olderReads;
-        // The same conversation, opened fresh.
-        fresh = await browser.newPage({
+    test(
+      "holds no more than a fresh tab on the same conversation, and never crashes",
+      async () => {
+        if (!browser) throw new Error("no browser");
+        reset();
+        storeFirstRun();
+        // In a browser of its own, so its renderer is the one measured, not the fresh tab's beside
+        // it (renderer-memory.ts).
+        const measured = await measuredPage("chromium", {
           viewport: { width: 390, height: 844 },
         });
-        await fresh.goto(`${origin()}/channel/${CONVERSATION}`);
-        await answerShown(fresh, ANSWER, 60_000);
-        await historySettled();
-        const freshTools = await fresh.context().newCDPSession(fresh);
-        const opened = await liveHeap(freshTools);
-        await snapshot(freshTools, "fresh");
-        await freshTools.detach();
-        // The turn's first step, opened on the page that followed it: its result, whole.
-        const firstStep = await openFirstStep(page);
-        if (shots)
-          await page.screenshot({
-            path: join(shots, "live-turn-memory-first-step.png"),
+        const { page } = measured;
+        let crashed = "";
+        page.on("crash", () => {
+          crashed = "The page crashed following the turn.";
+        });
+        page.on("pageerror", (error) =>
+          console.error(`page: ${String(error).slice(0, 400)}`),
+        );
+        const devtools = await page.context().newCDPSession(page);
+        await devtools.send("HeapProfiler.startSampling", {
+          samplingInterval: 256 * 1024,
+          includeObjectsCollectedByMajorGC: true,
+          includeObjectsCollectedByMinorGC: true,
+        });
+        const memory = measured.watch(500);
+        const held: { run: number; bytes: number; joins: number }[] = [];
+        const askShown: boolean[] = [];
+        let fresh: Page | undefined;
+        let cleaned = false;
+        const cleanUp = async () => {
+          if (cleaned) return;
+          cleaned = true;
+          memory.stop();
+          await devtools.detach().catch(() => {});
+          await fresh?.close().catch(() => {});
+          await measured.close();
+        };
+        // Also once the test ends, however it ends: a wait that never comes true never reaches the
+        // `finally` below. A second run of it does nothing more.
+        atTestEnd(cleanUp);
+        try {
+          await page.goto(`${origin()}/channel/${CONVERSATION}`);
+          await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
+          // Settled on the first run, as a page whose person has just allowed its DM.
+          await Bun.sleep(1_500);
+          const runs = thread.runs.length;
+          // For the log below: how long following took, said, never bounded.
+          const started = Date.now();
+          for (let index = 1; index < runs; index += 1) {
+            // The page joins the run the server carries on as it starts, and reads it as it goes: a
+            // page that can't keep up holds the gateway back, and meets the test's own timeout
+            // ({@link TEST_MS}).
+            await carryOn(index, () => crashed !== "");
+            if (crashed) break;
+            // A beat between runs, as the server takes the next approval and starts again.
+            await Bun.sleep(600);
+            if (index === Math.floor(runs / 2)) {
+              // Half way: the conversation is drawn as it always was, the person's ask still on it.
+              askShown.push(
+                await page.evaluate(
+                  () =>
+                    document.querySelector('[data-message-id="ask"]') !== null,
+                ),
+              );
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, "live-turn-memory-following.png"),
+                });
+              }
+            }
+            // While the turn goes on: once it has answered, the page reads its history back.
+            if (index < runs - 1 && (index % 5 === 0 || index === runs - 2))
+              held.push({
+                run: index,
+                bytes: await liveHeap(devtools),
+                joins: thread.joins.length,
+              });
+          }
+          expect(crashed).toBe("");
+          await answerShown(page, ANSWER, 60_000);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, "live-turn-memory-followed.png"),
+            });
+          }
+          const allocated = await allocations(devtools);
+          const steps = thread.messages.filter(
+            (message) => message.role === "tool",
+          ).length;
+          const during = held.at(-1)?.bytes ?? 0;
+          // Its turn answered, it reads its history back as the person is at its top, as a page
+          // opened fresh does: measured once that has settled.
+          await historySettled();
+          const following = await liveHeap(devtools);
+          await snapshot(devtools, "following");
+          const followingJoins = thread.joins.slice();
+          const olderReads = thread.olderReads;
+          // The same conversation, opened fresh.
+          fresh = await browser.newPage({
+            viewport: { width: 390, height: 844 },
           });
-        console.log(
-          `followed ${runs} runs, ${steps} steps, ${followingJoins.length} joins and ${olderReads} older pages read in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${held.map((each) => `after run ${each.run} ${mib(each.bytes)}`).join(", ")}; at rest after its answer ${mib(following)}, opened fresh ${mib(opened)}; renderer peak ${mib(peak)}`,
+          await fresh.goto(`${origin()}/channel/${CONVERSATION}`);
+          await answerShown(fresh, ANSWER, 60_000);
+          await historySettled();
+          const freshTools = await fresh.context().newCDPSession(fresh);
+          const opened = await liveHeap(freshTools);
+          await snapshot(freshTools, "fresh");
+          await freshTools.detach();
+          // The turn's first step, opened on the page that followed it: its result, whole.
+          const firstStep = await openFirstStep(page);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, "live-turn-memory-first-step.png"),
+            });
+          const peak = memory.stop();
+          console.log(
+            `followed ${runs} runs, ${steps} steps, ${followingJoins.length} joins and ${olderReads} older pages read in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${held.map((each) => `after run ${each.run} ${mib(each.bytes)}`).join(", ")}; at rest after its answer ${mib(following)}, opened fresh ${mib(opened)}; renderer peak ${mib(peak)}`,
+          );
+          // What following a step costs does not grow with the turn.
+          expect(allocated / Math.max(steps, 1)).toBeLessThan(STEP_BYTES);
+          expect(peak).toBeLessThan(PEAK_BYTES);
+          // It joined each run the server carried on, and asked only for what was new: after its
+          // opening, no join replayed the thread from the start.
+          expect(followingJoins.length).toBeGreaterThanOrEqual(runs);
+          expect(
+            followingJoins.slice(1).filter((one) => one.lastSeen === null),
+          ).toEqual([]);
+          // Drawn as it always was while it ran, and an old step opened reads its result whole.
+          expect(askShown).toEqual([true]);
+          expect(firstStep).toEqual({ whole: true, cut: false });
+          expect(following).toBeLessThan(LIVE_HEAP_BYTES);
+          expect(following - opened).toBeLessThan(OVER_FRESH_BYTES);
+          // What it held stopped growing with the turn while the turn went on.
+          const third = held.find(
+            (each) => each.run >= Math.floor(((runs - 1) * 2) / 3),
+          );
+          if (third) expect(during - third.bytes).toBeLessThan(GROWTH_BYTES);
+        } finally {
+          await cleanUp();
+        }
+      },
+      TEST_MS,
+    );
+
+    /*
+     * THE SOAK'S OTHER CONVERSATION, AND THE PACE OF A REAL BOT. The test above sends ten steps a
+     * second, so the page drew a batch of steps at once, and what a draw costs was shared between
+     * them; and every run of it is short. The soak's tab following the conversation whose first DM was
+     * allowed for the conversation (one run of 1,650 steps after it) still allocated 258 MiB a step
+     * with the older results cut short: each step drawn on its own, and its sampling profile split
+     * between the SDK copying everything the agent held at every event and the transcript reading
+     * every step's result again at every draw. Here each step is drawn before the next comes, in one
+     * long run, and a step is held to the same budget.
+     */
+    test(
+      "one long run, each step drawn as it comes, costs no more a step as it goes",
+      async () => {
+        if (!browser) throw new Error("no browser");
+        reset("conversation");
+        storeFirstRun();
+        // In a browser of its own, so its renderer is the one measured (renderer-memory.ts).
+        const measured = await measuredPage("chromium", {
+          viewport: { width: 390, height: 844 },
+        });
+        const { page } = measured;
+        let crashed = "";
+        page.on("crash", () => {
+          crashed = "The page crashed following the turn.";
+        });
+        page.on("pageerror", (error) =>
+          console.error(`page: ${String(error).slice(0, 400)}`),
         );
-        // What following a step costs does not grow with the turn.
-        expect(allocated / Math.max(steps, 1)).toBeLessThan(STEP_BYTES);
-        expect(peak).toBeLessThan(PEAK_BYTES);
-        // It joined each run the server carried on, and asked only for what was new: after its
-        // opening, no join replayed the thread from the start.
-        expect(followingJoins.length).toBeGreaterThanOrEqual(runs);
-        expect(
-          followingJoins.slice(1).filter((one) => one.lastSeen === null),
-        ).toEqual([]);
-        // Drawn as it always was while it ran, and an old step opened reads its result whole.
-        expect(askShown).toEqual([true]);
-        expect(firstStep).toEqual({ whole: true, cut: false });
-        expect(following).toBeLessThan(LIVE_HEAP_BYTES);
-        expect(following - opened).toBeLessThan(OVER_FRESH_BYTES);
-        // What it held stopped growing with the turn while the turn went on.
-        const third = held.find(
-          (each) => each.run >= Math.floor(((runs - 1) * 2) / 3),
-        );
-        if (third) expect(during - third.bytes).toBeLessThan(GROWTH_BYTES);
-      } finally {
-        clearInterval(watch);
-        await devtools.detach().catch(() => {});
-        await fresh?.close().catch(() => {});
-        await page.close().catch(() => {});
-      }
-    }, 900_000);
+        const devtools = await page.context().newCDPSession(page);
+        const memory = measured.watch(500);
+        let cleaned = false;
+        const cleanUp = async () => {
+          if (cleaned) return;
+          cleaned = true;
+          memory.stop();
+          await devtools.detach().catch(() => {});
+          await measured.close();
+        };
+        atTestEnd(cleanUp);
+        try {
+          await page.goto(`${origin()}/channel/${CONVERSATION}`);
+          await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
+          await Bun.sleep(1_500);
+          await devtools.send("HeapProfiler.startSampling", {
+            samplingInterval: 256 * 1024,
+            includeObjectsCollectedByMajorGC: true,
+            includeObjectsCollectedByMinorGC: true,
+          });
+          // For the log below: how long following took, said, never bounded.
+          const started = Date.now();
+          // Each step drawn before the next: a frame after its events have come in.
+          const drawn = () =>
+            page.evaluate(
+              () =>
+                new Promise<void>((done) =>
+                  requestAnimationFrame(() => setTimeout(done, 0)),
+                ),
+            );
+          // A page that can't keep up meets the test's own timeout ({@link TEST_MS}).
+          await carryOn(1, () => crashed !== "", drawn);
+          expect(crashed).toBe("");
+          await answerShown(page, ANSWER, 60_000);
+          const askShown = await page.evaluate(
+            () => document.querySelector('[data-message-id="ask"]') !== null,
+          );
+          const allocated = await allocations(devtools);
+          const steps = thread.messages.filter(
+            (message) => message.role === "tool",
+          ).length;
+          const held = await liveHeap(devtools);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, "live-turn-memory-one-run.png"),
+            });
+          }
+          const firstStep = await openFirstStep(page);
+          const peak = memory.stop();
+          console.log(
+            `followed one run of ${steps} steps, each drawn, in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${mib(held)} after its answer; renderer peak ${mib(peak)}`,
+          );
+          expect(allocated / Math.max(steps, 1)).toBeLessThan(STEP_BYTES);
+          expect(peak).toBeLessThan(PEAK_BYTES);
+          expect(held).toBeLessThan(LIVE_HEAP_BYTES);
+          // Drawn as it always was, the person's ask on it, and an old step opened reads its result whole.
+          expect(askShown).toBe(true);
+          expect(firstStep).toEqual({ whole: true, cut: false });
+        } finally {
+          await cleanUp();
+        }
+      },
+      TEST_MS,
+    );
   },
 );

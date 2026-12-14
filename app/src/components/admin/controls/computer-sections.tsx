@@ -43,7 +43,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { organizationId } from "@/lib/api/request";
-import { useManagesWindowsComputers } from "@/lib/deployment/queries";
+import {
+  useManagesWindowsComputers,
+  useOffersWindowsSelfService,
+} from "@/lib/deployment/queries";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
@@ -61,6 +64,7 @@ import {
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
+import { useDraft } from "@/lib/use-draft";
 import {
   type TeamSummary,
   teamPickerPagesQueryOptions,
@@ -69,9 +73,12 @@ import {
   createWindowsMachineMutationOptions,
   forgetWindowsMachineMutationOptions,
   removeWindowsMachineMutationOptions,
+  updateWindowsComputerSettingsMutationOptions,
   type WindowsComputerMachine,
+  windowsComputerSettingsQueryOptions,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
+import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -226,7 +233,8 @@ export function WindowsAllowlistSection() {
       close();
       return;
     }
-    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
+    // Only the one program added: one added or removed elsewhere since this list was read stays.
+    save.mutate({ addApps: [program] }, { onSuccess: close });
   };
   return (
     <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
@@ -247,7 +255,7 @@ export function WindowsAllowlistSection() {
               aria-label={WINDOWS_ALLOWLIST_TITLE}
               checked={enabled}
               disabled={saving}
-              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+              onCheckedChange={(next) => save.mutate({ enabled: next })}
             />
           </ItemActions>
         </Item>
@@ -266,19 +274,16 @@ export function WindowsAllowlistSection() {
                     <Button
                       aria-label={`Remove ${program}`}
                       disabled={saving}
-                      onClick={() =>
-                        save.mutate({
-                          enabled,
-                          apps: apps.filter((entry) => entry !== program),
-                        })
-                      }
+                      onClick={() => save.mutate({ removeApps: [program] })}
                       size="sm"
                       type="button"
                       variant="ghost"
                     >
                       {/* Still on the list until the server has taken it off. */}
                       {saving &&
-                      save.variables?.apps.includes(program) === false
+                      save.variables &&
+                      "removeApps" in save.variables &&
+                      save.variables.removeApps.includes(program)
                         ? "Removing…"
                         : "Remove"}
                     </Button>
@@ -423,6 +428,7 @@ export function WindowsComputersSection() {
       }
       title={WINDOWS_COMPUTERS_TITLE}
     >
+      <WindowsSelfService />
       {machines.data.machines.length === 0 ? (
         <p className="mt-4 text-muted-foreground text-sm">
           No Windows computers yet. Create one for a person on People.
@@ -443,23 +449,64 @@ export function WindowsComputersSection() {
 
 const WINDOWS_COMPUTERS_TITLE = "Windows computers";
 
-function machineState(machine: WindowsComputerMachine): string | null {
-  switch (machine.state) {
-    case "creating":
-      return "Creating. This takes a few minutes.";
-    case "ready":
-      return "Ready";
-    case "failed":
-      return machine.error
-        ? `Couldn't create it. ${machine.error}`
-        : "Couldn't create it.";
-    case "removing":
-      return machine.error
-        ? `Couldn't remove it. ${machine.error}`
-        : "Removing…";
-    default:
-      return null;
-  }
+const SELF_SERVICE_TITLE = "People make their own Windows computer";
+
+/**
+ * Whether people may have OpenBot make their own Windows computer (`getWindowsComputerSettings`), at the top of
+ * Windows computers. Only where the deployment says `windowsComputerSelfService`: elsewhere the setting isn't there
+ * (404), so nothing is drawn and nothing asked. The switch shows what the server saved, and is held while it saves.
+ * A setting that can't be read says so in place, as the list under it does.
+ */
+function WindowsSelfService() {
+  const offered = useOffersWindowsSelfService();
+  const settings = useQuery({
+    ...windowsComputerSettingsQueryOptions(),
+    enabled: offered,
+  });
+  const save = useMutation(
+    updateWindowsComputerSettingsMutationOptions(queryClient),
+  );
+  if (!offered || settings.isPending) return null;
+  // Where this OpenBot can't make Windows computers now (its cloud settings taken away), nobody can create one, so a
+  // switch saying a person can would be untrue; the section above already says it can't create them.
+  if (settings.data?.available === false) return null;
+  if (settings.error)
+    return (
+      <p className="mt-4 text-destructive text-sm" role="alert">
+        {loadFailure(
+          settings.error,
+          "Couldn't load who may create Windows computers. Try again in a moment.",
+        )}
+      </p>
+    );
+  return (
+    <>
+      <PageRows>
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>{SELF_SERVICE_TITLE}</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              On, a person can create theirs on their Windows computer page, or
+              ask a Bot to and approve it. Off, only admins create them.
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-label={SELF_SERVICE_TITLE}
+              checked={settings.data.selfService}
+              disabled={save.isPending}
+              onCheckedChange={(next) => save.mutate(next)}
+            />
+          </ItemActions>
+        </Item>
+      </PageRows>
+      {save.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 function WindowsComputerRow({
@@ -488,14 +535,15 @@ function WindowsComputerRow({
   const [removing, setRemoving] = useState(false);
   const busy = retry.isPending || remove.isPending || forget.isPending;
   const refusal = retry.error ?? remove.error ?? forget.error;
-  const state = machineState(machine);
+  const state = windowsMachineSaid(machine);
   return (
     <>
       <Item size="sm">
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
+          {/* A reason can be long, and an Azure id has no space to break at. */}
           {state ? (
-            <ItemDescription className="line-clamp-none">
+            <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
               {state}
             </ItemDescription>
           ) : null}
@@ -773,11 +821,20 @@ function NetworkDialog({
       row.scopeKind === initial.scopeKind && row.scopeId === initial.scopeId,
   );
   const [team, setTeam] = useState(initial.scopeId || firstWithout?.id || "");
-  const [mode, setMode] = useState<NetworkMode>(
-    existing?.mode ?? "defaults_plus_allowlist",
-  );
-  const [rules, setRules] = useState(rulesToText(existing?.rules ?? []));
-  const [locked, setLocked] = useState(existing?.locked ?? false);
+  /*
+   * The policy's parts as the dialog holds them over the policy as the screen reads it now
+   * (use-draft.ts): a part the admin left alone follows a newer save, from another tab or another
+   * admin, and a save sends only the parts the admin changed, so it never writes back the rest.
+   */
+  const draft = useDraft({
+    mode: existing?.mode ?? ("defaults_plus_allowlist" as NetworkMode),
+    rules: rulesToText(existing?.rules ?? []),
+    locked: existing?.locked ?? false,
+  });
+  const { mode, rules, locked } = draft.values;
+  const setMode = (next: NetworkMode) => draft.set("mode", next);
+  const setRules = (next: string) => draft.set("rules", next);
+  const setLocked = (next: boolean) => draft.set("locked", next);
   const [written, setWritten] = useState<WrittenAllowlist | null>(null);
   const save = useMutation(setNetworkPolicyMutationOptions(queryClient));
   const remove = useMutation(removeNetworkPolicyMutationOptions(queryClient));
@@ -840,13 +897,24 @@ function NetworkDialog({
             onSubmit={(event) => {
               event.preventDefault();
               if (broken) return;
+              const { rules: rulesChanged, ...otherChanges } = draft.changes;
+              const changes = {
+                ...otherChanges,
+                ...(rulesChanged === undefined
+                  ? {}
+                  : { rules: rulesFromText(rulesChanged) }),
+              };
+              // A policy that is already as the dialog holds it has nothing to save.
+              if (existing && Object.keys(changes).length === 0) {
+                onClose();
+                return;
+              }
               save.mutate(
                 {
                   scopeKind: initial.scopeKind,
                   scopeId,
-                  mode,
-                  rules: entries,
-                  locked,
+                  policy: { mode, rules: entries, locked },
+                  ...(existing ? { changes } : {}),
                   ...(written
                     ? {
                         authoring: {

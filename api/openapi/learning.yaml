@@ -72,7 +72,8 @@ paths:
       summary: Change the organization's Learning settings
       description: >-
         Change the settings sent and keep the rest. bots replaces every
-        Bot's own space at once. At least one is required. Only an
+        Bot's own space at once; botChanges and botsToDefault change only the
+        Bots they name. At least one is required. Only an
         administrator may change them. Recorded on the audit trail.
       security:
         - webSession: []
@@ -1929,11 +1930,35 @@ components:
             - type: 'null'
         bots:
           type: object
-          description: Replaces every Bot's own space.
+          description: >-
+            Replaces every Bot's own space. To change some Bots and keep the
+            others as they are, send botChanges and botsToDefault instead.
           additionalProperties:
             oneOf:
               - $ref: '#/components/schemas/LearningTarget'
               - type: 'null'
+        botChanges:
+          type: object
+          description: >-
+            The Bots whose own space changes, by Bot id: a space of its own, or
+            null to keep it out of Learning. Every Bot not named keeps what it
+            has, so a change made since this one was read is not undone.
+            Applied after bots when both are sent.
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/LearningTarget'
+              - type: 'null'
+        botsToDefault:
+          type: array
+          description: >-
+            The Bots that go back to learning into the default space, by Bot
+            id. Every Bot not named keeps what it has. A Bot named here may not
+            also be in botChanges.
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
         personalReview:
           type: string
           enum: [admins, people]

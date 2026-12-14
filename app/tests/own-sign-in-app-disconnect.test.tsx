@@ -192,6 +192,11 @@ async function pressDisconnect(
       name: "Disconnect your Stream account",
     }),
   );
+  // Disconnect asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(writes).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "Disconnect" }));
+  return asked;
 }
 
 describe("Disconnect on the page of an app OpenBot signs you in to", () => {
@@ -222,9 +227,15 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
   test("a disconnect the server refused says so, and the app stays connected", async () => {
     disconnectAnswer = "fails";
     const { view, user } = draw();
-    await pressDisconnect(view, user);
-    const alert = await view.findByRole("alert");
+    const asked = await pressDisconnect(view, user);
+    // Said in the dialog that asked, which stays open so they can try again.
+    const alert = await within(asked).findByRole("alert");
     expect(alert.textContent).toContain("Couldn't disconnect this account.");
+    expect(view.getByRole("dialog")).toBe(asked);
+    // Said once: not again on the page behind the dialog.
+    expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
+    await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(view.getByRole("button", { name: /Connected/ })).toBeTruthy();
   });
 });

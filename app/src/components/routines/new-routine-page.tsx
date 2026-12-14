@@ -48,6 +48,7 @@ import {
   GOAL_EVENT_SOURCES_BEFORE,
   useGoalEventSources,
 } from "@/lib/deployment/queries";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
@@ -243,7 +244,16 @@ export function NewRoutinePage({
       return;
     }
     // The person may have left, by the sidebar, while this ran; then there is nowhere to send them.
-    if (open.current) await navigate(after(value.agentId));
+    // A tell is a proactive check, listed on its Bot's Proactivity tab, not among the routines.
+    if (open.current)
+      await navigate(
+        value.does === "tell" && value.agentId
+          ? {
+              to: "/bots/$agentId/proactivity",
+              params: { agentId: value.agentId },
+            }
+          : after(value.agentId),
+      );
   });
 
   /**
@@ -410,7 +420,7 @@ export function NewRoutinePage({
         ref={formRef}
         onSubmit={(event) => {
           event.preventDefault();
-          form.handleSubmit();
+          void submitForm(form);
         }}
       >
         {/*

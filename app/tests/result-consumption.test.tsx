@@ -24,6 +24,7 @@ class ResultObserver implements IntersectionObserver {
   static readonly observers = new Set<ResultObserver>();
   readonly root = null;
   readonly rootMargin = "0px";
+  readonly scrollMargin = "0px";
   readonly thresholds = [0];
   readonly targets = new Set<Element>();
   constructor(private readonly callback: IntersectionObserverCallback) {

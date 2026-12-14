@@ -13,11 +13,22 @@ import { Button } from "@/components/ui/button";
  * until it is back on. An admin's choice is theirs to change, so it is only said; the person's own has
  * the way back beside it.
  */
-export function ProactivityOffNotice({ off }: { off: string | null }) {
+export function ProactivityOffNotice({
+  off,
+  className = "mt-8",
+}: {
+  off: string | null;
+  className?: string;
+}) {
   if (off === null) return null;
   const byAdmin = off === "admin";
   return (
-    <Alert className="mt-8" data-slot="proactivity-off" variant="warning">
+    <Alert
+      className={className}
+      data-off-by={off}
+      data-slot="proactivity-off"
+      variant="warning"
+    >
       <IconInfoCircle />
       <AlertTitle>
         {byAdmin
@@ -27,16 +38,18 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
       <AlertDescription>
         {byAdmin
           ? "Your Chief of Staff can't run until they turn it back on."
-          : "Turn it back on in Notifications for your Chief of Staff to run."}
+          : "Turn it back on in your Chief of Staff's settings for it to run."}
       </AlertDescription>
       {byAdmin ? null : (
         <AlertAction>
           <Button
-            render={(props) => <Link to="/settings/notifications" {...props} />}
+            render={(props) => (
+              <Link to="/chief-of-staff/settings" {...props} />
+            )}
             size="sm"
             variant="outline"
           >
-            Notifications
+            Settings
           </Button>
         </AlertAction>
       )}

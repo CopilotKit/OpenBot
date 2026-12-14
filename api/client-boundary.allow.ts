@@ -432,6 +432,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "scripts/start.sh",
+    what: "/api/model-provider",
+    rule: "machine-credential",
+    why: "the model gateway start.sh gives every engine, as Desktop does, which presents the gateway token",
+  },
+  {
     file: "shared/model-pass.ts",
     what: "/api/model-provider/",
     rule: "machine-credential",
@@ -557,22 +563,22 @@ export const ALLOWED: Allowed[] = [
     why: "Intelligence's own API, to make a Learning container",
   },
   {
+    file: "shared/aimock-recorded.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "a test's recorder passing each model request on to aimock (or the provider it records), never OpenBot's server",
+  },
+  {
     file: "scripts/downloads-images.ts",
     what: "fetch()",
     rule: "third-party",
     why: "image registries, never OpenBot's server",
   },
   {
-    file: "scripts/ci-watch.ts",
+    file: "scripts/fetch-retry.ts",
     what: "fetch()",
     rule: "third-party",
-    why: "GitHub's API, for a CI job's log, never OpenBot's server",
-  },
-  {
-    file: "scripts/flaky-tests.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+    why: "the one bounded retry CI scripts send their outside requests through (GitHub's API, release assets, model providers' lists), never OpenBot's server",
   },
   {
     file: "scripts/flaky-tests-watch.ts",

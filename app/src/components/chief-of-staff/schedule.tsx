@@ -1,3 +1,4 @@
+import { scheduleChoiceLabel } from "@openbot/shared/chief-of-staff-schedule";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,9 @@ export function OnChiefOfStaffSchedule() {
         {ON_CHIEF_OF_STAFF_SCHEDULE}
       </p>
       <Button
-        render={(props) => <Link to="/settings/chief-of-staff" {...props} />}
+        render={(props) => (
+          <Link to="/chief-of-staff/settings/schedule" {...props} />
+        )}
         size="sm"
         variant="outline"
       >
@@ -97,10 +100,11 @@ export function HowOftenSelect({
       <SelectTrigger className="w-36" id={id} size="sm">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="w-max min-w-(--anchor-width)">
+        {/* The list marks the default ("Every 4 hours (default)"); the closed Select says only the pick. */}
         {CHECK_IN_INTERVALS.map((interval) => (
           <SelectItem key={interval.minutes} value={interval.minutes}>
-            {interval.label}
+            {scheduleChoiceLabel(interval.minutes)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -108,6 +112,6 @@ export function HowOftenSelect({
   );
 }
 
-/** "Looks every hour.", "Looks twice a day.": the settings row's words for a schedule. */
+/** The settings row's words for the person's schedule: "Looks every 4 hours." */
 export const looksLine = (minutes: number) =>
   `Looks ${intervalLabel(minutes).toLowerCase()}.`;

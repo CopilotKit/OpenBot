@@ -6,11 +6,14 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   BotBrowser,
+  BotBrowserConsole,
+  BotBrowserNetwork,
   BotBrowserSignIns,
   BotBrowserSignOutRequest,
   BrowserNarrationRequest,
   BrowserNarrationTaken,
   BrowserNavigateRequest,
+  BrowserNetworkRequestDetail,
   BrowserRecordingRequest,
   BrowserTabsRequest,
   PersonBrowser,
@@ -163,6 +166,91 @@ export const getSignOutOfBotBrowserSiteResponseMock =
       { site: "https://admin.example.com", signedInAt: "2026-12-08T17:02:53Z" },
       { site: "https://app.hubspot.com", signedInAt: "2026-12-01T09:14:00Z" },
     ],
+  });
+
+export const getListBotBrowserConsoleMessagesResponseMock =
+  (): BotBrowserConsole => ({
+    messages: [
+      {
+        id: "con_41",
+        tabId: "tab_1",
+        at: "2026-12-11T17:02:53.120Z",
+        level: "log",
+        text: "Loaded 24 reports",
+        url: "https://app.example.com/assets/app.js",
+        line: 812,
+      },
+      {
+        id: "con_42",
+        tabId: "tab_1",
+        at: "2026-12-11T17:02:54.004Z",
+        level: "error",
+        text: "TypeError: Cannot read properties of undefined (reading 'total')",
+        url: "https://app.example.com/assets/app.js",
+        line: 1290,
+      },
+    ],
+    dropped: 0,
+  });
+
+export const getListBotBrowserNetworkRequestsResponseMock =
+  (): BotBrowserNetwork => ({
+    requests: [
+      {
+        id: "net_118",
+        tabId: "tab_1",
+        at: "2026-12-11T17:02:52.870Z",
+        method: "GET",
+        url: "https://app.example.com/reports",
+        resourceType: "document",
+        status: 200,
+        mimeType: "text/html",
+        size: 18342,
+        durationMs: 212.4,
+        failure: null,
+      },
+      {
+        id: "net_131",
+        tabId: "tab_1",
+        at: "2026-12-11T17:02:53.950Z",
+        method: "GET",
+        url: "https://api.example.com/v1/reports/summary",
+        resourceType: "fetch",
+        status: 500,
+        mimeType: "application/json",
+        size: 61,
+        durationMs: 48.9,
+        failure: null,
+      },
+    ],
+    dropped: 0,
+  });
+
+export const getGetBotBrowserNetworkRequestResponseMock =
+  (): BrowserNetworkRequestDetail => ({
+    id: "net_131",
+    tabId: "tab_1",
+    at: "2026-12-11T17:02:53.950Z",
+    method: "GET",
+    url: "https://api.example.com/v1/reports/summary",
+    resourceType: "fetch",
+    status: 500,
+    mimeType: "application/json",
+    size: 61,
+    durationMs: 48.9,
+    failure: null,
+    requestHeaders: [
+      { name: "accept", value: "application/json" },
+      { name: "authorization", value: "[redacted]" },
+    ],
+    responseHeaders: [
+      { name: "content-type", value: "application/json" },
+      { name: "set-cookie", value: "[redacted]" },
+    ],
+    body: {
+      text: '{"error":"summary unavailable","code":"REPORTS_DOWN"}',
+      truncated: false,
+    },
   });
 
 export const getGetPersonBrowserResponseMock = (): PersonBrowser => ({
@@ -591,6 +679,104 @@ export const getSignOutOfBotBrowserSiteMockHandler = (
   );
 };
 
+export const getListBotBrowserConsoleMessagesMockHandler = (
+  overrideResponse?:
+    | BotBrowserConsole
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotBrowserConsole> | BotBrowserConsole),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/browser/console",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotBrowserConsoleMessagesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListBotBrowserNetworkRequestsMockHandler = (
+  overrideResponse?:
+    | BotBrowserNetwork
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotBrowserNetwork> | BotBrowserNetwork),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/browser/network",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotBrowserNetworkRequestsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetBotBrowserNetworkRequestMockHandler = (
+  overrideResponse?:
+    | BrowserNetworkRequestDetail
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            botId: string;
+            requestId: string;
+          }>
+        >[0],
+      ) => Promise<BrowserNetworkRequestDetail> | BrowserNetworkRequestDetail),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string; requestId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/browser/network/:requestId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          botId: string;
+          requestId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBotBrowserNetworkRequestResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetPersonBrowserMockHandler = (
   overrideResponse?:
     | PersonBrowser
@@ -845,6 +1031,9 @@ export const getBrowsersMock = () => [
   getClearBotBrowserMockHandler(),
   getListBotBrowserSignInsMockHandler(),
   getSignOutOfBotBrowserSiteMockHandler(),
+  getListBotBrowserConsoleMessagesMockHandler(),
+  getListBotBrowserNetworkRequestsMockHandler(),
+  getGetBotBrowserNetworkRequestMockHandler(),
   getGetPersonBrowserMockHandler(),
   getOpenPersonBrowserMockHandler(),
   getChangePersonBrowserTabsMockHandler(),

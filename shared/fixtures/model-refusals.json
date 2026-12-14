@@ -1,0 +1,130 @@
+{
+  "_readme": "Cases both readers of the provider table's refusal shapes are held to (model-call-policy.ts refusalInAnswer / refusalInError, model_call_policy.py refusal_in_answer / refusal_in_error). `expect` is the category, or null where it is not a refusal. px51 is the answer recorded on OpenBot staging on 12 Dec 2026 (run 7f01396a, ChatGPT plan, route openai.responses), in the words the engine and the server logged it.",
+  "errors": [
+    {
+      "name": "px51, as the engine relayed it",
+      "status": 400,
+      "body": "Error code: 400 - Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting",
+      "expect": "usage_policy"
+    },
+    {
+      "name": "px51, OpenAI's error JSON",
+      "status": 400,
+      "body": "{\"error\":{\"message\":\"Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_prompt\"}}",
+      "expect": "usage_policy"
+    },
+    {
+      "name": "px51, as an error event inside a stream (no status)",
+      "status": null,
+      "body": "{\"type\":\"error\",\"sequence_number\":3,\"error\":{\"type\":\"invalid_request_error\",\"code\":\"invalid_prompt\",\"message\":\"Invalid prompt: your prompt was flagged as potentially violating our usage policy.\",\"param\":null}}",
+      "expect": "usage_policy"
+    },
+    {
+      "name": "px51, as a failed response event",
+      "status": null,
+      "body": "{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"invalid_prompt\",\"message\":\"Invalid prompt: your prompt was flagged as potentially violating our usage policy.\"}}}",
+      "expect": "usage_policy"
+    },
+    {
+      "name": "Anthropic's output content filter, in a stream's error event",
+      "status": null,
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Output blocked by content filtering policy\"}}",
+      "expect": "content_filter"
+    },
+    {
+      "name": "Azure OpenAI's prompt filter",
+      "status": 400,
+      "body": "{\"error\":{\"message\":\"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\",\"type\":null,\"param\":\"prompt\",\"code\":\"content_filter\",\"status\":400}}",
+      "expect": "content_filter"
+    },
+    {
+      "name": "xAI's reported content_policy_violation: unverified, so not read",
+      "status": 400,
+      "body": "{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"content_policy_violation\",\"message\":\"Generated content was blocked.\"}}",
+      "expect": null
+    },
+    {
+      "name": "a request too long is not a refusal",
+      "status": 400,
+      "body": "{\"error\":{\"message\":\"This model's maximum context length is 128000 tokens.\",\"type\":\"invalid_request_error\",\"code\":\"context_length_exceeded\"}}",
+      "expect": null
+    },
+    {
+      "name": "the flagged words under another status are not this refusal",
+      "status": 500,
+      "body": "Error code: 500 - Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+      "expect": null
+    }
+  ],
+  "answers": [
+    {
+      "name": "Anthropic's refusal, whole",
+      "answer": {
+        "type": "message",
+        "stop_reason": "refusal",
+        "stop_details": {
+          "category": "cyber",
+          "explanation": "This request was declined because it could enable cyber harm."
+        }
+      },
+      "expect": "cyber",
+      "explanation": "This request was declined because it could enable cyber harm."
+    },
+    {
+      "name": "Anthropic's refusal, a stream's delta, no category",
+      "answer": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "refusal",
+          "stop_details": { "category": null }
+        }
+      },
+      "expect": null,
+      "refused": true
+    },
+    {
+      "name": "OpenAI Chat Completions' content filter",
+      "answer": {
+        "choices": [{ "index": 0, "finish_reason": "content_filter" }]
+      },
+      "expect": "content_filter"
+    },
+    {
+      "name": "OpenAI Responses' content filter, in its event",
+      "answer": {
+        "type": "response.incomplete",
+        "response": { "incomplete_details": { "reason": "content_filter" } }
+      },
+      "expect": "content_filter"
+    },
+    {
+      "name": "Gemini's safety stop",
+      "answer": { "candidates": [{ "finishReason": "PROHIBITED_CONTENT" }] },
+      "expect": "safety"
+    },
+    {
+      "name": "Gemini's blocked prompt",
+      "answer": { "promptFeedback": { "blockReason": "SAFETY" } },
+      "expect": "safety"
+    },
+    {
+      "name": "Bedrock Converse's guardrail",
+      "answer": { "stopReason": "guardrail_intervened" },
+      "expect": "guardrail"
+    },
+    {
+      "name": "Bedrock InvokeModel's guardrail",
+      "answer": { "amazon-bedrock-guardrailAction": "INTERVENED" },
+      "expect": "guardrail"
+    },
+    {
+      "name": "an ordinary end is not a refusal",
+      "answer": {
+        "stop_reason": "end_turn",
+        "choices": [{ "finish_reason": "stop" }]
+      },
+      "expect": null,
+      "refused": false
+    }
+  ]
+}

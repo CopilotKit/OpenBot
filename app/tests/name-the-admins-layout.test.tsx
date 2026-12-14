@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The admins named on the chat card and on a Bot's Apps row, in a real browser, as a member reads
@@ -125,7 +127,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -136,17 +138,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      // A motion cancelled before it ends rejects `finished`; it has stopped either way.
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, `width` wide. */
@@ -164,12 +164,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/name-the-admins.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -238,8 +238,8 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await card.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await card.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              card.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "card-requested", name);
@@ -269,8 +269,8 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await row.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await row.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              row.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "apps-row-requested", name);
@@ -295,8 +295,12 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             `admin${path.split("?")[0].replace("/", "-")}`,
             engine,
           );
-          expect(await page.getByText(/northwind\.test/).count()).toBe(0);
-          expect(await page.getByText(/only an admin/i).count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/northwind\.test/).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/only an admin/i).count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }

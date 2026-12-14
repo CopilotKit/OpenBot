@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import {
   createContext,
   type ReactNode,
@@ -38,14 +39,14 @@ function systemIsDark() {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState(() =>
-    parseStoredTheme(window.localStorage.getItem(THEME_STORAGE_KEY)),
+    parseStoredTheme(localStore().getItem(THEME_STORAGE_KEY)),
   );
   const systemDark = useSyncExternalStore(subscribeToSystemDark, systemIsDark);
 
   useEffect(() => {
     applyTheme(theme, systemDark, {
-      setStoredValue: (key, value) => window.localStorage.setItem(key, value),
-      removeStoredValue: (key) => window.localStorage.removeItem(key),
+      setStoredValue: (key, value) => localStore().setItem(key, value),
+      removeStoredValue: (key) => localStore().removeItem(key),
       toggleRootClass: (name, force) =>
         document.documentElement.classList.toggle(name, force),
       setRootColorScheme: (scheme) => {

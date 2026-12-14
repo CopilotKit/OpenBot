@@ -1,5 +1,8 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { IconWorld } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -39,7 +42,7 @@ function hostOf(site: string): string {
 function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -66,6 +69,9 @@ export function BotBrowserSignIns({ agentId }: { agentId: string }) {
   const signOut = useMutation(
     signOutOfBotBrowserSiteMutationOptions(queryClient, agentId),
   );
+  /** The site asked about before signing out, kept while the dialog closes so its title holds. */
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   if (!offered) return null;
   return (
     <PageSection
@@ -106,22 +112,18 @@ export function BotBrowserSignIns({ agentId }: { agentId: string }) {
                     <Button
                       aria-label={`Sign out of ${host}`}
                       disabled={signOut.isPending}
-                      onClick={() =>
-                        signOut.mutate(signIn.site, {
-                          onSuccess: () =>
-                            toast.add({
-                              title: `Signed out of ${host}`,
-                              type: "success",
-                            }),
-                        })
-                      }
+                      onClick={() => {
+                        signOut.reset();
+                        setLeaving(signIn.site);
+                        setAsking(true);
+                      }}
                       size="sm"
                       variant="outline"
                     >
                       {pressing ? "Signing out…" : "Sign out"}
                     </Button>
                   </ItemActions>
-                  {mine && signOut.error ? (
+                  {!asking && mine && signOut.error ? (
                     // Said on the row whose Sign out was refused, where the person is looking.
                     <ItemFooter>
                       <FailureNotice className="w-full" error={signOut.error} />
@@ -134,6 +136,30 @@ export function BotBrowserSignIns({ agentId }: { agentId: string }) {
           })}
         </PageRows>
       )}
+      <ConfirmDialog
+        action="Sign out"
+        error={signOut.error}
+        onConfirm={() => {
+          if (!leaving) return;
+          const host = hostOf(leaving);
+          signOut.mutate(leaving, {
+            onSuccess: () => {
+              setAsking(false);
+              toast.add({ title: `Signed out of ${host}`, type: "success" });
+            },
+          });
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={signOut.isPending}
+        pendingAction="Signing out…"
+        title={`Sign this Bot out of ${leaving ? hostOf(leaving) : "this site"}?`}
+      >
+        <p>
+          Its browser forgets this sign-in. The Bot can't use the site as you
+          until you sign it in again.
+        </p>
+      </ConfirmDialog>
     </PageSection>
   );
 }

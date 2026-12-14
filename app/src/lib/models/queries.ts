@@ -19,7 +19,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 
 /**
- * The models a person may pick for a built-in Bot's run. See server/src/model-catalogue.ts.
+ * The models a person may pick for a built-in Bot's run. See the server.
  *
  * Read from whatever serves OpenBot's model: the provider, or a gateway or router in front of it.
  * The ids are what a run sends; the labels are what the picker shows. The server has already

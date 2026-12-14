@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Add source on a Bot's Memory page, picking what to read from a long list, in a real browser.
@@ -159,7 +161,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Memory page of a Bot whose apps offer `tools` ("long", "real" or "none"), drawn and styled. */
 async function open(
@@ -185,7 +187,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -195,7 +197,7 @@ async function open(
       });
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -312,7 +314,7 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
 
           // A search inside it, which the keyboard is already in.
           const search = page.getByRole("combobox", { name: "Search sources" });
-          await expect(search.isVisible()).resolves.toBe(true);
+          await expectSettled(() => search.isVisible()).toBe(true);
           await page.keyboard.type("linear");
           await page.waitForFunction(
             () =>
@@ -327,12 +329,12 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
           await page.keyboard.press("ArrowDown");
           await page.keyboard.press("Enter");
           await page.getByRole("listbox").waitFor({ state: "detached" });
-          expect(await field.textContent()).toContain(
+          await expectSettled(() => field.textContent()).toContain(
             "Linear: Records list 01",
           );
-          expect(await page.getByLabel("Source name").inputValue()).toBe(
-            "Linear: Records list 01",
-          );
+          await expectSettled(() =>
+            page.getByLabel("Source name").inputValue(),
+          ).toBe("Linear: Records list 01");
         } finally {
           await page.close();
         }
@@ -374,7 +376,9 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
           const github = page
             .getByRole("option", { name: "Issues assigned to you" })
             .first();
-          expect(await github.getAttribute("aria-describedby")).toBeTruthy();
+          await expectSettled(() =>
+            github.getAttribute("aria-describedby"),
+          ).toBeTruthy();
           await github.click();
           await page.getByRole("listbox").waitFor({ state: "detached" });
           await page
@@ -403,9 +407,11 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
           await page.getByRole("dialog").waitFor();
           const apps = page.getByRole("button", { name: "Open Apps" });
           await apps.waitFor();
-          expect(await apps.getAttribute("href")).toBe("/bots/expenses/apps");
-          expect(
-            await page.getByRole("combobox", { name: "What to read" }).count(),
+          await expectSettled(() => apps.getAttribute("href")).toBe(
+            "/bots/expenses/apps",
+          );
+          await expectSettled(() =>
+            page.getByRole("combobox", { name: "What to read" }).count(),
           ).toBe(0);
           await still(page);
           await shoot(page, "empty", `${engine}-${theme}-${width}`);

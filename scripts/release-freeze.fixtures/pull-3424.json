@@ -1,0 +1,12 @@
+{
+  "base": { "ref": "main" },
+  "draft": false,
+  "head": {
+    "ref": "main-images/v1.2.15",
+    "repo": { "full_name": "CopilotKit/OpenBot" },
+    "sha": "c2f2cb41fb2be877e1a64df8cf69e8288e77fcc5"
+  },
+  "labels": [],
+  "number": 3424,
+  "state": "closed"
+}

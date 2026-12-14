@@ -1,5 +1,6 @@
 import type { LauncherState } from "@openbot/shared/openbot-browser";
 import type { RecordingRow } from "@openbot/shared/recorder-api";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import React, { type ReactNode } from "react";
 import {
@@ -103,7 +104,7 @@ export function YourRecordings({
                     <ItemContent>
                       <ItemTitle>{row.title ?? "Untitled recording"}</ItemTitle>
                       <ItemDescription>
-                        {new Date(row.recordedAt).toLocaleString()}
+                        {formatDateTime(row.recordedAt)}
                       </ItemDescription>
                     </ItemContent>
                     {ended ? (

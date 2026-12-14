@@ -15,7 +15,9 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { inBackground } from "@/lib/in-background";
+import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
@@ -148,7 +150,11 @@ export async function carryOnInConversation(
     channelId,
     request,
     once(),
-    { fallback: "Couldn't carry the Bot on." },
+    {
+      fallback: "Couldn't carry the Bot on.",
+      // The cards this app draws, for the turn the server starts (lib/copilot/drawn-cards.ts).
+      headers: drawnCardsHeaders(),
+    },
   );
   inBackground(
     queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),
@@ -290,9 +296,32 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
         refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
+        /*
+         * The new Bot's default is the conversation's now (the server keeps it with the Bot), so
+         * the picker reads it again rather than go on showing the old Bot's default, keyed as it is by
+         * the conversation, which a change of Bot keeps.
+         */
+        queryClient.invalidateQueries({
+          queryKey: modelKeys.conversation(channelId),
+        }),
       );
     },
   });
+}
+
+/**
+ * A mark of a conversation read: its id alone, or with the newest message on screen when that is
+ * known.
+ */
+export type MarkRead =
+  | string
+  | { channelId: string; messageId?: string | undefined };
+
+function markOf(read: MarkRead): { channelId: string; messageId?: string } {
+  if (typeof read === "string") return { channelId: read };
+  return read.messageId === undefined
+    ? { channelId: read.channelId }
+    : { channelId: read.channelId, messageId: read.messageId };
 }
 
 /**
@@ -308,16 +337,28 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (channelId: string) => {
-      await markConversationRead(organizationId(), channelId, once(), {
-        fallback: "Couldn't mark this conversation as read.",
-      });
+    /*
+     * `messageId`: the newest message the person has on screen, when the transcript has said
+     * (`readThrough`), so the list can say where they left off (`lastReadMessageId`). A server from
+     * before it reads the body as nothing, as it did every mark before.
+     */
+    mutationFn: async (read: MarkRead) => {
+      const { channelId, messageId } = markOf(read);
+      await markConversationRead(
+        organizationId(),
+        channelId,
+        once(),
+        // No body at all when no message is named, as every mark was before.
+        messageId === undefined ? undefined : { messageId },
+        { fallback: "Couldn't mark this conversation as read." },
+      );
     },
     onSuccess: () =>
       inBackground(
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
       ),
-    onMutate: (channelId) => {
+    onMutate: (read) => {
+      const { channelId, messageId } = markOf(read);
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -337,6 +378,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                       row.lastMessageAt && row.lastMessageAt > now
                         ? row.lastMessageAt
                         : now,
+                    // As the server writes it: the message this read names, or none.
+                    lastReadMessageId: messageId ?? null,
                   }
                 : row,
             ),

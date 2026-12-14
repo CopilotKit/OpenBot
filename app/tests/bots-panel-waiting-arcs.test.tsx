@@ -11,9 +11,12 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
@@ -270,7 +273,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on the Bots page, its panel beside it, every Bot listed and closed. */
 async function open(
@@ -289,7 +292,7 @@ async function open(
     reducedMotion,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const at = url.pathname;
@@ -300,7 +303,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -375,16 +378,21 @@ const POINTS = {
  * browser paints it (transparent on an orb that has none).
  */
 async function around(page: Page, target: Locator) {
-  const box = await target.boundingBox();
+  const box = await steadyBox(target);
   if (!box) throw new Error("no orb");
-  const png = await page.screenshot({
-    clip: {
-      x: box.x - MARGIN,
-      y: box.y - MARGIN,
-      width: box.width + 2 * MARGIN,
-      height: box.height + 2 * MARGIN,
-    },
-  });
+  /*
+   * Cut on whole pixels, with the orb's middle measured from the cut: an orb inside a half-pixel
+   * border (WebKit on a 2x screen) sits on a half pixel, and a cut there is not taken where asked.
+   */
+  const left = Math.floor(box.x - MARGIN);
+  const top = Math.floor(box.y - MARGIN);
+  const clip = {
+    x: left,
+    y: top,
+    width: Math.ceil(box.x + box.width + MARGIN) - left,
+    height: Math.ceil(box.y + box.height + MARGIN) - top,
+  };
+  const png = await page.screenshot({ clip });
   // The rim's color with every variable in it filled in, then as a color the canvas takes.
   const ink = await target.evaluate((element) => {
     const probe = document.createElement("span");
@@ -397,7 +405,7 @@ async function around(page: Page, target: Locator) {
     return color;
   });
   return page.evaluate(
-    async ({ base64, margin, size, ink, points }) => {
+    async ({ base64, width, middleX, middleY, size, ink, points }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${base64}`;
       await image.decode();
@@ -407,15 +415,14 @@ async function around(page: Page, target: Locator) {
       const context = canvas.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("no 2d context");
       context.drawImage(image, 0, 0);
-      const scale = image.naturalWidth / (size + 2 * margin);
-      const middle = margin + size / 2;
+      const scale = image.naturalWidth / width;
       // The pixel at an angle and a distance from the orb's middle, both scaled with the orb.
       const at = ([angle, distance]: readonly [number, number]) => {
         const radians = (angle * Math.PI) / 180;
         const reach = (distance * size) / 24;
         const data = context.getImageData(
-          Math.floor((middle + reach * Math.sin(radians)) * scale),
-          Math.floor((middle - reach * Math.cos(radians)) * scale),
+          Math.floor((middleX + reach * Math.sin(radians)) * scale),
+          Math.floor((middleY - reach * Math.cos(radians)) * scale),
           1,
           1,
         ).data;
@@ -433,7 +440,9 @@ async function around(page: Page, target: Locator) {
     },
     {
       base64: png.toString("base64"),
-      margin: MARGIN,
+      width: clip.width,
+      middleX: box.x + box.width / 2 - left,
+      middleY: box.y + box.height / 2 - top,
       size: box.width,
       ink,
       points: POINTS,
@@ -648,13 +657,13 @@ describe.skipIf(!asked)(
                   count++;
               return count;
             }, gutter.toString("base64"));
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
               bold: where.weight >= 600,
               beforeTheTitle: drawn,
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               dots: 0,
@@ -778,7 +787,7 @@ describe.skipIf(!asked)(
             await page.mouse.move(900, 600);
             await still(page);
             const routine = row("Flights for next week").locator(".bot-orb");
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               startedBy: await routine.getAttribute("data-started-by"),
@@ -786,14 +795,14 @@ describe.skipIf(!asked)(
               others: await conversations
                 .locator(".bot-orb[data-started-by]")
                 .count(),
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               startedBy: "routine",
               state: "waiting",
               others: 1,
             });
-            const box = await routine.boundingBox();
+            const box = await steadyBox(routine);
             if (!box) throw new Error("no orb");
             const clip = {
               x: box.x - MARGIN,

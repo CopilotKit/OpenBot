@@ -1,0 +1,8 @@
+data: {"choices":[{"delta":{"extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920451,"id":"g9Qaa7GmB4SpjdoP28XggAU","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EiYKJGUyNDgzMGE3LTVjZDYtNDJmZS05OThiLWVlNTM5ZTcyYjljMw=="}},"function":{"arguments":"{\"city\":\"Paris\"}","name":"get_weather"},"id":"call_713727012137471237","type":"function"}]},"index":0}],"created":1796920452,"id":"g9Qaa7GmB4SpjdoP28XggAU","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796920452,"id":"g9Qaa7GmB4SpjdoP28XggAU","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+

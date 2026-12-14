@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's instructions at the most they take, 5000 characters, in a real browser, in light and
@@ -264,7 +265,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
           // Back to 5000 characters, with the last one changed: Save sends only a change.
           await field.fill(`${original.slice(0, -1)}?`);
-          expect(await field.inputValue()).toHaveLength(5000);
+          await expectSettled(() => field.inputValue()).toHaveLength(5000);
           await save.click();
           // Saved, in place.
           await page
@@ -300,7 +301,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           await styled(page);
           await shoot(page, `new-bot-address-${at}.png`);
           const hint = page.getByText(/your agent has to trust OpenBot/);
-          await hint.waitFor({ timeout: 5_000 });
+          await hint.waitFor();
           const placed = await hint.evaluate((element) => {
             const box = element.getBoundingClientRect();
             return {
@@ -311,8 +312,8 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
             };
           });
           expect(placed).toEqual({ inside: true, sideways: false });
-          expect(
-            await page.getByRole("link", { name: "LangGraph" }).isVisible(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: "LangGraph" }).isVisible(),
           ).toBe(true);
           await page.close();
         }, 90_000);
@@ -325,7 +326,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           const most = "Check each receipt against the policy. ".repeat(130);
           await field.fill(`${most.slice(0, 5000)}more`);
           await styled(page);
-          expect(await field.inputValue()).toHaveLength(5000);
+          await expectSettled(() => field.inputValue()).toHaveLength(5000);
           expect((await measure(page)).sideways).toBe(false);
           await shoot(page, `new-bot-5000-${at}.png`);
           await page.close();

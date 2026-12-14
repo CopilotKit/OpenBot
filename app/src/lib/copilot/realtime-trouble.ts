@@ -22,10 +22,28 @@
  * asks the server about the run a moment later (`watchQuietRun`'s `realtime`): a run going that has
  * not been heard since is joined again, which asks for a fresh token. A socket that comes back by
  * itself and brings the run is heard, and nothing is joined again.
+ *
+ * A SOCKET HELD OPEN THAT PASSES NOTHING IS GONE TOO. Found on a person's cluster, through a
+ * `kubectl port-forward` that wedged: the connection the run's events came down stayed open and
+ * passed nothing either way, its heartbeats included, while the run failed on the server. The socket
+ * still said it was open, so nothing here saw trouble, and the turn sat on "Thinking" until Phoenix's
+ * own heartbeat gave up on it or the 45-second quiet watch asked. So a socket that has brought
+ * nothing for {@link QUIET_PROBE_MS} is pinged (Phoenix's heartbeat, which the gateway answers at
+ * once, whatever the run is doing), and one that leaves the ping unanswered for
+ * {@link PROBE_ANSWER_MS} is wedged: trouble, as a socket gone is. A Bot that thinks for minutes on a
+ * healthy socket answers every ping, so its silence alone is never trouble.
  */
 
-/** The part of a Phoenix socket read here. */
-type RealtimeSocket = { isConnected: () => boolean };
+/**
+ * The part of a Phoenix socket read here: whether it is open and, where the socket can say, a ping
+ * that is called back when the server answers it, and every message that arrives on it.
+ */
+type RealtimeSocket = {
+  isConnected: () => boolean;
+  ping?: (answered: (rtt: number) => void) => boolean;
+  onMessage?: (heard: (message: unknown) => void) => string;
+  off?: (refs: string[]) => void;
+};
 
 /**
  * The socket the agent's thread stream goes over now, when it has one. The app's agents are
@@ -62,6 +80,20 @@ export const TROUBLE_AGAIN_MS = 5_000;
 /** How often the socket is looked at. */
 export const REALTIME_POLL_MS = 250;
 
+/**
+ * How long an open socket may bring nothing before it is pinged. Phoenix's own heartbeat comes every
+ * 15 seconds on CopilotKit's socket and its answer counts as something brought, so a healthy socket
+ * is pinged here only while a run is quiet, with a frame of a few bytes, and nothing is asked over
+ * HTTP.
+ */
+export const QUIET_PROBE_MS = 5_000;
+
+/**
+ * How long a ping may go unanswered before its socket is wedged. The gateway answers a heartbeat at
+ * once, whatever the run is doing; five seconds is far past a slow network's round trip.
+ */
+export const PROBE_ANSWER_MS = 5_000;
+
 /** What the quiet watch is given: how to hear of trouble, and whether it is still there. */
 export type RealtimeTrouble = {
   /** Calls `trouble` each time the socket is found gone, and returns how to stop. */
@@ -71,10 +103,11 @@ export type RealtimeTrouble = {
 };
 
 /**
- * Trouble on the socket of `agent`'s thread stream: an open socket gone, a socket that has not
- * opened within {@link UNOPENED_TROUBLE_MS}, again each {@link TROUBLE_AGAIN_MS} while it stays so,
- * and the browser coming back online while it is so. Never while the page is hidden: Phoenix doesn't
- * reconnect a hidden page, and the page shown again is looked at at once.
+ * Trouble on the socket of `agent`'s thread stream: an open socket gone, an open socket that leaves
+ * a ping unanswered (wedged: {@link QUIET_PROBE_MS}), a socket that has not opened within
+ * {@link UNOPENED_TROUBLE_MS}, again each {@link TROUBLE_AGAIN_MS} while it stays so, and the browser
+ * coming back online while it is so. Never while the page is hidden: Phoenix doesn't reconnect a
+ * hidden page, a hidden page's timers are held back, and the page shown again is looked at at once.
  */
 export function realtimeTrouble(
   agent: unknown,
@@ -83,9 +116,13 @@ export function realtimeTrouble(
     pollMs?: number;
     unopenedMs?: number;
     againMs?: number;
+    probeMs?: number;
+    probeAnswerMs?: number;
   } = {},
 ): RealtimeTrouble {
   const socketOf = options.socketOf ?? realtimeSocketOf;
+  // Sockets found wedged: open, with a ping unanswered. One that brings anything again is not.
+  const wedged = new WeakSet<RealtimeSocket>();
   /*
    * NO SOCKET IS NOT A SOCKET GONE. A run over the plain event stream has none, and a stream between
    * two sockets (the run over, or the join asking for its token) has none for a moment: nothing is
@@ -93,7 +130,7 @@ export function realtimeTrouble(
    */
   const down = () => {
     const socket = socketOf(agent);
-    return socket !== null && !socket.isConnected();
+    return socket !== null && (!socket.isConnected() || wedged.has(socket));
   };
   return {
     down,
@@ -101,16 +138,56 @@ export function realtimeTrouble(
       const pollMs = options.pollMs ?? REALTIME_POLL_MS;
       const unopenedMs = options.unopenedMs ?? UNOPENED_TROUBLE_MS;
       const againMs = options.againMs ?? TROUBLE_AGAIN_MS;
+      const probeMs = options.probeMs ?? QUIET_PROBE_MS;
+      const probeAnswerMs = options.probeAnswerMs ?? PROBE_ANSWER_MS;
       let socket = socketOf(agent);
       // Whether this socket has been open, and since when it has not been.
       let wasOpen = socket?.isConnected() ?? false;
       let downSince: number | null = wasOpen ? null : Date.now();
       let saidAt: number | null = null;
+      // When this socket last brought anything, and since when a ping on it has gone unanswered.
+      let heardAt = Date.now();
+      let pingedAt: number | null = null;
+      let forgetHeard = () => {};
+      const hearFrom = (current: RealtimeSocket | null) => {
+        forgetHeard();
+        forgetHeard = () => {};
+        heardAt = Date.now();
+        pingedAt = null;
+        if (!current?.onMessage || !current.off) return;
+        const off = current.off.bind(current);
+        const ref = current.onMessage(() => {
+          heardAt = Date.now();
+          pingedAt = null;
+          wedged.delete(current);
+        });
+        forgetHeard = () => off([ref]);
+      };
+      hearFrom(socket);
       const hidden = () =>
         typeof document !== "undefined" &&
         document.visibilityState === "hidden";
       const offline = () =>
         typeof navigator !== "undefined" && navigator.onLine === false;
+      /*
+       * Whether an open socket is wedged: pinged once it has brought nothing for `probeMs`, and
+       * wedged once that ping goes unanswered for `probeAnswerMs`. Not while the page is hidden or
+       * offline, when a ping can't be answered in time; the page back is heard from afresh.
+       */
+      const probe = (open: RealtimeSocket, now: number): boolean => {
+        if (wedged.has(open)) return true;
+        if (!open.ping || hidden() || offline()) {
+          pingedAt = null;
+          return false;
+        }
+        if (pingedAt !== null) {
+          if (now - pingedAt < probeAnswerMs) return false;
+          wedged.add(open);
+          return true;
+        }
+        if (now - heardAt >= probeMs && open.ping(() => {})) pingedAt = now;
+        return false;
+      };
       const look = () => {
         const now = Date.now();
         const current = socketOf(agent);
@@ -120,8 +197,9 @@ export function realtimeTrouble(
           wasOpen = false;
           downSince = now;
           saidAt = null;
+          hearFrom(current);
         }
-        if (socket === null || socket.isConnected()) {
+        if (socket === null || (socket.isConnected() && !probe(socket, now))) {
           wasOpen = socket !== null;
           downSince = null;
           saidAt = null;
@@ -139,6 +217,9 @@ export function realtimeTrouble(
       // Shown again, or back online: looked at now, not a poll later, and said again at once.
       const now = () => {
         saidAt = null;
+        // Nothing heard while hidden or offline says nothing of the socket: heard from afresh.
+        heardAt = Date.now();
+        pingedAt = null;
         look();
       };
       const shown = () => {
@@ -150,6 +231,7 @@ export function realtimeTrouble(
       }
       return () => {
         clearInterval(timer);
+        forgetHeard();
         if (typeof window !== "undefined") {
           window.removeEventListener("online", now);
           document.removeEventListener("visibilitychange", shown);

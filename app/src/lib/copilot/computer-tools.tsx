@@ -9,6 +9,7 @@ import { useContext } from "react";
 import { z } from "zod";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
+import { BrowserLogStep } from "@/components/computer/browser-log-step";
 import { ComputerView } from "@/components/computer/computer-view";
 import { HelpRequestCard } from "@/components/computer/help-request-card";
 import {
@@ -20,6 +21,18 @@ import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { reportBotDecline } from "@/lib/api/generated/bots/bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
+import {
+  BROWSER_LOG_DESCRIPTIONS,
+  BROWSER_LOG_PARAMETERS,
+  BROWSER_LOG_TOOL,
+  CONSOLE_LEVELS,
+  type ConsoleInput,
+  type NetworkInput,
+  type RequestInput,
+  readConsole,
+  readNetwork,
+  readRequest,
+} from "@/lib/computers/browser-log";
 import { callComputer, stepOf } from "@/lib/computers/call";
 import { type ControlState, readControl } from "@/lib/computers/control";
 import {
@@ -368,6 +381,10 @@ const OFFERED: Readonly<Record<string, OfferRule>> = {
   computer_write_file: offeredComputer,
   [SEND_FILE_TOOL]: offeredComputer,
   computer_scroll: offeredBrowser,
+  // The browser's own log, read: offered with the browser, as reading its page is.
+  [BROWSER_LOG_TOOL.console]: offeredBrowser,
+  [BROWSER_LOG_TOOL.network]: offeredBrowser,
+  [BROWSER_LOG_TOOL.request]: offeredBrowser,
 };
 
 export function ComputerTools() {
@@ -641,8 +658,8 @@ export function ComputerTools() {
     name: "computer_request_secret",
     description:
       "Ask the person for a single value you must not be told: a one-time code, a card number. " +
-      "Not for a sign-in's password: on a sign-in page call computer_request_sign_in instead, if you " +
-      "hold it. " +
+      "Not for a sign-in's password unless the person asked for the masked box: otherwise, on a " +
+      "sign-in page, call computer_request_sign_in instead, if you hold it. " +
       `${SECRET_FIELD_BY_REF} Add a short label for what you need. ` +
       "They type it into a masked box that goes straight to the page. " +
       "You will never see the value, and you must not ask for it any other way. Prefer this over a " +
@@ -745,16 +762,18 @@ export function ComputerTools() {
     name: "computer_request_help",
     description:
       "Ask the person to take control of your computer and do something you cannot: enter a one-time " +
-      "code, use a passkey, or clear a CAPTCHA. For a sign-in page, call computer_request_sign_in " +
-      "instead, if you hold it: its private form offers a saved login, typing one in once, or taking " +
-      "over. Say specifically what you need done. They will drive the browser themselves and hand it " +
+      "code, use a passkey, or clear a CAPTCHA. What the person asks for comes first: call " +
+      "this whenever they ask to take over the browser, or say they will sign in or type something " +
+      "into it themselves, on any page, a sign-in page included. For a sign-in the person has not " +
+      "said they will handle themselves, call computer_request_sign_in instead, if you hold it: its " +
+      "private form offers a saved login, typing one in once, or taking over. Say specifically what " +
+      "you need done. They will drive the browser themselves and hand it " +
       "back, and you carry on in the same session. " +
       "Use this INSTEAD of giving up, and instead of ever asking them to type a password to you. " +
       "This call is the only thing that reaches them: until you make it they are not looking at the " +
       "page and have no way to help, so saying you need them to do something, or asking whether they " +
       "would like to proceed, hands over nothing and leaves the page where it is. " +
-      "Also call this whenever the person asks to take over the browser on a page that is not a " +
-      "sign-in, or to type something into it themselves: they are asking for the browser, not for " +
+      "A person who asks for the browser is asking for the browser, not for the sign-in form or " +
       "computer_request_secret.",
     parameters: z.object({
       reason: z
@@ -1085,6 +1104,72 @@ export function ComputerTools() {
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}
         byYou={byPerson(outcomeOf(result))}
+      />
+    ),
+  });
+
+  /*
+   * THE BROWSER'S LOG, READ: its console, its requests, one request in detail. Reads, as `computer_read` is: no
+   * approval and no wheel. In a person's run the server holds these and answers them for every Bot; the page answers
+   * them only where it holds none, from the log the person's Developer tools panel reads (lib/computers/browser-log.ts).
+   */
+  // Lean, as the server's: only the arguments that earn their place on a Bot's first call.
+  const since = z.string().optional().describe(BROWSER_LOG_PARAMETERS.since);
+
+  useFrontendTool({
+    // Literal, as every registration's name is: the backend's label guard reads it from here.
+    name: "openbot_browser_console_messages",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.console],
+    parameters: z.object({
+      level: z.enum(CONSOLE_LEVELS).optional(),
+      since,
+    }),
+    handler: async (
+      input: ConsoleInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readConsole(botOf(agent), input ?? {}, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.console}
+      />
+    ),
+  });
+
+  useFrontendTool({
+    name: "openbot_browser_network_requests",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.network],
+    parameters: z.object({ failedOnly: z.boolean().optional(), since }),
+    handler: async (
+      input: NetworkInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readNetwork(botOf(agent), input ?? {}, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.network}
+      />
+    ),
+  });
+
+  useFrontendTool({
+    name: "openbot_browser_network_request",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.request],
+    parameters: z.object({
+      id: z.string().min(1).describe(BROWSER_LOG_PARAMETERS.id),
+      includeBody: z.boolean().optional(),
+    }),
+    handler: async (
+      input: RequestInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readRequest(botOf(agent), input, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.request}
       />
     ),
   });

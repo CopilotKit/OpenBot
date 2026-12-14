@@ -555,6 +555,10 @@ describe("turning an app off from its own page", () => {
     const { view, router } = drawAtConnections([exaServer], "composio-exa");
     const user = userEvent.setup({ document });
     await user.click(await view.findByRole("button", { name: "Disconnect" }));
+    // Disconnect asks first, and nothing is sent until it's confirmed.
+    const asked = await view.findByRole("dialog");
+    expect(writes.filter((write) => write.endsWith("/disconnect"))).toEqual([]);
+    await user.click(within(asked).getByRole("button", { name: "Disconnect" }));
     await waitFor(() =>
       expect(writes.filter((write) => write.endsWith("/disconnect"))).toEqual([
         `POST ${myConnectionPath("composio-exa", "disconnect")}`,

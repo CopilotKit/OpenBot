@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -17,8 +17,12 @@ import {
   providerIdOf,
   type Result,
   type Results,
+  retiredByProvider,
   staleClients,
 } from "./model-compat";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -102,6 +106,11 @@ test("a pin that moved past the lock is caught", () => {
   expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).toContain(
     "@mastra/core",
   );
+  // Not a client only its tests install (the AG-UI bridge they dial it through): its image
+  // installs without dev dependencies, so that client never answers a model.
+  expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).not.toContain(
+    "@ag-ui/client",
+  );
   // npm's lockfile, for the LangGraph (TypeScript) engine.
   expect(Object.keys(pinnedClients(ROOT, "agent-langgraph-ts"))).toContain(
     "@langchain/core",
@@ -163,6 +172,35 @@ test("what answered on the source image is verified, what was refused is kept in
         },
       },
     },
+  });
+});
+
+/*
+ * A RUN NARROWED TO ONE MODEL ADDS IT, AND TAKES NOTHING ELSE AWAY. docs/releasing.md says `--model`
+ * narrows the run, the way a person proves one new release (GPT-6.3 Astra, 2026-12-12); written to
+ * the lock, such a run used to replace each provider's list with the one model it asked about, so
+ * every other model dropped out of the picker.
+ */
+test("a run narrowed to one new model adds it and keeps every other model", () => {
+  const before = buildLock(undefined, [run], "2026-11-17");
+  const narrowed: Results = {
+    results: [row("claude-fable-5-2", "pass")],
+    narrowed: "^claude-fable-5-2$",
+  };
+  const after = buildLock(before, [narrowed], "2026-12-12");
+  expect(after.engines["agent-claude-sdk"]?.providers.anthropic).toEqual({
+    verified: ["claude-fable-5-2", "claude-haiku-5-5", "claude-sonnet-5-5"],
+    refused: { "claude-opus-5-5": OPUS_REFUSED },
+  });
+  // Unnarrowed, the same rows are the whole listing: what it didn't list drops out, as before.
+  const whole = buildLock(
+    before,
+    [{ results: narrowed.results }],
+    "2026-12-12",
+  );
+  expect(whole.engines["agent-claude-sdk"]?.providers.anthropic).toEqual({
+    verified: ["claude-fable-5-2"],
+    refused: {},
   });
 });
 
@@ -363,6 +401,95 @@ test("a model the provider retires is refused, and fails no pull request", () =>
   );
   // The provider's doing, on every image: not the change's.
   expect(brokenVerified(before, [google("fail", RETIRED_SAID)])).toEqual([]);
+  // CI's Gemini key belongs to an older project, which Google still answers for a model it has
+  // closed to new users. That pass must not offer the model to people again.
+  const later = buildLock(after, [{ results: [google("pass")] }], "2026-11-19");
+  expect(later.engines["agent-antigravity"]?.providers.google).toEqual(pair);
+});
+
+test("each way Google words a retired model counts as retired", () => {
+  // What Google's countTokens answered on 2026-12-10 for models it has shut down: for older
+  // projects only (2.5), and for everyone (2.0, 3 Pro preview).
+  for (const said of [
+    "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.",
+    "Error code: 404 - This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.",
+    "Error code: 404 - This model models/gemini-3-pro-preview is no longer available. Please update your code to use models/gemini-3.1-pro-preview for the latest features and improvements.",
+  ])
+    expect(retiredByProvider(said)).toBe(true);
+  // A model the key can't see is not a retirement: another key may run it.
+  expect(
+    retiredByProvider(
+      "models/gemini-3.5-pro is not found for API version v1beta, or is not supported for countTokens.",
+    ),
+  ).toBe(false);
+});
+
+test("the lock offers no model Google has retired", () => {
+  // Google's own answer for each (shared/model-lock.json records it under "refused"). A lock that
+  // verifies one offers a person a model that answers every message with a 404.
+  const retired = [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-lite",
+  ];
+  for (const [engine, entry] of Object.entries(MODEL_LOCK.engines))
+    for (const model of retired)
+      expect({
+        engine,
+        model,
+        verified: entry.providers.google?.verified.includes(model) ?? false,
+      }).toEqual({ engine, model, verified: false });
+});
+
+test("a model its provider retired is refused though the check's old key still gets an answer", () => {
+  /*
+   * 2026-12-10: the CI key is an older Google project's, so gemini-2.5-flash still answered through
+   * every harness, nine days after Google shut it to new users. The lock kept verifying it. The
+   * provider's own word (scripts/model-lifecycle.ts) now outranks the old key's pass.
+   */
+  const google = (model: string, status: Result["status"], detail = "OK") =>
+    row(model, status, detail, {
+      harness: "agent-adk",
+      provider: "Google",
+      providerId: "google",
+    });
+  const before = buildLock(
+    undefined,
+    [
+      {
+        results: [
+          google("gemini-2.5-flash", "pass"),
+          google("gemini-3.8-flash", "pass"),
+        ],
+      },
+    ],
+    "2026-11-30",
+  );
+  expect(before.engines["agent-adk"]?.providers.google?.verified).toContain(
+    "gemini-2.5-flash",
+  );
+  const said =
+    "This model has been retired, by its provider's catalogue (2026-12-01): shutdown: December 1, 2026; replacement: `gemini-3.5-flash-lite`";
+  const after = buildLock(
+    before,
+    [
+      {
+        results: [
+          google("gemini-2.5-flash", "pass"),
+          google("gemini-3.8-flash", "pass"),
+        ],
+      },
+    ],
+    "2026-12-10",
+    { google: { "gemini-2.5-flash": said } },
+  );
+  expect(after.engines["agent-adk"]?.providers.google).toEqual({
+    verified: ["gemini-3.8-flash"],
+    refused: { "gemini-2.5-flash": said },
+  });
+  expect(describeLockChange(before, after)).toContain(
+    "**stopped answering** `gemini-2.5-flash`",
+  );
 });
 
 test("a model the check's key can't use is the key's, not the client's", () => {
@@ -378,7 +505,7 @@ test("a model the check's key can't use is the key's, not the client's", () => {
     [
       {
         results: [
-          google("gemini-2.5-flash-lite", "pass"),
+          google("gemini-3.5-flash-lite", "pass"),
           google("gemini-decision-1", "fail", "Error code: 404"),
           google(
             "gemini-omni-1.1-flash",
@@ -391,19 +518,19 @@ test("a model the check's key can't use is the key's, not the client's", () => {
     "2026-11-17",
   );
   const pair = lock.engines["agent-langgraph-agui"]?.providers.google;
-  expect(pair?.verified).toEqual(["gemini-2.5-flash-lite"]);
+  expect(pair?.verified).toEqual(["gemini-3.5-flash-lite"]);
   // A bare 404 isn't refused: another key may run it, and a later run with one proves it.
   expect(Object.keys(pair?.refused ?? {})).toEqual(["gemini-omni-1.1-flash"]);
   expect(
     brokenVerified(lock, [
-      google("gemini-2.5-flash-lite", "fail", "Error code: 404"),
+      google("gemini-3.5-flash-lite", "fail", "Error code: 404"),
     ]),
   ).toEqual([]);
   // CrewAI hides the provider's words; the published image failing too, with the same key in the
   // same run, says it isn't the change.
   const hidden = () =>
     google(
-      "gemini-2.5-flash-lite",
+      "gemini-3.5-flash-lite",
       "fail",
       "CrewAI flow failed; see server logs",
     );
@@ -413,9 +540,9 @@ test("a model the check's key can't use is the key's, not the client's", () => {
   expect(
     brokenVerified(lock, [
       hidden(),
-      { ...google("gemini-2.5-flash-lite", "pass"), tag: "latest" },
+      { ...google("gemini-3.5-flash-lite", "pass"), tag: "latest" },
     ]).map((broken) => broken.model),
-  ).toEqual(["gemini-2.5-flash-lite"]);
+  ).toEqual(["gemini-3.5-flash-lite"]);
   // A 404 that names the client's endpoint is the client's.
   expect(
     inconclusive(

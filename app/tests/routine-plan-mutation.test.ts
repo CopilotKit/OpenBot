@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { zoneName } from "@openbot/shared/person-time-zone";
 import type { QueryClient } from "@tanstack/react-query";
 import { viewerTimeZone } from "../src/components/routines/routine-page";
 import { NEW_CONVERSATION } from "../src/lib/routines/form";
@@ -217,8 +218,9 @@ test("a routine in another time zone than the reader's says the zone", async () 
       timezone: answerZone,
     },
   });
+  // Named as a person reads it, by the one rule every scheduled time follows (shared/scheduled-time.ts).
   expect(made).toMatchObject({
-    when: "Weekdays at 09:00 · Pacific/Kiritimati",
+    when: `Weekdays at 09:00 · ${zoneName("Pacific/Kiritimati")}`,
   });
 });
 

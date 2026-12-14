@@ -57,7 +57,7 @@ const KINDS: { kind: Kind; title: string; description: string }[] = [
   {
     kind: "attention",
     title: "Something needs you",
-    description: "What your Bots' proactivity found, at most once an hour.",
+    description: "What your Bots' proactivity found, every Bot in one message.",
   },
 ];
 

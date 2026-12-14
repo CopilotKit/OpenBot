@@ -1,5 +1,5 @@
 /**
- * The current answer each "Settings for this Bot" row states, computed from its query on every
+ * The current answer each row on a Bot's Settings tab states, computed from its query on every
  * render so it updates itself when the page behind it changes something.
  */
 

@@ -1,7 +1,15 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,17 +17,21 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ManageMyConnectionsCard } from "@/components/settings-tools/manage-my-connections-card";
 import { ManageMyMembershipCard } from "@/components/settings-tools/manage-my-membership-card";
+import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { reachingYouOf } from "@/components/settings-tools/update-my-settings-card";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
+  KEY_REFUSED,
   MINE_CALLS,
   type MineCall,
   mineWaitingRequests,
+  UNASKED_PERSONAL_CHANGE,
+  WINDOWS_SELF_SERVICE_OFF,
 } from "./settings-tool-cards-mine.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -129,7 +141,24 @@ const cardsOf = (container: HTMLElement) => [
 /** Anything that reads as a secret: a key's start, a token, a password. */
 const SECRET = /(ob_|sk-|api[_-]?key=|password|token)/i;
 
+/*
+ * The calls' dates are fixed (settings-tool-cards-mine.calls.ts), and the card says a browser's last
+ * use as a relative time. On the wall clock that read "2 days ago" when this was written and "last
+ * week" on 2026-12-10, which no "... ago" line matches. The clock is pinned near the calls' dates,
+ * as the voice-call test pins its own (#3427).
+ */
+const CALLS_NOW = new Date("2026-12-06T12:00:00.000Z");
+
 test("what you've connected is listed as your screens list it, by labels only", async () => {
+  setSystemTime(CALLS_NOW);
+  try {
+    await connectionsListed();
+  } finally {
+    setSystemTime();
+  }
+});
+
+async function connectionsListed() {
   const view = draw("connections");
   await view.findByText("Your connections");
   const [list] = cardsOf(view.container);
@@ -150,6 +179,17 @@ test("what you've connected is listed as your screens list it, by labels only", 
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
   expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
+  // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
+  for (const [id, name] of [
+    ["google-drive", "Google Drive"],
+    ["composio-linear", "Linear"],
+  ] as const) {
+    const row = list.querySelector<HTMLElement>(`[data-own="${id}"]`);
+    if (!row) throw new Error(`no row for ${name}`);
+    expect(
+      within(row).getByRole("button", { name: `Connect ${name}` }),
+    ).toBeTruthy();
+  }
   expect(card.getByText("Anthropic")).toBeTruthy();
   expect(card.getByText("Nightly report")).toBeTruthy();
   expect(card.getByText(/Never used/)).toBeTruthy();
@@ -165,7 +205,7 @@ test("what you've connected is listed as your screens list it, by labels only", 
   expect(card.getByText("Open Apps")).toBeTruthy();
   // Labels only: nothing on the card reads as a key, a token or a password.
   expect(list.textContent ?? "").not.toMatch(SECRET);
-});
+}
 
 test("revoking an API key waits on you with what stops, then says it was revoked", async () => {
   const view = draw("connections");
@@ -178,7 +218,7 @@ test("revoking an API key waits on you with what stops, then says it was revoked
   expect(waiting.getByText("Anything that uses this key.")).toBeTruthy();
   // Asked every time: no standing answer.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   const [, revoked, disconnected, refused] = cardsOf(view.container).map(
@@ -239,7 +279,7 @@ test("a Bot's signed-in sites read as its Computer page's Signed in list, and si
   expect(waiting.getByText("Scout's browser: github.com")).toBeTruthy();
   expect(waiting.getByText("Signed in")).toBeTruthy();
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   // Done: titled as the page's own button, with the Bot's Computer page one press away.
@@ -321,6 +361,91 @@ test("removing a phone and stopping a Bot reaching you read as Notifications' ow
   ).toBe("/bots/bot-scout/reach");
 });
 
+test("checking an app's key waits on you from a routine, then shows what the check found, or the app's refusal", async () => {
+  const view = draw("key");
+  // Asked for by a routine: it waits on the person, with the routine's reason, the key's row, and no
+  // standing answer.
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
+  expect(region.querySelector('[data-setting="Ledger key"]')).toBeTruthy();
+  expect(waiting.getByText(UNASKED_PERSONAL_CHANGE)).toBeTruthy();
+  expect(
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
+
+  const [checked, refused] = cardsOf(view.container);
+  if (!checked || !refused) throw new Error("missing a card");
+  // Done: the verdict beside the row, as the app's page says it after Re-check, with that page one
+  // press away.
+  expect(checked.dataset.state).toBe("done");
+  expect(checked.querySelector('[data-key-check="passed"]')).toBeTruthy();
+  expect(checked.querySelector('[data-setting="Ledger key"]')).toBeTruthy();
+  expect(
+    [...checked.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+  ).toEqual(["/connections/ledger"]);
+  // Refused: the route's own sentence, nothing said as checked, no screen to open.
+  expect(refused.dataset.state).toBe("refused");
+  expect(within(refused).getByRole("status").textContent).toBe(KEY_REFUSED);
+  expect(refused.querySelector("[data-key-check]")).toBeNull();
+  expect(refused.querySelector("a")).toBeNull();
+});
+
+test("a key check reads back from history after a reload as it was drawn live, and says it's under way while it runs", async () => {
+  const one = MINE_CALLS.find((call) => call.id === "call-check-key-done");
+  if (!one?.result) throw new Error("no key check");
+  const drawn = (result: string | undefined) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider
+          router={
+            createRouter({
+              history: createMemoryHistory({ initialEntries: ["/"] }),
+              routeTree: createRootRoute({
+                component: () => (
+                  <SettingsToolCall
+                    args={JSON.stringify(one.args)}
+                    name={`mcp__openbot-settings__${one.tool}`}
+                    result={result}
+                  />
+                ),
+              }),
+            }) as never
+          }
+        />
+      </QueryClientProvider>,
+    );
+  const cardIn = async (view: ReturnType<typeof render>) => {
+    await waitFor(() => {
+      if (!view.container.querySelector("[data-settings-card]"))
+        throw new Error("no card yet");
+    });
+    return view.container.querySelector<HTMLElement>(
+      "[data-settings-card]",
+    ) as HTMLElement;
+  };
+  const live = await cardIn(drawn(one.result));
+  await waitFor(() => {
+    if (!live.querySelector("[data-key-check]")) throw new Error("no verdict");
+  });
+  const liveHtml = live.outerHTML;
+  cleanup();
+  // A tool message read back from history holds the result as a JSON string.
+  const reloaded = await cardIn(drawn(JSON.stringify(one.result)));
+  await waitFor(() => {
+    if (!reloaded.querySelector("[data-key-check]"))
+      throw new Error("no verdict");
+  });
+  expect(reloaded.outerHTML).toBe(liveHtml);
+  cleanup();
+  // Under way: busy, and no verdict yet.
+  const running = await cardIn(drawn(undefined));
+  expect(running.dataset.state).toBe("running");
+  expect(running.getAttribute("aria-busy")).toBe("true");
+  expect(running.querySelector("[data-key-check]")).toBeNull();
+});
+
 test("an older server's answer, without the newer fields, still draws in the screens' words", async () => {
   // A browser with no connectedAt, an invitation with no expiresAt, an AI named only by its name.
   const view = render(
@@ -399,4 +524,33 @@ test("an older server's answer, without the newer fields, still draws in the scr
       { notifications: { destinations: [] } },
     ),
   ).toBeNull();
+});
+
+test("creating your Windows computer waits on you with what it creates, then says it's being created, or why not", async () => {
+  const view = draw("windows");
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
+  expect(waiting.getByText("Create your Windows computer")).toBeTruthy();
+  expect(waiting.getByText("Your Windows computer")).toBeTruthy();
+  expect(waiting.getByText("Being created")).toBeTruthy();
+
+  const [created, refused] = cardsOf(view.container);
+  if (!created || !refused) throw new Error("missing a card");
+  expect(created.dataset.state).toBe("done");
+  const done = within(created);
+  expect(done.getByText("Create your Windows computer")).toBeTruthy();
+  // The badge: it is being created, not done, since that takes a few minutes.
+  expect(done.getAllByText("Being created").length).toBeGreaterThan(0);
+  expect(
+    done
+      .getByRole("link", { name: "Open Windows computer" })
+      .getAttribute("href"),
+  ).toBe("/windows-computer");
+
+  expect(refused.dataset.state).toBe("refused");
+  expect(within(refused).getByText("Not created")).toBeTruthy();
+  expect(within(refused).getByText(WINDOWS_SELF_SERVICE_OFF)).toBeTruthy();
+  expect(within(refused).queryByRole("link")).toBeNull();
 });

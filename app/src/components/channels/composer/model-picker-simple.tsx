@@ -93,7 +93,7 @@ function ModelLine({
 
 /** A provider's button and the plus share one look: a square the size of an icon button. */
 const PROVIDER_BUTTON =
-  "relative flex size-9 shrink-0 items-center justify-center rounded-lg outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+  "relative flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg px-1 outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /**
  * The row of providers over the slider: one button per connection, the one in use pressed, and, for

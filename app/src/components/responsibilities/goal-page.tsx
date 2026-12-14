@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -54,6 +55,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useGoalEventSources } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useDraft } from "@/lib/use-draft";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -237,9 +239,13 @@ export function GoalPage({
   back: LinkProps;
 }) {
   const formId = useId();
-  const [title, setTitle] = useState(goal.title);
-  const [instruction, setInstruction] = useState(goal.instruction);
-  const [successCriteria, setSuccessCriteria] = useState(goal.successCriteria);
+  // Only what the person changed is saved; what they left alone follows the goal (use-draft.ts).
+  const draft = useDraft({
+    title: goal.title,
+    instruction: goal.instruction,
+    successCriteria: goal.successCriteria,
+  });
+  const { title, instruction, successCriteria } = draft.values;
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
   const matched = useGoalEventSources();
@@ -252,10 +258,7 @@ export function GoalPage({
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const navigate = useNavigate();
-  const changed =
-    title !== goal.title ||
-    instruction !== goal.instruction ||
-    successCriteria !== goal.successCriteria;
+  const changed = draft.changed;
   // Not known: the sentence that leaves no schedule out.
   const starters =
     routines === undefined || routines.some((routine) => routine.enabled)
@@ -430,7 +433,7 @@ export function GoalPage({
             }
             edit.mutate({
               id: goal.id,
-              patch: { title, instruction, successCriteria },
+              patch: draft.changes,
             });
           }}
         >
@@ -441,9 +444,7 @@ export function GoalPage({
                 <Button
                   disabled={!changed || edit.isPending}
                   onClick={() => {
-                    setTitle(goal.title);
-                    setInstruction(goal.instruction);
-                    setSuccessCriteria(goal.successCriteria);
+                    draft.discard();
                     setCriteriaMissing(false);
                     edit.reset();
                   }}
@@ -469,7 +470,7 @@ export function GoalPage({
                 <Input
                   id={`${formId}-title`}
                   maxLength={160}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => draft.set("title", event.target.value)}
                   required
                   value={title}
                 />
@@ -481,7 +482,9 @@ export function GoalPage({
                 <Textarea
                   id={`${formId}-instruction`}
                   maxLength={6000}
-                  onChange={(event) => setInstruction(event.target.value)}
+                  onChange={(event) =>
+                    draft.set("instruction", event.target.value)
+                  }
                   required
                   value={instruction}
                 />
@@ -497,7 +500,7 @@ export function GoalPage({
                   id={`${formId}-criteria`}
                   maxLength={3000}
                   onChange={(event) => {
-                    setSuccessCriteria(event.target.value);
+                    draft.set("successCriteria", event.target.value);
                     setCriteriaMissing(false);
                   }}
                   value={successCriteria}
@@ -546,30 +549,49 @@ export function GoalPage({
       {goal.subscriptions.length > 0 ? (
         <PageSection title="Events">
           <PageRows>
-            {goal.subscriptions.map((subscription, index) => (
-              <Fragment
-                key={`${subscription.source}:${subscription.eventType}`}
-              >
-                {index > 0 ? <Separator /> : null}
-                <Item size="sm">
-                  <ItemContent>
-                    <ItemTitle>{describeEvent(subscription)}</ItemTitle>
-                    {/* The exact identifier under the words: this is where a person checks it. */}
-                    <ItemDescription className="line-clamp-none break-all">
-                      {eventIdentifier(subscription)}
-                    </ItemDescription>
-                    {/* Saved before such events were refused: said plainly, with what to do instead. */}
-                    {matched &&
-                    triggers.data &&
-                    !subscriptionStarts(subscription, matched, triggerKinds) ? (
-                      <ItemDescription className="line-clamp-none text-destructive">
-                        {neverStartsWords(subscription)}
+            {goal.subscriptions.map((subscription, index) => {
+              /*
+               * Whether it starts the goal, once the server has said which sources it matches and
+               * the triggers are read: on the row as `data-starts` ("yes" or "never"), beside the
+               * subscription as `data-event` (source:eventType), the state its words follow.
+               */
+              const starts =
+                matched && triggers.data
+                  ? subscriptionStarts(subscription, matched, triggerKinds)
+                  : undefined;
+              return (
+                <Fragment
+                  key={`${subscription.source}:${subscription.eventType}`}
+                >
+                  {index > 0 ? <Separator /> : null}
+                  <Item
+                    data-event={`${subscription.source}:${subscription.eventType}`}
+                    data-starts={
+                      starts === undefined
+                        ? undefined
+                        : starts
+                          ? "yes"
+                          : "never"
+                    }
+                    size="sm"
+                  >
+                    <ItemContent>
+                      <ItemTitle>{describeEvent(subscription)}</ItemTitle>
+                      {/* The exact identifier under the words: this is where a person checks it. */}
+                      <ItemDescription className="line-clamp-none break-all">
+                        {eventIdentifier(subscription)}
                       </ItemDescription>
-                    ) : null}
-                  </ItemContent>
-                </Item>
-              </Fragment>
-            ))}
+                      {/* Saved before such events were refused: said plainly, with what to do instead. */}
+                      {starts === false ? (
+                        <ItemDescription className="line-clamp-none text-destructive">
+                          {neverStartsWords(subscription)}
+                        </ItemDescription>
+                      ) : null}
+                    </ItemContent>
+                  </Item>
+                </Fragment>
+              );
+            })}
           </PageRows>
         </PageSection>
       ) : null}
@@ -682,7 +704,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
                       </ItemTitle>
                     ) : null}
                     <ItemDescription>
-                      {new Date(run.createdAt).toLocaleString()}
+                      {formatDateTime(run.createdAt)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

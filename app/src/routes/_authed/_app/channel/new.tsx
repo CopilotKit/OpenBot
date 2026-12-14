@@ -279,9 +279,16 @@ function NewConversation({ composition }: { composition: string }) {
     pickable ? models.data : undefined,
     pickable ? selected[0]?.defaultModel : undefined,
   );
+  /** The Bot named with `@` while nobody is in To:: its default is what the first message runs on. */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  const mentionedBot =
+    openBotPicks && mentioned
+      ? profiles?.find((profile) => profile.id === mentioned)
+      : undefined;
   const pickedBotModel = usePickedBotModel(
     openBotPicks ? models.data : undefined,
     profiles,
+    mentionedBot,
   );
   // A group's first message goes to all of its Bots, so no one Bot's commands are offered.
   const skillCommands = useSkillCommands(
@@ -536,10 +543,18 @@ function NewConversation({ composition }: { composition: string }) {
         // This new conversation's unsent message, kept with it as its Bots are (`composition`).
         draftKey={draftKey}
         attachmentLimits={attachmentLimits}
+        onAddressedChange={setMentioned}
         modelPicker={
           openBotPicks ? (
             <ModelPicker
-              catalogue={models.data}
+              // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+              catalogue={
+                mentionedBot?.runsOnOpenBotModel === false
+                  ? undefined
+                  : models.data
+              }
+              defaultModel={pickedBotModel.defaultModel}
+              defaultPick={pickedBotModel.defaultPick}
               disabled={!fallback}
               onChange={pickedBotModel.choose}
               value={pickedBotModel.value}

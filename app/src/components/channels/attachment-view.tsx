@@ -8,6 +8,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { whenFree } from "@/lib/client";
+import { VIEW_ONLY } from "@/lib/view-only";
 
 /**
  * What an absent file is called, in one place, because two surfaces now say it.
@@ -158,6 +159,8 @@ export function AttachmentLightbox({
         render={
           trigger ?? <button aria-label={`Open ${label}`} type="button" />
         }
+        // Opens the picture and nothing else, so it works in a read-only conversation too.
+        {...VIEW_ONLY}
       >
         {children}
       </DialogTrigger>
@@ -180,6 +183,7 @@ export function AttachmentLightbox({
         }}
         overlayClassName="bg-black/80 supports-backdrop-filter:backdrop-blur-sm"
         showCloseButton={false}
+        {...VIEW_ONLY}
       >
         {/* Named for a screen reader; the picture carries the same name in its alt text. */}
         <DialogTitle className="sr-only">{label}</DialogTitle>

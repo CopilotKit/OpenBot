@@ -30,6 +30,7 @@ import {
   type TeamsShell,
   teamPaths,
 } from "./team-paths";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
 
 const DESCRIPTION = "Name the team. You add its people on the next screen.";
@@ -80,7 +81,7 @@ function NewTeam({ paths }: { paths: TeamPaths }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit().catch(() => undefined);
+          void submitForm(form);
         }}
       >
         <PageCard

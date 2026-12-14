@@ -1,10 +1,13 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   IconDeviceDesktopOff,
   IconKey,
   IconLockOff,
   IconTrash,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +45,12 @@ export function SavedLogins() {
     filters: { mutationKey: deleteSavedLoginMutationKey, status: "pending" },
     select: (write) => write.state.variables as string | undefined,
   });
+  /** The login asked about before it is deleted, kept while the dialog closes. */
+  const [forgetting, setForgetting] = useState<{
+    id: string;
+    origin: string;
+  } | null>(null);
+  const [asking, setAsking] = useState(false);
   return (
     <>
       {logins.isPending ? null : logins.error ? (
@@ -105,7 +114,7 @@ export function SavedLogins() {
                   <ItemDescription>
                     {login.username}
                     {login.lastUsedAt
-                      ? ` · last used ${new Date(login.lastUsedAt).toLocaleDateString()}`
+                      ? ` · last used ${formatDate(login.lastUsedAt)}`
                       : " · never used"}
                   </ItemDescription>
                 </ItemContent>
@@ -115,7 +124,11 @@ export function SavedLogins() {
                     size="sm"
                     variant="ghost"
                     disabled={deleting.includes(login.id)}
-                    onClick={() => remove.mutate(login.id)}
+                    onClick={() => {
+                      remove.reset();
+                      setForgetting({ id: login.id, origin: login.origin });
+                      setAsking(true);
+                    }}
                   >
                     <IconTrash />
                   </Button>
@@ -125,11 +138,29 @@ export function SavedLogins() {
           ))}
         </PageRows>
       )}
-      {remove.error ? (
+      {!asking && remove.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
           {failureSaid(remove.error)}
         </p>
       ) : null}
+      <ConfirmDialog
+        action="Delete"
+        error={remove.error}
+        onConfirm={() => {
+          if (!forgetting) return;
+          remove.mutate(forgetting.id, { onSuccess: () => setAsking(false) });
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={forgetting !== null && deleting.includes(forgetting.id)}
+        pendingAction="Deleting…"
+        title={`Delete your login for ${forgetting?.origin ?? "this site"}?`}
+      >
+        <p>
+          Bots can't sign in with it anymore. You can't undo this, but you can
+          save it again the next time you sign a Bot in.
+        </p>
+      </ConfirmDialog>
     </>
   );
 }

@@ -35,6 +35,7 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -460,7 +461,8 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
-  const [search, setSearch] = useState("");
+  // Kept above the sidebar, so a narrow window's sheet and back leave it as it was (lib/kept-state).
+  const [search, setSearch] = useKeptState("conversations.search", "");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const term = normalizeChannelSearch(search);
@@ -514,7 +516,6 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   return (
     <SectionPanel
       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Conversations"
       actions={

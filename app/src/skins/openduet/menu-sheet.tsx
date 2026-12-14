@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import { waitingAcross } from "@/components/bot-profile/attention";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
+import { useNeedsYouCount } from "@/components/chief-of-staff/needs-you-count";
 import { BrandName } from "@/components/edition/brand-name";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import {
@@ -70,7 +72,7 @@ export const MANAGE_STORAGE_KEY = "openduet.menu-manage";
 
 function rememberedOpen(key: string): boolean {
   try {
-    return window.localStorage.getItem(key) === "open";
+    return localStore().getItem(key) === "open";
   } catch {
     return false;
   }
@@ -78,7 +80,7 @@ function rememberedOpen(key: string): boolean {
 
 function rememberOpen(key: string, open: boolean) {
   try {
-    window.localStorage.setItem(key, open ? "open" : "closed");
+    localStore().setItem(key, open ? "open" : "closed");
   } catch {
     // Storage can be refused. The group still opens; it just starts closed next time.
   }
@@ -285,7 +287,11 @@ export function MenuSheet({
                 >
                   <place.icon size={22} stroke={1.8} />
                   {place.label}
-                  {place.id === "bots" ? <AccentBadge /> : null}
+                  {place.id === "bots" ? (
+                    <AccentBadge />
+                  ) : place.id === "chief-of-staff" ? (
+                    <NeedsYouAccentBadge />
+                  ) : null}
                 </NavigationTarget>
               ))}
             </div>
@@ -319,6 +325,24 @@ export function MenuSheet({
         </nav>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * What is under the Chief of Staff's Needs you, OpenBot's own count (`useNeedsYouCount`, the number
+ * its sidebar's Chief of Staff entry shows), in OpenDuet's badge style. Nothing when nothing is.
+ */
+function NeedsYouAccentBadge() {
+  const count = useNeedsYouCount();
+  if (count === 0) return null;
+  return (
+    <span
+      aria-label={`${count} ${count === 1 ? "thing needs" : "things need"} you`}
+      className="openduet-type-caption ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-openduet-accent px-1.5 font-semibold text-openduet-on-accent tabular-nums"
+      role="img"
+    >
+      {count}
+    </span>
   );
 }
 

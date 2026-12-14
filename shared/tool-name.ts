@@ -1,13 +1,19 @@
+import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENT_TOOL,
+  ARTIFACT_COMMENT_TOOL_REF,
   ARTIFACT_COMMENTS_READ_TOOL,
+  artifactCommentAsk,
 } from "./artifacts/comment-tools";
 import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
+  ARTIFACT_MANAGE_TOOL,
+  ARTIFACT_MANAGE_TOOL_REF,
   ARTIFACT_PATCH_TOOL,
   ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
@@ -17,6 +23,7 @@ import {
   ARTIFACT_SHARE_TOOL,
   ARTIFACT_SHARE_TOOL_REF,
   ARTIFACT_VERSIONS_TOOL,
+  artifactManageAsk,
   artifactShareAsk,
 } from "./artifacts/tools";
 import { READ_BOT_FINDINGS_TOOL } from "./bot-findings";
@@ -33,11 +40,14 @@ import {
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
+import { READ_GUIDE_TOOL } from "./read-guide";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { RUN_PAUSED_TOOL } from "./run-paused";
 import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
+import { formatDateTime } from "./time-text";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
@@ -92,11 +102,20 @@ export function readToolName(given: string, running = false): ToolName {
   const own = ownToolLabel(name, running);
   if (own) return { label: own };
   const parts = name.split("__");
+  /*
+   * ONE OF OPENBOT'S OWN TOOLS THIS COPY HAS NO WORDS FOR: newer than the app reading it (a window
+   * left open across a release), read without OpenBot's namespace. Found in dogfooding (11 Dec 2026):
+   * the morning brief's card, said by a newer OpenBot to a window opened before it had one, read
+   * "Openbot morning brief". Every tool OpenBot adds is named `openbot_…` (own-tool-namespace.test.ts).
+   */
+  const bare = name.startsWith(OWN_NAMESPACE)
+    ? name.slice(OWN_NAMESPACE.length)
+    : name;
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
       label:
-        wordsOf(name).length > 0
-          ? humanise(name)
+        wordsOf(bare).length > 0
+          ? humanise(bare)
           : running
             ? "Using a tool"
             : "Used a tool",
@@ -170,14 +189,18 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
     running: "Removing a check-in",
     done: "Removed a check-in",
   },
-};
-
-/**
- * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
- * "Openbot Settings". Named as the catalogue names them.
- */
-const OWN_APP_NAMES: Readonly<Record<string, string>> = {
-  "openbot-settings": "OpenBot settings",
+  // Look now on the Chief of Staff's page, or Run now on any proactive check.
+  run_check_in: { running: "Starting a look", done: "Started a look" },
+  // Triggers on a goal's page, and Repositories on GitHub's page in Apps.
+  update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  list_github_event_sources: {
+    running: "Checking GitHub repositories",
+    done: "Checked GitHub repositories",
+  },
+  disconnect_github_events: {
+    running: "Disconnecting a repository",
+    done: "Disconnected a repository",
+  },
 };
 
 /**
@@ -256,19 +279,16 @@ export function appToolName(server: string, tool: string): ToolName {
   const said = nameInWords(label);
   return named
     ? { label: said }
-    : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+    : { label: said, detail: connectorName(server) };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
- * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone. The one naming
+ * rule, `appName` in `./app-name`, from the key alone.
  */
 export function connectorName(server: string): string {
-  const own = OWN_APP_NAMES[server];
-  if (own) return own;
-  return wordsOf(brokeredApp(server) ?? server)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(server);
 }
 
 /**
@@ -276,7 +296,7 @@ export function connectorName(server: string): string {
  * on {place}", and "{Bot} wants to {action}" over the place on a list.
  *
  * An app's tool is asked about as `<app>/<tool>` on the app itself (`toolRef` and `scope` in
- * server/src/plugins/plugin-store/calls.ts), so it read "requests/get request on requests": the app's
+ * the server), so it read "requests/get request on requests": the app's
  * key twice and the tool's raw name. It is named the way the conversation names the same call, the
  * action in words and the app by its name, so the card reads "get request on Requests". Every other
  * action keeps the words it had: a computer's on the site or folder it acts on, a command on the
@@ -388,6 +408,8 @@ function settingsAsk(
       return "get code from GitHub";
     case "manage_bot":
       return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "manage_agents":
+      return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
@@ -487,6 +509,8 @@ function settingsAsk(
           settings: "change your organization's approval settings",
           guidance: "change the guidance for auto-review",
           reset_shared_bot_answers: "make shared Bots ask again",
+          remove_conversation_allow:
+            "turn off something you allowed in a conversation",
         }[String(asked)] ?? "change approval rules"
       );
     }
@@ -536,6 +560,7 @@ function settingsAsk(
           revoke_folder: "take a folder back from a Bot",
           stop_folders: "stop every Bot reading your folders",
           clear_my_browser: "clear your OpenBot browser",
+          check_key: "check that an app's key still works",
         }[String(asked)] ?? "change what you've connected"
       );
     }
@@ -548,6 +573,8 @@ function settingsAsk(
           create_organization: "make a new organization",
         }[String(asked)] ?? "change which organizations you're in"
       );
+    case "create_my_windows_computer":
+      return "create your Windows computer";
     case "manage_chief_of_staff":
       return (
         {
@@ -557,6 +584,18 @@ function settingsAsk(
           reset_instructions: "reset your Chief of Staff's instructions",
         }[String(asked)] ?? "change your Chief of Staff"
       );
+    case "manage_tasks_list":
+      return (
+        {
+          mark_done: "mark a task done",
+          keep_open: "keep a task open",
+          reopen: "reopen a task",
+          retry: "try a task again",
+          stop: "stop a task",
+        }[String(asked)] ?? "change your Tasks list"
+      );
+    case "manage_morning_brief":
+      return "change your morning brief";
     case "manage_enterprise_history":
       return (
         {
@@ -565,6 +604,19 @@ function settingsAsk(
           resume: "resume the hourly enterprise history sync",
           disconnect: "disconnect enterprise history",
         }[String(asked)] ?? "change your organization's enterprise history"
+      );
+    // A conversation's menu and a group's People list, as they say it. The card's body names which.
+    case "manage_conversation":
+      return (
+        {
+          rename: "rename a conversation",
+          pin: "pin a conversation to the top of your list",
+          unpin: "unpin a conversation",
+          delete: "delete a conversation",
+          add_person: "add someone to a group conversation",
+          remove_person: "take someone out of a group conversation",
+          leave: "leave a group conversation",
+        }[String(asked)] ?? "change your conversations"
       );
     case "manage_app_for_org":
       return (
@@ -623,6 +675,18 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
+    // Named by the goal the trigger is on, as its Triggers section sits on that goal's page.
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    // Named by the repository, owner/name, as its row under Repositories is.
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }
@@ -635,6 +699,43 @@ function botNamed(target: unknown): string {
       ? (target as { change?: { bot?: { name?: unknown } } }).change
       : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
+ * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
+ * agents Scout works with".
+ */
+function manageAgentsAsk(
+  asked: unknown,
+  args: unknown,
+  target: unknown,
+): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { before?: { name?: unknown } } }).change
+      : undefined;
+  const name =
+    typeof change?.before?.name === "string" ? change.before.name.trim() : "";
+  const agent = name ? `the agent ${name}` : "an agent";
+  const visibility =
+    args && typeof args === "object"
+      ? (args as { visibility?: unknown }).visibility
+      : undefined;
+  switch (asked) {
+    case "change":
+      return visibility === "public"
+        ? `share ${agent} with everyone's Bots`
+        : `change ${agent}`;
+    case "delete":
+      return `remove ${agent}`;
+    case "set_delegation": {
+      const bot = botNamed(target);
+      return `change which agents ${bot || "a Bot"} works with`;
+    }
+    default:
+      return "change your agents";
+  }
 }
 
 /**
@@ -694,6 +795,11 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `tell ${bot} whether what it raised was useful`;
     case "turn_proactivity_back_on":
       return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    // A Bot's Activity and Computer pages, as Stop and Restore say it.
+    case "stop_handed_work":
+      return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
+    case "restore_computer":
+      return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
     default:
       return `change ${bot}`;
   }
@@ -875,6 +981,23 @@ function approvalParts(action: {
       place: "",
       joiner: null,
     };
+  /*
+   * Deleting, copying, asking for access to or turning down a request for an artifact, and starting,
+   * deleting or reopening a comment on one, by what it is: "delete “Q4 launch plan” and every version
+   * of it", "comment on “Q4 launch plan”". The card's sentence and rows say what follows.
+   */
+  if (action.toolRef === ARTIFACT_MANAGE_TOOL_REF)
+    return {
+      action: artifactManageAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
+  if (action.toolRef === ARTIFACT_COMMENT_TOOL_REF)
+    return {
+      action: artifactCommentAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
   // Handing work to another Bot, by the Bot it goes to: "ask Pipeline Bot".
   if (action.toolRef === HANDOFF_TOOL_REF)
     return { action: "ask", place: action.scope, joiner: "" };
@@ -954,6 +1077,50 @@ function internalArg(key: string): boolean {
   return INTERNAL_ARGS.has(key) || key.startsWith("__");
 }
 
+/**
+ * Whether an argument only stands for the person's own default, which says nothing to them: the
+ * signed-in account (`user_id: "me"`, Gmail's and Microsoft Graph's word for it) or their main
+ * calendar (`calendar_id: "primary"`). FOUND IN CANDIDATE 3 ON STAGING (NX-03, 12 Dec 2026): a send
+ * card read "User ID: me". The card's title already says whose account acts.
+ */
+export function placeholderArg(key: string, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const said = value.trim().toLowerCase();
+  const words = keyWords(key).toLowerCase().split(" ");
+  if (said === "me" || said === "self" || said === "@me")
+    return words.some((word) =>
+      ["user", "owner", "account", "person", "sender", "author", "id"].includes(
+        word,
+      ),
+    );
+  return said === "primary" && words.includes("calendar");
+}
+
+/**
+ * A message named by its timestamp (Slack's `ts`: seconds since 1970, a dot, microseconds), as the
+ * time it was sent: "Dec 12, 2026, 9:24 AM", never `1797096216.707399`. Where the server named the
+ * message by its first line, that is shown instead. Undefined for anything else.
+ */
+function messageTime(key: string, value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{9,11}\.\d{1,9}$/.test(value.trim()))
+    return undefined;
+  const last = wordsOf(key).at(-1);
+  if (last !== "ts" && last !== "timestamp") return undefined;
+  // Through the one way a time is written (./time-text), never broken inside.
+  return (
+    formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") ||
+    undefined
+  );
+}
+/** A message's time, as its card writes it: "Dec 12, 2026, 9:24 AM". */
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
+
 /** How OpenBot asks before a Bot shares something private with other people. */
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
@@ -970,8 +1137,14 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (internalArg(key) || value === undefined || value === null) return [];
-    const text = readableValue(value);
+    if (
+      internalArg(key) ||
+      value === undefined ||
+      value === null ||
+      placeholderArg(key, value)
+    )
+      return [];
+    const text = messageTime(key, value) ?? readableValue(value);
     if (!text) return [];
     const words = keyWords(key);
     const label = words ? upperFirst(words) : key;
@@ -1335,7 +1508,9 @@ export function actionSummary(args: unknown): {
     const [line] = approvalDetails({ [key]: value });
     if (!line) continue;
     const words = wordsOf(key);
-    if (words.some((word) => MESSAGE_WORDS.has(word)))
+    // A message's timestamp (`message_ts`) says which message, not what it says.
+    const which = words.at(-1) === "ts" || words.at(-1) === "timestamp";
+    if (!which && words.some((word) => MESSAGE_WORDS.has(word)))
       messages.push(plainText(line.value));
     else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
     else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);
@@ -1377,8 +1552,31 @@ export function isAppToolAction(action: {
   );
 }
 
+/**
+ * What the thing an action names by its id is, as the app described it when the card was raised:
+ * who a draft goes to, its subject and a preview, a file's name, an event's title and time. The
+ * server sends it as `target.item` beside what the action was aimed at; a server that sends none, or
+ * an action that names nothing by id, has none. Read by the same names as an action's arguments
+ * (`actionSummary`), so it needs no list of apps.
+ */
+export function approvalItemOf(
+  target: unknown,
+): Record<string, unknown> | undefined {
+  if (!target || typeof target !== "object" || Array.isArray(target))
+    return undefined;
+  const item = (target as { item?: unknown }).item;
+  return item && typeof item === "object" && !Array.isArray(item)
+    ? (item as Record<string, unknown>)
+    : undefined;
+}
+
 /** Argument words a person reads in capitals. */
-const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
+const ACRONYMS: Record<string, string> = {
+  url: "URL",
+  id: "ID",
+  // Slack names a message by its timestamp (`ts`, `thread_ts`): it is the message a person picks.
+  ts: "message",
+};
 
 /**
  * A saved approval rule's title, in the words its approval card used for the action it covers:
@@ -1613,7 +1811,7 @@ function goalTools(names: {
  *
  * EVERY ONE OF THEM, including those the app draws a card for. A card is the usual picture, but the
  * same call is also a step inside a subtask, a line in a conversation opened where its card is not
- * registered, and a line in a run with no browser at all. `server/tests/built-in-tool-labels.test.ts`
+ * registered, and a line in a run with no browser at all. The server's own test
  * reads every tool OpenBot registers and fails on one missing here.
  */
 const OWN_TOOLS: Record<string, OwnTool> = {
@@ -1628,9 +1826,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked the time",
     answersTheModel: true,
   },
+  /*
+   * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making
+   * an artifact, building a document. What it reads is written for the model.
+   */
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
+    answersTheModel: true,
+  },
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true,
+  },
+  // OpenBot's search where the provider's own finds the tools a Bot holds: it finds what could be added.
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
     answersTheModel: true,
   },
   // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
@@ -1673,6 +1886,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [READ_BOT_FINDINGS_TOOL]: {
     running: "Reading what your Bots found",
     done: "Read what your Bots found",
+  },
+  // What is under way for the person: tasks finished, failed or stalled, approvals waiting, failed runs
+  // and broken app connections (`openbot_read_in_flight`, offered where the tool above is).
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way",
   },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
@@ -1759,6 +1978,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Pin an artifact",
     failed: "Didn't pin the artifact",
   },
+  /*
+   * Delete, duplicate, ask for access, list and turn down requests: one tool, so the step reads the
+   * same for each, and its card says which it was ("Deleted", "Copied", "Asked for access").
+   */
+  [ARTIFACT_MANAGE_TOOL]: {
+    running: "Working on an artifact",
+    done: "Worked on an artifact",
+    attempted: "Change an artifact",
+    failed: "Didn't change the artifact",
+  },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
@@ -1775,6 +2004,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Resolved a comment",
     attempted: "Resolve a comment",
     failed: "Didn't resolve the comment",
+  },
+  // Start, delete and reopen are one tool; the card says which it was.
+  [ARTIFACT_COMMENT_TOOL]: {
+    running: "Commenting on an artifact",
+    done: "Commented on an artifact",
+    attempted: "Comment on an artifact",
+    failed: "Didn't change the comments",
   },
 
   // Skills: the ones it learned, and the ones a person writes with it.
@@ -1877,6 +2113,31 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Clearing a next step",
     done: "Cleared a next step",
   },
+  // A Chief of Staff keeping back something its Bots raised, with the reason Activity shows.
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step",
+  },
+  // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief",
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief",
+  },
+  // A run nobody was watching, paused at its limit to ask the person: its card, which OpenBot puts on
+  // the run (run-paused.ts).
+  [RUN_PAUSED_TOOL]: {
+    running: "Pausing to check with you",
+    done: "Paused to check with you",
+  },
+  // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found",
+  },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,
   // kept so the steps in a conversation recorded then still read as words.
@@ -1912,6 +2173,19 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   computer_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot",
+  },
+  // The browser's log: what its pages wrote to the console, and the requests they made.
+  openbot_browser_console_messages: {
+    running: "Reading the page's console",
+    done: "Read the page's console",
+  },
+  openbot_browser_network_requests: {
+    running: "Checking the page's requests",
+    done: "Checked the page's requests",
+  },
+  openbot_browser_network_request: {
+    running: "Reading a request",
+    done: "Read a request",
   },
 
   // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
@@ -2063,6 +2337,18 @@ const OWN_TOOLS: Record<string, OwnTool> = {
  */
 export const OWN_TOOL_NAMES: readonly string[] = Object.keys(OWN_TOOLS);
 
+/** The namespace every tool OpenBot adds is named in (`shared/tests/own-tool-namespace.test.ts`). */
+const OWN_NAMESPACE = "openbot_";
+
+/**
+ * Whether a tool is one of OpenBot's own: named in the table above, or in OpenBot's namespace, so a
+ * tool added after this copy was built counts too. What such a tool answers is OpenBot's, and a
+ * person never reads it as JSON.
+ */
+export function isOwnTool(name: string): boolean {
+  return Object.hasOwn(OWN_TOOLS, name) || name.startsWith(OWN_NAMESPACE);
+}
+
 /** One of OpenBot's own tools in words, or null for any other name. */
 export function ownToolLabel(name: string, running = false): string | null {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
@@ -2131,18 +2417,8 @@ export function answersTheModel(name: string): boolean {
  * broker a deployment buys through is an administrator's fact, on the Bot's access page.
  *
  * Only the prefix is removed, never the app. "Gmail" is what was acted upon and stays legible.
+ * `brokeredApp` lives with the one naming rule, in `./app-name`.
  */
-function brokeredApp(server: string): string | null {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix)) continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-
-/** The brokers whose apps this deployment keys `<broker>-<app>`. See `server/src/plugins/access.ts`. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * `routines` and `routine` are the same word for this purpose.

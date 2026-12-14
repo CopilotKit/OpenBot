@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Disconnect on Fireflies.ai's page on OpenBot Desktop, in a real browser, beside Google Sheets'.
@@ -131,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -142,16 +144,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, in a window `width` wide. */
@@ -169,12 +170,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/sign-in-app-disconnect.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -263,8 +264,8 @@ describe.skipIf(!asked)(
               await style(sheetsPage);
               await shoot(sheetsPage, "google-sheets", name);
               sheets = await disconnectPlace(sheetsPage);
-              expect(
-                await accountRow(sheetsPage)
+              await expectSettled(() =>
+                accountRow(sheetsPage)
                   .getByRole("button", { name: /Connect another account/ })
                   .count(),
               ).toBe(1);
@@ -295,18 +296,26 @@ describe.skipIf(!asked)(
               await accountRow(page)
                 .getByRole("button", { name: "Disconnect" })
                 .click();
+              // Disconnect asks first; its confirm lays out in the column too.
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              await style(page);
+              await shoot(page, "fireflies-asks", name);
+              expect(await sideways(page)).toBe(false);
+              expect(await events(page)).toEqual([]);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await accountRow(page)
                 .getByRole("button", { name: /^Connect/ })
                 .waitFor({ timeout: 15_000 });
               await style(page);
               await shoot(page, "fireflies-disconnected", name);
               expect(await sideways(page)).toBe(false);
-              expect(
-                await accountRow(page)
+              await expectSettled(() =>
+                accountRow(page)
                   .getByRole("button", { name: "Disconnect" })
                   .count(),
               ).toBe(0);
-              expect(await accountRow(page).innerText()).toContain(
+              await expectSettled(() => accountRow(page).innerText()).toContain(
                 "Connect your Fireflies.ai account so your Bots can use it.",
               );
               expect(await events(page)).toEqual([
@@ -330,6 +339,11 @@ describe.skipIf(!asked)(
               });
               await disconnect.waitFor({ timeout: 15_000 });
               await disconnect.click();
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+              await style(page);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await page
                 .getByText("To remove OpenBot from it too", { exact: false })
                 .waitFor({ timeout: 15_000 });

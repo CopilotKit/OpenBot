@@ -3,6 +3,7 @@ import {
   type LastRun,
   lastRunFailure,
   RUN_ENDED_UNHEARD,
+  TURN_STOPPED,
 } from "@/lib/copilot/quiet-run";
 
 /**
@@ -63,8 +64,14 @@ test("a failure heard of an older run is not said when the last run is another",
   ).toBeNull();
 });
 
-test("a last run that finished, was stopped, stopped to ask, is going, or doesn't exist says nothing", async () => {
-  for (const outcome of ["succeeded", "cancelled", "interrupted", null])
+test("a last run that was stopped is said as stopped, quietly, as it is live", async () => {
+  expect(
+    await asked({ id: "r2", outcome: "cancelled", endedAt: ENDED }).said,
+  ).toEqual({ message: TURN_STOPPED, ending: "stopped" });
+});
+
+test("a last run that finished, stopped to ask, is going, or doesn't exist says nothing", async () => {
+  for (const outcome of ["succeeded", "interrupted", null])
     expect(
       await asked({ id: "r2", outcome, endedAt: outcome ? ENDED : null }).said,
     ).toBeNull();

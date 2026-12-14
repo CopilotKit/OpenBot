@@ -6,11 +6,14 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A message queued while the Bot works stays queued when the person looks at another Bot and comes
@@ -104,12 +107,6 @@ const sse = (events: unknown[]) =>
   );
 const encoder = new TextEncoder();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Until `done` says so, or `ms` have gone by: the server's side of a run is not on the page. */
-async function until(done: () => boolean, ms: number) {
-  const by = Date.now() + ms;
-  while (!done() && Date.now() < by) await sleep(100);
-}
 
 function run(
   input: { threadId: string; runId: string; messages: Message[] },
@@ -402,7 +399,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -413,7 +410,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -440,7 +437,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
   const classes = await page.evaluate(() =>
@@ -483,7 +480,7 @@ async function queueWhileWorking(page: Page) {
   await box.click();
   await box.fill(FOLLOW);
   await page.getByRole("button", { name: "Queue message" }).click();
-  await queuedRow(page).waitFor({ timeout: 5_000 });
+  await queuedRow(page).waitFor();
 }
 
 /** Over to the Research Assistant's conversation, open and ready. */
@@ -511,6 +508,9 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           colorScheme: window.theme,
           reducedMotion: "reduce",
         });
+        // Closed once the test ends, however it ends: a wait that never comes true never reaches
+        // the test's own `finally`. A page already closed closes again quietly.
+        atTestEnd(() => page.close());
         page.on("pageerror", (error) => console.error(error));
         await page.goto(
           `${origin}/channel/${LAUNCH}?quietMs=5000&theme=${window.theme}`,
@@ -529,26 +529,28 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
 
           await toResearch(page);
           await shoot(page, shot("back", "2-other-bot"));
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
 
           // Back while the Bot still works: the message is still queued, and waits for the turn.
           await go(page, `/channel/${LAUNCH}`);
-          await queuedRow(page).waitFor({ timeout: 10_000 });
-          await page.getByText(WORKING).first().waitFor({ timeout: 10_000 });
+          await queuedRow(page).waitFor();
+          await page.getByText(WORKING).first().waitFor();
           await shoot(page, shot("back", "3-back-still-queued"));
-          expect(await page.getByText("Queued", { exact: true }).count()).toBe(
-            1,
-          );
+          await expectSettled(() =>
+            page.getByText("Queued", { exact: true }).count(),
+          ).toBe(1);
           expect(followUps()).toHaveLength(0);
 
           // The turn ends: the queued message goes, once, as the next turn.
           scene.finish?.();
           await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
-          await queuedRow(page).waitFor({ state: "detached", timeout: 5_000 });
+          await queuedRow(page).waitFor({ state: "detached" });
           await sleep(1_000);
           await shoot(page, shot("back", "4-sent"));
           expect(followUps()).toHaveLength(1);
-          expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(1);
+          await expectSettled(() =>
+            page.getByText(FOLLOW, { exact: true }).count(),
+          ).toBe(1);
         } finally {
           await page.close();
         }
@@ -563,7 +565,12 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
 
           // The Bot's turn ends while the person is with the other Bot: the queued message goes.
           scene.finish?.();
-          await until(() => followUps().length > 0, 15_000);
+          // The server's side of a run is not on the page: waited for at the server.
+          await waitUntil(
+            () => followUps().length > 0,
+            "the queued message sent as the next turn",
+            { every: 100 },
+          );
           expect(followUps()).toHaveLength(1);
           expect(page.url()).toEndWith(`/channel/${RESEARCH}`);
 
@@ -571,7 +578,7 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
           await sleep(1_500);
           await shoot(page, shot("away", "1-came-back"));
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
           expect(followUps()).toHaveLength(1);
         } finally {
           await page.close();
@@ -589,7 +596,7 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           await sleep(1_000);
           await shoot(page, shot("reload", "1-sent"));
           expect(followUps()).toHaveLength(1);
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
         } finally {
           await page.close();
         }

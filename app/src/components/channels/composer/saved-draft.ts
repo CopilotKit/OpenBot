@@ -1,7 +1,9 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { localStore } from "@openbot/shared/browser-storage";
 import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { keptByThePage } from "@/lib/page-memory";
 import { queryClient } from "@/query-client";
 import { stagedRowId } from "./attachments";
 
@@ -86,7 +88,7 @@ export function rememberSendingDraft(group: string, draftKey: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.setItem(key, draftKey);
+    localStore().setItem(key, draftKey);
   } catch {
     /* Without storage the words last as long as the page. */
   }
@@ -97,7 +99,7 @@ export function forgetSendingDraft(group: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
   } catch {
     /* Nothing was kept. */
   }
@@ -108,11 +110,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return undefined;
   try {
-    const draftKey = window.localStorage.getItem(key);
+    const draftKey = localStore().getItem(key);
     if (!draftKey) return undefined;
     const saved = savedDraftKey(draftKey);
     if (saved && readSavedDraft(saved)) return draftKey;
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
     return undefined;
   } catch {
     return undefined;
@@ -121,11 +123,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
 
 export function readSavedDraft(key: string): SavedDraft | undefined {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = localStore().getItem(key);
     if (!raw) return undefined;
     const draft = parseDraft(JSON.parse(raw));
     if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return undefined;
     }
     return draft;
@@ -138,10 +140,10 @@ export function readSavedDraft(key: string): SavedDraft | undefined {
 export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
   try {
     if (!draft || isEmptyDraft(draft)) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return;
     }
-    window.localStorage.setItem(key, JSON.stringify(draft));
+    localStore().setItem(key, JSON.stringify(draft));
     forgetOldDrafts();
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the composer does. */
@@ -168,8 +170,8 @@ let swept = false;
 function forgetOldDrafts() {
   if (swept) return;
   swept = true;
-  for (let index = window.localStorage.length - 1; index >= 0; index--) {
-    const name = window.localStorage.key(index);
+  for (let index = localStore().length - 1; index >= 0; index--) {
+    const name = localStore().key(index);
     if (!name?.startsWith(PREFIX)) continue;
     readSavedDraft(name);
   }
@@ -390,6 +392,7 @@ function isStoredFile(value: unknown): value is StoredFile {
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();
 }
+keptByThePage(forgetHeldFilesInMemory);
 
 /*
  * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
