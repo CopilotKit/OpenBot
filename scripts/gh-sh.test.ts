@@ -185,7 +185,9 @@ test("a secondary limit (403, requests left) waits at least GitHub's minute, dou
   expect(run.calls).toHaveLength(3);
   expect(run.seconds).toBeGreaterThanOrEqual(3); // at least 1 s, then at least 2 s
   // Never under what GitHub asks, and never past half as long again (1 s has no whole second to add).
-  const waits = [...run.err.matchAll(/Waiting (\d+)s/g)].map((match) => Number(match[1]));
+  const waits = [...run.err.matchAll(/Waiting (\d+)s/g)].map((match) =>
+    Number(match[1]),
+  );
   expect(waits).toHaveLength(2);
   expect(waits[0]).toBe(1);
   expect(waits[1]).toBeGreaterThanOrEqual(2);

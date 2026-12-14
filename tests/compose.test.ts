@@ -2246,7 +2246,9 @@ describe("the shell the server runs in", () => {
     });
     // Nine draws all at the bottom or all at the top of their ranges is no draw at all.
     expect(waited.every((wait, index) => wait === ceilings[index])).toBe(false);
-    expect(waited.every((wait, index) => wait === (ceilings[index] as number) / 2)).toBe(false);
+    expect(
+      waited.every((wait, index) => wait === (ceilings[index] as number) / 2),
+    ).toBe(false);
     expect(said).toContain("It broke.");
     expect(said).toMatch(/It starts again in \d+\.\d s\./);
 

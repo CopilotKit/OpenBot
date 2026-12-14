@@ -360,7 +360,9 @@ echo "::notice::read back, 200"`,
     const args = ["--tries", "5", "--within", "120", "Runner samples", "--"];
     const runs = await Promise.all([1, 2, 3, 4].map(() => run(-1, args)));
     // Four runs of four waits each, all the same, is about one in 270 cubed when drawn at random.
-    expect(new Set(runs.map((each) => each.waits.join(","))).size).toBeGreaterThan(1);
+    expect(
+      new Set(runs.map((each) => each.waits.join(","))).size,
+    ).toBeGreaterThan(1);
   });
 
   test("a single try that fails warns and exits 0", async () => {

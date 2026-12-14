@@ -185,8 +185,8 @@ test("stapling tries a dropped CloudKit connection again, each wait drawn from t
   );
   expect(result.code).toBe(0);
   expect(result.calls).toEqual(Array(3).fill(`stapler staple ${image}`));
-  const waits = [...result.out.matchAll(/trying again in (\d+)s/g)].map((match) =>
-    Number(match[1]),
+  const waits = [...result.out.matchAll(/trying again in (\d+)s/g)].map(
+    (match) => Number(match[1]),
   );
   expect(waits).toHaveLength(2);
   // A ceiling of 1 s, then 2 s: half of each, at least, and never more than all of it.
