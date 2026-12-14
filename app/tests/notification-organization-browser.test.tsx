@@ -159,8 +159,8 @@ async function expectBriefInNorthwind(page: Page, server: Server) {
   await expectSettled(() =>
     header(page).filter({ hasText: BRIEF.name }).count(),
   ).toBe(1);
-  expect(await gone(page).count()).toBe(0);
-  expect(await otherOrganization(page).count()).toBe(0);
+  await expectSettled(() => gone(page).count()).toBe(0);
+  await expectSettled(() => otherOrganization(page).count()).toBe(0);
   expect(server.active).toBe(NORTHWIND.id);
   const at = new URL(page.url());
   expect(at.pathname).toBe(`/channel/${BRIEF.id}`);
@@ -224,7 +224,9 @@ describe.skipIf(!asked)("a notification's address", () => {
       const page = await open(engine, DESKTOP, server, "/");
       try {
         await landed(page);
-        expect(await routine(page).textContent()).toBe("Morning briefing");
+        await expectSettled(() => routine(page).textContent()).toBe(
+          "Morning briefing",
+        );
         // As OpenBot Desktop asks an open window, and as the service worker's message does.
         await page.evaluate(
           (path) =>
@@ -304,16 +306,18 @@ describe.skipIf(!asked)("a notification's address", () => {
           await landed(page);
           await shoot(page, "notification-organization", "gone", engine, look);
           await expectSettled(() => gone(page).count()).toBe(1);
-          expect(await gone(page).getAttribute("role")).toBe("status");
-          expect(
-            await gone(page).getByRole("heading", { level: 2 }).count(),
+          await expectSettled(() => gone(page).getAttribute("role")).toBe(
+            "status",
+          );
+          await expectSettled(() =>
+            gone(page).getByRole("heading", { level: 2 }).count(),
           ).toBe(1);
-          expect(
-            await gone(page).locator('a[href="/"]').getAttribute("href"),
-          ).toBe("/");
+          await expectSettled(() =>
+            gone(page).locator('a[href="/"]').count(),
+          ).toBe(1);
           // Not an error, and nothing to type into.
-          expect(await page.getByRole("alert").count()).toBe(0);
-          expect(await page.getByRole("textbox").count()).toBe(0);
+          await expectSettled(() => page.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => page.getByRole("textbox").count()).toBe(0);
           expect(server.switched).toEqual([]);
           expect(server.active).toBe(OWN.id);
           expect(new URL(page.url()).pathname).toBe(`/channel/${GONE}`);
@@ -350,12 +354,10 @@ describe.skipIf(!asked)("a notification's address", () => {
             look,
           );
           await expectSettled(() => otherOrganization(page).count()).toBe(1);
-          expect(
-            await otherOrganization(page)
-              .getByRole("heading", { level: 1 })
-              .count(),
+          await expectSettled(() =>
+            otherOrganization(page).getByRole("heading", { level: 1 }).count(),
           ).toBe(1);
-          expect(await page.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => page.getByRole("alert").count()).toBe(0);
           expect(server.switched).toEqual([]);
           expect(new URL(page.url()).searchParams.get("organization")).toBe(
             "org_elsewhere",
