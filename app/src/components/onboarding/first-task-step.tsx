@@ -309,13 +309,16 @@ export function FirstTaskStep({ finish }: StepProps) {
             >
               <div data-first-task="">
                 <DecisionCard
-                  caption="Or type something else below."
+                  caption="Or describe a new task below."
+                  // As wide as the conversation's column, as the message box under it is.
+                  className="my-0 max-w-none"
                   error={error}
                   onSubmit={(value) => go(value)}
                   options={suggestions.map((task) => ({
                     value: task.text,
                     label: task.text,
                   }))}
+                  submitLabel="Continue"
                   submitting={busy}
                   title="Pick your first task"
                 />
@@ -373,7 +376,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                   </>
                 }
                 onSubmit={(draft) => go(draft.text)}
-                placeholder="Type something else"
+                placeholder="Describe a new task"
               />
             </div>
           </Reveal>
