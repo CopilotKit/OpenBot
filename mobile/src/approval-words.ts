@@ -13,7 +13,10 @@
  * testable without React Native.
  */
 import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
-import { appName as sharedAppName } from "./shared-copy/tool-name";
+import {
+  formatDateTime,
+  appName as sharedAppName,
+} from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
 export type ApprovalActionWords = {
@@ -624,8 +627,50 @@ function internalArg(key: string): boolean {
   return INTERNAL_ARGS.has(key) || key.startsWith("__");
 }
 
-/** Argument words a person reads in capitals. */
-const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
+/** Argument words a person reads in capitals, and Slack's `ts`, which is the message it names. */
+const ACRONYMS: Record<string, string> = {
+  url: "URL",
+  id: "ID",
+  ts: "message",
+};
+
+/**
+ * An argument that only stands for the person's own default (`user_id: "me"`, `calendar_id:
+ * "primary"`): left off the card. A copy of `placeholderArg` in shared/tool-name.ts.
+ */
+function placeholderArg(key: string, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const said = value.trim().toLowerCase();
+  const keyed = keyWords(key).toLowerCase().split(" ");
+  if (said === "me" || said === "self" || said === "@me")
+    return keyed.some((word) =>
+      ["user", "owner", "account", "person", "sender", "author", "id"].includes(
+        word,
+      ),
+    );
+  return said === "primary" && keyed.includes("calendar");
+}
+
+/** A message's timestamp as the time it was sent. A copy of `messageTime` in shared/tool-name.ts. */
+function messageTime(key: string, value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{9,11}\.\d{1,9}$/.test(value.trim()))
+    return undefined;
+  const last = wordList(key).at(-1);
+  if (last !== "ts" && last !== "timestamp") return undefined;
+  // Through the one way a time is written (shared/time-text.ts), never broken inside.
+  return (
+    formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") ||
+    undefined
+  );
+}
+/** A message's time, as its card writes it: "Dec 12, 2026, 9:24 AM". */
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
 
 /** What a structured message carries for its shape, not its words: a block's `type`, a run's `style`. */
 const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
@@ -883,8 +928,14 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (internalArg(key) || value === undefined || value === null) return [];
-    const text = readableValue(value);
+    if (
+      internalArg(key) ||
+      value === undefined ||
+      value === null ||
+      placeholderArg(key, value)
+    )
+      return [];
+    const text = messageTime(key, value) ?? readableValue(value);
     if (!text) return [];
     const said = keyWords(key);
     const label = said ? upperFirst(said) : key;

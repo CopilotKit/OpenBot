@@ -40,12 +40,14 @@ import {
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
+import { READ_GUIDE_TOOL } from "./read-guide";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { RUN_PAUSED_TOOL } from "./run-paused";
 import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
+import { formatDateTime } from "./time-text";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
@@ -1073,6 +1075,50 @@ function internalArg(key: string): boolean {
   return INTERNAL_ARGS.has(key) || key.startsWith("__");
 }
 
+/**
+ * Whether an argument only stands for the person's own default, which says nothing to them: the
+ * signed-in account (`user_id: "me"`, Gmail's and Microsoft Graph's word for it) or their main
+ * calendar (`calendar_id: "primary"`). FOUND IN CANDIDATE 3 ON STAGING (NX-03, 12 Dec 2026): a send
+ * card read "User ID: me". The card's title already says whose account acts.
+ */
+export function placeholderArg(key: string, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const said = value.trim().toLowerCase();
+  const words = keyWords(key).toLowerCase().split(" ");
+  if (said === "me" || said === "self" || said === "@me")
+    return words.some((word) =>
+      ["user", "owner", "account", "person", "sender", "author", "id"].includes(
+        word,
+      ),
+    );
+  return said === "primary" && words.includes("calendar");
+}
+
+/**
+ * A message named by its timestamp (Slack's `ts`: seconds since 1970, a dot, microseconds), as the
+ * time it was sent: "Dec 12, 2026, 9:24 AM", never `1797096216.707399`. Where the server named the
+ * message by its first line, that is shown instead. Undefined for anything else.
+ */
+function messageTime(key: string, value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{9,11}\.\d{1,9}$/.test(value.trim()))
+    return undefined;
+  const last = wordsOf(key).at(-1);
+  if (last !== "ts" && last !== "timestamp") return undefined;
+  // Through the one way a time is written (./time-text), never broken inside.
+  return (
+    formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") ||
+    undefined
+  );
+}
+/** A message's time, as its card writes it: "Dec 12, 2026, 9:24 AM". */
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
+
 /** How OpenBot asks before a Bot shares something private with other people. */
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
@@ -1089,8 +1135,14 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (internalArg(key) || value === undefined || value === null) return [];
-    const text = readableValue(value);
+    if (
+      internalArg(key) ||
+      value === undefined ||
+      value === null ||
+      placeholderArg(key, value)
+    )
+      return [];
+    const text = messageTime(key, value) ?? readableValue(value);
     if (!text) return [];
     const words = keyWords(key);
     const label = words ? upperFirst(words) : key;
@@ -1454,7 +1506,9 @@ export function actionSummary(args: unknown): {
     const [line] = approvalDetails({ [key]: value });
     if (!line) continue;
     const words = wordsOf(key);
-    if (words.some((word) => MESSAGE_WORDS.has(word)))
+    // A message's timestamp (`message_ts`) says which message, not what it says.
+    const which = words.at(-1) === "ts" || words.at(-1) === "timestamp";
+    if (!which && words.some((word) => MESSAGE_WORDS.has(word)))
       messages.push(plainText(line.value));
     else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
     else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);
@@ -1515,7 +1569,12 @@ export function approvalItemOf(
 }
 
 /** Argument words a person reads in capitals. */
-const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
+const ACRONYMS: Record<string, string> = {
+  url: "URL",
+  id: "ID",
+  // Slack names a message by its timestamp (`ts`, `thread_ts`): it is the message a person picks.
+  ts: "message",
+};
 
 /**
  * A saved approval rule's title, in the words its approval card used for the action it covers:
@@ -1763,6 +1822,15 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [CURRENT_TIME_TOOL]: {
     running: "Checking the time",
     done: "Checked the time",
+    answersTheModel: true,
+  },
+  /*
+   * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making
+   * an artifact, building a document. What it reads is written for the model.
+   */
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
     answersTheModel: true,
   },
   [SEARCH_TOOLS]: {

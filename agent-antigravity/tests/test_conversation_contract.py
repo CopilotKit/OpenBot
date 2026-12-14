@@ -298,6 +298,58 @@ def test_an_earlier_tool_call_and_an_attached_image_are_part_of_the_thread(monke
     assert PIXEL in sent, "the image attached earlier in the thread reached the model"
 
 
+CLAUDE_SEALED = json.dumps(
+    {
+        "format": "openbot.reasoning/1",
+        "family": "anthropic",
+        "model": "claude-opus-5-5",
+        "parts": [{"type": "thinking", "thinking": "", "signature": "EqQB-claude-signed-thinking"}],
+    }
+)
+GEMINI_SEALED = "CiQB-gemini-thought-signature"
+
+
+def test_no_provider_s_sealed_reasoning_reaches_gemini_in_the_replayed_thread(monkeypatch, tmp_path):
+    """A thread another engine or model answered carries each step's sealed reasoning
+    (`encryptedValue`, on the message and on its calls). AG-UI says a consumer "MUST NOT feed an
+    encryptedValue to anything but the producer that issued it", and the harness takes back no
+    model turn at all: the thread is replayed to it as labelled text. So none of it is sent; the
+    step's words, its call and the call's result are."""
+    run = conversation()
+    run["messages"][2:2] = [
+        {
+            "id": "a0",
+            "role": "assistant",
+            "content": "Checking the order.",
+            "encryptedValue": CLAUDE_SEALED,
+            "toolCalls": [
+                {
+                    "id": "call-0",
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": "{}"},
+                    "encryptedValue": GEMINI_SEALED,
+                }
+            ],
+        },
+        {"id": "t0", "role": "tool", "toolCallId": "call-0", "content": "TOOL_RESULT_MARKER"},
+    ]
+    with fresh_bot(monkeypatch, tmp_path) as send:
+        # A fresh session: answered, from the thread as text, with no error.
+        body = send(run)
+        assert missing_from(body) == []
+        # And the next turn on the live session, its own reply now carrying a sealed value too (as
+        # a thread another engine went on to answer would): answered, sent only what is new.
+        following = _next_turn(run, _said(send.events[0]))
+        following["messages"][-2]["encryptedValue"] = CLAUDE_SEALED
+        later = send(following)
+    assert NEXT_QUESTION in _user_turn(later)
+    sent = json.dumps(send.bodies)
+    for sealed in ("EqQB-claude-signed-thinking", "openbot.reasoning", GEMINI_SEALED, "encryptedValue"):
+        assert sealed not in sent, f"{sealed} reached Gemini"
+    for kept in ("Checking the order.", "call-0", "TOOL_RESULT_MARKER"):
+        assert kept in sent, f"{kept} is missing"
+
+
 FIRST_WORDS = "CONTRACT_FIRST_WORDS_7f3a"
 
 

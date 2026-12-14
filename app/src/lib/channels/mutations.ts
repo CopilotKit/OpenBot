@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
@@ -149,7 +150,11 @@ export async function carryOnInConversation(
     channelId,
     request,
     once(),
-    { fallback: "Couldn't carry the Bot on." },
+    {
+      fallback: "Couldn't carry the Bot on.",
+      // The cards this app draws, for the turn the server starts (lib/copilot/drawn-cards.ts).
+      headers: drawnCardsHeaders(),
+    },
   );
   inBackground(
     queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),

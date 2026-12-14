@@ -35,6 +35,7 @@ import {
   todayGuidance,
   workingGuidance,
 } from "../bot-prompt";
+import * as nativeUi from "../native-ui-guidance";
 import { DELEGATE_TOOL } from "../orchestration";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "../send-file";
 import { SUBAGENT_TOOL } from "../subagent";
@@ -111,6 +112,30 @@ function cases(): [string, string[]][] {
         workingGuidance({ brought, untrusted: UNTRUSTED, tools: named(tools) }),
       );
   }
+  // Per route: a run whose model this deployment chose. GPT, wherever it is served, is told the
+  // rules in their GPT form (`gathersOnce`); Claude and every other model the default form, the same
+  // sections as a run with no model named.
+  for (const brought of [false, true]) {
+    const who = brought ? "connected Bot" : "built-in Bot";
+    for (const model of [
+      "gpt-6.1-sol",
+      "openai/gpt-6.1-sol",
+      "global.openai.gpt-6-luna-v1:0",
+      "claude-opus-5-5",
+      "gemini-3.8-flash",
+      "grok-5",
+    ])
+      for (const tools of [[], [...TOOLS]])
+        add(
+          `workingGuidance, ${who}, ${model}, ${label(tools)}`,
+          workingGuidance({
+            brought,
+            untrusted: UNTRUSTED,
+            tools: named(tools),
+            model,
+          }),
+        );
+  }
   for (const tools of toolSets) {
     add(`artifactsGuidance, ${label(tools)}`, artifactsGuidance(named(tools)));
     add(`subagentsGuidance, ${label(tools)}`, subagentsGuidance(named(tools)));
@@ -158,6 +183,13 @@ function cases(): [string, string[]][] {
     a.localeCompare(b),
   ))
     if (typeof value === "string") add(`export ${name}`, value);
+
+  // The generative UI rules every run offered the catalog carries over AG-UI, and the canvas
+  // target's description: they say where an answer goes too, so they are pinned with the prompt.
+  for (const [name, value] of Object.entries(nativeUi).sort(([a], [b]) =>
+    a.localeCompare(b),
+  ))
+    if (typeof value === "string") add(`native UI ${name}`, value);
 
   return all;
 }

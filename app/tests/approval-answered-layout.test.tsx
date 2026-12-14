@@ -380,35 +380,14 @@ async function shoot(page: Page, name: string) {
 }
 
 /**
- * The folded line an answer left, found by the words its own summary starts with: not a line that
- * only holds it, as a finished turn's work line does (`workLine`).
+ * The folded line an answer left, found by the words its own summary starts with. An answered
+ * approval is never folded into its turn's work line: allowed or refused, it stays a line of its own,
+ * in view (`waitsOnThePerson`, tasks/turn-work.ts), as its card stayed through every resume.
  */
 const answerLine = (page: Page, said: string) =>
   page
     .locator("details.tool-line > summary", { hasText: `${said}:` })
     .locator("..");
-
-/**
- * The one line a finished turn's work folds into, "Worked through 1 step", holding the answer to
- * the approval asked in that turn (`foldTurnWork`, chat-transcript.tsx: a conversation folds a
- * finished turn's completed tool work; what still waits on the person, or was refused, stays out).
- */
-const workLine = (page: Page) =>
-  page
-    .locator("details.tool-line > summary", {
-      // After the app's mark and name ("Google Calendar  worked through 1 step"), so not anchored to
-      // the start, and in lower case there.
-      hasText: /[Ww]orked through \d+ steps?/,
-    })
-    .locator("..");
-
-/** Opens the finished turn's work line, so the answer folded into it is in view. */
-async function openWork(page: Page) {
-  const line = workLine(page);
-  await line.waitFor({ timeout: 15_000 });
-  if (!(await line.evaluate((element) => (element as HTMLDetailsElement).open)))
-    await line.locator("> summary").click();
-}
 
 async function answer(page: Page, choice: "Allow once" | "Deny") {
   const card = page.getByRole("region", { name: "Waiting for your approval" });
@@ -468,7 +447,7 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             ).toContain("Create event on Google Calendar");
 
             // The server carried it on, and the Bot asked again. Reloaded: the answer is still there,
-            // folded with the rest of that finished turn's work, as one line inside its line.
+            // a line of its own, in view.
             carriedOn(server);
             server.messages = [
               ASKED_INVITE,
@@ -479,7 +458,6 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             server.requests = [...server.requests, clickRequest()];
             await page.close();
             page = await open(engine, theme, window, server);
-            await openWork(page);
             await answerLine(page, "Allowed once").waitFor({
               timeout: 15_000,
             });
@@ -498,16 +476,14 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await styled(page);
             await shoot(page, `answered-4-denied-live-${name}`);
 
-            // Reloaded once more, as a past conversation is opened. The denial stays a line of its
-            // own, as anything refused does; the allowance is in its turn's work line, closed, and
-            // that line opens to it, one line, as it was answered.
+            // Reloaded once more, as a past conversation is opened. The denial and the allowance each
+            // stay a line of their own, closed, one line, as they were answered.
             carriedOn(server);
             server.messages = [...server.messages, ...DENIED];
             await page.close();
             page = await open(engine, theme, window, server);
             await answerLine(page, "Denied").waitFor({ timeout: 15_000 });
             await page.getByText("because you declined").waitFor();
-            await workLine(page).waitFor({ timeout: 15_000 });
             await styled(page);
             await shoot(page, `answered-5-reloaded-${name}`);
             const closed = (line: ReturnType<typeof answerLine>) =>
@@ -516,16 +492,9 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await expectSettled(() => denied.isVisible()).toBe(true);
             expect(await closed(denied)).toBe(false);
             expect(await oneLine(page, "Denied")).toBe(true);
-            const work = workLine(page);
-            await expectSettled(() => work.isVisible()).toBe(true);
-            expect(await closed(work)).toBe(false);
-            expect(
-              ((await work.locator("> summary").boundingBox())?.height ?? 99) <=
-                28,
-            ).toBe(true);
-            await openWork(page);
             const allowed = answerLine(page, "Allowed once");
             await allowed.waitFor({ timeout: 15_000 });
+            await expectSettled(() => allowed.isVisible()).toBe(true);
             expect(await closed(allowed)).toBe(false);
             expect(await oneLine(page, "Allowed once")).toBe(true);
             await expectSettled(() =>

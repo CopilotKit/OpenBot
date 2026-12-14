@@ -18,6 +18,11 @@
  *
  * Shared because the server's own producers are tested against it: a new answer added there that
  * this does not read fails that test, rather than reaching a person as the wrong word.
+ *
+ * NOT STARTED IS NOT BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's one-round
+ * rule declined were drawn as a red "Blocked", because every "Refused." answer read as `refused`. The
+ * subagent tool now says why it started nothing in a code (`NOT_STARTED_REASONS`), and only a real
+ * block (the person's or an admin's rule) reads as `refused`.
  */
 import {
   ALREADY_WAITING,
@@ -38,10 +43,62 @@ export type SubtaskEndingKind =
   | "stopped"
   /** The server went away while it worked, so nobody knows how it ended. */
   | "cut-off"
-  /** It was turned away before it started: a limit, a rule, a name the Bot holds nothing for. */
+  /**
+   * It was blocked before it started: the person's or an admin's rule said no, or a step the person
+   * declined. Also a name the Bot holds no tool for.
+   */
   | "refused"
+  /**
+   * OpenBot didn't start it: one of its own limits or rules on how subtasks run (one round per task,
+   * the most one task or reply may start), or a call that named something missing. Never a block.
+   */
+  | "not-started"
   /** An answer no producer here is known to give. Said neutrally, never as a failure. */
   | "unrecognised";
+
+/**
+ * WHY A SUBAGENT WASN'T STARTED, AS THE SERVER CODES IT: `Refused. No subagent was started (<code>):
+ * <why>`. Declared at both ends, like `REFUSAL_MARKER`: the server's list is `NOT_STARTED_REASONS` in
+ * its agents/not-started.ts, and its test reads every one it produces through `subtaskEnding`.
+ *
+ * FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers the one-round rule declined were drawn as a
+ * red "Blocked". Nothing was blocked. Claude Code says "Concurrent subagent limit reached" and Codex
+ * "agent thread limit reached" for the same thing: a limit, named as one. Only `blocked` is a block.
+ */
+export const NOT_STARTED_REASONS = [
+  "no-task",
+  "check-needs-bot",
+  "check-own-model",
+  "unknown-bot",
+  "bots-unread",
+  "check-cap",
+  "unknown-model",
+  "answer-cap",
+  "asks-each-step",
+  "task-cap",
+  "one-round",
+  "blocked",
+] as const;
+
+export type NotStartedReason = (typeof NOT_STARTED_REASONS)[number];
+
+/**
+ * What every answer of the subagent tool that started nothing says first, with its code in brackets
+ * from servers that code it, and without from those before.
+ */
+const NOT_STARTED =
+  /^No subagent was started(?: \(([a-z][a-z-]*)\))?:\s*([\s\S]*)$/;
+
+/** How a subtask ended, and why where it says. */
+export type SubtaskEnding = {
+  kind: SubtaskEndingKind;
+  reason?: string;
+  /**
+   * Why it wasn't started, for a `not-started` ending whose server said in a code this app knows.
+   * Unset for a server before the codes, and for a code added after this app.
+   */
+  notStarted?: Exclude<NotStartedReason, "blocked">;
+};
 
 /**
  * What the server puts in front of a refused call's reason (`REFUSAL_MARKER`, declared at both ends
@@ -69,10 +126,7 @@ const ALREADY_ANSWERED =
 /** The subagent tool's own failure, said to the Bot that called it. */
 const DID_NOT_FINISH = "The subagent did not finish: ";
 
-export function subtaskEnding(answer: string): {
-  kind: SubtaskEndingKind;
-  reason?: string;
-} {
+export function subtaskEnding(answer: string): SubtaskEnding {
   const { text, flagged } = unwrapped(answer);
   const ending = endingOf(text);
   // The harness marked it a failure: it failed, whatever its words.
@@ -81,7 +135,33 @@ export function subtaskEnding(answer: string): {
     : ending;
 }
 
-function endingOf(text: string): { kind: SubtaskEndingKind; reason?: string } {
+/**
+ * A refusal's reason, read for whether it is the subagent tool saying it started nothing, and why.
+ * `blocked` is a block. Any other code, a code added after this app, and no code at all (a server
+ * before the codes) are not started: the server only ever said "No subagent was started" for a
+ * subagent it didn't start, and a block is the one reason it now names as one.
+ */
+function refusedOrNotStarted(reason: string): SubtaskEnding {
+  const said = NOT_STARTED.exec(reason);
+  if (!said) return { kind: "refused", reason };
+  const [, code, why = ""] = said;
+  // Said as the server said it before the codes, without the code.
+  if (code === "blocked")
+    return {
+      kind: "refused",
+      reason: `No subagent was started: ${why.trim()}`,
+    };
+  const known = NOT_STARTED_REASONS.find((one) => one === code) as
+    | Exclude<NotStartedReason, "blocked">
+    | undefined;
+  return {
+    kind: "not-started",
+    reason: why.trim(),
+    ...(known ? { notStarted: known } : {}),
+  };
+}
+
+function endingOf(text: string): SubtaskEnding {
   const result = readSubagentResult(text);
   if (result) {
     if ("answer" in result) return { kind: "finished" };
@@ -95,7 +175,7 @@ function endingOf(text: string): { kind: SubtaskEndingKind; reason?: string } {
     };
   }
   if (REFUSED.test(text))
-    return { kind: "refused", reason: text.replace(REFUSED, "").trim() };
+    return refusedOrNotStarted(text.replace(REFUSED, "").trim());
   if (text === DECLINED_BY_PERSON || text === ALREADY_WAITING)
     return { kind: "refused", reason: text };
   if (text === HANDLED_BY_PERSON) return { kind: "finished" };

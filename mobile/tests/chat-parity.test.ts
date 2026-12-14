@@ -98,6 +98,42 @@ test("a step that was refused or broke says so, as the web app's step does", () 
   expect(stepIssues(lines)).toBe("1 issue");
 });
 
+/*
+ * NOT STARTED IS NEVER BLOCKED (EBNX14, 12 Dec 2026): subtasks OpenBot's own one-round rule declined read as a red
+ * "Blocked". As the web app reads them (shared/subtask-ending.ts): every code but `blocked`, and no code at all (a
+ * server before them), is not started and not an issue; `blocked` is a block.
+ */
+test("a subtask OpenBot didn't start says not started, never Blocked, and is not an issue", () => {
+  const answers = [
+    "Refused. No subagent was started (one-round): this task has already had a round of subagents.",
+    '"Refused. No subagent was started (task-cap): this task has started 6 subagents."',
+    "Refused. No subagent was started: this answer has started 100 subagents.",
+  ];
+  for (const answer of answers)
+    expect({ answer, outcome: stepOutcome(answer) }).toEqual({
+      answer,
+      outcome: "not-started",
+    });
+  const blocked =
+    "Refused. No subagent was started (blocked): the work was not given to Field Desk";
+  expect(stepOutcome(blocked)).toBe("refused");
+  const lines = stepLines(
+    [message("s1", "tool", answers[0] ?? ""), message("s2", "tool", blocked)],
+    NO_CALLS,
+  );
+  expect(lines[0]).toMatchObject({
+    outcome: "not-started",
+    reason: "this task has already had a round of subagents.",
+  });
+  expect(lines[0]?.label.startsWith("Blocked")).toBe(false);
+  expect(lines[1]).toMatchObject({
+    outcome: "refused",
+    reason: "No subagent was started: the work was not given to Field Desk",
+  });
+  // Only the block is an issue.
+  expect(stepIssues(lines)).toBe("1 issue");
+});
+
 test("a hand-off is answered I did it myself or Don't do it, and says it is the person's to do", () => {
   const handOff = {
     botId: "b1",

@@ -149,6 +149,36 @@
   padding-left: 80px;
 }
 
+/*
+ * The app's strip is where the buttons sit, over its top, so it is wide enough to hold them with the
+ * room macOS leaves on their left on their right too, and they sit over its middle, over the orb
+ * under them: 80px from 8px in, its middle 48px in, a pixel from theirs (47px: 21 to 73px). The
+ * panel's card, and the page's while the panel is folded away, start 8px past it, 23px clear of the
+ * zoom button, as the buttons are 21px clear of the window's edge. At the primitive's 56px the
+ * page's card started 72px in, under the zoom button. Native Mac apps keep the window's buttons on
+ * the sidebar's own surface, with nothing of the content beside or under them (Apple's Human
+ * Interface Guidelines, Windows: "Make sure window controls don't overlap toolbar items").
+ *
+ * On the wrapper, where the primitive sets the strip's width in its style (so `!important`), and
+ * where the shell's width reads it for the panel's floor, and on the root, for the sheet a narrow
+ * window opens the sidebar in, which is drawn outside the wrapper.
+ */
+:root[data-desktop-titlebar="overlay"],
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"] {
+  /* biome-ignore lint/complexity/noImportantStyles: the primitive sets this width in the wrapper's own style */
+  --sidebar-width-icon: calc(var(--spacing) * 20) !important;
+}
+
+/*
+ * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
+ * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the
+ * other's is, with the buttons over its middle, and its panel's title starts below them.
+ */
+:root[data-desktop-titlebar="overlay"]
+  [data-slot="sidebar"][data-mobile="true"] {
+  padding: calc(var(--spacing) * 2) 0 0 calc(var(--spacing) * 2);
+}
+
 :root[data-desktop-titlebar="overlay"]
   [data-slot="sidebar-wrapper"]:not(
     :has(> [data-slot="sidebar"][data-state="expanded"])

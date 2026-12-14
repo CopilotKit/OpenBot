@@ -85,6 +85,32 @@ To carry on, reply in the conversation: say what to try differently, or ask the 
 reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
 
+## When a Bot checks what it's about to send
+
+Before a Bot sends or saves something for people, such as an email or a draft, a message, a page, a
+document, a sheet or an invitation, OpenBot checks what it cites against what the Bot read in the
+conversation. This works the same for every Bot, built in or connected.
+
+It checks:
+
+- links and ids, such as an email thread, a meeting recording or a deal;
+- email addresses;
+- a person quoted as saying or asking something;
+- a time in a recorded call, which has to fall inside a call the Bot read and before its end;
+- an amount written against a record in a table, such as a deal's value, which has to match what the
+  app says for that record. Totals and averages the Bot worked out are fine.
+
+A source is anything the Bot read: an app's answer, a helper's answer, something it read back, your
+own messages and its instructions. What the Bot wrote itself, such as a file on its computer or a
+draft it saved earlier, is not a source.
+
+If something came from nothing the Bot read, or from a lookup that came back not found, that one step
+is held. Nothing is sent or saved. The step shows as held for a check, not as an error. The Bot is told
+which items, reads them back or takes them out, and carries on. If it makes the same step again with
+the same items, the step goes through, so the check never stops something you asked for.
+
+To find out where something in a draft came from, ask the Bot.
+
 ## When a run nobody is watching pauses
 
 A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. So does a

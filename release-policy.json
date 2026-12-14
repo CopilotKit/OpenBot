@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.21",
+  "version": "v1.2.22",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -37,13 +37,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0277_shared_tool_catalog",
+      "to": "0285_brokered_connect_starts",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.21",
       "v1.2.20",
       "v1.2.19",
       "v1.2.18",

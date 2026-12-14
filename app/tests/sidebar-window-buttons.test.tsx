@@ -13,6 +13,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { windowButtonsSpacing } from "./window-buttons-spacing";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -35,7 +36,7 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit (the engine OpenBot Desktop's
  * Mac window draws with) or both. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
- * the buttons' area outlined, as sidebar-window-buttons-<engine>-<case>.png.
+ * the buttons' area outlined, light and dark, as sidebar-window-buttons-<engine>-<case>-<theme>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -900,6 +901,29 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
   }
 
   /*
+   * The buttons sit on the sidebar's own surface, clear of every card's edge, over the middle of the
+   * strip and the orb under them. On 1.2.21 the panel's card (and the page's, with the panel folded
+   * away) started 72px in, under the zoom button, and the orb was 11px left of the buttons' middle:
+   * the check above saw nothing, since a card's edge is neither a control nor words (reported from
+   * OpenBot Desktop on a Mac, 13 Dec).
+   */
+  for (const shown of CASES) {
+    test(`${shown.name}: in the macOS desktop, the window's buttons sit clear of every card, over the strip's middle`, async () => {
+      for (const [engine, browser] of engines) {
+        const page = await open(browser, shown, true);
+        try {
+          expect({ engine, issues: await windowButtonsSpacing(page) }).toEqual({
+            engine,
+            issues: [],
+          });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+  }
+
+  /*
    * The window moves from its whole top strip, over the page as well as over the sidebar. MEASURED
    * in OpenBot Desktop on a Mac: only the top of the sidebar moved it, and a press over the page
    * beside it (on the bars over the page, the page's top bar, the window's tint above them) did
@@ -1048,19 +1072,21 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
       mkdirSync(shots, { recursive: true });
       for (const [engine, browser] of engines) {
         for (const shown of CASES) {
-          const page = await open(browser, shown, true);
-          try {
-            await drawButtons(page);
-            await page.screenshot({
-              path: join(
-                shots,
-                `sidebar-window-buttons-${engine}-${shown.name}.png`,
-              ),
-              clip: { x: 0, y: 0, width: 480, height: 240 },
-              animations: "disabled",
-            });
-          } finally {
-            await page.close();
+          for (const theme of ["light", "dark"] as const) {
+            const page = await open(browser, shown, true, theme);
+            try {
+              await drawButtons(page);
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `sidebar-window-buttons-${engine}-${shown.name}-${theme}.png`,
+                ),
+                clip: { x: 0, y: 0, width: 480, height: 240 },
+                animations: "disabled",
+              });
+            } finally {
+              await page.close();
+            }
           }
         }
       }

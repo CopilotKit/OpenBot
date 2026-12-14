@@ -6228,7 +6228,7 @@ var artifactManageParameters = object({
 });
 var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
 var ARTIFACT_TOOL_DESCRIPTIONS = {
-  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it only when the person asks to keep, save or share something, asks for a document or a website, or asks you to write or make something significant and self-contained that they are likely to edit, reuse or come back to. Not for an answer to what they wanted found out or worked out, research and analysis included, however long: give that in the conversation, once, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
   [ARTIFACT_REWRITE_TOOL]: "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
@@ -6265,8 +6265,8 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
   "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
-  "So call this, rather than running a command, before any answer that depends on the time now: what is due, late or new, how long until or since something, a window such as 'the last hour' or 'this morning', or an 'as of' time. On a long job call it again, since time has passed."
+  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6304,7 +6304,17 @@ function readConnectPrompt(text) {
     const parsed = JSON.parse(rest.slice(0, end + 1));
     if (!parsed || typeof parsed !== "object")
       return null;
-    const { serverId, title, agentId, reason, at, blocked, actions, need } = parsed;
+    const {
+      serverId,
+      title,
+      agentId,
+      reason,
+      at,
+      blocked,
+      actions,
+      need,
+      carriedOn
+    } = parsed;
     const keptActions = cleanActions(actions);
     const keptNeed = cleanNeed(need);
     if (typeof serverId !== "string" || typeof title !== "string")
@@ -6320,7 +6330,8 @@ function readConnectPrompt(text) {
       ...typeof at === "string" && !Number.isNaN(Date.parse(at)) ? { at } : {},
       ...typeof blocked === "boolean" ? { blocked } : {},
       ...keptActions ? { actions: keptActions } : {},
-      ...keptNeed ? { need: keptNeed } : {}
+      ...keptNeed ? { need: keptNeed } : {},
+      ...carriedOn === true ? { carriedOn: true } : {}
     };
   } catch {
     return null;
@@ -6628,7 +6639,8 @@ var UPDATE_PLAN_TOOL = "update_plan";
 var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
-  "completed"
+  "completed",
+  "cancelled"
 ];
 var PLAN_STEP_STATUSES_DRAWN = [
   ...PLAN_STEP_STATUSES,
@@ -6644,18 +6656,21 @@ function planOf(statuses, said) {
     }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
   }).strict();
 }
-var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progress: the one you are on. completed: done.");
+var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progress: the one you are on. completed: done. cancelled: not done at all; say why in your answer.");
 var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark a step completed only once it is really done, checked where it can be. A step is done when what it was for is done, even if some of what it covered was missing: say what was missing in your answer. A step you could not finish is not completed: keep it in_progress and say why in your answer. A step you no longer need comes off the list.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
+  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
 var READ_ATTACHMENT_TOOL = "read_attachment";
+
+var READ_GUIDE_TOOL = "read_guide";
 
 var READ_RESULT_PART = "read_result_part";
 
@@ -6669,6 +6684,89 @@ var SEND_FILE_CONTENTS_TOOL = "send_file";
 var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
 
 var SUBAGENT_TOOL = "run_subagent";
+
+var NO_BREAK = " ";
+var DATE_FIELDS = [
+  "dateStyle",
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day"
+];
+var TIME_FIELDS = [
+  "timeStyle",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits"
+];
+var TIME_PARTS = new Set([
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecond",
+  "dayPeriod",
+  "timeZoneName"
+]);
+function unbreakable(text) {
+  return text.replace(/\s+/gu, NO_BREAK);
+}
+function glueParts(parts) {
+  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
+  let text = "";
+  parts.forEach((part, index) => {
+    if (part.type !== "literal") {
+      text += unbreakable(part.value);
+      return;
+    }
+    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
+    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
+    const between = before && after && before !== after;
+    text += between ? part.value : unbreakable(part.value);
+  });
+  return text;
+}
+var formatters = new Map;
+function formatterFor(locale, options) {
+  const key = JSON.stringify([locale ?? null, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+function has(options, fields) {
+  return fields.some((field) => (field in options));
+}
+function write(at, options, locale) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(date.getTime()))
+    return "";
+  return glueParts(formatterFor(locale, options).formatToParts(date));
+}
+var NUMERIC_DATE = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric"
+};
+var NUMERIC_TIME = {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit"
+};
+function formatDateTime(at, options = {}, locale) {
+  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
+  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
+}
+function formatDate(at, options = {}, locale) {
+  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
+}
+function formatTime(at, options = {}, locale) {
+  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
+}
 
 function nameInWords(label) {
   let words = label.toLowerCase().replace(/\bgraph ql\b/g, "graphql").replace(/\bab test/g, "a/b test").replace(/\bsend as\b/g, "send-as").split(/\s+/).filter(Boolean);
@@ -7096,6 +7194,11 @@ var OWN_TOOLS = {
   [CURRENT_TIME_TOOL]: {
     running: "Checking the time",
     done: "Checked the time",
+    answersTheModel: true
+  },
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
     answersTheModel: true
   },
   [SEARCH_TOOLS]: {
@@ -9951,89 +10054,6 @@ function deviceTimeZone() {
     return;
   }
 }
-var NO_BREAK = " ";
-var DATE_FIELDS = [
-  "dateStyle",
-  "weekday",
-  "era",
-  "year",
-  "month",
-  "day"
-];
-var TIME_FIELDS = [
-  "timeStyle",
-  "dayPeriod",
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecondDigits"
-];
-var TIME_PARTS = new Set([
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecond",
-  "dayPeriod",
-  "timeZoneName"
-]);
-function unbreakable(text) {
-  return text.replace(/\s+/gu, NO_BREAK);
-}
-function glueParts(parts) {
-  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
-  let text = "";
-  parts.forEach((part, index) => {
-    if (part.type !== "literal") {
-      text += unbreakable(part.value);
-      return;
-    }
-    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
-    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
-    const between = before && after && before !== after;
-    text += between ? part.value : unbreakable(part.value);
-  });
-  return text;
-}
-var formatters = new Map;
-function formatterFor(locale, options) {
-  const key = JSON.stringify([locale ?? null, options]);
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, options);
-    formatters.set(key, formatter);
-  }
-  return formatter;
-}
-function has(options, fields) {
-  return fields.some((field) => (field in options));
-}
-function write(at, options, locale) {
-  const date = at instanceof Date ? at : new Date(at);
-  if (!Number.isFinite(date.getTime()))
-    return "";
-  return glueParts(formatterFor(locale, options).formatToParts(date));
-}
-var NUMERIC_DATE = {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric"
-};
-var NUMERIC_TIME = {
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit"
-};
-function formatDateTime(at, options = {}, locale) {
-  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
-  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
-}
-function formatDate(at, options = {}, locale) {
-  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
-}
-function formatTime(at, options = {}, locale) {
-  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
-}
-
 function resolve(clock = {}) {
   const now = clock.now ?? new Date;
   const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
@@ -10146,12 +10166,32 @@ function sayScheduleIn(schedule, clock = {}) {
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
 var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
-  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -10165,7 +10205,7 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {

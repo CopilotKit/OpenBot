@@ -22,21 +22,46 @@ sys.path.insert(0, str(SHARED))
 from model_call_policy import (
     CONTEXT_ROOM,
     MODEL_CALL_ROUTES,
+    MODEL_WINDOWS,
     family_of,
+    maker_of,
     marks_apply,
+    max_cacheable_tokens,
     min_cacheable_tokens,
     model_family,
     price_cliff,
     refusal_in_answer,
     refusal_in_error,
     route_for,
+    same_maker,
+    table_window,
     sampling_taken,
     sampling_to_drop,
+    usage_counts,
+    usage_policy,
 )
 
 REFUSALS = json.loads(
     (SHARED / "fixtures" / "model-refusals.json").read_text(encoding="utf-8")
 )
+MAKERS = json.loads(
+    (SHARED / "fixtures" / "model-makers.json").read_text(encoding="utf-8")
+)
+
+
+def test_each_model_id_however_served_names_its_maker():
+    for model, maker in MAKERS["makers"].items():
+        assert (model, maker_of(model)) == (model, maker)
+    assert maker_of("") is None
+    assert maker_of(None) is None
+
+
+@pytest.mark.parametrize(
+    "switch", MAKERS["switches"], ids=[switch["why"] for switch in MAKERS["switches"]]
+)
+def test_reasoning_across_a_model_switch(switch):
+    """Never to another maker, always within one (shared/fixtures/model-makers.json)."""
+    assert same_maker(switch["from"], switch["to"]) is switch["sent"]
 
 
 @pytest.mark.parametrize(
@@ -70,6 +95,32 @@ _ROUTES_FIXTURE = json.loads(
 )
 CASES = _ROUTES_FIXTURE["cases"]
 SAMPLING_CASES = _ROUTES_FIXTURE["sampling"]
+USAGE_CASES = _ROUTES_FIXTURE["usage"]
+
+
+@pytest.mark.parametrize("case", USAGE_CASES, ids=[case["name"] for case in USAGE_CASES])
+def test_the_tokens_a_call_used_read_by_its_routes_own_rules(case):
+    """The same usage objects the TypeScript reader is held to: Gemini's cached count left out on a
+    miss is 0, not "not reported", so the cache share sees the miss."""
+    read = usage_counts(
+        MODEL_CALL_ROUTES[case["route"]],
+        case["usage"],
+        shape=case.get("shape"),
+        model=case.get("model"),
+    )
+    assert read == case["expect"]
+
+
+def test_every_route_says_what_a_missing_cache_read_means():
+    unknown = [
+        route_id
+        for route_id, route in MODEL_CALL_ROUTES.items()
+        if route["usage"]["absent_cache_read"] == "unknown"
+    ]
+    assert unknown == ["openai-compatible"]
+    bedrock = MODEL_CALL_ROUTES["bedrock-other"]
+    assert usage_policy(bedrock, "openai.gpt-6.1-sol")["absent_cache_read"] == "unknown"
+    assert usage_policy(bedrock, "amazon.nova-pro-v1:0") is bedrock["usage"]
 
 
 @pytest.mark.parametrize("case", SAMPLING_CASES, ids=[case["name"] for case in SAMPLING_CASES])
@@ -96,6 +147,8 @@ def test_the_route_a_real_call_takes(case):
             min_cacheable_tokens(route, case.get("model"))
             == case["min_cacheable_tokens"]
         )
+    if "max_cacheable_tokens" in case:
+        assert max_cacheable_tokens(route, case.get("model")) == case["max_cacheable_tokens"]
     if "price_cliff_tokens" in case:
         cliff = price_cliff(route, case.get("model"))
         assert (
@@ -119,7 +172,9 @@ def test_a_route_that_extends_another_keeps_what_it_does_not_say():
         "thread-id",
         "x-client-request-id",
     ]
-    assert plan["tools"]["defer_field"] is None
+    # OpenAI's hosted tool search runs on a ChatGPT plan as on the API, so the plan keeps the API's
+    # deferral field (shared/model-call-policy.json, `tools.defer_field`).
+    assert plan["tools"]["defer_field"] == "defer_loading"
     assert plan["speed_tier"] is None
 
 
@@ -137,8 +192,40 @@ def test_a_step_with_tools_off_keeps_the_tool_list_on_every_route():
         "openai-compatible",
         "compat-claude",
         "compat-gemini",
+        "azure-openai",
+        "openrouter",
+        "openrouter-claude",
+        "openrouter-gemini",
+        "deepseek",
+        "groq",
     ):
         assert MODEL_CALL_ROUTES[route_id]["tools"]["off_step"] == "keep_and_refuse"
+
+
+def test_each_providers_own_row_by_its_own_published_rules():
+    """The same facts the TypeScript reader is held to (shared/tests/model-call-policy.test.ts)."""
+    for route_id in ("openrouter", "openrouter-claude", "openrouter-gemini"):
+        cache = MODEL_CALL_ROUTES[route_id]["cache"]
+        assert cache["session_body_field"] == "session_id", route_id
+        assert cache["session_headers"] == ["x-session-id"], route_id
+        assert cache["key_field"] == "prompt_cache_key", route_id
+    claude = MODEL_CALL_ROUTES["openrouter-claude"]["cache"]["marks"]
+    assert claude["places"] == ["tools", "system", "previous_step", "moving_end"]
+    assert {**claude, "automatic_top_level": False} == MODEL_CALL_ROUTES["compat-claude"]["cache"]["marks"]
+    assert MODEL_CALL_ROUTES["openrouter-gemini"]["cache"]["marks"]["places"] == ["moving_end"]
+    azure = MODEL_CALL_ROUTES["azure-openai"]["cache"]
+    assert azure["never_send"] == ["prompt_cache_options", "prompt_cache_breakpoint"]
+    assert azure["marks"] is None
+    for route_id in ("deepseek", "groq"):
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["key_field"] is None
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["session_headers"] == []
+    for route_id in ("xai-api", "deepseek", "groq", "openrouter"):
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["min_cacheable_tokens"] == [
+            {"model": ".*", "tokens": None, "verified": False}
+        ]
+        assert min_cacheable_tokens(MODEL_CALL_ROUTES[route_id], "any") == 0
+    assert "tools" not in MODEL_CALL_ROUTES["bedrock-other"]["cache"]["marks"]["places"]
+    assert max_cacheable_tokens(MODEL_CALL_ROUTES["bedrock-other"], "amazon.nova-pro-v1:0") == 20000
 
 
 def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
@@ -224,6 +311,14 @@ def test_the_file_as_it_is_loads(tmp_path):
             "routes.openai-api.hosts[0] is not a regular expression",
         ),
         (
+            lambda p: p["windows"]["models"][0].update({"tokens": 922.5}),
+            "windows.models[0].tokens must be a whole number of tokens",
+        ),
+        (
+            lambda p: p["windows"]["models"][0].pop("source"),
+            "windows.models[0].source must be said",
+        ),
+        (
             lambda p: p["sampling"]["families"]["claude"].update({"sources": []}),
             "sampling.families.claude.sources must say where",
         ),
@@ -245,6 +340,46 @@ def test_the_file_as_it_is_loads(tmp_path):
             ),
             "sampling.routes.chatgpt-pro names no route",
         ),
+        (
+            lambda p: p["routes"]["gemini-api"].pop("usage"),
+            "routes.gemini-api.usage must say where the provider counts",
+        ),
+        (
+            lambda p: p["routes"]["compat-gemini"]["usage"].update(
+                {"absent_cache_read": "maybe"}
+            ),
+            "routes.compat-gemini.usage.absent_cache_read must be one of zero, unknown",
+        ),
+        (
+            lambda p: p["routes"]["openai-compatible"]["usage"].update(
+                {"cache_read": ["prompt_tokens_details[0]"]}
+            ),
+            "routes.openai-compatible.usage.cache_read[0] must be a dotted path",
+        ),
+        (
+            lambda p: p["routes"]["bedrock-other"]["model_families"][0].update(
+                {"usage": {"shape": "gemini"}}
+            ),
+            "routes.bedrock-other.model_families[0].usage.shape is not something a family may read apart",
+        ),
+        (
+            lambda p: p["routes"]["xai-api"]["cache"].update(
+                {"min_cacheable_tokens": [{"model": ".*", "tokens": None}]}
+            ),
+            "routes.xai-api.cache.min_cacheable_tokens[0].tokens is null, so it must say verified false",
+        ),
+        (
+            lambda p: p["routes"]["deepseek"]["cache"].update({"session_body_field": "session_id"}),
+            "routes.deepseek.cache.session_body_field carries the key's value",
+        ),
+        (
+            lambda p: p["routes"]["openrouter"].update({"shared_address": "yes"}),
+            "routes.openrouter.shared_address must be true or false",
+        ),
+        (
+            lambda p: p["routes"]["gemini-api"]["cache_charges"][0].update({"from": "January"}),
+            "routes.gemini-api.cache_charges[0].from must be a date",
+        ),
     ],
     ids=[
         "unknown route",
@@ -252,10 +387,20 @@ def test_the_file_as_it_is_loads(tmp_path):
         "unknown wire",
         "marks nowhere",
         "bad host pattern",
+        "a window that is no number of tokens",
+        "a window with no source",
         "sampling cites nothing",
         "sampling for no family",
         "api version not a date",
         "sampling route unknown",
+        "usage missing",
+        "usage rule unknown",
+        "usage path not a path",
+        "family reads a shape apart",
+        "a minimum left unknown without saying so",
+        "a body session field with no key",
+        "a shared address that is no boolean",
+        "a cache charge with no date",
     ],
 )
 def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
@@ -264,3 +409,33 @@ def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
     result = _load_with(tmp_path, change)
     assert result.returncode != 0
     assert said in result.stderr
+
+
+# EVERY MODEL'S WINDOW, WHERE ITS LISTING NAMES NONE: the same real ids the TypeScript reader is held
+# to (fixtures/model-windows.json, shared/tests/model-windows.test.ts), so a Python Bot and the
+# server never clear the same model at different points.
+WINDOWS = json.loads((SHARED / "fixtures" / "model-windows.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", WINDOWS["cases"], ids=[case["name"] for case in WINDOWS["cases"]])
+def test_a_models_window_read_from_its_listing_else_the_shared_table(case):
+    from context_window import MOST_TRIGGER_TOKENS, clear_trigger_for, context_window_for
+
+    window = context_window_for(case["model"], case.get("listed"))
+    assert window == case["window"]
+    expected = MOST_TRIGGER_TOKENS if case["trigger"] == "most" else case["trigger"]
+    assert clear_trigger_for(window) == expected
+
+
+def test_every_family_has_a_verified_window():
+    verified = {entry["family"] for entry in MODEL_WINDOWS if entry.get("verified") is not False}
+    named = {entry["family"] for entry in MODEL_WINDOWS}
+    policy = json.loads((SHARED / "model-call-policy.json").read_text(encoding="utf-8"))
+    for family in (name for name in policy["families"] if not name.startswith("_")):
+        assert family in verified, family
+    for row in MODEL_CALL_ROUTES.values():
+        if row.get("family"):
+            assert row["family"] in verified, row["id"]
+    for family in MODEL_CALL_ROUTES["bedrock-other"]["model_families"]:
+        assert family["family"] in named, family["family"]
+    assert table_window("google/gemini-3.6-flash") is None, "an entry not verified is unknown"

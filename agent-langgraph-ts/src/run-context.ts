@@ -11,7 +11,9 @@ import {
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { AIMessageChunk } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RoomRule } from "../../shared/context-room.ts";
 import type { ModelAt } from "../../shared/learned-window.ts";
+import { inputTokensOf } from "./context-room.ts";
 import type { ReminderForm } from "./progress-reminder.ts";
 import type { RunMode } from "./retry.ts";
 
@@ -67,6 +69,24 @@ export type RunContext = {
     accepted: number;
   };
   /**
+   * The server made room in what it sent and forwarded it (`forwardedProps.openbotContextRoom`): a
+   * step's first try goes as it came (context-room.ts).
+   */
+  serverMadeRoom: boolean;
+  /**
+   * The room the server made cleared a result or left a step out: what it sent is not what an earlier
+   * request was sent, so Claude's thinking is sent with its binding control (thinking-binding.ts).
+   */
+  serverEdited?: boolean;
+  /**
+   * The rule the run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
+   * OpenAI routes Codex's (every result cut once, nothing cleared below the hard cap). Absent: the
+   * table's rule past `room.trigger`.
+   */
+  roomRule?: RoomRule;
+  /** What the run's first model call came to, as the provider counted it, for the run's report. */
+  firstCallTokens?: number;
+  /**
    * The run's model, where it is served and on whose account, for what a provider's refusal teaches
    * about it (shared/learned-window.ts): its window, and the answer budget it takes.
    */
@@ -86,6 +106,11 @@ export type RunContext = {
    * or undefined where the model's address does not take it or refused it.
    */
   cacheKey?: string | undefined;
+  /**
+   * The conversation the run is in, for what a provider's refusal teaches about it (Claude's thinking
+   * bound elsewhere, thinking-binding.ts).
+   */
+  threadId?: string | undefined;
   /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
@@ -118,7 +143,14 @@ export function runOf(config: RunnableConfig): RunContext {
  * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
  * provider and the model the answer named. A call whose provider said nothing adds nothing.
  */
-export function counted(run: RunContext, whole: AIMessageChunk): void {
+export function counted(
+  run: RunContext,
+  whole: AIMessageChunk,
+  step = true,
+): void {
+  // The first step's input, cached included, for the room the server counts the thread by: not a
+  // summary's, which is another request.
+  if (step) run.firstCallTokens ??= inputTokensOf(whole);
   const metadata = (whole.response_metadata ?? {}) as {
     model?: unknown;
     model_name?: unknown;

@@ -8,11 +8,12 @@ import { artifactsGuidance } from "./artifacts";
 import { ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE } from "./asking";
 import { DATES_AND_STATE_GUIDANCE } from "./dates-and-state";
 import { DOCUMENT_GUIDANCE } from "./documents";
+import { CONTEXT_GATHERING_GUIDANCE, gathersOnce } from "./context-gathering";
 import { promptSection } from "./format";
-import { GROUNDING_GUIDANCE } from "./grounding";
-import { HOW_TO_WORK_GUIDANCE } from "./how-to-work";
+import { groundingGuidance } from "./grounding";
+import { howToWorkGuidance } from "./how-to-work";
 import { REPLY_GUIDANCE } from "./replies";
-import { PROVENANCE_GUIDANCE } from "./sources";
+import { provenanceGuidance } from "./sources";
 import { subagentsGuidance } from "./subagents";
 
 /**
@@ -35,15 +36,26 @@ export function workingGuidance(options: {
    * run (a brought Bot's standing role), which is told those sections per run beside it instead.
    */
   tools?: readonly { name: string }[];
+  /**
+   * The model the run answers on, where this deployment chose it: a GPT model is told the rules in
+   * their GPT form (`gathersOnce`, context-gathering.ts). Absent (a connected Bot that picks its own
+   * model, a standing role made once for every run), the default form.
+   */
+  model?: string;
 }): string[] {
+  const gpt = gathersOnce(options.model);
   return [
-    ...promptSection("how_to_work", HOW_TO_WORK_GUIDANCE),
+    ...promptSection("how_to_work", howToWorkGuidance({ gpt })),
+    // OpenAI's own block for how GPT gathers context, after how to work (context-gathering.ts).
+    ...(gpt
+      ? promptSection("context_gathering", CONTEXT_GATHERING_GUIDANCE)
+      : []),
     ...promptSection(
       "asking",
       options.brought ? BROUGHT_BOT_ASKING_GUIDANCE : ASKING_GUIDANCE,
     ),
-    ...promptSection("grounding", GROUNDING_GUIDANCE),
-    ...promptSection("sources", PROVENANCE_GUIDANCE),
+    ...promptSection("grounding", groundingGuidance({ gpt })),
+    ...promptSection("sources", provenanceGuidance({ gpt })),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
     ...artifactsGuidance(options.tools ?? []),
     ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
