@@ -1025,7 +1025,7 @@ export class ManagementAgent {
         return;
       }
       this.start(release.version, () =>
-        this.install(release, manifest, "install"),
+        this.install(release, manifest, "install", true),
       );
       return;
     }
@@ -1138,11 +1138,17 @@ export class ManagementAgent {
     });
   }
 
-  /** First install, or taking over a running release that already is the desired one. */
+  /**
+   * First install, or taking over a running release that already is the desired one. `retry`: the
+   * agent's own first install failed and a person cleared it, so the failed release is uninstalled
+   * first when it never once deployed (Flux.uninstallNeverDeployed says why), and this is an install
+   * again. Only here, right before the retry: with none, the failure stays as it was for a person.
+   */
   private async install(
     release: AcceptedRelease,
     manifest: ReleaseManifest,
     mode: "install" | "adopt",
+    retry = false,
   ) {
     // Before the first install is recorded or Flux moved: a refused chart leaves no trace.
     await this.checkChart(release);
@@ -1160,6 +1166,13 @@ export class ManagementAgent {
       journal.databaseMayHaveChanged = true;
       journal.phase = "promoting";
       await this.saveJournal(journal);
+      if (retry && (await this.flux.uninstallNeverDeployed()))
+        this.log(
+          "uninstalled the failed first install before installing again",
+          {
+            to: release.version,
+          },
+        );
       // After a failed first install, its StatefulSet pods are stuck on the failed release.
       if (mode === "install") await this.applyReleaseUnstuck(release, manifest);
       else await this.applyRelease(release, manifest);
