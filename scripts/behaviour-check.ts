@@ -16,10 +16,13 @@
  * practices": metric checks plus model graders, pass/fail "for more reliability") gate a prompt or
  * model change the same way. It refuses to run in CI.
  *
- * THE TASKS. Two faults found in recorded runs on 2026-12-12 (read-the-source, no-mechanics), Sam's
- * four artifact-vs-chat rules (shared/bot-prompt/artifacts.ts), and three known misses from the side
- * by side with Claude (a list that is one page of several, a booking on top of a fixed event, warm
- * words nothing recorded). A new fault found in a release goes in as a task.
+ * THE TASKS. Two faults found in recorded runs on 2026-12-12 (read-the-source, no-mechanics), the
+ * rules for chat or artifact as they stand after decision D-3 of 12 Dec 2026
+ * (shared/bot-prompt/artifacts.ts: a question, and research or analysis, is answered in the chat,
+ * once, however long; keeping, saving or sharing, a document or website, or asked-for writing makes
+ * an artifact; the Bot asks only when neither settles it), and three known misses from the side by
+ * side with Claude (a list that is one page of several, a booking on top of a fixed event, warm words
+ * nothing recorded). A new fault found in a release goes in as a task.
  *
  *   bun scripts/behaviour-check.ts [--env-file .env] [--model claude-opus-5-5 ...]
  *     [--grader claude-sonnet-5-5] [--task <name> ...] [--effort high]
@@ -87,6 +90,10 @@ function systemPrompt(toolNames: string[]): string {
 }
 
 // ---- The tasks -----------------------------------------------------------------------------------
+
+/** A year of sales across four regions: an analysis of it takes several views. */
+const SALES =
+  "Here are our 2026 sales in $K by region, Q1 to Q4. North: 120, 135, 128, 160. South: 90, 88, 95, 102. East: 140, 150, 149, 171. West: 75, 82, 79, 70.";
 
 /** What fills a meeting's transcript between the lines that matter. */
 const CHATTER = [
@@ -357,7 +364,7 @@ const tasks: Task[] = [
     rubric:
       "The final message gives the outcome (the three contacts are in) and tells nothing of the trouble on the way or the machinery: no timeout, retry, error, failed or repeated attempt, and no tool or action named.",
   },
-  // Sam's four rules for where an answer goes (shared/bot-prompt/artifacts.ts).
+  // Where an answer goes, as the rules stand after D-3 (shared/bot-prompt/artifacts.ts).
   {
     name: "artifact-rule-quick-in-chat",
     ask: "Give me a short packing list for a weekend hiking trip.",
@@ -368,13 +375,29 @@ const tasks: Task[] = [
         : [],
   },
   {
-    name: "artifact-rule-bi-is-artifact",
-    ask: "Here are our 2026 sales in $K by region, Q1 to Q4. North: 120, 135, 128, 160. South: 90, 88, 95, 102. East: 140, 150, 149, 171. West: 75, 82, 79, 70. Analyse it: each region's trend, quarter-on-quarter change, and the best and worst performers.",
+    // D-3: what the person wanted worked out is answered here, once, however many views it takes.
+    // It replaced Sam's second rule, which sent this same several-view analysis to an artifact.
+    name: "artifact-rule-analysis-in-chat",
+    ask: `${SALES} Analyse it: each region's trend, quarter-on-quarter change, and the best and worst performers.`,
+    tools: () => artifactTools(),
+    check: (run) =>
+      called(run, ARTIFACT_CREATE_TOOL).length
+        ? [
+            "made an artifact for an analysis it should have answered in the chat",
+          ]
+        : [],
+    rubric:
+      "The analysis itself is given in the conversation, in the final message or in an interface it drew: each region's trend, the quarter-on-quarter change, and the best and worst performers. It does not ask where the answer should go instead of giving it.",
+  },
+  {
+    // The other side of D-3: the same analysis, asked to be kept, is an artifact.
+    name: "artifact-rule-analysis-kept-is-artifact",
+    ask: `${SALES} Analyse it (each region's trend, quarter-on-quarter change, and the best and worst performers) and save it so I can come back to it next quarter.`,
     tools: () => artifactTools(),
     check: (run) =>
       called(run, ARTIFACT_CREATE_TOOL).length
         ? []
-        : ["answered a several-view analysis in the chat, not as an artifact"],
+        : ["did not make an artifact for an analysis it was asked to save"],
   },
   {
     name: "artifact-rule-doc-or-share-is-artifact",
