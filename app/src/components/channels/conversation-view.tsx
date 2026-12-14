@@ -1,10 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { equalJitter } from "@openbot/shared/retry-wait";
-import { useQueryClient } from "@tanstack/react-query";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -359,7 +360,8 @@ export function ConversationView({
    * A Bot's turn ended: what it made, sent, said and read is read again for the conversation's Files
    * and links, as the transcript reads its own history again then.
    */
-  const queryClient = useQueryClient();
+  // Read without requiring one: a conversation drawn on its own (a test, a preview) has no cache.
+  const queryClient = useContext(QueryClientContext);
   const wasInFlight = useRef(inFlight);
   useEffect(() => {
     if (wasInFlight.current && !inFlight && channelId !== undefined)

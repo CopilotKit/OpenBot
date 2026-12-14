@@ -48,10 +48,10 @@ export function conversationFilesQueryOptions(conversationId: string) {
 
 /** Read the conversation's Files and links again, where they are held. */
 export function refreshConversationFiles(
-  queryClient: QueryClient,
+  queryClient: QueryClient | undefined,
   conversationId: string,
 ): void {
-  void queryClient.invalidateQueries({
+  void queryClient?.invalidateQueries({
     queryKey: conversationFilesKey(conversationId),
   });
 }
