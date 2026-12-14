@@ -381,8 +381,12 @@ h2 {
   flex-wrap: wrap;
 }
 
-/* Retry under the sentence that says what an update needs: with it, and apart from the rows. */
-.row.room-retry {
+/*
+ * The one action under the sentence that says why Start stopped: Retry under what an update
+ * needs, Repair under a database that keeps crashing. With the sentence, and apart from the rest.
+ */
+.row.room-retry,
+.stop-action .row {
   margin: 0 0 24px;
 }
 
