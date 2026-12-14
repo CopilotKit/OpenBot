@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts and shared/paused-look.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -7524,21 +7524,60 @@ var OWN_TOOLS = {
     attempted: "Type in your browser",
     failed: "Didn't type in your browser"
   },
-  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
-  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_list_windows: {
+    running: "Listing windows",
+    done: "Listed windows",
+    attempted: "List windows",
+    failed: "Didn't list windows"
+  },
+  desktop_snapshot: {
+    running: "Inspecting window",
+    done: "Inspected window",
+    attempted: "Inspect window",
+    failed: "Didn't inspect window"
+  },
   desktop_screenshot: {
     running: "Taking a screenshot",
-    done: "Took a screenshot"
+    done: "Took a screenshot",
+    attempted: "Take a screenshot",
+    failed: "Didn't take a screenshot"
   },
-  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_launch_app: {
+    running: "Opening program",
+    done: "Opened program",
+    attempted: "Open program",
+    failed: "Didn't open program"
+  },
   desktop_focus_window: {
     running: "Switching window",
-    done: "Switched window"
+    done: "Switched window",
+    attempted: "Switch window",
+    failed: "Didn't switch window"
   },
-  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
-  desktop_type: { running: "Filling in field", done: "Filled in field" },
-  desktop_key: { running: "Pressing key", done: "Pressed key" },
-  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+  desktop_click: {
+    running: "Clicking in window",
+    done: "Clicked in window",
+    attempted: "Click in window",
+    failed: "Didn't click in window"
+  },
+  desktop_type: {
+    running: "Filling in field",
+    done: "Filled in field",
+    attempted: "Fill in field",
+    failed: "Didn't fill in field"
+  },
+  desktop_key: {
+    running: "Pressing key",
+    done: "Pressed key",
+    attempted: "Press key",
+    failed: "Didn't press key"
+  },
+  desktop_scroll: {
+    running: "Scrolling window",
+    done: "Scrolled window",
+    attempted: "Scroll window",
+    failed: "Didn't scroll window"
+  },
   computer_list_files: {
     running: "Listing files",
     done: "Listed files",
@@ -7636,6 +7675,14 @@ function ownToolLabel(name, running = false) {
     return null;
   return running ? own.running : own.done;
 }
+function ownToolAttempt(name) {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.attempted ?? null;
+}
+function ownToolFailedLabel(name) {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.failed ?? null;
+}
 function singular(word) {
   return word.endsWith("s") ? word.slice(0, -1) : word;
 }
@@ -7656,6 +7703,84 @@ function containsPhrase(haystack, needle) {
       return true;
   }
   return false;
+}
+var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
+var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
+var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
+var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
+var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
+function withoutNotes(text, card = true) {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
+}
+function encodedString(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('"'))
+    return;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed : undefined;
+  } catch {
+    return;
+  }
+}
+function withoutOpenBotNotes(text) {
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
+    return text;
+  const whole = encodedString(text);
+  if (whole !== undefined) {
+    const inner = withoutNotes(whole);
+    return inner === whole ? text : JSON.stringify(inner);
+  }
+  const outer = withoutNotes(text, false);
+  const after = encodedString(outer);
+  if (after === undefined)
+    return withoutNotes(outer);
+  const inner = withoutNotes(after);
+  return inner === after ? outer : JSON.stringify(inner);
+}
+
+function desktopStepEnding(name, answer) {
+  if (!name.startsWith("desktop_") || answer === undefined)
+    return null;
+  const said = withoutOpenBotNotes(answer).trim();
+  if (said.startsWith("Error: "))
+    return "failed";
+  let parsed;
+  try {
+    parsed = JSON.parse(said);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object")
+    return null;
+  const outcome = parsed;
+  if (outcome.ok !== false)
+    return null;
+  if (outcome.outcome === "unknown")
+    return "unknown";
+  return outcome.starting === true ? "starting" : "failed";
 }
 var SOURCES = {
   github: "GitHub",
@@ -10163,62 +10288,6 @@ function sayScheduleIn(schedule, clock = {}) {
   const named = scheduleZoneNamed(clock);
   return named ? `${schedule} · ${named}` : schedule;
 }
-var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
-var STEER_MARK = "[OpenBot: you are repeating yourself]";
-var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
-var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
-var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
-var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
-var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
-var NOTE_FIELD = "openbot_note";
-function withoutNotes(text, card = true) {
-  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
-  if (!card)
-    return outer;
-  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
-}
-function withoutNoteField(text) {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("{"))
-    return;
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    return;
-  const { [NOTE_FIELD]: note, ...answer } = parsed;
-  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
-}
-function encodedString(text) {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"'))
-    return;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : undefined;
-  } catch {
-    return;
-  }
-}
-function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
-    return text;
-  const whole = encodedString(text);
-  if (whole !== undefined) {
-    const inner = withoutNotes(whole);
-    return inner === whole ? text : JSON.stringify(inner);
-  }
-  const outer = withoutNotes(text, false);
-  const after = encodedString(outer);
-  if (after === undefined)
-    return withoutNotes(outer);
-  const inner = withoutNotes(after);
-  return inner === after ? outer : JSON.stringify(inner);
-}
 function botLookingState({
   on,
   offForAll,
@@ -10266,6 +10335,7 @@ export {
   appName,
   botLookingBadge,
   botLookingState,
+  desktopStepEnding,
   deviceTimeZone,
   deviceZoneDiffers,
   eventName,
@@ -10277,6 +10347,8 @@ export {
   lookSentences,
   lookWaitsOnYou,
   lookWakeSentence,
+  ownToolAttempt,
+  ownToolFailedLabel,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,

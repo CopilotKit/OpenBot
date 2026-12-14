@@ -1,8 +1,7 @@
 import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useSyncExternalStore } from "react";
-import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { queryClient } from "@/query-client";
 
 /**
  * AN UNSENT COMMENT, KEPT PER ARTIFACT IN THIS BROWSER.
@@ -37,9 +36,8 @@ export const replyDraft = (artifactId: string, threadId: string) =>
  */
 function draftName(target: string): { name: string; kept: boolean } {
   const organization = currentOrganizationId();
-  const person = queryClient.getQueryData<AuthenticatedUser>(
-    authKeys.currentUser(),
-  )?.id;
+  // Known through a move between organizations, as the chat composer's drafts need it.
+  const person = signedInPersonId();
   if (!organization || !person)
     return { name: `${PREFIX}visit:${target}`, kept: false };
   return {

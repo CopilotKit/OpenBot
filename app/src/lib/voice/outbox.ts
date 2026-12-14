@@ -1,11 +1,10 @@
 import { localStore } from "@openbot/shared/browser-storage";
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
-import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
-import { queryClient } from "@/query-client";
+import { signedInPersonId } from "@/lib/auth/signed-in-person";
 
 const PREFIX = "openbot:voice-outbox:";
-export const voiceCallOwner = () =>
-  queryClient.getQueryData<AuthenticatedUser>(authKeys.currentUser())?.id;
+/** Who the call is kept for: known through a move between organizations too. */
+export const voiceCallOwner = () => signedInPersonId();
 const key = (
   call: Pick<SaveVoiceSessionInput, "channelId" | "id">,
   userId: string,

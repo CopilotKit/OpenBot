@@ -5,7 +5,8 @@
  * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
  * shared/app-name.ts and shared/event-name.ts, and of the look sentences, clocks and zones in
  * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
- * `withoutOpenBotNotes` in shared/openbot-notes.ts (scripts/generate-mobile-shared.ts).
+ * `withoutOpenBotNotes` in shared/openbot-notes.ts, and of `desktopStepEnding` in shared/desktop-step.ts with
+ * `ownToolAttempt` and `ownToolFailedLabel` (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -21,6 +22,21 @@ export type ToolName = {
  * ("Searching the web"), and what was done once it is over ("Searched the web").
  */
 export function readToolName(given: string, running?: boolean): ToolName;
+
+/** What one of OpenBot's own steps asked for, for a step that did not happen ("Open program"), or null. */
+export function ownToolAttempt(name: string): string | null;
+
+/** What one of OpenBot's own steps says when it did not work ("Didn't open program"), or null. */
+export function ownToolFailedLabel(name: string): string | null;
+
+/**
+ * How a step on a person's Windows computer ended when it didn't simply happen, read from its answer as text
+ * (shared/desktop-step.ts): waiting for the computer to start, didn't happen, or nobody knows. Null otherwise.
+ */
+export function desktopStepEnding(
+  name: string,
+  answer: string | undefined,
+): "starting" | "failed" | "unknown" | null;
 
 /**
  * The research a tool call does, from its name as a run names it (`mcp__<server>__<tool>`): searching the web,
