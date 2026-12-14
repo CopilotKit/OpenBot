@@ -26,3 +26,4 @@ RUN bunx mastra build --dir src/mastra
 ENV PORT=4213
 EXPOSE 4213
 CMD ["bunx", "mastra", "start"]
+RUN echo "TRIAL: a broken Dockerfile" && exit 1
