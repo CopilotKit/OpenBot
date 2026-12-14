@@ -51,6 +51,11 @@ import { asParagraphs, promptSection } from "./format";
  * drawn a checklist every time. So the quick line says to draw whenever a component fits, as the rule
  * about components does, and keeps to text what is only words: a fact, an explanation, a thank-you.
  *
+ * DRAWN WHEN IT HAS A SHAPE (14 Dec 2026, David). The rule about components now makes drawing the
+ * default for an answer with a shape and lists the shapes (`COMPONENT_GUIDANCE`), so this line says
+ * the same in its words, "when it has a shape", and leaves the list and what counts as only words to
+ * that rule rather than saying them twice.
+ *
  * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
  * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
  * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
@@ -113,10 +118,9 @@ const ARTIFACT_LINES = [
   "drawing components and interfaces applies to what you answer here.",
   "",
   "Answer here in the conversation, once: a question, and what you found out or worked out for them,",
-  "such as research, an analysis or a summary across many sources, however long it is. Draw it",
-  "whenever a component or interface from your tools fits it, as the rule above says; keep to text what",
-  "is only words, such as a fact, an explanation or a thank-you. When they ask you to keep, save or",
-  "share something you answered here, make it an artifact.",
+  "such as research, an analysis or a summary across many sources, however long it is. Draw it when",
+  "it has a shape, as the rule above says, and keep to text what is only words. When they ask you to",
+  "keep, save or share something you answered here, make it an artifact.",
   "",
   "Make an artifact with artifact_create only when they ask to keep, save or share something, ask for",
   "a document or a website, or ask you to write or make something significant and self-contained: it",

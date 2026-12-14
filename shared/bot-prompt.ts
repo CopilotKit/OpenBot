@@ -14,7 +14,11 @@
  * same names it always has. `tests/bot-prompt-rendered.test.ts` pins every text these produce, for
  * every combination of inputs, so a change to one section shows in its snapshot and nowhere else.
  */
-export { COMPONENT_GUIDANCE } from "./bot-prompt/answer-format";
+export {
+  ANSWER_SHAPES,
+  COMPONENT_GUIDANCE,
+  textAnswersGuidance,
+} from "./bot-prompt/answer-format";
 export { artifactsGuidance } from "./bot-prompt/artifacts";
 export {
   ASKING_GUIDANCE,

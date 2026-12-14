@@ -62,8 +62,9 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "answer here in the conversation, once: a question, and what you found out or worked out for them, such as research, an analysis or a summary across many sources, however long it is",
     );
+    // Drawn when it has a shape, as the rule about components says (14 Dec 2026).
     expect(said).toContain(
-      "draw it whenever a component or interface from your tools fits it",
+      "draw it when it has a shape, as the rule above says, and keep to text what is only words",
     );
     expect(said).toContain(
       "ask you to keep, save or share something you answered here, make it an artifact",
@@ -258,8 +259,6 @@ describe("artifacts first", () => {
     const said = flat(COMPONENT_GUIDANCE);
     expect(said).not.toContain("markdown");
     expect(said).not.toContain("artifact");
-    expect(said).toStartWith(
-      "when a component or an interface from your tools",
-    );
+    expect(said).toStartWith("draw an answer that has a shape");
   });
 });

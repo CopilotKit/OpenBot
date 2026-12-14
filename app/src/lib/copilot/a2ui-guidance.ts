@@ -13,10 +13,11 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * interface delegated it, drew an HTML iframe, or followed the iframe's grey chart rules on native
  * charts. Builds on #1764, which gave it to the starter Personal Assistant alone.
  *
- * WHEN IS THE STANDING RULE'S, NOT A LIST. Its first line used to name cases (alternatives, a plan,
- * adjusting assumptions; a quick answer, a fact, a confirmation). It now says only the principle the
- * answer-format rule says (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): draw an interface when
- * it makes the answer clearer or more useful. The rest is how to make one worth using.
+ * WHEN IS THE STANDING RULE'S. It says in a sentence what the answer-format rule says
+ * (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): since 14 Dec 2026 (David) an answer with a shape
+ * is drawn by default, text is kept for what is only words or once the person asks for it, one piece
+ * per reply. It used to say "draw when it makes the answer clearer or more useful", which made text
+ * the default and models wrote shaped answers out. The full shape list rides once, in that rule.
  *
  * THE CANVAS, WHERE THE SCREEN HAS ONE. The conversation screen offers a `"canvas"` target
  * (`components/channels/canvas.tsx`), which the generative UI guide lists with its own description

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import { readGuide } from "./bot-guides";
 import {
+  ANSWER_SHAPES,
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
   COMPONENT_GUIDANCE,
@@ -17,6 +18,7 @@ import {
   REPLY_GUIDANCE,
   runModeGuidance,
   subagentsGuidance,
+  textAnswersGuidance,
   workingGuidance,
 } from "./bot-prompt";
 
@@ -32,11 +34,13 @@ const COMPUTER_GUIDE = readGuide("computer", { computer: true }).text;
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
 
 /**
- * When a Bot draws a component: the principle, once, for every Bot, and no list of cases.
+ * When a Bot draws a component: drawing is the default for an answer with a shape, once, for every
+ * Bot, with the rules that keep it from overdrawing and the person's way to switch it off.
  *
- * It first listed a case per kind of answer and ordinary answers became cards; then it said
- * Markdown by default, and the default model wrote a comparison of three options out in text in two
- * runs of three. What a component is for is said on its own tool; the rule says only when to draw.
+ * It first listed a case per kind of answer with nothing to hold it back, and ordinary answers became
+ * cards; then it said Markdown by default, and the default model wrote a comparison out in text; then
+ * "draw when clearer, otherwise text", and GPT-5.6 Terra wrote a to-do list out in text in three runs
+ * of four. David chose the flip on 14 Dec 2026: the shapes, drawn by default, with the guards.
  */
 describe("when a Bot draws a component", () => {
   const builtIn = workingGuidance({ untrusted: "Untrusted." }).join("\n\n");
@@ -61,47 +65,104 @@ describe("when a Bot draws a component", () => {
     },
   );
 
-  test("says the principle: draw when it makes the answer clearer or more useful, text otherwise", () => {
-    const [principle] = COMPONENT_GUIDANCE.split("\n\n");
-    expect(flat(principle ?? "")).toContain(
-      "would make the answer clearer or more useful than text, draw it, without waiting to be asked; otherwise answer in text.",
+  test("draws an answer with a shape by default, and keeps text for what is only words", () => {
+    const [first] = COMPONENT_GUIDANCE.split("\n\n");
+    const lines = (first ?? "").split("\n");
+    // The default comes first, and it is to draw.
+    expect(flat(lines[0] ?? "")).toStartWith(
+      "draw an answer that has a shape with a component or interface from your tools, without waiting to be asked.",
     );
-    // Neither of the defaults it has swung between.
-    for (const swing of [
-      "by default",
-      "materially",
-      "explicitly asks",
-      "when in doubt",
-      "whenever an answer has structure",
-    ])
-      expect(flat(COMPONENT_GUIDANCE)).not.toContain(swing);
+    // Every shape is its own line, in the order the shape table gives them.
+    expect(lines.slice(1)).toEqual(ANSWER_SHAPES.map((shape) => `- ${shape}`));
+    expect(ANSWER_SHAPES).toHaveLength(10);
+    // Each shape names what to draw for it, after a colon.
+    for (const shape of ANSWER_SHAPES) expect(shape).toMatch(/^[^:]+: .+$/);
+    // Not the old default, which put the burden of proof on drawing.
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain(
+      "clearer or more useful than text",
+    );
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain("otherwise answer in text");
   });
 
-  test("lists no cases: no kind of answer, no component, no example", () => {
+  test("holds drawing back: one piece, no card around a plain answer, none on small talk", () => {
     const said = flat(COMPONENT_GUIDANCE);
-    for (const kind of [
-      "chart",
-      "table",
-      "checklist",
-      "record card",
-      "notice",
-      "choice",
-      "comparison",
-      "a plan",
-      "a list",
-      "trend",
-      "email",
-      "explanation",
-      "such as",
-      "for example",
-      "e.g.",
-    ])
-      expect(said).not.toContain(kind);
+    expect(said).toContain("one piece per reply, the smallest that fits");
+    expect(said).toContain("do not repeat in text what it shows");
+    expect(said).toContain("put no card around a plain answer");
+    expect(said).toContain("do not draw for small talk");
+    expect(said).toContain("draw only with what your tools on this turn offer");
+  });
+
+  test("answers in text once the person asks for it, and their own instructions override drawing", () => {
+    const said = flat(COMPONENT_GUIDANCE);
+    expect(said).toContain(
+      "when the person asks for text, or for no drawings, answer in text for the rest of the conversation",
+    );
+    expect(said).toContain(
+      "their own instructions asking for text override this rule",
+    );
+  });
+
+  test("names kinds of component, never a tool, and stays small", () => {
     // Tool names are camelCase or snake_case; the tools on a turn vary per Bot and grant.
     expect(COMPONENT_GUIDANCE).not.toMatch(/\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b/);
-    // A principle in a sentence or two, and the rule about drawing once: two short paragraphs.
-    expect(COMPONENT_GUIDANCE.split("\n\n")).toHaveLength(2);
-    expect(COMPONENT_GUIDANCE.length).toBeLessThan(600);
+    // Whether an answer is given here at all is the artifacts section's call.
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain("artifact");
+    // Paid on every turn of every Bot.
+    expect(COMPONENT_GUIDANCE.length).toBeLessThan(2000);
+  });
+});
+
+/**
+ * Saving "answer in text" for always, for a run that holds the settings tool, keyed on the run's tools
+ * as the artifacts section is: the same words for a built-in Bot and a connected one, and nothing for
+ * a run that cannot make the change.
+ */
+describe("saving text answers to the person's own instructions", () => {
+  const SETTINGS = { name: "mcp__openbot-settings__update_my_settings" };
+  const sectionsOf = (sections: string[]) =>
+    sections.map((section) => /^<(\w+)>/.exec(section)?.[1]);
+
+  test.each([
+    ["as OpenBot settings' app tool", SETTINGS.name],
+    ["by its bare name", "update_my_settings"],
+  ])("a run that holds the settings tool %s is told to save it", (_, name) => {
+    const [section, ...rest] = textAnswersGuidance([{ name }]);
+    expect(rest).toEqual([]);
+    expect(section).toStartWith("<text_answers>\n");
+    // Named as the run holds it, so the Bot calls the tool it has.
+    expect(section).toContain(`with ${name},`);
+    expect(flat(section ?? "")).toContain("from now on");
+  });
+
+  test("a run without it is told nothing", () => {
+    expect(textAnswersGuidance([])).toEqual([]);
+    expect(
+      textAnswersGuidance([
+        { name: "mcp__openbot-settings__get_my_settings" },
+        { name: "update_my_settings_v2" },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a built-in Bot and a connected one are told it in the same words, after how to answer", () => {
+    const [builtIn, connected] = [false, true].map((brought) =>
+      workingGuidance({ brought, untrusted: "Untrusted.", tools: [SETTINGS] }),
+    );
+    for (const sections of [builtIn, connected]) {
+      const tags = sectionsOf(sections ?? []);
+      expect(tags.indexOf("text_answers")).toBe(
+        tags.indexOf("answer_format") + 1,
+      );
+    }
+    const textOf = (sections: string[] | undefined) =>
+      sections?.find((section) => section.startsWith("<text_answers>"));
+    expect(textOf(builtIn)).toBe(textAnswersGuidance([SETTINGS])[0]);
+    expect(textOf(connected)).toBe(textOf(builtIn));
+    // A connected Bot's standing role knows no tools: it is told this per run, beside the role.
+    expect(
+      sectionsOf(workingGuidance({ brought: true, untrusted: "Untrusted." })),
+    ).not.toContain("text_answers");
   });
 });
 
