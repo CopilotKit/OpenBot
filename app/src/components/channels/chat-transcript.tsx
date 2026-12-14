@@ -194,10 +194,12 @@ import {
   readResearchSources,
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
+import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
   HELD_FOR_CHECK_SENTENCE,
   heldForCheck,
@@ -3077,8 +3079,12 @@ export function ServerToolLine({
   const running = result === undefined;
   // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
   const waiting = useContext(LineWaiting);
+  // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
-  const interrupted = cutOffStep(result);
+  const interrupted = cutOffStep(result) || desktop === "unknown";
+  // Waiting for its computer to start: what was asked, not done yet ("Open program, not done yet").
+  const starting = desktop === "starting";
   // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
   const held = heldForCheck(result);
   const named = readToolName(name, running || interrupted || held);
@@ -3114,7 +3120,9 @@ export function ServerToolLine({
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   const failed =
-    !refused && !interrupted && (unoffered || toolResultFailed(result));
+    !refused &&
+    !interrupted &&
+    (unoffered || toolResultFailed(result) || desktop === "failed");
   /*
    * A search with its results in reads as done. A research step is named for what it does ("Search
    * the web"), which on a line of its own, finished, read as a search still going on; folded with
@@ -3123,7 +3131,9 @@ export function ServerToolLine({
   const label =
     role === "search" && !running && !interrupted && !refused && !failed
       ? "Searched the web"
-      : named.label;
+      : starting
+        ? (ownToolAttempt(name) ?? named.label)
+        : named.label;
   /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
    * label and then "Refused." again in the first two words of the body, which is the same fact three
@@ -3218,7 +3228,9 @@ export function ServerToolLine({
     <ToolLine
       {...((folderRefusal ?? detail) && !saying
         ? { detail: folderRefusal ?? detail }
-        : {})}
+        : starting && !saying
+          ? { detail: STILL_STARTING_DETAIL }
+          : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       // And one that did not work, where its label would say it happened: "Didn't draw an interface".
@@ -3236,6 +3248,7 @@ export function ServerToolLine({
       refused={refused}
       failed={failed}
       interrupted={interrupted}
+      notYet={starting}
       running={running || saying !== undefined}
       announce={saying !== undefined}
     >
