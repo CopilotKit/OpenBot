@@ -60,7 +60,13 @@ describe("artifacts first", () => {
      * to be edited, reused or referred back to).
      */
     expect(said).toContain(
-      "answer here in the conversation, once: a question, and what you found out or worked out for them, such as research, an analysis or a summary across many sources, however long it is",
+      "answer here in the conversation, once: a question, something they ask you to plan or work out, and what you found out or worked out for them, such as research, an analysis or a summary across many sources, however long it is",
+    );
+    // Planning is worked out here and drawn; a plan they ask you to write is a document (14 Dec
+    // 2026: "plan the launch ... over the next four weeks" became a document on three models).
+    expect(said).toContain("'write me a launch plan' is a document");
+    expect(said).toContain(
+      "'plan our launch' asks you to work it out, so answer it here and draw it",
     );
     // Drawn when it has a shape, as the rule about components says (14 Dec 2026).
     expect(said).toContain(

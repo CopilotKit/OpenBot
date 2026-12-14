@@ -56,6 +56,14 @@ import { asParagraphs, promptSection } from "./format";
  * the same in its words, "when it has a shape", and leaves the list and what counts as only words to
  * that rule rather than saying them twice.
  *
+ * PLANNING IS WORKED OUT HERE; A WRITTEN PLAN IS A DOCUMENT (14 Dec 2026, real-model eval of the
+ * flip). Asked "Plan the launch of our new monthly newsletter over the next four weeks", GPT-5.6
+ * Terra, GPT-6.1 Terra and Sonnet 5.5 made a document in 8 or 9 runs of 10 and Opus in 5: "writing
+ * they ask for is a document" beat the plan-over-time shape, because nothing told planning apart from
+ * writing. So the answer-here line names something they ask you to plan or work out, and the writing
+ * line gives the pair: "write me a launch plan" is a document (#2977's case, unchanged), "plan our
+ * launch" is worked out here and drawn. It names the act, write or plan, not a kind of work.
+ *
  * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
  * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
  * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
@@ -117,18 +125,20 @@ const ARTIFACT_LINES = [
   "Decide where an answer goes by what the person asked for. Decide this first: the rule above about",
   "drawing components and interfaces applies to what you answer here.",
   "",
-  "Answer here in the conversation, once: a question, and what you found out or worked out for them,",
-  "such as research, an analysis or a summary across many sources, however long it is. Draw it when",
-  "it has a shape, as the rule above says, and keep to text what is only words. When they ask you to",
-  "keep, save or share something you answered here, make it an artifact.",
+  "Answer here in the conversation, once: a question, something they ask you to plan or work out, and",
+  "what you found out or worked out for them, such as research, an analysis or a summary across many",
+  "sources, however long it is. Draw it when it has a shape, as the rule above says, and keep to text",
+  "what is only words. When they ask you to keep, save or share something you answered here, make it",
+  "an artifact.",
   "",
   "Make an artifact with artifact_create only when they ask to keep, save or share something, ask for",
   "a document or a website, or ask you to write or make something significant and self-contained: it",
   "stands on its own without this conversation, and they are likely to edit, reuse or come back to it.",
   "Writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask,",
-  "even when it fits in one table. An artifact has its own link and version history, so it is the",
-  "result: say in a sentence what you made, without repeating its content in your reply. Never give",
-  "the same answer twice, here and in an artifact.",
+  "even when it fits in one table: 'write me a launch plan' is a document. 'Plan our launch' asks you",
+  "to work it out, so answer it here and draw it. An artifact has its own link and version history,",
+  "so it is the result: say in a sentence what you made, without repeating its content in your reply.",
+  "Never give the same answer twice, here and in an artifact.",
   "",
   "Ask only when neither rule above settles it: you are asked to make or build something they could",
   "use here or keep, it is not writing they asked for, and their words do not say where. Then ask them",
