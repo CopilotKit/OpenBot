@@ -33,10 +33,14 @@ import { asParagraphs, promptSection } from "./format";
  * person's own turn and a background one, where nothing that waits on a person is offered. So it
  * names what to draw ("a chart", "a choice card") and says to draw only with what this turn offers.
  *
- * A HOW-TO IS STEPS, NOT AN EXPLANATION (14 Dec 2026, real-model eval). "How do I turn on two-step
- * verification for my Google account?" stayed text on five models of seven under "steps, or tasks to
- * tick off": a how-to read as an explanation, which is words. So the steps line names the how-to
- * ("how to set something up or turn it on") and what to draw, numbered steps.
+ * A HOW-TO IS TEXT; A CHECKLIST IS FOR TASKS SOMEBODY TICKS OFF (14 Dec 2026, the lead's call after
+ * the real-model eval). Told to draw "steps to follow, such as how to set something up", models split:
+ * "How do I turn on two-step verification for my Google account?" stayed text on GPT-6.1 Terra,
+ * Sonnet, Opus and the connected Bot, and GPT-6.2 Sol fell from 10 of 10 drawn to 2. Our own source
+ * settles it: in Stanford's "Generative Interfaces for Language Models" (arxiv 2508.19227) people
+ * preferred chat for easy and basic how-to questions, and a numbered list in text already reads well.
+ * So step-by-step how-to instructions are named as text, and the checklist line is only for tasks the
+ * person ticks off (a moving-day to-do list).
  *
  * THE WORDS BESIDE A DRAWING ARE A TAKEAWAY (14 Dec 2026, real-model eval). Told "do not repeat in
  * text what it shows", Sonnet 5.5 drew a comparison table and then wrote every row out again as a
@@ -62,8 +66,8 @@ import { asParagraphs, promptSection } from "./format";
 const DEFAULT_LINES = [
   "Draw an answer that has a shape with a component or interface from your tools, without waiting to",
   "be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice",
-  "or an opinion, small talk, thanks, code, math worked through, an apology or an error. Shapes, and",
-  "what to draw:",
+  "or an opinion, step-by-step how-to instructions, small talk, thanks, code, math worked through, an",
+  "apology or an error. Shapes, and what to draw:",
 ];
 
 /**
@@ -75,7 +79,7 @@ export const ANSWER_SHAPES: readonly string[] = [
   "one or a few key figures: stat tiles",
   "several items with the same fields: a table or a list of cards",
   "options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text",
-  "steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist",
+  "tasks someone ticks off: a checklist",
   "one thing, such as a meeting, person, place, email, order or ticket: its card",
   "a plan or events over time: a timeline or day tabs",
   "a trade-off between options: a side-by-side comparison",

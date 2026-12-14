@@ -235,10 +235,11 @@ An artifact opens in the panel beside the conversation, with its own download.
 Every Bot, the ones you connect included, picks one of three ways to answer:
 
 - **Drawn**, when the answer has a shape. Figures to compare or follow over time come as a chart,
-  several emails or files as a table or cards, a few options as a card you pick from, steps as a
-  checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
+  several emails or files as a table or cards, a few options as a card you pick from, a to-do list
+  as a checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
   with a sentence about it, and doesn't draw for a quick fact or small talk.
-- **In words**, when the answer is only words: a fact, an explanation, advice, code, a thank-you.
+- **In words**, when the answer is only words: a fact, an explanation, advice, how-to steps, code,
+  a thank-you.
 - **As an artifact**, when it's something to keep: you ask it to keep, save or share an answer,
   you ask for a document or a website, or it writes something you'll come back to and edit.
 

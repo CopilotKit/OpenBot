@@ -2656,12 +2656,12 @@ A chart is the most confident-looking answer you can give, so it carries its ori
 
 exports[`the Bot prompt, as rendered for every combination section: answer_format | first in: workingGuidance, built-in Bot, standing role 1`] = `
 "<answer_format>
-Draw an answer that has a shape with a component or interface from your tools, without waiting to be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice or an opinion, small talk, thanks, code, math worked through, an apology or an error. Shapes, and what to draw:
+Draw an answer that has a shape with a component or interface from your tools, without waiting to be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice or an opinion, step-by-step how-to instructions, small talk, thanks, code, math worked through, an apology or an error. Shapes, and what to draw:
 - numbers over time, or to compare: a chart, with the headline number on top
 - one or a few key figures: stat tiles
 - several items with the same fields: a table or a list of cards
 - options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text
-- steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist
+- tasks someone ticks off: a checklist
 - one thing, such as a meeting, person, place, email, order or ticket: its card
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
@@ -3053,12 +3053,12 @@ A choice that is easy to undo is yours to make, never a question. When the work 
 `;
 
 exports[`the Bot prompt, as rendered for every combination section: export COMPONENT_GUIDANCE | first in: export COMPONENT_GUIDANCE 1`] = `
-"Draw an answer that has a shape with a component or interface from your tools, without waiting to be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice or an opinion, small talk, thanks, code, math worked through, an apology or an error. Shapes, and what to draw:
+"Draw an answer that has a shape with a component or interface from your tools, without waiting to be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice or an opinion, step-by-step how-to instructions, small talk, thanks, code, math worked through, an apology or an error. Shapes, and what to draw:
 - numbers over time, or to compare: a chart, with the headline number on top
 - one or a few key figures: stat tiles
 - several items with the same fields: a table or a list of cards
 - options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text
-- steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist
+- tasks someone ticks off: a checklist
 - one thing, such as a meeting, person, place, email, order or ticket: its card
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
@@ -3195,7 +3195,7 @@ Follow the supplied A2UI protocol, including version 1.0 on every operation. Rev
 `;
 
 exports[`the Bot prompt, as rendered for every combination section: native UI NATIVE_UI_WHEN | first in: native UI NATIVE_UI_WHEN 1`] = `
-"Draw an answer that has a shape (figures, items with the same fields, options to choose, steps, one thing such as a meeting, a plan over time, a trade-off, a status, information you need from the person) without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Answer in text what is only words, and everything once the person asks for text. Draw an answer here in this conversation, research and analysis included: one piece per reply, the smallest that fits. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
+"Draw an answer that has a shape (figures, items with the same fields, options to choose, tasks to tick off, one thing such as a meeting, a plan over time, a trade-off, a status, information you need from the person) without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Answer in text what is only words, and everything once the person asks for text. Draw an answer here in this conversation, research and analysis included: one piece per reply, the smallest that fits. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
 
 When an interface is useful, draw native A2UI in this conversation with render_ui and target chat, using only the catalog's components and functions. Once you decide to draw, read how with read_ui_guide, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot."
 `;

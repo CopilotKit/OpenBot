@@ -77,6 +77,11 @@ describe("when a Bot draws a component", () => {
     expect(ANSWER_SHAPES).toHaveLength(10);
     // Each shape names what to draw for it, after a colon.
     for (const shape of ANSWER_SHAPES) expect(shape).toMatch(/^[^:]+: .+$/);
+    // How-to instructions are text (Stanford, arxiv 2508.19227: chat wins on easy how-to questions);
+    // a checklist is for tasks someone ticks off (14 Dec 2026).
+    expect(flat(lines[0] ?? "")).toContain("step-by-step how-to instructions");
+    expect(ANSWER_SHAPES).toContain("tasks someone ticks off: a checklist");
+    expect(ANSWER_SHAPES.join(" ")).not.toContain("how to set something up");
     // Not the old default, which put the burden of proof on drawing.
     expect(flat(COMPONENT_GUIDANCE)).not.toContain(
       "clearer or more useful than text",
