@@ -499,15 +499,13 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
         // Unticked, and Continue waits for it. The page's Sign out is the only other way.
-        expect(await agree(page).isChecked()).toBe(false);
-        expect(await primary(page).isDisabled()).toBe(true);
-        expect(
-          await page.locator("[data-onboarding-sign-out]").textContent(),
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
+        await expectSettled(() =>
+          page.locator("[data-onboarding-sign-out]").textContent(),
         ).toBe("Sign out");
-        expect(
-          await page
-            .locator("[data-terms-card] [data-onboarding-sign-out]")
-            .count(),
+        await expectSettled(() =>
+          page.locator("[data-terms-card] [data-onboarding-sign-out]").count(),
         ).toBe(0);
         // Both names link to their page, in a new tab.
         for (const [name, href] of [
@@ -1012,7 +1010,7 @@ describe.skipIf(!asked)("The page's Sign out", () => {
                 .getByRole("heading", { level: 1, name })
                 .boundingBox();
               if (!box || !title) throw new Error("no Sign out or no heading");
-              expect(await button.textContent()).toBe("Sign out");
+              await expectSettled(() => button.textContent()).toBe("Sign out");
               expect(box.x).toBeGreaterThanOrEqual(0);
               expect(box.y).toBeGreaterThanOrEqual(0);
               expect(box.x + box.width).toBeLessThanOrEqual(window.width);
