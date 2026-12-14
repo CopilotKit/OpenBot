@@ -74,7 +74,8 @@ beforeAll(async () => {
       }
     },
     "the dev server to answer",
-    { every: 200 },
+    // Vite's first start on a cold CI runner: most of the hook's 90 s.
+    { every: 200, within: 80_000 },
   );
 }, 90_000);
 

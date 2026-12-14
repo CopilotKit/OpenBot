@@ -130,9 +130,10 @@ class Settled extends Error {}
 
 /**
  * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
- * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
- * test's own deadline (TEST_DEADLINE_MS above) ends a wait that never holds, and the wait says what it waited
- * for and the check's last error.
+ * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. A
+ * wait that never holds gives up at nine tenths of the test's own deadline (TEST_DEADLINE_MS above:
+ * a cluster's rollout is minutes, not the shared wait's one), and says what it waited for and the
+ * check's last error.
  */
 function until<T>(
   what: string,
@@ -151,7 +152,7 @@ function until<T>(
       }
     },
     () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
-    { every: 5_000 },
+    { every: 5_000, within: TEST_DEADLINE_MS * 0.9 },
   );
 }
 
