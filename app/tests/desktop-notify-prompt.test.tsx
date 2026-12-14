@@ -127,7 +127,7 @@ const EXPENSES_NEEDS_YOU = {
   title: "Expenses needs you",
   body: "1 question",
   // The page a click opens (`open_notice_page` in the shell).
-  path: "/bots/expenses",
+  path: "/bots/expenses?organization=default",
   tag: "openbot-attention-expenses",
 };
 
@@ -187,7 +187,7 @@ test("in OpenBot Desktop a notice about a Bot waiting in a conversation opens th
     expect(desktop.shown()).toEqual([
       {
         ...EXPENSES_NEEDS_YOU,
-        path: "/channel/channel-plan",
+        path: "/channel/channel-plan?organization=default",
         tag: "openbot-channel-plan",
       },
     ]),
@@ -204,7 +204,7 @@ test("a desktop app without its own notify opens the waiting conversation too", 
     expect(desktop.shown()).toEqual([
       {
         ...EXPENSES_NEEDS_YOU,
-        path: "/channel/channel-plan",
+        path: "/channel/channel-plan?organization=default",
         tag: "openbot-channel-plan",
       },
     ]),

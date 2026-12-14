@@ -15,6 +15,7 @@ import { ConnectionBanner } from "../components/layout/connection-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
+import { OtherOrganizationGate } from "../components/organizations/other-organization-page";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
 import { FreeRunsHeadsUpDialog } from "../components/plan/free-runs-heads-up-dialog";
 import { AccessRequestWatch } from "../components/plugins/access-request-watch";
@@ -215,8 +216,10 @@ async function guard({ context, location, preload }: GuardArgs) {
   if (!preload) await restorePersistedReads(context.queryClient, user.id);
   /*
    * A link that names its organization opens there (lib/organizations/link-organization.ts): the
-   * app works in it first when it is one of the person's, and the address drops it. One that isn't
-   * theirs stays in the address for the page to say so. A hover changes nothing, and nor does an
+   * app works in it first when it is one of the person's, and the address drops it, landing on the
+   * address itself, never home: every notification and link the server writes names its organization.
+   * One that isn't theirs stays in the address, and the page says so (`OtherOrganizationGate`). A
+   * hover changes nothing, and nor does an
    * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
    * the person where they were, and the page says what it finds there.
    */
@@ -414,7 +417,10 @@ function AuthedApp() {
           <CommandMenu />
           {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
           <ResumeAccountDeletion />
-          <Outlet />
+          {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
+          <OtherOrganizationGate>
+            <Outlet />
+          </OtherOrganizationGate>
         </SkinBotLook>
       </CopilotProvider>
     </OrganizationBoundary>
