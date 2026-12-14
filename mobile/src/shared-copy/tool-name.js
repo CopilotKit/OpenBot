@@ -7524,21 +7524,60 @@ var OWN_TOOLS = {
     attempted: "Type in your browser",
     failed: "Didn't type in your browser"
   },
-  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
-  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_list_windows: {
+    running: "Listing windows",
+    done: "Listed windows",
+    attempted: "List windows",
+    failed: "Didn't list windows"
+  },
+  desktop_snapshot: {
+    running: "Inspecting window",
+    done: "Inspected window",
+    attempted: "Inspect window",
+    failed: "Didn't inspect window"
+  },
   desktop_screenshot: {
     running: "Taking a screenshot",
-    done: "Took a screenshot"
+    done: "Took a screenshot",
+    attempted: "Take a screenshot",
+    failed: "Didn't take a screenshot"
   },
-  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_launch_app: {
+    running: "Opening program",
+    done: "Opened program",
+    attempted: "Open program",
+    failed: "Didn't open program"
+  },
   desktop_focus_window: {
     running: "Switching window",
-    done: "Switched window"
+    done: "Switched window",
+    attempted: "Switch window",
+    failed: "Didn't switch window"
   },
-  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
-  desktop_type: { running: "Filling in field", done: "Filled in field" },
-  desktop_key: { running: "Pressing key", done: "Pressed key" },
-  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+  desktop_click: {
+    running: "Clicking in window",
+    done: "Clicked in window",
+    attempted: "Click in window",
+    failed: "Didn't click in window"
+  },
+  desktop_type: {
+    running: "Filling in field",
+    done: "Filled in field",
+    attempted: "Fill in field",
+    failed: "Didn't fill in field"
+  },
+  desktop_key: {
+    running: "Pressing key",
+    done: "Pressed key",
+    attempted: "Press key",
+    failed: "Didn't press key"
+  },
+  desktop_scroll: {
+    running: "Scrolling window",
+    done: "Scrolled window",
+    attempted: "Scroll window",
+    failed: "Didn't scroll window"
+  },
   computer_list_files: {
     running: "Listing files",
     done: "Listed files",
