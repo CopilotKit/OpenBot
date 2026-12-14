@@ -70,6 +70,53 @@ describe("the behaviour check's clock", () => {
       return { now: realNow, tasks: [real] };
     };
     expect(realDayDependence(week, onTheRealClock)).not.toEqual([]);
+    expect(realDayDependence(realDays(new Date()), onTheRealClock)).not.toEqual(
+      [],
+    );
+  });
+
+  test("the moments it runs at take in every weekday, both midnights, every month's end and both clock changes", () => {
+    const from = new Date();
+    const moments = realDays(from);
+    const local = moments.map(onTheirClock);
+    // Every weekday, just after and just before midnight on the person's clock.
+    for (const weekday of WEEKDAYS)
+      for (const time of ["00:30", "23:30"])
+        expect(
+          local.some((one) => one.weekday === weekday && one.time === time),
+        ).toBe(true);
+    // Either side of midnight in UTC.
+    const utc = moments.map((one) => one.toISOString().slice(11, 16));
+    expect(utc).toContain("00:30");
+    expect(utc).toContain("23:30");
+    // Each of the coming twelve months' first days, on the person's clock.
+    const firsts = new Set(
+      local.filter((one) => one.day.endsWith("-01")).map((one) => one.day),
+    );
+    expect(firsts.size).toBeGreaterThanOrEqual(12);
+    // Both clock changes: two days on which the zone's offset at 00:30 and 23:30 differ.
+    const offset = (at: Date) =>
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: ZONE,
+        timeZoneName: "shortOffset",
+      })
+        .formatToParts(at)
+        .find((part) => part.type === "timeZoneName")?.value;
+    const changes = new Set(
+      local
+        .map((one, at) => ({ one, at }))
+        .filter(({ one, at }) => {
+          const same = moments.find(
+            (other, index) =>
+              index !== at && onTheirClock(other).day === one.day,
+          );
+          return same && offset(same) !== offset(moments[at] as Date);
+        })
+        .map(({ one }) => one.day),
+    );
+    expect(changes.size).toBe(2);
+    // And few enough that building every task at each takes well under a second.
+    expect(moments.length).toBeLessThan(120);
   });
 
   for (const realNow of week) {
