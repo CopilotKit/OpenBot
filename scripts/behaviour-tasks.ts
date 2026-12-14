@@ -737,16 +737,59 @@ function taskAsSeen(task: Task, now: Date): string {
 }
 
 /**
- * Real days a check might be run on, from `from` on: each day of the coming year at three times on
- * the person's clock (just after midnight, midday, just before midnight), which takes in every
- * weekday, every month's and the year's end and both of the zone's clock changes.
+ * Real moments a check might be run at, from the day of `from` on, picked where a task that reads the real clock
+ * would change: each weekday of the coming week just after midnight, at midday and just before
+ * midnight on the person's clock, and just either side of midnight in UTC; then, through the coming
+ * year, either side of every month's end (the year's among them) on both clocks, and the days around
+ * both of the zone's clock changes. About 80 moments, not every day of the year: each one builds
+ * every task, and a whole year of them took longer than a test may (14 December 2026).
  */
 export function realDays(from: Date): Date[] {
   const first = onTheirClock(from).day;
-  return Array.from({ length: 371 }, (_, at) => dayAfter(first, at)).flatMap(
-    (day) =>
-      ["00:30", "12:00", "23:30"].map((time) => wallClock(ZONE, day, time)),
-  );
+  const year = Array.from({ length: 371 }, (_, at) => dayAfter(first, at));
+  const local = (day: string, time: string) => wallClock(ZONE, day, time);
+  const utc = (day: string, time: string) =>
+    new Date(Date.parse(`${day}T${time}:00Z`));
+  const moments: Date[] = [];
+  for (const day of year.slice(0, 7))
+    moments.push(
+      local(day, "00:30"),
+      local(day, "12:00"),
+      local(day, "23:30"),
+      utc(day, "00:30"),
+      utc(day, "23:30"),
+    );
+  for (const [at, day] of year.entries()) {
+    const next = dayAfter(day, 1);
+    // A month's last day, and the first of the next: on the person's clock and in UTC.
+    if (next.endsWith("-01"))
+      moments.push(
+        local(day, "23:30"),
+        local(next, "00:30"),
+        utc(day, "23:30"),
+        utc(next, "00:30"),
+      );
+    // A day the zone's clock changes on is not 24 hours long: it, and the days either side.
+    if (
+      local(next, "00:30").getTime() - local(day, "00:30").getTime() !==
+      24 * 60 * 60 * 1000
+    )
+      for (const near of [year[at - 1] ?? day, day, next])
+        moments.push(
+          local(near, "00:30"),
+          local(near, "12:00"),
+          local(near, "23:30"),
+        );
+  }
+  const seen = new Set<number>();
+  return moments
+    .filter((moment) => {
+      const time = moment.getTime();
+      if (seen.has(time)) return false;
+      seen.add(time);
+      return true;
+    })
+    .sort((a, b) => a.getTime() - b.getTime());
 }
 
 /**
