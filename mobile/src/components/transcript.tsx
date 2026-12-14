@@ -55,8 +55,11 @@ function StepText({ step, quiet }: { step: StepLine; quiet?: boolean }) {
         tone={
           step.outcome === "refused"
             ? "danger"
-            : step.outcome === "not-started"
-              ? // OpenBot's own limit or rule, never a block: the line's muted colour (EBNX14).
+            : step.outcome === "not-started" ||
+                step.outcome === "not-yet" ||
+                step.outcome === "interrupted"
+              ? // OpenBot's own limit or rule, never a block: the line's muted colour (EBNX14). So too a step
+                // waiting for its computer, and one whose outcome nobody knows: neither is an issue.
                 "muted"
               : "warning"
         }

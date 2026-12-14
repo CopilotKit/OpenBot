@@ -1,4 +1,8 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  type DesktopStepEnding,
+  desktopStepEnding as readDesktopStepEnding,
+} from "@openbot/shared/desktop-step";
 import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
 
 /**
@@ -435,6 +439,20 @@ export function cutOffStep(result: unknown): boolean {
 /** What a step says, opened, when its Bot asked for a tool it doesn't have. */
 export const UNOFFERED_TOOL_SENTENCE =
   "This Bot asked for a tool it doesn't have, so it carried on without it.";
+
+/**
+ * How a step on a person's Windows computer ended when it didn't simply happen, read from whatever the transcript
+ * carries its answer in. The rule is shared with OpenBot Mobile (`shared/desktop-step.ts`).
+ */
+export function desktopStepEnding(
+  name: string,
+  result: unknown,
+): DesktopStepEnding | null {
+  return readDesktopStepEnding(
+    name,
+    result === undefined ? undefined : asText(result),
+  );
+}
 
 /**
  * Whether a call's answer is its runtime saying the Bot was never offered that tool.

@@ -100,6 +100,8 @@ type Kept = {
 };
 
 let mode: Mode = "answers";
+/** The server's own record of each run in the thread (bot_runs): what it answered and left. */
+let recorded: { asked: string | null; last: string; at: string }[] = [];
 let thread: Said[] = [];
 let runs: Run[] = [];
 let current: Run | null = null;
@@ -110,8 +112,71 @@ let seq = 0;
 let minted = 0;
 let origin = "";
 
+/**
+ * The ids the server's run records give for what came before `at`, newest run first: each run's
+ * last message, then the person's message it answered (refused-turns.ts, from bot_runs).
+ */
+function ranBefore(at: string): string[] {
+  return recorded
+    .filter((run) => run.at < at)
+    .reverse()
+    .flatMap((run) => (run.asked ? [run.last, run.asked] : [run.last]));
+}
+
+/** A refused turn as listRefusedTurns serves it: what was kept, then what the runs before it give. */
+function served(turn: Kept): Kept {
+  const ids = [
+    ...new Set([...turn.afterMessageIds, ...ranBefore(turn.createdAt)]),
+  ];
+  return {
+    ...turn,
+    afterMessageId: turn.afterMessageId ?? ids[0] ?? null,
+    afterMessageIds: ids.slice(0, 50),
+  };
+}
+
+/** A routine's turn refused at admission, kept as turn-admission.ts keeps one: no browser body. */
+function refuseRoutine(text: string, detail: string) {
+  const at = new Date().toISOString();
+  const before = ranBefore(at);
+  refused.push({
+    id: `refused-${refused.length + 1}`,
+    botId: BOT_ID,
+    threadId: THREAD,
+    afterMessageId: before[0] ?? null,
+    afterMessageIds: before,
+    message: { id: null, text },
+    initiator: "routine",
+    code: "MODEL_NOT_ALLOWED",
+    detail,
+    model: null,
+    createdAt: at,
+  });
+}
+
+/**
+ * A turn kept before refused turns named every message they came after: one anchor, a message that
+ * never reached the thread (its own run failed before it started).
+ */
+function keepOldRow(text: string, detail: string) {
+  refused.push({
+    id: `refused-${refused.length + 1}`,
+    botId: BOT_ID,
+    threadId: THREAD,
+    afterMessageId: "never-reached-the-thread",
+    afterMessageIds: ["never-reached-the-thread"],
+    message: { id: `old-${refused.length + 1}`, text },
+    initiator: "person",
+    code: "ORGANIZATION_UNAVAILABLE",
+    detail,
+    model: null,
+    createdAt: new Date().toISOString(),
+  });
+}
+
 function reset() {
   mode = "answers";
+  recorded = [];
   thread = [];
   runs = [];
   current = null;
@@ -224,6 +289,12 @@ function run(input: { runId: string; messages: Said[] }): Response {
   runs.push(one);
   current = one;
   const messageId = `reply-${one.id}`;
+  // As the backend's run record keeps it: the person's message it answered, and its last message.
+  recorded.push({
+    asked: person?.id ?? null,
+    last: messageId,
+    at: new Date().toISOString(),
+  });
   thread.push({ id: messageId, role: "assistant", content: answered });
   const snapshot = [...thread];
   setTimeout(() => {
@@ -311,7 +382,10 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     // Newest first, as the API lists them.
-    return json({ refusedTurns: [...refused].reverse(), nextCursor: null });
+    return json({
+      refusedTurns: [...refused].reverse().map(served),
+      nextCursor: null,
+    });
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
@@ -504,38 +578,42 @@ async function style(page: Page) {
  * the refusal's card, in the order of their places on the screen (the transcript draws some rows in
  * a different DOM order than they show, so it is read from where they are, not where they sit).
  */
-function drawnOrder(page: Page) {
-  return page.evaluate(
-    ({ words, refusal }) => {
-      const log = document.querySelector(
-        '[data-slot="message-scroller-content"]',
-      );
-      if (!log) return [];
-      const found: { what: string; top: number }[] = [];
-      const walker = document.createTreeWalker(log, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const text = node.textContent?.trim() ?? "";
-        if (!words.includes(text)) continue;
-        const parent = node.parentElement;
-        if (!parent || parent.closest('[data-testid="transcript-stopped"]'))
-          continue;
-        found.push({ what: text, top: parent.getBoundingClientRect().top });
-      }
-      for (const card of log.querySelectorAll(
-        '[data-testid="transcript-stopped"]',
-      ))
-        if (card.textContent?.includes(refusal))
+function drawnOrder(
+  page: Page,
+  shown: {
+    words: string[];
+    refusals: Record<string, string>;
+  } = {
+    words: [READY, "Ready", AGAIN, RESTORED, "Restored"],
+    refusals: { refusal: ORGANIZATION_ACCESS_REMOVED },
+  },
+) {
+  return page.evaluate(({ words, refusals }) => {
+    const log = document.querySelector(
+      '[data-slot="message-scroller-content"]',
+    );
+    if (!log) return [];
+    const found: { what: string; top: number }[] = [];
+    const walker = document.createTreeWalker(log, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim() ?? "";
+      if (!words.includes(text)) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest('[data-testid="transcript-stopped"]'))
+        continue;
+      found.push({ what: text, top: parent.getBoundingClientRect().top });
+    }
+    for (const card of log.querySelectorAll(
+      '[data-testid="transcript-stopped"]',
+    ))
+      for (const [name, sentence] of Object.entries(refusals))
+        if (card.textContent?.includes(sentence))
           found.push({
-            what: "refusal",
+            what: name,
             top: card.getBoundingClientRect().top,
           });
-      return found.sort((a, b) => a.top - b.top).map((one) => one.what);
-    },
-    {
-      words: [READY, "Ready", AGAIN, RESTORED, "Restored"],
-      refusal: ORGANIZATION_ACCESS_REMOVED,
-    },
-  );
+    return found.sort((a, b) => a.top - b.top).map((one) => one.what);
+  }, shown);
 }
 
 const signInAgain = (page: Page) =>
@@ -673,3 +751,105 @@ describe.skipIf(!asked)("a refused turn, then access restored", () => {
         }
       }, 180_000);
 });
+
+const ROUTINE = "Summarise this morning's inbox.";
+const ROUTINE_REFUSED =
+  "This Bot uses openai/gpt-6.1-terra, which isn't an allowed model. Ask an admin to allow it.";
+
+/*
+ * NO BROWSER SENT THESE, SO NO BROWSER'S BODY NAMED WHAT THEY CAME AFTER. A routine refused at
+ * admission kept no anchor, and a turn kept before refused turns named every message they came after
+ * kept one that never reached the thread: both were drawn at the end, below every later turn. The
+ * server places them from its own record of the thread's runs (each run's last message and the
+ * person's message it answered), and the conversation draws them where they happened.
+ */
+describe.skipIf(!asked)(
+  "a routine's refused turn and one kept with a single lost anchor",
+  () => {
+    for (const engine of engines)
+      for (const look of LOOKS)
+        test(`stay where they happened, below no later turn, live and after a reload, in ${engine}, ${look.theme}, ${look.width}px`, async () => {
+          reset();
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport: { width: look.width, height: look.height },
+            colorScheme: look.theme,
+            reducedMotion: "reduce",
+          });
+          page.on("pageerror", (error) => console.error(error));
+          const shown = {
+            words: [READY, "Ready", ROUTINE, AGAIN, RESTORED, "Restored"],
+            refusals: {
+              "routine refused": ROUTINE_REFUSED,
+              "access removed": ORGANIZATION_ACCESS_REMOVED,
+            },
+          };
+          const order = [
+            READY,
+            "Ready",
+            AGAIN,
+            "access removed",
+            ROUTINE,
+            "routine refused",
+            RESTORED,
+            "Restored",
+          ];
+          try {
+            await page.goto(address(look.theme));
+            await page
+              .getByRole("textbox", { name: "Message" })
+              .waitFor({ timeout: 15_000 });
+            await style(page);
+            await send(page, READY);
+            await page
+              .getByText("Ready", { exact: true })
+              .waitFor({ timeout: 15_000 });
+
+            // An old row kept after that turn; later, while nobody watches, a routine is refused.
+            keepOldRow(AGAIN, ORGANIZATION_ACCESS_REMOVED);
+            await expectSettled(() => Date.now()).toBeGreaterThan(
+              Date.parse(refused.at(-1)?.createdAt ?? "") + 5,
+            );
+            refuseRoutine(ROUTINE, ROUTINE_REFUSED);
+
+            await page.reload();
+            await page
+              .getByText(ROUTINE, { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await page
+              .getByText(AGAIN, { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await send(page, RESTORED);
+            await page
+              .getByText("Restored", { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await shoot(page, "routine-live", engine, look.theme, look.width);
+            console.log(
+              `[${engine}] routine live: ${(await drawnOrder(page, shown)).join(" | ")}`,
+            );
+            await expectSettled(() => drawnOrder(page, shown)).toEqual(order);
+            await expectSettled(() => signInAgain(page).count()).toBe(0);
+
+            await page.reload();
+            await page
+              .getByText("Restored", { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await page
+              .getByText(ROUTINE, { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await shoot(
+              page,
+              "routine-reloaded",
+              engine,
+              look.theme,
+              look.width,
+            );
+            await expectSettled(() => drawnOrder(page, shown)).toEqual(order);
+            await expectSettled(() => signInAgain(page).count()).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 180_000);
+  },
+);
