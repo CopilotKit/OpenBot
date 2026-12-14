@@ -1607,11 +1607,37 @@ describe.skipIf(!asked)("Your apps' marks", () => {
     }, 60_000);
 });
 
+/**
+ * How many distinct colors an element shows, as the screen draws it: read from a screenshot of it,
+ * since a WebGL canvas (the Business card's light) can't be read back with a 2D context.
+ */
+async function colorsOf(element: Locator): Promise<number> {
+  const png = (await element.screenshot()).toString("base64");
+  return element.page().evaluate(async (data) => {
+    const picture = new Image();
+    picture.src = `data:image/png;base64,${data}`;
+    await picture.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = picture.naturalWidth;
+    canvas.height = picture.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) return 0;
+    context.drawImage(picture, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const seen = new Set<string>();
+    for (let at = 0; at < pixels.length; at += 4 * 97)
+      seen.add(
+        `${pixels[at] >> 4},${pixels[at + 1] >> 4},${pixels[at + 2] >> 4}`,
+      );
+    return seen.size;
+  }, png);
+}
+
 describe.skipIf(!asked)("OpenBot for Business's card", () => {
   /*
    * One card: the light across its top, what it adds under it, and Maybe later
    * and Book a demo at its foot. Whole inside the window at every width, in light and dark, and the
-   * light is drawn: a canvas of many colors, not an empty box.
+   * light is drawn: many colors on screen, not an empty box.
    */
   for (const engine of engines)
     for (const theme of THEMES)
@@ -1660,23 +1686,7 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
               ),
             ).toBe(true);
             // Drawn: many distinct colors across the canvas.
-            const colors = await card.locator("canvas").evaluate((canvas) => {
-              const element = canvas as HTMLCanvasElement;
-              const context = element.getContext("2d");
-              if (!context) return 0;
-              const { data } = context.getImageData(
-                0,
-                0,
-                element.width,
-                element.height,
-              );
-              const seen = new Set<string>();
-              for (let at = 0; at < data.length; at += 4 * 97)
-                seen.add(
-                  `${data[at] >> 4},${data[at + 1] >> 4},${data[at + 2] >> 4}`,
-                );
-              return seen.size;
-            });
+            const colors = await colorsOf(card.locator("canvas"));
             expect(colors).toBeGreaterThan(12);
             await shoot(page, "business", engine, theme, window);
           } finally {
@@ -1701,13 +1711,17 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
       try {
         const canvas = page.locator("[data-business-offer] canvas");
         await canvas.waitFor();
-        const frame = () =>
-          canvas.evaluate((element) =>
-            (element as HTMLCanvasElement).toDataURL(),
-          );
+        /*
+         * As the screen shows it: a WebGL canvas keeps no picture to read back between frames. The
+         * page's own screenshot of where it is, since the card still settles as it comes in and an
+         * element's screenshot waits for it to stand still.
+         */
+        const box = await canvas.boundingBox();
+        if (!box) throw new Error("no light");
+        const frame = () => page.screenshot({ clip: box });
         const first = await frame();
         await page.waitForTimeout(400);
-        expect(await frame()).not.toBe(first);
+        expect((await frame()).equals(first)).toBe(false);
       } finally {
         await page.close();
       }
