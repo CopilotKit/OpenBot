@@ -171,6 +171,13 @@ function ResetDialog({
  * person, so there the rows don't mention anybody else's list or conversations.
  *
  * Navigation is the caller's: hiding and deleting leave the page, duplicating opens the copy.
+ *
+ * Every press is `mutate`, with where to go next in its `onSuccess`, never an awaited `mutateAsync`.
+ * A refusal is shown here, in the section's alert or the dialog's, and that is all it is: awaited
+ * in a press handler, the same refusal also escaped as a promise nobody handled and was reported
+ * to OpenBot as an app error (OpenBot Cloud, 14 December 2026: Duplicate refused, shown, and
+ * reported as an unhandled rejection). TanStack Query's own advice for presses: `mutate` keeps the
+ * error in the mutation's state and never rejects.
  */
 export function ManageSection({
   agent,
@@ -244,10 +251,12 @@ export function ManageSection({
               aria-label="Hidden"
               checked={agent.hidden}
               disabled={assigned || setHidden.isPending}
-              onCheckedChange={async (hidden) => {
-                await setHidden.mutateAsync({ agentId: agent.id, hidden });
-                if (hidden) onHidden();
-              }}
+              onCheckedChange={(hidden) =>
+                setHidden.mutate(
+                  { agentId: agent.id, hidden },
+                  { onSuccess: () => hidden && onHidden() },
+                )
+              }
             />
           </ItemActions>
         </Item>
@@ -256,8 +265,10 @@ export function ManageSection({
           render={
             <button
               disabled={duplicate.isPending}
-              onClick={async () =>
-                onDuplicated((await duplicate.mutateAsync(agent.id)).id)
+              onClick={() =>
+                duplicate.mutate(agent.id, {
+                  onSuccess: (copy) => onDuplicated(copy.id),
+                })
               }
               type="button"
             />
@@ -342,10 +353,7 @@ export function ManageSection({
             </Button>
             <Button
               disabled={remove.isPending}
-              onClick={async () => {
-                await remove.mutateAsync(agent.id);
-                onDeleted();
-              }}
+              onClick={() => remove.mutate(agent.id, { onSuccess: onDeleted })}
               size="sm"
               variant="destructive"
             >
