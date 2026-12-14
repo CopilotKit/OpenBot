@@ -43,14 +43,20 @@ export function useConfirmReturnedConnection(app: string | null): {
     apps.isError ||
     confirm.isError ||
     confirm.data?.connected === false;
+  const listedIn = (rows: Parameters<typeof personalConnections>[0]) =>
+    personalConnections(rows).some(
+      (row) => row.serverId === app && row.revoked !== true,
+    );
   const connections = useQuery({
     ...connectionsQueryOptions(),
     enabled: app !== null,
-    refetchInterval: failed ? false : ASK_EVERY_MS,
+    // Only while the account is on its way: not once it is listed, and not once it failed.
+    refetchInterval: (query) =>
+      failed || listedIn(query.state.data?.connections ?? [])
+        ? false
+        : ASK_EVERY_MS,
   });
-  const listed = personalConnections(connections.data?.connections ?? []).some(
-    (row) => row.serverId === app && row.revoked !== true,
-  );
+  const listed = listedIn(connections.data?.connections ?? []);
   if (listed) return { state: "connected" };
   if (failed) return { state: "failed" };
   return { state: "confirming" };
