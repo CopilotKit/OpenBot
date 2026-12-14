@@ -717,6 +717,39 @@ const serverProgress = () =>
     "-l",
     "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
   ).items[0]?.status?.conditions?.find((c) => c.type === "Progressing")?.reason;
+/** The charts' generated-secrets hook (`ensure-secrets`), which runs before every install from 1.2.22. */
+const GENERATED_SECRETS = "app.kubernetes.io/component=generated-secrets";
+/**
+ * Where a first install of a build whose image no registry has stopped, either point the product
+ * fails at: "hook" when the charts' generated-secrets hook, which a first install runs on OpenBot's
+ * own image before anything else (from 1.2.22; there is no running server to borrow an image from),
+ * could not pull it; "server" when the server Deployment stalled (ProgressDeadlineExceeded), as every
+ * release before 1.2.22 did. Undefined when neither.
+ */
+const firstInstallStoppedAt = (): "hook" | "server" | undefined => {
+  if (serverProgress() === "ProgressDeadlineExceeded") return "server";
+  const jobs = json<{
+    items: { status?: { conditions?: { type: string; status: string }[] } }[];
+  }>("-n", PRODUCT, "get", "jobs", "-l", GENERATED_SECRETS);
+  const failed = jobs.items.some((job) =>
+    job.status?.conditions?.some(
+      (c) => c.type === "Failed" && c.status === "True",
+    ),
+  );
+  const pods = json<{
+    items: {
+      status?: {
+        containerStatuses?: { state?: { waiting?: { reason?: string } } }[];
+      };
+    }[];
+  }>("-n", PRODUCT, "get", "pods", "-l", GENERATED_SECRETS);
+  const pulling = pods.items.some((pod) =>
+    pod.status?.containerStatuses?.some((s) =>
+      /^(ErrImagePull|ImagePullBackOff)$/.test(s.state?.waiting?.reason ?? ""),
+    ),
+  );
+  return failed || pulling ? "hook" : undefined;
+};
 const productTimeout = (value: string) =>
   shAsync("helm", [
     "upgrade",
@@ -926,10 +959,11 @@ run("management agent on a real cluster", () => {
       },
     );
     expect(failed.fromVersion).toBe("none");
-    // What ended it: Kubernetes marked the server stalled (ProgressDeadlineExceeded), as with a real
-    // release whose image is missing, and Helm stopped there instead of waiting out the product
-    // timeout (240 s of the run before).
-    expect(serverProgress()).toBe("ProgressDeadlineExceeded");
+    // What ended it, at either point a real release whose image is missing fails a first install:
+    // the generated-secrets hook could not pull OpenBot's image (releases from 1.2.22), or
+    // Kubernetes marked the server stalled (ProgressDeadlineExceeded), and Helm stopped there. What
+    // carries the state is the recovery-required above; this only says the image was the cause.
+    expect(firstInstallStoppedAt()).toBeDefined();
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
