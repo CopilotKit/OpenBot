@@ -5,6 +5,10 @@ import {
   scanFile,
   scanRepository,
 } from "../scripts/retry-jitter-scan";
+import {
+  scanTypeScript,
+  scanTypeScriptRepository,
+} from "../scripts/retry-jitter-scan-ts";
 
 // It runs git and reads every shell script, workflow, Dockerfile, Python and Rust file in the tree.
 setDefaultTimeout(30_000);
@@ -196,5 +200,47 @@ describe("every retry and restart wait is jittered, in every language", () => {
   test("no wait in OpenBot's shell, workflows, Dockerfiles, Compose, Python or Rust is unjittered", () => {
     const found: Finding[] = scanRepository(ROOT);
     expect(found).toEqual([]);
+  });
+});
+
+describe("every retry in OpenBot's TypeScript waits a random time", () => {
+  const tsFlagged = (file: string, lines: string[]) =>
+    scanTypeScript(file, lines.join("\n")).map(({ line, kind }) => ({
+      line,
+      kind,
+    }));
+
+  test("a fixed backoff fails and a jittered one passes", () => {
+    expect(
+      tsFlagged("app/src/lib/reconnect.ts", [
+        "const RETRY_MS = [1_000, 2_000, 5_000];",
+        "export function reconnectDelay(failureCount: number) {",
+        "  return Math.min(1000 * 2 ** failureCount, 30_000);",
+        "}",
+        "export function nextWait(wait: number) {",
+        "  wait = Math.min(wait * 2, 30_000);",
+        "  return wait;",
+        "}",
+        "export function again(tries: number, open: () => void) {",
+        "  const ms = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)];",
+        "  setTimeout(open, ms);",
+        "}",
+        "export function jittered(failureCount: number, random = Math.random()) {",
+        "  return random * Math.min(1000 * 2 ** failureCount, 30_000);",
+        "}",
+        "export function exact(open: () => void) {",
+        "  // exact-wait: waits for this page's own repaint only",
+        "  setTimeout(open, RETRY_MS[0]);",
+        "}",
+      ]),
+    ).toEqual([
+      { line: 3, kind: "exponential" },
+      { line: 6, kind: "doubling-wait" },
+      { line: 10, kind: "fixed-retry-wait" },
+    ]);
+  });
+
+  test("no retry in OpenBot's TypeScript waits without jitter", () => {
+    expect(scanTypeScriptRepository(ROOT)).toEqual([]);
   });
 });
