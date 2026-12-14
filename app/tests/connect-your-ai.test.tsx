@@ -386,6 +386,8 @@ class FakeServer {
   edition: "team" | "personal" = "team";
   /** OpenBot's own catalogue, as the app directory lists it: nothing unless a test sets it. */
   catalogue: { key: string; title: string }[] = [];
+  /** The Bots this person sees: none unless a test sets them. */
+  bots: unknown[] = [];
   onboarding: { step: number; completedAt: string | null };
   replaces: unknown[] = [];
   /**
@@ -784,6 +786,14 @@ class FakeServer {
       return { status: 200, json: { capabilities: {}, enforced: true } };
     if (path === `${ORGANIZATION}/apps`)
       return { status: 200, json: { apps: [], nextCursor: null } };
+    if (path === `${ORGANIZATION}/bots` && method === "GET")
+      return {
+        status: 200,
+        json: {
+          bots: url.searchParams.get("hidden") === "true" ? [] : this.bots,
+          nextCursor: null,
+        },
+      };
     if (path === `${ORGANIZATION}/app-directory`) {
       const entries = this.catalogue.map((item) => ({
         id: `catalogue:${item.key}`,
@@ -1191,6 +1201,262 @@ async function arrive(
 }
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
+
+/** The starter Bot, as the Bots list gives it. */
+const STARTER_BOT = {
+  id: "general",
+  name: "General Assistant",
+  title: "Everyday work",
+  roleDescription: "",
+  avatarSeed: "general",
+  visibility: "private",
+  endpoint: null,
+  builtIn: true,
+  hasAuth: false,
+  mine: false,
+};
+
+/** The first task's phase: "0" in the middle, "1" moving, "2" the suggestions, "3" the box. */
+const phaseIs = (page: Page, phase: string) =>
+  page.waitForFunction(
+    (wanted) =>
+      document
+        .querySelector("[data-first-task-phase]")
+        ?.getAttribute("data-first-task-phase") === wanted,
+    phase,
+    { timeout: 15_000 },
+  );
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+const rectOf = (page: Page, selector: string): Promise<Rect> =>
+  page.evaluate((wanted) => {
+    const element = document.querySelector(wanted);
+    if (!element) throw new Error(`no ${wanted}`);
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return { left, top, right, bottom };
+  }, selector);
+
+/** The lines the greeting's words are on: how many different tops they have. */
+const greetingLines = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Set(
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "[data-first-task-greeting] [data-word]",
+          ),
+        ].map((word) => word.offsetTop),
+      ).size,
+  );
+
+describe.skipIf(!asked)("The first task's move", () => {
+  /*
+   * The starter Bot and the greeting start in the middle of the screen, then travel to their places
+   * in the conversation as whole pieces: a move and one scale, never a stretch. The suggestions and
+   * the box come in after, and nothing already there moves.
+   */
+  const openTask = async (
+    engine: string,
+    window: Window,
+    motion: "reduce" | "no-preference" = "no-preference",
+    bots: unknown[] = [STARTER_BOT],
+  ) => {
+    const server = new FakeServer("organization");
+    server.edition = "personal";
+    server.bots = bots;
+    return open(
+      "/onboarding?step=task",
+      server,
+      engine,
+      "light",
+      window,
+      false,
+      motion,
+    );
+  };
+
+  for (const engine of engines)
+    test(`the orb stays a circle and the greeting keeps its shape all the way, in ${engine}`, async () => {
+      const page = await openTask(engine, WIDE);
+      try {
+        await phaseIs(page, "0");
+        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who]").waitFor();
+        await style(page);
+        const frames = await page.evaluate(async () => {
+          const root = document.querySelector("[data-first-task-phase]");
+          // The orb itself, the circle a conversation draws, not the box around it.
+          const orb = document.querySelector("[data-first-task-orb] .bot-orb");
+          const greeting = document.querySelector("[data-first-task-greeting]");
+          if (!root || !orb || !greeting) throw new Error("no first task");
+          const frame = () =>
+            new Promise((done) => requestAnimationFrame(done));
+          const phase = () => root.getAttribute("data-first-task-phase");
+          const seen: { orb: number; greeting: number }[] = [];
+          while (phase() === "0") await frame();
+          while (phase() === "1") {
+            const o = orb.getBoundingClientRect();
+            const g = greeting.getBoundingClientRect();
+            seen.push({
+              orb: o.width - o.height,
+              greeting: g.width / g.height,
+            });
+            await frame();
+          }
+          return seen;
+        });
+        expect(frames.length).toBeGreaterThan(10);
+        for (const one of frames)
+          expect(Math.abs(one.orb)).toBeLessThanOrEqual(1);
+        const shapes = frames.map((one) => one.greeting);
+        expect(Math.max(...shapes) / Math.min(...shapes)).toBeLessThan(1.02);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    for (const window of [WIDE, PHONE])
+      test(`in the middle, then in the conversation's places, and nothing moves after, at ${window.width}, in ${engine}`, async () => {
+        const page = await openTask(engine, window);
+        try {
+          await phaseIs(page, "0");
+          // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
+          await page.locator("[data-first-task-who]").waitFor();
+          await style(page);
+          await page.evaluate(
+            () =>
+              new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(done)),
+              ),
+          );
+          // In the middle, side to side, and inside the window with 16px a side for the greeting.
+          for (const selector of [
+            "[data-first-task-who]",
+            "[data-first-task-greeting]",
+          ]) {
+            const box = await rectOf(page, selector);
+            expect(
+              Math.abs((box.left + box.right) / 2 - window.width / 2),
+            ).toBeLessThanOrEqual(2);
+            expect(box.top).toBeGreaterThanOrEqual(0);
+            expect(box.bottom).toBeLessThanOrEqual(window.height);
+          }
+          const middle = await rectOf(page, "[data-first-task-greeting]");
+          expect(middle.left).toBeGreaterThanOrEqual(16 - 0.5);
+          expect(middle.right).toBeLessThanOrEqual(window.width - 16 + 0.5);
+          const linesInTheMiddle = await greetingLines(page);
+
+          await phaseIs(page, "2");
+          await page.waitForTimeout(100);
+          const arrived = {
+            who: await rectOf(page, "[data-first-task-who]"),
+            greeting: await rectOf(page, "[data-first-task-greeting]"),
+          };
+          await phaseIs(page, "3");
+          await page.waitForTimeout(1_500);
+          for (const [selector, before] of [
+            ["[data-first-task-who]", arrived.who],
+            ["[data-first-task-greeting]", arrived.greeting],
+          ] as const) {
+            const after = await rectOf(page, selector);
+            for (const edge of ["left", "top", "right", "bottom"] as const)
+              expect(Math.abs(after[edge] - before[edge])).toBeLessThanOrEqual(
+                1,
+              );
+          }
+          // The Bot at the top left of the conversation's column, the box at the screen's foot.
+          const column = (window.width - Math.min(window.width, 768)) / 2 + 16;
+          expect(Math.abs(arrived.who.left - column)).toBeLessThanOrEqual(1);
+          expect(arrived.who.top).toBeLessThan(120);
+          const box = await rectOf(page, "[data-first-task-box]");
+          expect(window.height - box.bottom).toBeLessThanOrEqual(16 + 1);
+          expect(
+            await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth <=
+                document.documentElement.clientWidth,
+            ),
+          ).toBe(true);
+          expect(await greetingLines(page)).toBe(linesInTheMiddle);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`with no Bot the greeting is in the middle alone, and the rest still comes, in ${engine}`, async () => {
+      const page = await openTask(engine, WIDE, "no-preference", []);
+      try {
+        await phaseIs(page, "0");
+        await style(page);
+        expect(await page.locator("[data-first-task-who]").count()).toBe(0);
+        const box = await rectOf(page, "[data-first-task-greeting]");
+        expect(
+          Math.abs((box.left + box.right) / 2 - WIDE.width / 2),
+        ).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs((box.top + box.bottom) / 2 - WIDE.height / 2),
+        ).toBeLessThanOrEqual(2);
+        await phaseIs(page, "3");
+        await page.locator("[data-first-task] button").first().waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`a window resized in the middle keeps the pair in its middle, in ${engine}`, async () => {
+      const page = await openTask(engine, WIDE);
+      try {
+        await phaseIs(page, "0");
+        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who]").waitFor();
+        await style(page);
+        await page.setViewportSize({ width: 1000, height: 900 });
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            ),
+        );
+        const phase = await page
+          .locator("[data-first-task-phase]")
+          .getAttribute("data-first-task-phase");
+        expect(phase).toBe("0");
+        const box = await rectOf(page, "[data-first-task-greeting]");
+        expect(Math.abs((box.left + box.right) / 2 - 500)).toBeLessThanOrEqual(
+          2,
+        );
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`with reduce motion the last places are there on the first frame, in ${engine}`, async () => {
+      const page = await openTask(engine, WIDE, "reduce");
+      try {
+        await page.locator("[data-first-task-phase]").waitFor();
+        expect(
+          await page
+            .locator("[data-first-task-phase]")
+            .getAttribute("data-first-task-phase"),
+        ).toBe("3");
+        const moved = await page.evaluate(() =>
+          ["[data-first-task-who]", "[data-first-task-greeting]"].map(
+            (selector) => {
+              const element = document.querySelector<HTMLElement>(selector);
+              return element ? getComputedStyle(element).transform : "missing";
+            },
+          ),
+        );
+        expect(moved).toEqual(["none", "none"]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+});
 
 describe.skipIf(!asked)("Your apps' marks", () => {
   /*
