@@ -1,3 +1,4 @@
+import { appName } from "@openbot/shared/app-name";
 import { queryOptions } from "@tanstack/react-query";
 import type { App } from "@/lib/api/generated/model";
 import {
@@ -101,7 +102,8 @@ export function onboardingApps({
     .map((app) => ({
       key: app.id,
       serverId: app.id,
-      title: app.title,
+      // One naming rule for an app on every surface (shared/app-name.ts).
+      title: appName(app.id, app.title),
       logo: app.logo,
     }));
   if (canAdd) {
@@ -111,7 +113,7 @@ export function onboardingApps({
       offered.push({
         key: item.key,
         serverId: null,
-        title: item.title,
+        title: appName(item.key, item.title),
         logo: null,
       });
     }
