@@ -98,6 +98,8 @@ export type OnboardingServer = {
   accepted: number;
   /** How many sign-outs reached the server and were answered. */
   signOuts: number;
+  /** While set, the Bots list is not answered until it settles: a slow server. */
+  botsHeld: Promise<void> | null;
   /** Make a read or a write fail with a 503 until set back. */
   failing: Set<"deployment" | "complete" | "apps" | "personal-ai" | "sign-out">;
   /** Every request, as `METHOD path`. */
@@ -258,6 +260,7 @@ export function serveOnboarding(
     confirms: [],
     accepted: 0,
     signOuts: 0,
+    botsHeld: null,
     failing: new Set(),
     requests: [],
   };
@@ -440,7 +443,10 @@ export function serveOnboarding(
         if (apps) return apps;
       }
       const bots = answerBotsList(input, init, { visible: state.bots });
-      if (bots) return bots;
+      if (bots) {
+        if (server.botsHeld) await server.botsHeld;
+        return bots;
+      }
       return NativeResponse.json({});
     },
     { preconnect: original.preconnect },

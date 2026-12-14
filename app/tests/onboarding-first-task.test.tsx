@@ -161,6 +161,32 @@ test("with motion, the suggestions and the box are on the page from the start an
   expect(suggestions?.closest("[inert]")).not.toBeNull();
 });
 
+test("a slow Bots list holds the greeting back, so nothing jumps when the Bot arrives", async () => {
+  const server = serveOnboarding("cloud-member");
+  let answer = () => {};
+  server.botsHeld = new Promise<void>((done) => {
+    answer = done;
+  });
+  const view = openOnboarding("/onboarding?step=task", { motion: true });
+  const greeting = await waitFor(() => {
+    const found = view.container.querySelector("[data-first-task-greeting]");
+    if (!found) throw new Error("no greeting");
+    return found;
+  });
+  // Waiting for the answer: in its place, but not playing and not read.
+  expect(greeting.closest("[inert]")).not.toBeNull();
+  expect(phaseOf(view)).toBe("0");
+  answer();
+  await view.findByText("General Assistant");
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector("[data-first-task-greeting]")
+        ?.closest("[inert]"),
+    ).toBeNull(),
+  );
+});
+
 test("the Bot and the greeting sit in the conversation's column, the box in the composer's", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task");

@@ -33,6 +33,7 @@ import {
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { connectionBody } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -388,6 +389,8 @@ class FakeServer {
   catalogue: { key: string; title: string }[] = [];
   /** The Bots this person sees: none unless a test sets them. */
   bots: unknown[] = [];
+  /** The apps this person has connected, by id: none unless a test sets them. */
+  connected: string[] = [];
   onboarding: { step: number; completedAt: string | null };
   replaces: unknown[] = [];
   /**
@@ -786,6 +789,16 @@ class FakeServer {
       return { status: 200, json: { capabilities: {}, enforced: true } };
     if (path === `${ORGANIZATION}/apps`)
       return { status: 200, json: { apps: [], nextCursor: null } };
+    if (path === `${ME}/connections` && method === "GET")
+      return {
+        status: 200,
+        json: {
+          connections: this.connected.map((serverId) =>
+            connectionBody({ serverId }),
+          ),
+          nextCursor: null,
+        },
+      };
     if (path === `${ORGANIZATION}/bots` && method === "GET")
       return {
         status: 200,
@@ -1432,6 +1445,88 @@ describe.skipIf(!asked)("The first task's move", () => {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * ON A PHONE NOTHING IS CUT AND NOTHING STANDS ALONE. The Bot's name is whole, as the
+   * conversation a moment later draws it, and a suggestion for an app keeps its mark beside its
+   * words, however long they are.
+   */
+  const PHONES = [
+    { width: 360, height: 780 },
+    { width: 375, height: 812 },
+    PHONE,
+  ];
+  for (const engine of engines)
+    for (const window of PHONES)
+      test(`the Bot's name is whole and a long suggestion keeps its mark beside it, at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("organization");
+        server.edition = "personal";
+        server.bots = [
+          { ...STARTER_BOT, id: "personal", name: "Personal Assistant" },
+        ];
+        server.connected = ["composio-googledrive"];
+        const page = await open(
+          "/onboarding?step=task",
+          server,
+          engine,
+          "light",
+          window,
+        );
+        try {
+          await page.locator("[data-first-task] img").first().waitFor();
+          await style(page);
+          const name = await page.evaluate(() => {
+            const element = document.querySelector<HTMLElement>(
+              "[data-first-task-who] > span:last-child",
+            );
+            if (!element) throw new Error("no name");
+            return {
+              text: element.textContent,
+              cut: element.scrollWidth > element.clientWidth + 0.5,
+            };
+          });
+          expect(name).toEqual({ text: "Personal Assistant", cut: false });
+          const row = await page.evaluate(() => {
+            const button = [
+              ...document.querySelectorAll<HTMLElement>(
+                "[data-first-task] button",
+              ),
+            ].find((one) => one.querySelector("img"));
+            const mark = button?.querySelector("img");
+            if (!button || !mark) throw new Error("no row with a mark");
+            const walker = document.createTreeWalker(
+              button,
+              NodeFilter.SHOW_TEXT,
+            );
+            let words: Text | null = null;
+            while (walker.nextNode())
+              if (walker.currentNode.textContent?.trim())
+                words = walker.currentNode as Text;
+            if (!words) throw new Error("no words");
+            const range = document.createRange();
+            range.selectNodeContents(words);
+            const firstLine = range.getClientRects()[0];
+            const picture = mark.getBoundingClientRect();
+            return {
+              text: words.textContent,
+              beside: firstLine.left >= picture.right,
+              level:
+                Math.abs(
+                  firstLine.top +
+                    firstLine.height / 2 -
+                    (picture.top + picture.height / 2),
+                ) <= 12,
+            };
+          });
+          expect(row).toEqual({
+            text: "Summarize my latest documents in Google Drive",
+            beside: true,
+            level: true,
+          });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
   for (const engine of engines)
     test(`with reduce motion the last places are there on the first frame, in ${engine}`, async () => {

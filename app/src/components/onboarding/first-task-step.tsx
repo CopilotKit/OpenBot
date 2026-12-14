@@ -111,6 +111,12 @@ export function FirstTaskStep({ finish }: StepProps) {
   const reduce = useReducedMotionConfig() ?? false;
   const agents = useQuery(agentListQueryOptions());
   const bot = fallbackBot(agents.data);
+  /*
+   * WAITS FOR THE BOTS LIST, answered or failed. The Bot and the greeting are a pair in the
+   * middle, so a Bot that arrived while they played would snap the greeting down, or push the
+   * conversation down after the move. Until then both hold their places, unseen and unplayed.
+   */
+  const answered = !agents.isPending;
   const connections = useQuery(connectionsQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const navigate = useNavigate();
@@ -228,7 +234,7 @@ export function FirstTaskStep({ finish }: StepProps) {
       <div className={transcriptColumn} ref={whoColumn}>
         {bot ? (
           <motion.div
-            animate={{ opacity: 1 }}
+            animate={{ opacity: answered ? 1 : 0 }}
             className="flex w-fit max-w-full items-center gap-5 pt-4 pb-2"
             data-first-task-who=""
             initial={reduce ? false : { opacity: 0 }}
@@ -242,7 +248,7 @@ export function FirstTaskStep({ finish }: StepProps) {
             >
               <BotOrb name={bot.name} seed={bot.avatarSeed} size={96} />
             </span>
-            <span className="min-w-0 truncate font-bold text-3xl tracking-tight">
+            <span className="min-w-0 font-bold text-3xl tracking-tight">
               {bot.name}
             </span>
           </motion.div>
@@ -258,27 +264,29 @@ export function FirstTaskStep({ finish }: StepProps) {
         <div
           className={cn(transcriptColumn, "flex flex-col items-start gap-4")}
         >
-          <motion.div
-            animate={{ opacity: 1 }}
-            className="w-fit max-w-full rounded-xl bg-muted px-4 py-3"
-            data-first-task-greeting=""
-            initial={reduce ? false : { opacity: 0 }}
-            ref={greetingRef}
-            style={{ ...greeting, transformOrigin: "0 0" }}
-            transition={{
-              duration: WHO_IN_S,
-              ease: "easeOut",
-              delay: GREETING_AFTER_S,
-            }}
-          >
-            <TextEffect
-              as="h1"
-              className="font-normal text-base"
-              delay={reduce ? 0 : WORDS_AFTER_S}
-              onDone={() => setSaid(true)}
-              text={GREETING}
-            />
-          </motion.div>
+          <Part shown={answered}>
+            <motion.div
+              animate={{ opacity: answered ? 1 : 0 }}
+              className="w-fit max-w-full rounded-xl bg-muted px-4 py-3"
+              data-first-task-greeting=""
+              initial={reduce ? false : { opacity: 0 }}
+              ref={greetingRef}
+              style={{ ...greeting, transformOrigin: "0 0" }}
+              transition={{
+                duration: WHO_IN_S,
+                ease: "easeOut",
+                delay: GREETING_AFTER_S,
+              }}
+            >
+              <TextEffect
+                as="h1"
+                className="font-normal text-base"
+                delay={reduce ? 0 : WORDS_AFTER_S}
+                onDone={() => setSaid(true)}
+                text={GREETING}
+              />
+            </motion.div>
+          </Part>
           <Part shown={phase >= 2}>
             <Reveal
               className="w-full max-w-sm"
@@ -307,7 +315,8 @@ export function FirstTaskStep({ finish }: StepProps) {
                         />
                       </span>
                     ) : null}
-                    {task.text}
+                    {/* Its own box, so long words wrap beside the mark rather than under it. */}
+                    <span className="min-w-0 flex-1">{task.text}</span>
                   </Item>
                 ))}
               </Card>
