@@ -25,6 +25,11 @@ import {
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
 import {
+  getHotkey,
+  hotkeyAriaShortcuts,
+  hotkeyHint,
+} from "@/lib/hotkeys/hotkeys";
+import {
   type ChannelSummary,
   CONVERSATION_MAX_PAGES,
   channelKeys,
@@ -520,10 +525,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       title="Conversations"
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+        // Its keys from the shortcuts registry, so the button says what the keys do here: ⌘N in
+        // OpenBot Desktop on a Mac, Shift+N in a browser.
         <Button
           aria-label="New conversation"
-          aria-keyshortcuts="Shift+N"
-          title="New conversation (Shift+N)"
+          aria-keyshortcuts={hotkeyAriaShortcuts(getHotkey("new-chat"))}
+          title={`New conversation (${hotkeyHint(getHotkey("new-chat"))})`}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"
