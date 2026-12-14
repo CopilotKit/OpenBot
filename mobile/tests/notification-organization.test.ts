@@ -2,11 +2,11 @@
  * A notification opens what it is about in the organization it is from (Travis, 14 Dec 2026: a morning brief from his
  * second organization opened "Couldn't find that conversation." in the one the app was working in).
  *
- * Every kind of notification the server sends a phone, as it sends it (server/src/delivery/push.ts and
- * app-request-notices.ts in OpenBot's server), is read by the app's own routing (`notificationDestination`,
- * `notificationOrganization`) and opened through `organizationToOpenIn`, against an OpenBot that answers a conversation
- * the way the real one does: in the organization that holds it, and 404 in every other. The organizations come from the
- * app's own organization choice (../src/organization.ts), as a phone signed in to three of them holds them.
+ * Every kind of notification OpenBot sends a phone, as it sends it, is read by the app's own routing
+ * (`notificationDestination`, `notificationOrganization`) and opened through `organizationToOpenIn`, against an
+ * OpenBot that answers a conversation the way the real one does: in the organization that holds it, and 404 in every
+ * other. The organizations come from the app's own organization choice (../src/organization.ts), as a phone signed in
+ * to two of them holds them.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -166,7 +166,7 @@ describe("every notification opens in the organization it is from", () => {
 });
 
 describe("a notification from an OpenBot that doesn't say its organization", () => {
-  // Exactly what Travis's phone was sent at 16:23Z (delivery_outbox 110975ec), and the organization it was working in.
+  // Exactly what Travis's phone was sent at 16:23Z, and the organization it was working in.
   const travis = {
     channelId: IN_OWN,
     kind: "reply",
