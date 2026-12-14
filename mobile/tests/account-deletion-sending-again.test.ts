@@ -60,8 +60,10 @@ test("another request finished it while this one waited, ending the sign-in: the
   ]);
   const outcome = await deleteAccountSendingAgain(fake.send, fake.wait);
   expect(outcome).toEqual({ kind: "gone" });
-  // No Retry-After: 1 second, the first of 1, 2 and 4.
-  expect(fake.waited).toEqual([1000]);
+  // No Retry-After: a random time up to 1 second, the first of 1, 2 and 4.
+  expect(fake.waited).toHaveLength(1);
+  expect(fake.waited[0]).toBeGreaterThanOrEqual(0);
+  expect(fake.waited[0]).toBeLessThanOrEqual(1000);
 });
 
 test("every other refusal is the screen's to say, at once, never sent again", async () => {
