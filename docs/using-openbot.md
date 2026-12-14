@@ -314,6 +314,9 @@ record on it from their **Windows computer** page. Nothing is created without so
 An admin turns **People make their own Windows computer** on or off under **Admin**, **Computers**,
 **Windows computers**. Off, only admins create them; Windows computers already created stay.
 
+Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
+connect your own with **Make a code**.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is

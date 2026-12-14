@@ -634,3 +634,16 @@ test("no switch, and the setting never asked for, where the deployment doesn't o
   expect(view.queryByRole("switch", { name: SELF_SERVICE })).toBeNull();
   expect(calls.filter((call) => call.includes("settings"))).toEqual([]);
 });
+
+test("no switch where OpenBot can't make Windows computers now, though it still lists the ones it made", async () => {
+  // Azure taken away: the section says OpenBot can't create them, so a switch saying a person can would be untrue.
+  offeringSelfService();
+  selfService = true;
+  creation = "unavailable";
+  pages = [[machine("ada", "ready")]];
+  const view = await draw();
+  expect(await view.findByRole("heading", { name: HEADING })).toBeTruthy();
+  expect(await view.findByText("Ada Lovelace")).toBeTruthy();
+  await settleReactWork();
+  expect(view.queryByRole("switch", { name: SELF_SERVICE })).toBeNull();
+});

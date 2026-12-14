@@ -467,6 +467,9 @@ function WindowsSelfService() {
     updateWindowsComputerSettingsMutationOptions(queryClient),
   );
   if (!offered || settings.isPending) return null;
+  // Where this OpenBot can't make Windows computers now (its cloud settings taken away), nobody can create one, so a
+  // switch saying a person can would be untrue; the section above already says it can't create them.
+  if (settings.data?.available === false) return null;
   if (settings.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
