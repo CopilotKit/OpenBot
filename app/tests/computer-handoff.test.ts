@@ -6,6 +6,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { sessionStore } from "@openbot/shared/browser-storage";
 import {
   type ComputerControlState,
   type HandoffStatus,
@@ -62,6 +63,8 @@ function serve(answer: (path: string, body: unknown) => unknown) {
 afterEach(() => {
   requests.length = 0;
   fetchSpy.mockRestore();
+  // Each test is a tab of its own: what one left waiting in the tab's storage is not the next one's.
+  sessionStore().clear();
 });
 
 test("exact request completion takes a fresh snapshot before returning", async () => {

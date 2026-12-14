@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { AssignableRole } from "@/lib/api/generated/model";
 import { ClientError } from "@/lib/client";
 
@@ -59,7 +60,7 @@ export function addSeatAddress(addSeatUrl: string): string {
 /** Keep the invitation being written, before the person leaves to add a seat. */
 export function keepInviteForSeat(draft: InviteDraft): void {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(draft));
+    sessionStore().setItem(KEY, JSON.stringify(draft));
   } catch {
     // No storage in this tab: back from adding the seat, the address is typed again.
   }
@@ -70,11 +71,11 @@ export function takeInviteAfterSeat(
   organizationId: string,
 ): InviteDraft | undefined {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = sessionStore().getItem(KEY);
     if (text === null) return undefined;
     const draft = JSON.parse(text) as Partial<InviteDraft>;
     if (draft.organizationId !== organizationId) return undefined;
-    sessionStorage.removeItem(KEY);
+    sessionStore().removeItem(KEY);
     return typeof draft.email === "string" &&
       (draft.role === "member" || draft.role === "admin")
       ? { organizationId, email: draft.email, role: draft.role }

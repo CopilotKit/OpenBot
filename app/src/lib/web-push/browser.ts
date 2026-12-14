@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { SaveWebPushSubscriptionRequest } from "@/lib/api/generated/model";
 import { desktopShell } from "@/lib/desktop/shell";
 import { newId } from "@/lib/new-id";
@@ -85,10 +86,10 @@ let unkeptId: string | undefined;
  */
 export function browserSubscriptionId(): string {
   try {
-    const kept = window.localStorage.getItem(ID_STORAGE_KEY);
+    const kept = localStore().getItem(ID_STORAGE_KEY);
     if (kept) return kept;
     const made = newId();
-    window.localStorage.setItem(ID_STORAGE_KEY, made);
+    localStore().setItem(ID_STORAGE_KEY, made);
     return made;
   } catch {
     unkeptId ??= newId();

@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconX } from "@/components/icons";
@@ -81,7 +82,7 @@ export function NewVersionBanner() {
 /** Without the browser's storage, closing it lasts for this page only. */
 function readDismissed(): string | null {
   try {
-    return window.localStorage.getItem(NEW_VERSION_DISMISSED);
+    return localStore().getItem(NEW_VERSION_DISMISSED);
   } catch {
     return null;
   }
@@ -89,7 +90,7 @@ function readDismissed(): string | null {
 
 function writeDismissed(build: string) {
   try {
-    window.localStorage.setItem(NEW_VERSION_DISMISSED, build);
+    localStore().setItem(NEW_VERSION_DISMISSED, build);
   } catch {
     // Closed for this page only.
   }
