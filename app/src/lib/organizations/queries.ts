@@ -230,6 +230,15 @@ export function onSwitchedElsewhere(leave: () => Promise<void>): () => void {
 }
 
 /**
+ * Take the person off the screen they are on, as a switch does (home, the way the app's layout said
+ * with {@link onSwitchedElsewhere}), for a switch started where no screen can do it itself: the write
+ * a sign-in renewal sent again (lib/auth/replay-follow-ups.ts). Nothing when no layout is drawn yet.
+ */
+export async function leaveForSwitch(): Promise<void> {
+  await leaveForSwitchElsewhere?.();
+}
+
+/**
  * Follow a switch the person made in another window: this window goes home, then changes over, so
  * the conversation or Bot open here is never asked for in an organization it is not in.
  *
