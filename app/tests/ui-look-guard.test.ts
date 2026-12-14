@@ -242,6 +242,7 @@ const CLEAN = [
   "components/bots/bot-roster.tsx",
   // Settings.
   "routes/_authed/settings/index.tsx",
+  "components/settings/keyboard-shortcuts.tsx",
 ];
 
 test("the files the look has been applied to keep every rule", () => {

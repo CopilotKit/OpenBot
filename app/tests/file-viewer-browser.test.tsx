@@ -99,6 +99,8 @@ const CSV =
   "Region,Revenue,Change\nNorth,$1.2M,+18%\nSouth,$0.9M,+6%\nEast,$0.4M,-3%\nWest,$0.7M,+11%\n";
 const PYTHON =
   'def forecast(revenue, growth):\n    """Next quarter\'s revenue."""\n    return revenue * (1 + growth)\n\nprint(forecast(1.2, 0.18))\n';
+/** A plain text file, as a Bot sends its notes: no language, so its code block has no label. */
+const NOTES = "Venue notes\nLisbon, 40 seats.\n";
 const CHART = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300"><rect width="480" height="300" fill="#f8fafc"/><rect x="40" y="120" width="70" height="150" fill="#2563eb"/><rect x="150" y="160" width="70" height="110" fill="#2563eb"/><rect x="260" y="60" width="70" height="210" fill="#2563eb"/><rect x="370" y="190" width="70" height="80" fill="#2563eb"/></svg>`;
 
 /** Each file as the server serves an attachment: a picture to open in place, the rest to download. */
@@ -110,6 +112,7 @@ const SERVED: Record<string, { type: string; name: string; body: string }> = {
   },
   att_sales: { type: "text/csv", name: "sales.csv", body: CSV },
   att_script: { type: "text/x-python", name: "forecast.py", body: PYTHON },
+  att_notes: { type: "text/plain", name: "venue-notes.txt", body: NOTES },
   att_brief: {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     name: "Launch brief.docx",
@@ -383,6 +386,37 @@ async function shoot(page: Page, step: string) {
 const viewer = (page: Page, name: string) => page.getByRole("dialog", { name });
 
 /**
+ * How far a file's first line sits below where its card's padding ends, in pixels: 0 or less when
+ * the line starts right under the padding. Found on the real server (14 Dec): a .txt opened with an
+ * empty band about 50px tall above its first line, the code block's header row with no language in
+ * it, under the viewer's own header that already names the file.
+ */
+function firstLineGap(dialog: Locator): Promise<number> {
+  return dialog.evaluate((element) => {
+    const card = element.querySelector<HTMLElement>(
+      '[data-streamdown="code-block"]',
+    );
+    const body = element.querySelector<HTMLElement>(
+      '[data-streamdown="code-block-body"]',
+    );
+    const line = element.querySelector<HTMLElement>("pre code > span");
+    if (!card || !body || !line) return Number.POSITIVE_INFINITY;
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const cardStyle = getComputedStyle(card);
+    const bodyStyle = getComputedStyle(body);
+    const padding =
+      px(cardStyle.borderTopWidth) +
+      px(cardStyle.paddingTop) +
+      px(bodyStyle.borderTopWidth) +
+      px(bodyStyle.paddingTop);
+    const gap =
+      line.getBoundingClientRect().top - card.getBoundingClientRect().top;
+    // A pixel's give for borders drawn at half a pixel and rounding.
+    return Math.round(gap - padding - 1);
+  });
+}
+
+/**
  * Whether a page of the PDF is on the screen as drawn: the title bar's blue where it is on the page,
  * and white paper beside it. Read from a screenshot of the page, as a person sees it, since PDF.js may
  * draw from its worker where the page can't read the canvas back.
@@ -513,6 +547,8 @@ describe.skipIf(!asked)("View and Download a file", () => {
         const code = viewer(page, "forecast.py");
         await code.locator("pre", { hasText: "def forecast" }).waitFor();
         await styled(page);
+        // Labelled with its language or not, a file's code starts at the top of its card.
+        await expectSettled(() => firstLineGap(code)).toBeLessThanOrEqual(0);
         await shoot(page, `phone-code-dark-${name}`);
         await code.getByRole("button", { name: "Close" }).click();
         await code.waitFor({ state: "hidden" });
@@ -605,6 +641,31 @@ describe.skipIf(!asked)("View and Download a file", () => {
           await context.close();
         }
       }
+    }, 90_000);
+
+    test(`a plain text file starts at the top of its card, with no empty band above it, on a phone and a computer, in ${name}`, async () => {
+      for (const device of ["phone", "computer"] as const)
+        for (const theme of ["light", "dark"] as const) {
+          const { context, page } = await open(browser(), device, theme);
+          try {
+            await page
+              .getByRole("button", { name: "View venue-notes.txt" })
+              .click();
+            const notes = viewer(page, "venue-notes.txt");
+            await notes.locator("pre", { hasText: "Venue notes" }).waitFor();
+            await styled(page);
+            await still(page);
+            await expectSettled(() => firstLineGap(notes)).toBeLessThanOrEqual(
+              0,
+            );
+            await shoot(
+              page,
+              `${device}-text-${theme}-${name}-${device === "phone" ? 390 : 1440}`,
+            );
+          } finally {
+            await context.close();
+          }
+        }
     }, 90_000);
 
     test(`in a browser without Safari 16.0's missing built-ins, the PDF still draws, in ${name}`, async () => {

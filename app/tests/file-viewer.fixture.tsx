@@ -20,6 +20,7 @@ const FILES = [
   ["att_report", "Quarterly report.pdf", "application/pdf", 2_481],
   ["att_sales", "sales.csv", "text/csv", 96],
   ["att_script", "forecast.py", "text/x-python", 120],
+  ["att_notes", "venue-notes.txt", "text/plain", 45],
   [
     "att_brief",
     "Launch brief.docx",
