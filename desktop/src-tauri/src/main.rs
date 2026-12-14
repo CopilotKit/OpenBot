@@ -13029,6 +13029,31 @@ fn own_machine_on_its_way_with(
     !engine_known && saved != Some(engine::Engine::Docker) && passed_over().is_some()
 }
 
+/**
+The agreement the window shows: on a renewal, the CLI's own answer; on first setup, the account
+step's check (`account_terms`) with the engine's size checked first.
+
+The size check is first setup's: room for a backend not installed yet (40 GiB free disk). A renewal
+is for a backend already installed, whose images already take that room. Found on two Macs on 1.2.22,
+14 Dec: the licence ended, renewal asked for the agreement, and the card read 27 GB and 19.5 GB free
+as too small, said "The license agreement could not be shown" without asking the CLI, and Try again
+measured the same disk again. One Mac freed space to 40.7 GB and was still 236 MB short.
+*/
+fn window_terms(
+    renewal: bool,
+    on_its_way: impl FnOnce() -> bool,
+    too_small: impl FnOnce() -> Option<local_eval::Terms>,
+    ask_the_cli: impl FnOnce() -> Result<local_eval::Terms, local_eval::Failure>,
+) -> Result<local_eval::Terms, local_eval::Failure> {
+    if renewal {
+        return ask_the_cli();
+    }
+    account_terms(on_its_way(), || match too_small() {
+        Some(too_small) => Ok(too_small),
+        None => ask_the_cli(),
+    })
+}
+
 /// The account step's check: the CLI's own answer, or, while OpenBot's machine is on its way, that
 /// the engine is not ready yet, without asking the CLI.
 fn account_terms(
@@ -13267,12 +13292,17 @@ fn local_eval_update_step(
 }
 
 /// The evaluation agreement local setup needs accepted, for the window to show before Accept.
+///
+/// `renewal`: asked to renew the licence of a backend already installed, not to set one up. Then
+/// only the CLI is asked (`window_terms`), as the page's banner asks it (`desktop_page::licence_terms`).
 #[tauri::command]
 async fn local_eval_terms(
     app: tauri::AppHandle,
     window: tauri::Window,
     attempt: String,
+    renewal: Option<bool>,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    let renewal = renewal.unwrap_or(false);
     // Asked from a window that is not on screen, it is the Account step's wait asking again, never
     // a person: nothing is checked, and the window asks again once it shows. Closing the window
     // only hides it, and on Windows its page is not told (see the Status window's reads).
@@ -13289,16 +13319,18 @@ async fn local_eval_terms(
         know_cli_engine(&root);
         // An engine too small for local setup is said here, before Start fails on it. What was
         // measured of it, too small or not, goes in usage data.
-        let terms = account_terms(own_machine_on_its_way(&root), || {
-            let measured = local_eval::engine_size_terms_measured();
-            if let Some((measure, _)) = &measured {
-                desktop_telemetry::engine_measured(&measuring, measure);
-            }
-            match measured.and_then(|(_, terms)| terms) {
-                Some(too_small) => Ok(too_small),
-                None => local_eval::terms_installed(&attempt),
-            }
-        });
+        let terms = window_terms(
+            renewal,
+            || own_machine_on_its_way(&root),
+            || {
+                let measured = local_eval::engine_size_terms_measured();
+                if let Some((measure, _)) = &measured {
+                    desktop_telemetry::engine_measured(&measuring, measure);
+                }
+                measured.and_then(|(_, terms)| terms)
+            },
+            || local_eval::terms_installed(&attempt),
+        );
         // What the step waits on, said in the log when it changes. See `AccountWait`.
         let step = RUNNING_LOGGED
             .lock()
@@ -24213,6 +24245,50 @@ mod tests {
     /// repeating it. While OpenBot's own machine is on its way the step waits instead, as it waits
     /// for any engine coming up, and the CLI is not asked. Once an engine is known, or on an
     /// installation that is on Docker, the CLI is asked as before.
+    /// Two Macs on 1.2.22, 14 Dec: the licence ended, renewal asked for the agreement, and the card
+    /// measured 27 GB free against first setup's 40 GiB and said the agreement could not be shown,
+    /// with the CLI never asked. A renewal asks the CLI, whatever the engine measures; first setup
+    /// still says an engine too small before it asks.
+    #[test]
+    fn a_renewal_shows_the_agreement_whatever_the_disk_and_setup_still_checks_it() {
+        let required = || {
+            Ok(local_eval::Terms::Required {
+                accepted: false,
+                version: "developer-edition-2026-10-01-web".into(),
+                url: "https://copilotkit.ai/legal/developer-edition".into(),
+                organization_name: "Acme".into(),
+            })
+        };
+        let short_of_disk = || {
+            Some(local_eval::Terms::EngineTooSmall {
+                podman: true,
+                cpu: false,
+                memory: false,
+                disk: true,
+                wsl: false,
+                drive: None,
+                disk_gb: Some("26.4".into()),
+                free_on_drive: false,
+                mac: true,
+                measured: local_eval::EngineMeasure::default(),
+            })
+        };
+        let renewing = window_terms(true, || true, short_of_disk, required);
+        assert!(
+            matches!(renewing, Ok(local_eval::Terms::Required { .. })),
+            "{renewing:?}"
+        );
+        let setting_up = window_terms(false, || false, short_of_disk, required);
+        assert!(
+            matches!(setting_up, Ok(local_eval::Terms::EngineTooSmall { .. })),
+            "{setting_up:?}"
+        );
+        assert!(matches!(
+            window_terms(false, || false, || None, required),
+            Ok(local_eval::Terms::Required { .. })
+        ));
+    }
+
     #[test]
     fn the_account_step_waits_for_openbots_own_machine_without_asking_the_cli() {
         let theirs = || Some("podman-machine-default".to_string());

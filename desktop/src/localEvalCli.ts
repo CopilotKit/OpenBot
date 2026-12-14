@@ -584,16 +584,21 @@ export type LocalTerms =
   /** OpenBot's own check: the engine has fewer CPUs or less memory than local setup needs. */
   | ({ status: "engine-too-small" } & Shortfall);
 
-export function localEvalTerms(): {
+/**
+ * The agreement to accept. `renewal`: for the licence of a backend already installed, so only the
+ * CLI is asked, never first setup's check of the engine's room (`window_terms`).
+ */
+export function localEvalTerms(renewal = false): {
   attempt: string;
   terms: Promise<LocalTerms>;
 } {
   const attempt = crypto.randomUUID();
-  const terms = invoke<LocalTerms>("local_eval_terms", { attempt }).catch(
-    (rejection: unknown) => {
-      throw failure(rejection);
-    },
-  );
+  const terms = invoke<LocalTerms>("local_eval_terms", {
+    attempt,
+    renewal,
+  }).catch((rejection: unknown) => {
+    throw failure(rejection);
+  });
   return { attempt, terms };
 }
 
