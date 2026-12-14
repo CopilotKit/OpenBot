@@ -228,9 +228,9 @@ describe("the app is wired to it", () => {
       conversation.indexOf('if (lost === "gone")'),
       conversation.indexOf("sendAsPerson.current ="),
     );
-    expect(gone).toContain("<EmptyState");
+    expect(gone).toContain("<ConversationGone");
     expect(gone).toContain(
-      'router.canGoBack() ? router.back() : router.replace("/")',
+      "router.canGoBack() ? router.back() : router.replace",
     );
     expect(gone).not.toContain("<Composer");
   });

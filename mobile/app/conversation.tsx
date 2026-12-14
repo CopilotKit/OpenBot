@@ -76,8 +76,8 @@ import {
   BotOrb,
   Composer,
   cn,
+  ConversationGone,
   DecisionCard,
-  EmptyState,
   Icon,
   KeyboardBar,
   Message,
@@ -116,7 +116,6 @@ import {
   IconChevronRight,
   IconClock,
   IconCornerDownRight,
-  IconMessages,
   IconPlug,
   IconRadar,
   IconTool,
@@ -1223,22 +1222,12 @@ export function Conversation({
           <Stack.Screen options={{ title: "", headerShown: false }} />
         )}
         <View className="flex-1" style={{ paddingTop: headerHeight }}>
-          <EmptyState
-            icon={IconMessages}
-            title="This conversation was deleted"
-            description="It isn't in any of your organizations any more."
-            action={
-              inPane ? undefined : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() =>
+          <ConversationGone
+            onBack={
+              inPane
+                ? undefined
+                : () =>
                     router.canGoBack() ? router.back() : router.replace("/")
-                  }
-                >
-                  Go back
-                </Button>
-              )
             }
           />
         </View>
