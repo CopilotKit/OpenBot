@@ -69,6 +69,7 @@ import {
   IconClock,
   IconCornerDownRight,
   IconDownload,
+  IconEye,
   IconHandStop,
   IconPhoto,
   IconPlayerStop,
@@ -241,6 +242,7 @@ import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
+import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -2423,7 +2425,28 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
                     : {}),
                 }}
               />
-            ) : null}
+            ) : (
+              /* Any other file opens in the app's viewer, with its Download (`FileViewer`). */
+              <FileViewer
+                file={{
+                  name,
+                  url,
+                  mimeType: attachment.mimeType ?? "",
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+                trigger={
+                  <Button
+                    aria-label={`View ${name}`}
+                    size="icon-sm"
+                    variant="outline"
+                  />
+                }
+              >
+                <IconEye />
+              </FileViewer>
+            )}
             <Button
               aria-label={`Download ${name}`}
               nativeButton={false}
