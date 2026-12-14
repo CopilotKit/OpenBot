@@ -1,4 +1,8 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  type DesktopStepEnding,
+  desktopStepEnding as readDesktopStepEnding,
+} from "@openbot/shared/desktop-step";
 import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
 
 /**
@@ -437,36 +441,17 @@ export const UNOFFERED_TOOL_SENTENCE =
   "This Bot asked for a tool it doesn't have, so it carried on without it.";
 
 /**
- * How a step on a person's Windows computer ended when it didn't simply happen: still waiting for the
- * computer to start, didn't happen, or nobody knows. Null for a step that happened, one with no
- * answer yet, and any other tool.
- *
- * The desktop tools (server `desktop/tools.ts`) answer a step they didn't do in three ways: JSON with
- * `ok: false` and `notPerformed` (no computer yet, or `starting` while it boots), a refusal thrown as
- * an error, which the runtime hands on with `Error: ` in front, and JSON with `outcome: "unknown"`
- * when the link closed after the step may have been delivered. Read as an answer, each of them used
- * to draw the step's done words ("Opened program") for a step that opened nothing.
+ * How a step on a person's Windows computer ended when it didn't simply happen, read from whatever the transcript
+ * carries its answer in. The rule is shared with OpenBot Mobile (`shared/desktop-step.ts`).
  */
-export type DesktopStepEnding = "starting" | "failed" | "unknown";
-
 export function desktopStepEnding(
   name: string,
   result: unknown,
 ): DesktopStepEnding | null {
-  if (!name.startsWith("desktop_") || result === undefined) return null;
-  const answer = withoutOpenBotNotes(asText(result)).trim();
-  if (answer.startsWith("Error: ")) return "failed";
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(answer);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object") return null;
-  const outcome = parsed as Record<string, unknown>;
-  if (outcome.ok !== false) return null;
-  if (outcome.outcome === "unknown") return "unknown";
-  return outcome.starting === true ? "starting" : "failed";
+  return readDesktopStepEnding(
+    name,
+    result === undefined ? undefined : asText(result),
+  );
 }
 
 /**

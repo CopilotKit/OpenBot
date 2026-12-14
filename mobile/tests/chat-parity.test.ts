@@ -99,6 +99,41 @@ test("a step that was refused or broke says so, as the web app's step does", () 
 });
 
 /*
+ * A WINDOWS STEP THAT DIDN'T HAPPEN NEVER SAYS IT DID (live check, 14 Dec 2026): with no Windows computer yet, a Bot's
+ * Notepad step was answered `{"ok":false,"notPerformed":true,…}` and read "Opened program". The phone reads the same
+ * rule as the web app (shared/desktop-step.ts): didn't happen, waiting for the computer to start, or nobody knows.
+ */
+test("a Windows step that didn't happen says so, as the web app's step does", () => {
+  const answers = {
+    done: '{"ok":true,"outcome":"confirmed"}',
+    none: '{"ok":false,"notPerformed":true,"reason":"The person has no Windows computer yet, so nothing was done."}',
+    refused:
+      "Error: That program isn't on this organization's list (app_not_allowed) Tell the person.",
+    starting:
+      '{"ok":false,"starting":true,"notPerformed":true,"reason":"Your Windows computer is starting."}',
+    unknown:
+      '{"ok":false,"outcome":"unknown","maybeDelivered":true,"reason":"The link closed."}',
+  };
+  const ids = Object.keys(answers);
+  const known = new Map(
+    ids.map((id) => [id, { name: "desktop_launch_app", args: "{}" }]),
+  );
+  const lines = stepLines(
+    Object.entries(answers).map(([id, text]) => message(id, "tool", text)),
+    known,
+  );
+  expect(lines.map(({ label, outcome }) => ({ label, outcome }))).toEqual([
+    { label: "Opened program", outcome: undefined },
+    { label: "Didn't open program", outcome: "failed" },
+    { label: "Didn't open program", outcome: "failed" },
+    { label: "Open program, not done yet", outcome: "not-yet" },
+    { label: "Opening program, interrupted", outcome: "interrupted" },
+  ]);
+  // Only what didn't work is an issue: a wait and an unknown outcome are not.
+  expect(stepIssues(lines)).toBe("2 issues");
+});
+
+/*
  * NOT STARTED IS NEVER BLOCKED (EBNX14, 12 Dec 2026): subtasks OpenBot's own one-round rule declined read as a red
  * "Blocked". As the web app reads them (shared/subtask-ending.ts): every code but `blocked`, and no code at all (a
  * server before them), is not started and not an issue; `blocked` is a block.
