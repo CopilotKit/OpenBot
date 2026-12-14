@@ -963,26 +963,30 @@ run("management agent on a real cluster", () => {
     // the generated-secrets hook could not pull OpenBot's image (releases from 1.2.22), or
     // Kubernetes marked the server stalled (ProgressDeadlineExceeded), and Helm stopped there. What
     // carries the state is the recovery-required above; this only says the image was the cause.
-    expect(firstInstallStoppedAt()).toBeDefined();
+    const stoppedAt = firstInstallStoppedAt();
+    expect(stoppedAt).toBeDefined();
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
     );
-    // Left as it failed: Flux on the failed chart and the release's server in the namespace, but no
-    // server that answers /release, and no release accepted.
+    // Left as it failed: Flux on the failed chart, no server that answers /release, and no release
+    // accepted. The release's server is in the namespace when it was the server that stalled, and
+    // none is when the hook stopped the install before any object was made.
     expect(pinned()).toBe(broken.digest);
-    expect(
-      kubectl(
-        "-n",
-        PRODUCT,
-        "get",
-        "deployment",
-        "-l",
-        "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
-        "-o",
-        "name",
-      ).trim(),
-    ).not.toBe("");
+    const servers = kubectl(
+      "-n",
+      PRODUCT,
+      "get",
+      "deployment",
+      "-l",
+      "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
+      "-o",
+      "name",
+    ).trim();
+    expect([stoppedAt, servers !== ""]).toEqual([
+      stoppedAt,
+      stoppedAt === "server",
+    ]);
     expect(
       JSON.parse(agentState()["state.json"] ?? "{}").accepted ?? null,
     ).toBeNull();
