@@ -99,7 +99,7 @@ export function CommandMenuKeys({ className }: { className?: string }) {
   return <HotkeyKeys className={className} hotkey="command-menu" />;
 }
 
-/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⇧N for New conversation. */
+/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⌘B for the sidebar. */
 export function HotkeyKeys({
   hotkey,
   className,

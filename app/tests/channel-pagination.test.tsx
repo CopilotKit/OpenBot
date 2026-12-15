@@ -364,7 +364,8 @@ test("New conversation is a header action, and the panel holds conversations onl
   const view = renderSidebar();
   const action = await view.findByRole("button", { name: "New conversation" });
   expect(action.getAttribute("href")).toBe("/channel/new");
-  expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
+  // A browser keeps ⌘N for itself, and Shift+N is a capital N: no keys here, ⌘N in OpenBot Desktop.
+  expect(action.getAttribute("aria-keyshortcuts")).toBeNull();
   // Artifacts is a section of its own on the strip (app-navigation.test.tsx), not a row in here.
   view.getByRole("searchbox", { name: "Search conversations" });
   const artifacts = view.getAllByRole("link", { name: "Artifacts" });

@@ -35,11 +35,17 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu bar).
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
 Home greets you and holds the message box.
 Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
 yourself.
+
+You don't have to click the message box first. On Home and in a conversation, start typing anywhere
+outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
+or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
+dialog or a menu stays there.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
@@ -426,7 +432,8 @@ minutes.
 
   | Shortcut | Keys |
   | --- | --- |
-  | New conversation | Shift+N. In OpenBot Desktop, also ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O. A browser keeps ⌘N and Ctrl+N for a new browser window. |
+  | New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+  | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
   | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
