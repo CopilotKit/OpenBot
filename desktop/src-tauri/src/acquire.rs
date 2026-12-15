@@ -1357,6 +1357,13 @@ fn explain_machine_error(error: &str) -> String {
                 account's access, then Retry."
             .into();
     }
+    if error.contains("requested amount of memory")
+        && error.contains("greater than total system memory")
+    {
+        return "This computer doesn't have enough memory to run OpenBot. Use a computer with \
+                more memory."
+            .into();
+    }
     if error.contains("not enough space") || error.contains("no space left") {
         return "There isn't enough disk space to prepare this computer for OpenBot. Free up \
                 some space, then try again."
@@ -4609,6 +4616,19 @@ table ip nat { # handle 5
                 "OpenBot couldn't prepare this computer to run it. Try again."
             );
         }
+    }
+
+    #[test]
+    fn a_machine_larger_than_system_memory_explains_the_failure() {
+        let raw = "podman machine init openbot exited with status 125; stderr: Error: requested amount of memory (6144 MB) greater than total system memory (3981 MB)";
+        let stopped = StepOutcome::stopped(Step::CreateMachine, raw);
+        assert!(stopped.said.contains("doesn't have enough memory"));
+        assert!(stopped.said.contains("computer with more memory"));
+        assert_eq!(stopped.detail.as_deref(), Some(raw));
+        assert!(
+            !explain_machine_error("requested amount of memory is invalid")
+                .contains("doesn't have enough memory")
+        );
     }
 
     /// A step that stopped keeps the engine's words, and does not make them the headline. This is
