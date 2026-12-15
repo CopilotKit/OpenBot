@@ -142,6 +142,12 @@ import {
 } from "@/lib/channels/attachments";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import {
+  type ChatPlace,
+  findChatPlace,
+  landOn,
+  useShowInChat,
+} from "@/lib/channels/show-in-chat";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
@@ -314,6 +320,11 @@ import { VoiceChatCard } from "./voice-chat-card";
 type ChatTranscriptProps = {
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
+  /**
+   * The conversation this is the transcript of: what its Files and links' Show in chat asks for
+   * (`lib/channels/show-in-chat.ts`). Absent, nothing is asked of it.
+   */
+  conversationId?: string;
   busy?: boolean;
   /**
    * The `/` commands, as JSON from each command to its name: tells a skill chip from a leading
@@ -2285,7 +2296,8 @@ function AttachmentTiles({
       )}
     >
       {attachments.map((attachment) => (
-        <li key={attachment.id}>
+        // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+        <li data-attachment-id={attachment.attachmentId} key={attachment.id}>
           <SentAttachmentTile attachment={attachment} />
         </li>
       ))}
@@ -3666,6 +3678,7 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
 
 export function ChatTranscript({
   threadId,
+  conversationId,
   busy = false,
   commandLabels = "",
   intro,
@@ -4260,6 +4273,48 @@ export function ChatTranscript({
      */
     window.requestAnimationFrame(() => goToTurnStill(landing));
   }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+
+  /*
+   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`): every row
+   * held is drawn, the item looked for on the page, and older pages read one at a time until it is
+   * found or there are none, as Slack's and iMessage's "Show in chat" go back through a long
+   * conversation. Found, it is put in the middle of the view and ringed for a moment, and the view
+   * stops following the end, as after a jump from the rail.
+   */
+  const showingRef = useRef<ChatPlace | null>(null);
+  const [showAsked, setShowAsked] = useState(0);
+  useShowInChat(conversationId, (place) => {
+    showingRef.current = place;
+    setShowAsked((asked) => asked + 1);
+  });
+  const olderLoading = older?.reading ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
+  useLayoutEffect(() => {
+    const place = showingRef.current;
+    if (place === null || restoring) return;
+    if (pagesFrom > 0) {
+      drawTo(0);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const viewport = viewportRef.current;
+      if (viewport === null || showingRef.current !== place) return;
+      const found = findChatPlace(viewport, place);
+      if (found) {
+        showingRef.current = null;
+        landOn(viewport, found);
+        dispatchFollow({ type: "jump" });
+        return;
+      }
+      if (older !== undefined && !older.failed) {
+        if (!older.reading) older.load();
+        return;
+      }
+      // Not in this conversation's transcript any more: nothing to go to.
+      showingRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showAsked, items.length, pagesFrom, restoring, olderLoading]);
 
   /*
    * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's
