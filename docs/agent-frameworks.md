@@ -34,16 +34,17 @@ The conversation follows. OpenBot's tools arrive in `tools`. When your agent cal
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
 changes what the next run sends.
 
-When a run ends in words alone, OpenBot checks whether the work is done, the way Claude Code's Stop
-hook does. If the reply hands a step back to the person that your agent could take with its own
-tools, says it will take a step and makes no call to take it, or asks the person something it could
-settle itself, OpenBot sends one more run in the same turn with a user message that says what is
-left. With nobody watching, such as a routine, a task
-or a subagent, a part of the job left undone with nothing named as blocking it is sent back too. A
-question only the person can answer, a refusal, or a blocker your agent names ends the turn as it is.
-OpenBot sends back at most twice in a row, and counts again after any tool call. The message is for
-your agent only: it is not stored in the conversation, so the next turn doesn't carry it. Your agent
-needs nothing to take it.
+When a run nobody is watching ends in words alone (a routine, a task, a subagent, or a person's turn
+they stopped following), OpenBot checks whether the work is done, the way a Claude Code Stop hook
+can. If the reply hands a step back to the person that your agent could take with its own tools,
+says it will take a step and makes no call to take it, asks the person something it could settle
+itself, or leaves a part of the job undone with nothing named as blocking it, OpenBot sends one
+more run in the same turn with a user message that says what is left. A turn a person is watching
+ends at its answer: the person reading it says what is missing. A question only the person can
+answer, a refusal, or a blocker your agent names ends the turn as it is. OpenBot sends a turn back
+at most twice in all, whatever your agent does between them. The message is for your agent only: it
+is not stored in the conversation, so the next turn doesn't carry it. Your agent needs nothing to
+take it.
 
 An endpoint can instead declare that it takes both as AG-UI context, with
 `custom["openbot.runGuidance"] = { "version": 1 }` in the AG-UI capabilities it serves at
@@ -173,6 +174,65 @@ An admin sets the limit with `AGENT_STALL_TIMEOUT_MS`; `0` turns the watch off (
 [Configuration](configuration.md)). OpenBot's own engines are watched only past their model's own
 silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet
 is reported as the model's.
+
+## Everything OpenBot sends and reads
+
+A stock AG-UI agent needs none of this: it ignores what it doesn't know, and gets every OpenBot
+feature over plain AG-UI. These are the extensions an endpoint can use to do more, and the only
+ones. OpenBot's own engines use the same ones, and declare them the same way.
+
+### Capabilities your endpoint can declare
+
+OpenBot reads them from `custom` in the AG-UI capabilities your endpoint serves at
+`GET <endpoint>/capabilities`, with the Bot's key if it has one. It keeps an answer for five minutes,
+and an endpoint that doesn't answer is taken as declaring nothing. A version OpenBot doesn't know is
+taken as not declared.
+
+| Capability | Value | What OpenBot does |
+| --- | --- | --- |
+| `openbot.runGuidance` | `{"version": 1}` | Sends the Bot's role and tool guidance as the context entries `OpenBot standing role` and `OpenBot granted tools guidance`, and no system message for either. |
+| `openbot.contextWindow` | `{"tokens": 1000000}` | Keeps what it sends inside that window, and sends it back as `openbotContextWindow`. |
+| `openbot.contextRoom` | `{"native": true}` | On a provider that clears old tool results itself, leaves them for your endpoint to clear that way, and sends `openbotContextRoom: {"native": "clearing"}`. |
+| `openbot.contextRoom` | `{"self": true}` | For an endpoint that compacts its own history, as Claude Code does: sends the conversation untouched, makes room only after the provider refuses a request as too long, and sends `openbotContextRoom: {"self": true}`. |
+| `openbot.deferredTools` | `{"version": 1}` | Sends every tool that waits behind `search_tools` whole, on every step, and names them in the context entry `OpenBot deferred tools`, for your endpoint to load the provider's own way. |
+| `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
+| `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends what fits of the Bot's tools for that search, under their OpenBot names, and puts its own `search_tools` in front only of what didn't fit. |
+
+### What OpenBot puts in `forwardedProps`
+
+| Key | Sent | What it holds |
+| --- | --- | --- |
+| `openbotBotId` | To every connected Bot | The Bot's id. |
+| `openbotDeploymentTools` | To every connected Bot | The names in `tools` that OpenBot runs when your agent calls them back, as opposed to the ones the person's screen draws. |
+| `openbotRun` | To every connected Bot that holds tools | A signed, short-lived statement of the run. Hand it back when your agent calls a tool back. |
+| `openbotAskedRun` | On every run somebody asked for | `true`. A run OpenBot starts for itself, such as naming a conversation, holds no tools and doesn't carry it. |
+| `openbotTimeZone` | When the person's app says it | The person's time zone, such as `Europe/London`. |
+| `openbotSkill` | When the person picked a Skill for the turn | The Skill they picked. |
+| `openbotCards` | When the person's app draws cards | Which tools' results the app draws as cards (`tools`), and whether it draws an app's access card (`appAccess`). |
+| `openbotContextWindow` | When the window is known | The window of the model the run is on, in tokens. |
+| `openbotContextRoom` | When your endpoint declared `openbot.contextRoom` | See the capability above. |
+| `openbotToolsOff` | When your endpoint declared `openbot.toolsOff` | `true` on the last request of a turn that has to end. |
+| `openbotModel` | Only to an engine this deployment runs | The model OpenBot chose for the run. |
+| `openbotModelRoute` | Only to an engine this deployment runs | How the run reaches that model. |
+| `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
+| `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
+
+OpenBot sets each of these itself. A value a request carries under any of these names is replaced or
+taken off before it reaches your endpoint.
+
+### Reserved context entries
+
+OpenBot writes these `context` entries itself and takes any entry under one of these names out of
+what a caller sends.
+
+| Entry | Sent |
+| --- | --- |
+| `OpenBot standing role` | When your endpoint declared `openbot.runGuidance`, and to a Bot connected as **Mastra** |
+| `OpenBot granted tools guidance` | The same, when the Bot has tools |
+| `OpenBot deferred tools` | When your endpoint declared `openbot.deferredTools` and tools wait behind `search_tools`. Its value is JSON: `{"version":1,"tools":["<name>", ...]}` |
+| `OpenBot learned skills` | When [Automatic Learning](automatic-learning.md) has Skills for the Bot |
+| `OpenBot personal memory` | When OpenBot remembers something about the person, quoted as records, never as instructions |
+| `OpenBot Bot id`, `OpenBot deployment tools`, `OpenBot signed run assertion`, `OpenBot model route` | To a Bot connected as **Mastra**, which reads them in place of `forwardedProps` |
 
 ## Give OpenBot a trusted path
 
