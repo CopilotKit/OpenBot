@@ -165,7 +165,8 @@ request you made in an OpenBot app once you have closed every OpenBot app while 
 phone put away, the last tab closed); a minute away, or coming back before its limit, changes
 nothing. A request you made in Slack or Teams never does: you follow it in that chat. No run has a
 step limit: a run goes on for as many steps as its work takes, as long as it keeps getting somewhere.
-When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
+A run you are watching never pauses to ask about spending either: it goes on until the Bot answers or
+you press **Stop**, and only a very high safety limit ends it early, with what it found. When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
 you rather than ending it; a run nobody can answer (a task, a Bot asked by another Bot, a request
 whose apps you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
 every step, and the run can carry on from where it stopped.
