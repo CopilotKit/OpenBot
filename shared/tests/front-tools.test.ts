@@ -7,6 +7,7 @@ import {
   TOOL_GROUPS,
   toolGroupsGuidance,
 } from "../front-tools";
+import { LOAD_SKILL_TOOL } from "../load-skill";
 import { researchRoleOfToolName } from "../research";
 
 /**
@@ -151,6 +152,8 @@ describe("what a Bot is sent up front", () => {
       expect(front("search_tools", run)).toBe(true);
       expect(front("call_found_tool", run)).toBe(true);
       expect(front("read_guide", run)).toBe(true);
+      // The skills a Bot can use are listed in this tool's description: never behind a search.
+      expect(front(LOAD_SKILL_TOOL, run)).toBe(true);
     }
     // A subagent asks nobody, draws nothing and hands nothing on.
     for (const name of ["ask_person", "render_ui", "run_subagent"])

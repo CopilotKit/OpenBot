@@ -88,6 +88,7 @@ export const GUIDE_READS: readonly string[] = [
   "read_ui_guide",
   "read_guide",
   "read_skill",
+  "openbot_load_skill",
   "copilotkit_load_skill",
   "copilotkit_read_skill_file",
   "mcp__openbot-settings__how_do_i",
