@@ -62,6 +62,7 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import { mainBatch, mainRuns } from "./ci-settle";
 import {
   type BrowserJob,
   BROWSER_JOBS as BROWSER_JOB_IDS,
@@ -1421,10 +1422,13 @@ function fullBrowserFiles(
         job?.name ===
           `app (real browser, ${engineExpression}) (shard ${shardExpression} of ${WEBKIT_SHARDS})` &&
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
-        // skipped job never passed, so it proves nothing either way.
+        // skipped job never passed, so it proves nothing either way. Main's push may wait for its
+        // batch in `settle` first (scripts/ci-settle.ts), which changes when the job starts, never
+        // what runs.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -2202,6 +2206,30 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("draft", String(liveDraft(eventName, event, repository)));
+  let settleUntil = "";
+  if (
+    // Main's own run of a push, not the release's call of these checks (scripts/ci-settle.ts,
+    // mainBatch). One request, more only in a burst (mainRuns); unreadable, nothing waits.
+    workflow === "ci" &&
+    eventName === "push" &&
+    process.env.GITHUB_REF === "refs/heads/main" &&
+    process.env.WORKFLOW_NAME === "CI"
+  ) {
+    const self = Number(process.env.GITHUB_RUN_ID ?? 0);
+    const listed = mainRuns(
+      repository,
+      "ci.yml",
+      (cmd, timeoutMs) => exec(cmd, undefined, timeoutMs),
+      self,
+    );
+    if (listed) {
+      const wait = mainBatch(listed.runs, self, listed.page);
+      decision.reasons.push(`settle: ${wait.why}`);
+      if (wait.untilMs > 0)
+        settleUntil = String(Math.ceil(wait.untilMs / 1000));
+    }
+  }
+  writeOutput("settle_until", settleUntil);
   writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));

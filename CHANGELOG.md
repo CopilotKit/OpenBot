@@ -8,6 +8,112 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.23
+
+**OpenBot Desktop.**
+
+- **Fixed: OpenBot Desktop couldn't renew its ended 30-day licence on a computer with less than 40 GB of free disk.** Renewing asked for the licence agreement, then said it "could not be shown", and OpenBot stayed stopped; Try again only checked the disk again. That free-disk check is meant for a first install, so renewing now always shows the agreement and renews, whatever the free disk. If OpenBot is still starting, the agreement waits for it, and if your CopilotKit sign-in has ended, it asks you to sign in first.
+- **Fixed: on a Mac, the window's buttons sat on the edge of the Conversations panel.** The close, minimize and zoom buttons now sit on the sidebar, clear of the panel and the page, with the sidebar open, folded or in a narrow window, and in every skin.
+- **Fixed: an update could go ahead over a database that keeps crashing.** OpenBot Desktop now checks its database at every Start and before every update, and holds the update back while the database keeps crashing. It offers Repair database, which backs your data up to a file it keeps, rebuilds the database from that backup and starts OpenBot again, which then runs the update. Nothing is deleted.
+- **Fixed: a failed start said why twice.** When OpenBot can't start, the window now says why once, with one Retry and one way to get the logs. When OpenBot's database keeps crashing, the window says so and offers Repair database as the one thing to do.
+- **Added: ⌘N on a Mac and Ctrl+N on Windows start a new conversation.** As in Claude's and ChatGPT's desktop apps. On a Mac the menu bar also has File > New Conversation and Close Window (⌘W), Settings… (⌘,), Hide (⌘H) and Minimize (⌘M). In a browser, ⌘N and Ctrl+N still open a new browser window.
+- **Fixed: a database that was slow to answer could be restarted by its own health check.** On a computer short of memory the database could stall past its check's five seconds, and the check then made it restart and drop every connection. The check now runs without a shell, so one that runs out of time leaves nothing behind.
+
+**Running OpenBot.**
+
+- **Changed: each server opens fewer database connections, and a starting server waits for its database.** The pools for requests and for work across organizations now default to 5 and 2, down from 10 and 4 (`OPENBOT_DATABASE_POOL_MAX` and `OPENBOT_DATABASE_SYSTEM_POOL_MAX`, or `database.pool` on Helm); set them back to keep the old sizes. A server whose database is full, failing over or still starting now waits for it, trying again at growing intervals, for up to `OPENBOT_DATABASE_WAIT_SECONDS` (120 by default), instead of crashing and starting again. The configuration docs' "How many database connections" says how to size `max_connections`.
+- **Fixed: a first install that failed early could not be retried.** Since 1.2.22, a first install that failed before anything was made (for example on an image that couldn't be pulled) left every retry waiting for a database server that didn't exist yet, so it never finished. A retry now installs, whether it's `helm upgrade --install`, Flux, Argo CD or an install managed by CopilotKit. The bundled database and the secrets the first try made are kept.
+- **Changed: retries and restarts wait a random time, so after an outage everyone doesn't come back at the same second.** A self-hosted Compose server that keeps stopping waits a random time before it starts again. The web app, OpenBot Mobile and OpenBot Desktop spread their reconnects, retries and downloads the same way.
+- **Changed: work that runs one at a time across servers now shares a small set of connections.** Making a person's Chief of Staff, an import or a cleanup sweep each opened a database connection of its own, with no limit. Each server now holds at most 2 for them (`OPENBOT_DATABASE_LOCK_POOL_MAX`, or `database.pool.lockMax` on Helm), and more such work waits its turn. With the new pool defaults, budget 11 connections per server, and see "How many database connections" in the configuration docs before sizing `max_connections`.
+- **Changed: size your database for a rolling upgrade at about twice your servers.** During an upgrade the old servers keep their connections until they finish what they're running, beside the new ones, so count every server twice, less one connection each: `servers x (2 x (max + systemMax + 2 + lockMax) - 1)`, 42 for two servers at the defaults. A server that is stopping now gives back its scheduled work's connection at once, so another server takes that work over straight away.
+- **Fixed: a health check that timed out could restart a stalled database in Docker Compose.** Every container health check in Docker Compose and in the server image now runs its command directly, never through a shell.
+- **Fixed: servers could run out of memory and restart, ending every run on them, as OpenBot Cloud's did.** A Bot whose model asked for hundreds of tool calls in one step started them all at once. Now at most ten of a run's tool calls run at once and the rest wait their turn, in order. Work one organization piles up past a set limit is turned away at once instead of filling the server's memory, and long tasks that read many large results use about half the memory they did.
+- **Fixed: during an upgrade, a Bot's answer in progress could fail on the server being replaced.** Answers that are making progress now finish there. A run waiting on a person's AI that is down is handed to a server that stays, and the old server leaves as soon as nothing on it is making progress, so upgrades finish sooner.
+- **Fixed: a database address copied as-is from Neon, Supabase, Amazon RDS or Cloud SQL could stop a self-hosted server from starting.** The server now accepts every `sslmode` (`verify-ca` and `prefer` included), no longer fails on connection settings in the address that its driver doesn't use, and reads a database name with spaces or symbols correctly.
+- **Changed: the first start after an upgrade puts much less load on the database.** A release that changes OpenBot's own apps no longer rewrites every organization's copy of their tools. It writes the new list once for the whole server.
+
+**API.**
+
+- **Added: the refusal code `ORGANIZATION_UNAVAILABLE`.** A run in an organization whose OpenBot access was removed is refused before it starts with this code (403), and `listRefusedTurns` lists the refused turn with it. Where the deployment can, an admin's next sign-in restores access. A client that reads refusal codes should show its `detail` as it does the others'.
+- **Added: `afterMessageIds` on a refused turn (`listRefusedTurns`).** The messages the turn came after, newest first, at most 50: those the sending app held, then the last messages of the conversation's earlier runs. A client draws the turn after the newest of them its conversation holds, so a refused turn stays where it was sent, a routine's or a task's included. A server that doesn't say it keeps only `afterMessageId`.
+- **Added: `listConversationFiles`.** It lists a conversation's files, artifacts, the links said in it and the websites its Bots read, newest first, one page at a time. `deployment.conversationFiles` says the server serves it.
+- **Added: `feedback` on each item `listTaskListEntries` returns.** It is the Useful or Not useful the person gave the item, so a list can show its rating. Null until they rate it.
+- **Added: `createdAt` on a Bot.** When the Bot was made, read-only, so a client can put a Bot just made at the top of a list.
+
+**Organizations.**
+
+- **Fixed: on OpenBot Cloud, an organization whose OpenBot access was removed could not run anything again, and signing in didn't help.** This happened when the organization's key was deleted on the CopilotKit dashboard: every message got a general "couldn't start this turn" answer. Now every message, from the first, says OpenBot's access to the organization was removed. An admin gets a Sign in again button on it, and one sign-in restores access; a member is told to ask an admin. Routines, check-ins and morning briefs there stop at once instead of trying again and again.
+- **Fixed: a notification or link from another of your organizations said it couldn't find the conversation.** It now opens in the organization it came from, on the web, in OpenBot Desktop and in OpenBot Mobile, whichever organization you were working in. Links in a request for an app, by email, Slack, Teams or text message, open in their organization too.
+- **Changed: a link to a conversation that was deleted, or to an organization you're not in, says so plainly, with a way home.** A deleted conversation says so on the web, in OpenBot Desktop and in OpenBot Mobile.
+- **Fixed: a message you'd started went missing from the box after a move between organizations, until you reloaded.** After you switch organization, delete or leave the one you're in, or are moved out of it, the message is back in its box as soon as you're in its organization again, with its attachments. On the web and in OpenBot Desktop.
+- **Fixed: a new organization didn't always open once it was made.** When OpenBot had to renew your sign-in while making it, you stayed in your old organization with the new one only listed. Making an organization now always takes you into it, on the web and in OpenBot Desktop, where Try again does the same.
+
+**Web app.**
+
+- **Fixed: OpenBot didn't open in a browser that blocks sites from saving data.** Its sign-in page said "This page couldn't be shown". OpenBot now opens and works there; settings such as the theme last until the page is closed.
+- **Fixed: OpenBot embedded on another website showed "You're offline" after a while.** When the browser checked whether a list had changed, the answer left out the headers that let the other website read it. They are kept now.
+
+**Windows computers.**
+
+- **Added: the screens for making your own Windows computer.** Admins turn it on with "People make their own Windows computer" in Admin, under Computers. Where it's on, a person presses Create my Windows computer on their Windows computer page, or asks a Bot and approves it, and the conversation shows the computer being made, with a link to its page.
+- **Fixed: a step on a Windows computer that didn't happen read as done.** A step with no Windows computer yet, or one the computer refused, said "Opened program" for a program never opened. It now says "Didn't open program"; a step waiting for the computer to start says "not done yet", and one whose outcome is unknown says "interrupted". On the web, in OpenBot Desktop and in OpenBot Mobile.
+
+**Connect your own agent.**
+
+- **Fixed: Stop here on a Bot you connect ended without the Bot's answer.** Since 1.2.22 the last step of a stopped turn still offered the Bot its tools, so its model called one instead of answering. That step now goes to the Bot with no tools, and the turn ends on its own answer, for Stop here and whenever OpenBot stops a turn. A Bot that turns its own tools off can declare `openbot.toolsOff` at `GET <endpoint>/capabilities` to keep its tool list, and its model's cache, on that step. OpenBot's own engine does.
+- **Added: the connect docs explain how a connected Bot loads OpenBot's tools by name.** It asks `search_tools` for `select:NAME` (several at once: `select:A,B`), then calls the tool with `call_found_tool`.
+- **Changed: a Bot you connect at its own address is sent your standing instructions, as a built-in Bot is.** So "answer in text from now on" and your other standing instructions hold on every Bot, in routines and hand-offs too.
+- **Added: on self-hosted OpenBot whose organization signs in with Amazon Cognito, an admin can connect an Amazon Bedrock AgentCore agent without a key.** Each teammate then uses the shared Bot signed in as themselves. An admin allows it with `OPENBOT_AGENTCORE_PROVIDERS`. Deleting a person's account also ends their Cognito sign-in.
+
+**Conversations.**
+
+- **Added: View a file in the conversation.** A file a Bot sends you, or one you attach, has View beside Download, on the web and in OpenBot Desktop. It opens over the conversation (the whole screen on a phone, a large window on a computer) with Download and Close along the top. A PDF shows its pages, a picture full size, a CSV as a table, Markdown formatted, and code or text as code. A Word, Excel or PowerPoint file says there's no preview, with its Download.
+- **Fixed: the caret could jump a line and garble your text when you paused while typing a message.** It now stays where you left it, in the web app on a computer or a phone, and in OpenBot Desktop.
+- **Fixed: a message OpenBot refused could sit below newer messages, still offering Sign in again.** It now stays where you sent it, on the web, in OpenBot Desktop and in OpenBot Mobile, and so does a routine or task that couldn't run. Its Sign in again, or other way to fix it, goes once a later message gets through.
+- **Changed: the marks for moving between turns in a long conversation sit at the right edge, beside the scrollbar.**
+- **Fixed: a conversation left open could miss new messages until you reloaded.** A Chief of Staff page left open over a weekend kept showing Friday's morning brief. An open conversation now catches up by itself when you come back to it, when the connection returns, and every couple of minutes while it's on screen. On the web and in OpenBot Desktop.
+- **Fixed: after a Bot did a job for you, its how-to card still told you the steps.** When a Bot looks up how to do something and then does it, the "Here's how to do it yourself" card now folds into the Bot's steps, where you can still open it. On the web and in OpenBot Desktop.
+- **Added: start typing anywhere to write a message.** On Home and in a conversation, your words go into the message box from the first letter, with no click first. Shortcuts with ⌘, Ctrl or Alt, and typing in a dialog or menu, work as before.
+- **Fixed: a message couldn't start with a capital N.** Shift+N started a new conversation instead, and no longer does. Start one with the New conversation button, ⌘K then New conversation, or ⌘N or Ctrl+N in OpenBot Desktop.
+- **Added: Continue on OpenBot's note when it stops a run at a limit.** When OpenBot stops a Bot's run at a limit, such as what one run may cost, the note under its answer says plainly that the Bot reached its limit for one run, no longer that the run used far more than any run should. It has Continue, which carries the work on from where it stopped in one press. On the web, in OpenBot Desktop and in OpenBot Mobile, where the note used to read as more of the Bot's words and now shows as OpenBot's own notice.
+- **Added: Files and links in every conversation.** A button in the conversation's header lists what its Bots made, the files you uploaded, the links said and the sites its Bots read, newest first. Each opens in place, or Show in chat takes you to where it was said. You can also ask a Bot to list them. On the web and in OpenBot Desktop. Links and sites from before this release aren't listed.
+- **Fixed: a message turned away before it ran left its run open for hours, then recorded as OpenBot's failure.** This hit messages sent from OpenBot Mobile or through the API when the AI was out of credit, a key was turned down, the conversation stayed busy or access was removed. The run now ends at once, with the real reason.
+
+**Onboarding.**
+
+- **Changed: a new first run.** New people go through short full-screen steps, one at a time: the terms on OpenBot Cloud (a welcome everywhere else), about you, your AI (only when your Bots would have none), your apps, your preferences, and OpenBot for Business (except where your company runs its own OpenBot). The last step sends your first task to a Bot, and the app opens on that conversation with the Bot at work. Sign out partway and you pick up where you left off. People who already finished onboarding don't see it again.
+
+**Routines and Chief of Staff.**
+
+- **Fixed: on the Needs you board, a thumbs up didn't stay.** Useful now fills in as you press it and stays filled after a reload. If it can't be saved, the row says so.
+- **Fixed: people looked for a routine's run on the Chief of Staff's Made tab.** Made said it listed what your Bots finished for you. It now says it lists the artifacts your Bots made, and Made and Done each link to Routines, where a routine's runs are.
+- **Fixed: a morning brief could arrive hours late when the Chief of Staff's look kept going quiet.** A look that goes quiet is now tried three times at most, and the brief waits for it half an hour at most, then is said from the task list as it stands.
+- **Fixed: when your own AI stopped answering, check-ins and routines kept starting and failing all day.** After ten calls in a row get no answer, OpenBot marks your AI as not answering. Scheduled work then holds, with one notice, until it answers again. Your own messages still try, and the mark clears on the first call that works.
+
+**Bots.**
+
+- **Changed: every Bot draws an answer that has a shape, without being asked.** Figures, a list of items, choices, a to-do list, a meeting or a person, a plan over time, or details it needs from you come as a chart, table, card or form. Words, advice and how-to steps stay text. Say "answer in text" for text in that conversation, or "answer in text from now on" and the Bot saves it to your own instructions, for every Bot. A Bot you connect over AG-UI is told the same, and saves "answer in text from now on" the same way.
+- **Fixed: a Bot you had just made was hard to find.** It now heads the sidebar's Bots, under the ones you pinned, and stays there after a reload; pinned Bots now come first in the sidebar too. In OpenBot Mobile, the Bots tab and New conversation list pinned Bots first, then the newest made or talked to.
+- **Fixed: a Bot that hit its AI's usage limit kept trying for minutes, then said the provider was overloaded.** A usage limit, spending cap, out-of-credit answer or bad key now ends the run at once and says what happened, even when the provider sends it as a server error, as a ChatGPT plan does.
+- **Fixed: a Bot whose model address couldn't be reached stalled for minutes.** An address that's down, for example behind a Cloudflare Tunnel that is down, is tried twice, then the Bot says it can't reach it.
+- **Changed: a run that keeps failing stops trying again after five minutes, and says why.**
+- **Changed: Bots finish jobs in fewer steps.** A Bot no longer adds a separate check of its finished work, or reads an app's change back when the app already said it went through. It reads more pages of a list only when the app says there are more. It starts with the simplest approach, works out why a step failed before trying another, and never estimates how long something will take.
+- **Fixed: a file a Bot couldn't read stopped the rest of its step on a computer.** A failed file read or listing is now just that call's answer, and the step's other calls still run, as in Claude Code. A command or browser action that fails still stops the rest.
+- **Fixed: with many app actions connected, GPT models were sent the name and description of every action on every call.** With about 2,000 app actions, every call carried a huge list, and long runs stopped at their limit. GPT is now shown one line per app and finds the actions it needs when it needs them. Claude models are unchanged.
+- **Fixed: a Bot with a large tool list could spend a whole run re-reading what it had just been given.** Making room in a long conversation now counts what every request carries, so it no longer clears the conversation on every step. This holds on every Bot, connected ones too.
+- **Changed: a Bot reads and edits files on its computer the way Claude Code does.** It reads a long file in parts, line by line, sees pictures as pictures, reads PDFs page by page and changes part of a file without rewriting it. It never overwrites a file that changed since it last read it. Bots you connect see the pictures their tools return on every step.
+- **Fixed: asked "how do I...", a Bot sometimes pointed to the wrong screen.** "Create a daily routine" now finds Add a routine, not the Chief of Staff's schedule. "Connect my email", "connect my calendar", "connect my Slack" and other apps find Connect one of your apps, and "remove the second Google Drive connector" finds Disconnect one of your apps.
+- **Fixed: Duplicate on a Bot moved from OpenBot Desktop to OpenBot Cloud said "OpenBot has no managed Bot".** Every Bot that runs can be duplicated now, and the copy runs on what the original runs on.
+- **Fixed: a Bot made by asking a Bot got every app you had connected.** It now starts with none. A move from a self-hosted server to OpenBot Cloud also keeps the apps you took away from each Bot, where before they came back once you connected an app.
+
+**Approvals.**
+
+- **Changed: declining one step no longer ends the task.** Your Bot carries on with the parts that don't depend on that step, and says in its answer what it left out because you declined. If several steps are declined or refused, it stops and asks you how to go on.
+
+**Apps.**
+
+- **Fixed: adding or refreshing an app at an address that never answered took a minute, and could end in a wrong "not found".** OpenBot now gives up on it after 15 seconds.
+
 ## 1.2.22
 
 **Web app.**
