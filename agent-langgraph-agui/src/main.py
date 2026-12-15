@@ -438,22 +438,12 @@ async def answer(state: MessagesState):
     from openai import AuthenticationError, PermissionDeniedError
     from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
 
-    # Here rather than at the top, like the imports above: it needs langchain-core, and this
-    # module is also imported to read a deployment's provider configuration without it.
-    from . import progress_reminder
-
     try:
         model = await _plan_model()
         if progress_updates.asks_for_updates(model):
             current_tools().progress.asked = True
         # Whose reasoning this step's model writes and reads back (reasoning.py).
         reasoning.for_model(current_tools().reasoning, model)
-        # Read from the graph's own thread: where a silent stretch ends, the model is reminded to
-        # say a line (progress_reminder.py).
-        places = progress_reminder.reminder_places(
-            state["messages"], current_tools().progress.asked
-        )
-        form = progress_reminder.reminder_form(model)
         messages = model_messages(state["messages"])
         # Each earlier step the thread brought, with the reasoning its model wrote, when that is
         # this model's provider's: never another provider's (reasoning.py).
@@ -463,35 +453,22 @@ async def answer(state: MessagesState):
             messages = signed(messages, current_tools().signatures)
         if _wants_system_turns_first(model):
             messages = _system_turns_first(messages)
-        # Put in after the system turns are moved up, so a reminder stays where it was put.
-        if form == progress_reminder.SYSTEM and places:
-            model = progress_reminder.in_place(model)
-        for _ in range(3):
+        for _ in range(2):
             # On Claude, the tools, the instructions and the conversation so far are marked for
             # Anthropic's prompt cache, so each step reads what the step before it wrote.
             cache = prompt_cache.caches_prompt(model)
             asked = prompt_cache.with_cached_instructions(messages) if cache else messages
             try:
-                sent = progress_reminder.with_reminders(asked, places, form)
                 # A passing failure (a dropped connection, a server error, an overload, a passing
                 # 429) is asked again there, and the person sees "Reconnecting…" meanwhile.
                 answered = await model_retries.ask(
-                    bind_tools(model, cache), sent, retries=not current_tools().send_once
+                    bind_tools(model, cache), asked, retries=not current_tools().send_once
                 )
                 return {"messages": [answered]}
             except Exception as error:
                 # A proxy that takes no cache mark: asked again unmarked, for good.
                 if cache and prompt_cache.refuses_prompt_cache(error):
                     prompt_cache.stop_prompt_cache(model)
-                    continue
-                # A proxy that takes no system message mid-thread: reminded in the person's turn.
-                if (
-                    form == progress_reminder.SYSTEM
-                    and places
-                    and progress_reminder.refuses_system_reminder(error)
-                ):
-                    progress_reminder.stop_system_reminders(model)
-                    form = progress_reminder.TURN
                     continue
                 raise
         raise RuntimeError("The model refused every way this Bot knows to ask it.")

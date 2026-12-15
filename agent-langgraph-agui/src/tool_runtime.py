@@ -32,7 +32,6 @@ from langchain_core.messages import (
 from langgraph.graph import END
 
 from .model_retries import retry_metadata, sort_model_failure
-from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
 from . import reasoning as carried_reasoning
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
@@ -627,15 +626,6 @@ class ToolAwareAgent(WholeThreadAgent):
                 yield RunErrorEvent(type=EventType.RUN_ERROR, message=RUN_FAILED)
         finally:
             _current.reset(token)
-
-    def _dispatch_event(self, event):
-        # The LangChain event an AG-UI event carries records what the model was sent: the
-        # reminder to say a line is the model's alone, so it is left out (progress_reminder.py).
-        if event.type == EventType.RAW:
-            event.event = out_of_sight(event.event)
-        elif getattr(event, "raw_event", None):
-            event.raw_event = out_of_sight(event.raw_event)
-        return super()._dispatch_event(event)
 
     async def _handle_single_event(self, event, state):
         # A step asked again after a passing failure (model_retries.py).

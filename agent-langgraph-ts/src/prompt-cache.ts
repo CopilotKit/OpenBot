@@ -17,8 +17,8 @@
  *    of the same Bot.
  *  - The conversation, by the request's own top-level `cache_control`: Anthropic marks the last block
  *    it can and moves the mark on as the conversation grows, so each step reads what the step before
- *    it wrote. Three of the four marks a request may carry. The progress reminder
- *    (progress-reminder.ts) lands in the same place on every call, so it never moves the prefix.
+ *    it wrote. Three of the four marks a request may carry. The caller's progress reminder lands
+ *    in the same place on every call, so it never moves the prefix.
  *
  * No life is named on the marks, so they live five minutes, Anthropic's default, unless the route
  * gives the conversation longer: through OpenBot's model gateway on a Claude plan, a main
