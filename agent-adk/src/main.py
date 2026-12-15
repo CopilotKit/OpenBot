@@ -433,9 +433,9 @@ COMPACTION_EVENT_RETENTION = 20
 
 
 def compaction_threshold(model_id: str) -> int:
-    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window,
-    a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
-    tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
+    """Past how many prompt tokens a run on this model compacts: its route's rule for its window,
+    Codex's on the GPT routes and Claude Code's on every other (shared/model-call-policy.json
+    `room_rules`), the route read from the address its calls take, the gateway's included."""
     try:
         listed = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
@@ -444,7 +444,7 @@ def compaction_threshold(model_id: str) -> int:
     # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
     # By the route's own rule (`room_rule_for`): on the OpenAI routes Codex's, where the provider's
     # own compaction runs at 90% of the window (the gateway sends it) and ADK's only past the hard
-    # cap; on every other route the shared trigger, as before.
+    # cap; on every other route Claude Code's, at its auto-compact window less 33,000.
     rule = room_rule_for(
         litellm_route(model_id),
         model_id.rsplit("/", 1)[-1],

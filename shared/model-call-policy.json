@@ -188,7 +188,7 @@
     ]
   },
   "room_rules": {
-    "_readme": "How a route keeps a long run's history, by name: each route names one in context.room_rule, and a route that names none takes 'clear'. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'compact' is the leaders' harnesses' (Claude Code's and Codex's): nothing cleared mid-run, the history only growing until the model gateway compacts it near the window's edge, each route naming its own point and its own way of compacting: OpenAI's own compaction item on the OpenAI routes ('openai_server'), a summary asked on the same prefix on the Claude routes ('same_prefix_summary'). Results are bounded once where they arrive, by the one result budget, never cut again.",
+    "_readme": "How a route keeps a long run's history, by name: every route names one in context.room_rule (its own or the row it extends; the table refuses a route that names none). Claude Code's rule on every route, Codex's where the route serves OpenAI's GPT models (AGENTS.md: Claude Code is the standard, Codex only where the GPT model itself works differently). 'clear' is kept for where no route is known at all and for the harder tries after a refusal (clearTriggerFor), never named by a route. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'compact' is the leaders' harnesses' (Claude Code's and Codex's): nothing cleared mid-run, the history only growing until the model gateway compacts it near the window's edge, each route naming its own point and its own way of compacting: OpenAI's own compaction item on the OpenAI routes ('openai_server'), a summary asked on the same prefix on the Claude routes ('same_prefix_summary'). Results are bounded once where they arrive, by the one result budget, never cut again.",
     "clear": {
       "kind": "clear",
       "sources": [
@@ -229,13 +229,14 @@
       ]
     },
     "claude_code": {
-      "_readme": "Claude Code's own rule (Anthropic's harness), on every Claude route: nothing cleared mid-run, the history only grows, and near the auto-compact window the model gateway compacts it with OpenBot's own summary, asked on the same prefix (same instructions, tools and history, the instruction last) so it reads the cache, then sends the summary and the newest messages word for word: at least keep_recent_min_tokens and keep_recent_min_text_messages messages with words in them, at most keep_recent_tokens, Claude Code's own band. A summary prepared ahead keeps everything since it was prepared, as Claude Code's prepared summaries do. No clear_tool_uses edit is sent.",
+      "_readme": "Claude Code's own rule (Anthropic's harness), on every route but the GPT ones: the Claude routes, and every other model's (Gemini, Grok, Bedrock's other models, any OpenAI-compatible address, OpenRouter, DeepSeek, Groq). Nothing cleared mid-run, the history only grows, and near the auto-compact window the model gateway compacts it with OpenBot's own summary, asked on the same prefix (same instructions, tools and history, the instruction last) so it reads the cache, then sends the summary and the newest messages word for word: at least keep_recent_min_tokens and keep_recent_min_text_messages messages with words in them, at most keep_recent_tokens, Claude Code's own band. A summary prepared ahead keeps everything since it was prepared, as Claude Code's prepared summaries do. No clear_tool_uses edit is sent.",
       "kind": "compact",
       "windows": [
         {
           "model": "(^|[./:])claude-((fable|mythos)-[0-9]|(opus|sonnet|haiku)-5|opus-4[-.][7-9])",
           "tokens": 400000
-        }
+        },
+        { "model": "^(?!.*claude)", "tokens": 400000 }
       ],
       "compact_below_tokens": 33000,
       "hard_cap_below_tokens": 16500,
@@ -857,7 +858,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
@@ -1083,7 +1088,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
@@ -1184,7 +1193,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": {
         "mode": "websocket",
         "max_connection_seconds": 3540,
@@ -1280,7 +1293,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [],
@@ -1416,6 +1433,7 @@
       ],
       "shared_address": true,
       "wire": "openai.chat",
+      "context": { "room_rule": "codex" },
       "cache": {
         "mode": "automatic",
         "key_field": "prompt_cache_key",
@@ -1447,6 +1465,7 @@
         "key_field: 'On models before GPT-5.6, set the prompt_cache_key parameter and reuse the same key for requests that share long, common prompt prefixes ... You don't need a specific API version to use prompt_cache_key'; above about 15 requests a minute for one prefix and key some requests miss. The page names no use for it on GPT-5.6+, where breakpoints place the cache, and no refusal of it, so it is sent on every call, as OpenAI's own row does",
         "lifetime_seconds 300 and long_lifetime_seconds 86400: in-memory retention 'typically clears caches within 5 to 10 minutes of inactivity and always removes them within one hour'; extended retention 'up to a maximum of 24 hours' on the models it lists (gpt-5.5 by default); on GPT-5.6+ prompt_cache_options.ttl is 30m by default or 12h on Responses and Decisions, a minimum lifetime. OpenBot asks for neither retention field",
         "fixed_per_conversation: 'Tool use: Both the messages array and tool definitions' and 'Structured output schema is appended as a prefix to the system message' are cached; for images 'The detail parameter must be set the same across requests'",
+        "context.room_rule codex: this row serves OpenAI's GPT models first, so it keeps Codex's rule, as both OpenAI rows do: nothing cleared mid-run, compaction at 90% of Codex's window for the model (AGENTS.md: Codex only where the GPT model itself works differently, here its window). A deployment under a name of its own names no model, and is counted in Codex's fallback window, 272,000, or less where its listing says less. Whether Azure takes OpenAI's own compaction item is not documented (learn.microsoft.com/azure/foundry/openai/how-to/responses names no compaction, read 2026-12-14): where it doesn't, the request goes as it came and an engine's room makes room past the hard cap, the last resort on every compact route",
         "hosts: learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle (updated 2026-06-05): 'base_url accepts both https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1/ and https://YOUR-RESOURCE-NAME.services.ai.azure.com/openai/v1/ formats' (read 2026-12-12). shared_address: the same Foundry address serves other makers' models (DeepSeek, Grok, Claude on Anthropic's own API under /anthropic), so a model whose family has its own row behind an OpenAI-compatible address (Claude) keeps that row's marks here",
         "wire openai.chat: what the gateway forwards an engine's or a connected Bot's call on, and what an engine sends here (shared/openai-api.ts follows the model's own rule on a route whose wire is Chat Completions). The built-in Bots' runtime picks the Responses API itself on *.openai.azure.com; the gateway's cache policy acts on either wire the same way"
       ]

@@ -452,7 +452,10 @@ export type ContextRoom = {
 export const ROOM_RULE_KINDS = ["clear", "compact"] as const;
 export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
 
-/** The rule a route names where it names none. */
+/**
+ * The rule where no route is known at all (a caller that asks with none). Every route in the table
+ * names its own (`readPolicy` refuses one that doesn't), Claude Code's or, on the GPT routes, Codex's.
+ */
 export const DEFAULT_ROOM_RULE = "clear";
 
 /** A rule a route keeps a long run's history by. */
@@ -980,7 +983,17 @@ function readPolicy(): {
   const roomRules = readRoomRules(file.room_rules);
   for (const id of ROUTE_IDS) {
     const name = routes[id].context.room_rule;
-    if (name !== undefined && !roomRules.has(name))
+    /*
+     * EVERY ROUTE NAMES ITS RULE. FOUND IN THE HARNESS ROUND, 14 Dec 2026: the Claude and OpenAI rows
+     * had moved to the leaders' rules, and every row that named none (Gemini, Grok, Bedrock's other
+     * models, every OpenAI-compatible address) still fell back to clearing old results mid-run. A new
+     * row is refused until it says how it keeps a long run's history.
+     */
+    if (name === undefined)
+      fail(
+        `routes.${id}.context.room_rule must name a rule in room_rules (Claude Code's, "claude_code", unless the route serves GPT models: "codex").`,
+      );
+    if (!roomRules.has(name))
       fail(
         `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
       );
@@ -1140,8 +1153,8 @@ export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
 export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
 
 /**
- * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where the
- * route names none or there is no route. The one place a route's rule is picked: every engine asks
+ * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where there
+ * is no route. The one place a route's rule is picked: every engine asks
  * here, through `roomRuleFor` in shared/context-room.ts.
  */
 export function roomRuleOf(
@@ -1151,6 +1164,31 @@ export function roomRuleOf(
   const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
   if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
   return rule;
+}
+
+/**
+ * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.
+ * The gateway compacts with a summary asked on the same prefix only on a Messages API request, and
+ * with OpenAI's own compaction item only on a Responses API request; a request on any other wire
+ * (Chat Completions, which carries Gemini, Grok's Chat Completions, Bedrock's other models and every
+ * OpenAI-compatible address) is sent as it came. So an engine behind the gateway steps aside for its
+ * compaction only on these wires, and on any other keeps its room's hard cap, the last resort that
+ * keeps every request under the model's window.
+ */
+export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
+  same_prefix_summary: "anthropic.messages",
+  openai_server: "openai.responses",
+};
+
+/** Whether the model gateway compacts this route's rule for a caller speaking `wire` to it. */
+export function gatewayCompactsOn(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  wire: string,
+): boolean {
+  const rule = roomRuleOf(route);
+  return (
+    rule.kind === "compact" && GATEWAY_COMPACTS_ON[rule.compaction] === wire
+  );
 }
 
 /**
@@ -1180,14 +1218,26 @@ export function compactPoints(
 ): { window: number; compactAt: number; hardCap: number } {
   const held = compactWindow(rule, model, window);
   const own = window ?? rule.fallback_window_tokens;
+  /*
+   * ON A SMALL WINDOW, NEVER PAST HALF OF IT, as `clearTriggerFor` holds a small window. FOUND IN THE
+   * HARNESS ROUND, 14 Dec 2026, once Claude Code's rule went on every route: a Bedrock model with a
+   * 32,768 window less Claude Code's 33,000 put the compaction point below zero, so every request
+   * would have been made room for. Claude Code's buffer is sized for windows of 200,000 and more
+   * (code.claude.com/docs/en/model-config); on a smaller one the point stays at half the window, and
+   * the hard cap halfway from there to the window, which is the window less 16,500 on any window
+   * Claude Code itself runs.
+   */
   const compactAt =
     rule.compact_at_share !== undefined
       ? Math.floor(held * rule.compact_at_share)
-      : held - (rule.compact_below_tokens ?? 0);
+      : Math.max(held - (rule.compact_below_tokens ?? 0), Math.floor(held / 2));
   const hardCap =
     rule.hard_cap_share !== undefined
       ? Math.floor(own * rule.hard_cap_share)
-      : own - (rule.hard_cap_below_tokens ?? 0);
+      : Math.max(
+          own - (rule.hard_cap_below_tokens ?? 0),
+          compactAt + Math.floor((own - compactAt) / 2),
+        );
   return { window: held, compactAt, hardCap: Math.max(hardCap, compactAt) };
 }
 
