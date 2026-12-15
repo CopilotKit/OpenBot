@@ -199,6 +199,12 @@ const FOR_PERSON = new Map<string, string>([
     STOPPED_AFTER_REFUSALS,
     "Not done. The Bot stopped after too many of its steps were refused or skipped.",
   ],
+  // Only ever sent after a refusal, which is what the person reads; on its own, it says what happened.
+  [
+    ASK_AFTER_REFUSALS,
+    "Not done. Several of the Bot's steps were refused, so it checks with you.",
+  ],
+  [CARRY_ON_AFTER_REFUSAL, "Not done. It was refused."],
   [ALREADY_WAITING, "It's already waiting for your answer."],
   [WITHDRAWN_APPROVALS_OFF, "Withdrawn. You turned off asking before changes."],
   [WITHDRAWN_RULE_ALLOWS, "Withdrawn. A rule you saved now allows it."],
