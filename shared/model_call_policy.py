@@ -442,6 +442,7 @@ def _load() -> tuple[
         "clear_at_least_tokens",
         "chars_per_token_fallback",
         "chars_per_token_worst",
+        "chars_per_token_most",
     ):
         value = room.get(key)
         if (

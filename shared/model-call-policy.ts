@@ -449,6 +449,8 @@ export type ContextRoom = {
   readonly chars_per_token_fallback: number;
   /** Characters per token where a request is bounded with no provider count to correct it. */
   readonly chars_per_token_worst: number;
+  /** Past this many characters a token, a provider's count is not of the request it is read against. */
+  readonly chars_per_token_most: number;
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
@@ -974,6 +976,7 @@ function readPolicy(): {
     "clear_at_least_tokens",
     "chars_per_token_fallback",
     "chars_per_token_worst",
+    "chars_per_token_most",
   ] as const) {
     const value = room[key];
     if (typeof value !== "number" || !(value > 0))
@@ -1213,15 +1216,13 @@ export function roomRuleOf(
  * by Codex's rule at 4, so the harder tries cleared nothing and the run ended too long.
  * shared/one-token-rate.ts holds every file to it.
  */
-export function charsPerTokenOf(rule?: {
-  readonly chars_per_token?: number;
-  readonly charsPerToken?: number;
-}): number {
-  return (
-    rule?.charsPerToken ??
-    rule?.chars_per_token ??
-    ROOM.chars_per_token_fallback
-  );
+export function charsPerTokenOf(
+  rule?: NamedRoomRule | { readonly charsPerToken?: number },
+): number {
+  if (rule && "charsPerToken" in rule && rule.charsPerToken !== undefined)
+    return rule.charsPerToken;
+  if (rule && "chars_per_token" in rule) return rule.chars_per_token;
+  return ROOM.chars_per_token_fallback;
 }
 
 /**
@@ -1230,6 +1231,13 @@ export function charsPerTokenOf(rule?: {
  * (`context_room.chars_per_token_worst`), so it is never refused as too long for being under-counted.
  */
 export const WORST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_worst;
+
+/**
+ * Not a rate anything is counted at: past this many characters a token, a provider's count is not of
+ * the request it is read against, and the room keeps its own estimate
+ * (`context_room.chars_per_token_most`).
+ */
+export const MOST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_most;
 
 /**
  * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.
