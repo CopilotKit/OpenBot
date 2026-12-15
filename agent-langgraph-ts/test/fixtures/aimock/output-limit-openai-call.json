@@ -59,7 +59,7 @@
     },
     {
       "match": {
-        "userMessage": "Your last reply was cut off because it reached the output token limit. Everything you wrote is already on the person's screen. Carry on from the exact point where it stopped, mid-sentence or mid-word if that is where the cut fell, so your next words join straight onto it. Don't apologise, and don't ",
+        "userMessage": "Your last reply reached the output token limit before any of your answer was written",
         "model": "gpt-4o-mini",
         "turnIndex": 0,
         "hasToolResult": false

@@ -30,6 +30,7 @@ type Policy = {
   max_output_tokens: { model: string; tokens: number }[];
   stops: Record<string, string[]>;
   carry_on: string;
+  carry_on_unsaid: string;
   message: string;
 };
 
@@ -40,6 +41,18 @@ export const CARRY_ON_NUDGES = OUTPUT_LIMIT.carry_on_nudges;
 
 /** The hidden note a step capped mid-answer is sent, after its words so far. Written for the model. */
 export const CARRY_ON = OUTPUT_LIMIT.carry_on;
+
+/**
+ * The hidden note a step capped before any of its answer was written is sent: it spent its whole cap
+ * thinking, so nothing of it is on the person's screen to carry on from. Telling the model its words
+ * are there made it say so ("There's no earlier reply on my end", Opus 5.5, live, 15 Dec 2026).
+ */
+export const CARRY_ON_UNSAID = OUTPUT_LIMIT.carry_on_unsaid;
+
+/** The note for a capped step, by whether any of its answer's words reached the person. */
+export function carryOnFor(saidWords: boolean): string {
+  return saidWords ? CARRY_ON : CARRY_ON_UNSAID;
+}
 
 const MODELS = OUTPUT_LIMIT.max_output_tokens.map((row) => ({
   pattern: new RegExp(row.model, "i"),

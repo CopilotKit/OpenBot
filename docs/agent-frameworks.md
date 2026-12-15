@@ -100,6 +100,26 @@ Your endpoint must then send its model those tools with no way to call one: `too
 on OpenAI, Anthropic and Gemini. OpenBot refuses any call made on that step anyway. OpenBot's own
 engines declare it.
 
+When a run ends because your model's answer reached its output limit, OpenBot carries the turn on,
+as it does for its own Bots and as Claude Code does. It sends one more run in the same turn with
+everything your agent wrote and a user message telling it to carry on from where it stopped, with no
+apology or recap, in smaller pieces. Its words join the same message on the person's screen.
+OpenBot does this at most three times in a row and counts again after any tool call. If the answer
+still reaches the limit, the person is told so, with the words so far still on screen. Like the
+send-back above, the message isn't stored in the conversation. OpenBot knows a run stopped at the
+limit in either of two ways:
+
+- your agent says so, in the `metadata` of its `RUN_FINISHED` or of its last `TEXT_MESSAGE_END`:
+  `finishReason` (as CopilotKit's runtime sends it), `stopReason`, or `tanstack.finishReason` (as
+  TanStack AI sends it), set to the stop your provider gave: `length`, `max_tokens`,
+  `max_output_tokens`, `model_context_window_exceeded` or `MAX_TOKENS`;
+- or your agent calls its model through OpenBot's model connection, which reads the provider's stop
+  itself, so your agent needs to say nothing.
+
+A tool call the limit cut off is never run. When it was a call to one of OpenBot's tools, OpenBot
+answers it with an error saying its input wasn't whole, and that your agent should call it again,
+in smaller calls if the input was long.
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.

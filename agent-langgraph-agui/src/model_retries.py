@@ -81,6 +81,7 @@ from output_limit import (  # noqa: E402  (the output-limit rule, shared with ev
     OutputLimitError,
     OutputRecovery,
     capped_answer,
+    carry_on_for,
     operator_output_cap,
     whole_arguments,
 )
@@ -404,7 +405,9 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
                     model = model.bind(**{_cap_field(model): following.cap})
                     note = CARRY_ON if said.strip() else None
                 else:
-                    note = CARRY_ON
+                    # Words on screen carry on from where they stopped; a step that spent its cap
+                    # thinking writes its answer now.
+                    note = carry_on_for(bool(said.strip()))
                 logger.warning(
                     json.dumps(
                         {

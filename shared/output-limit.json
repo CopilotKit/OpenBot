@@ -41,6 +41,7 @@
     "ai_sdk": ["length"]
   },
   "carry_on": "Your last reply was cut off because it reached the output token limit. Everything you wrote is already on the person's screen. Carry on from the exact point where it stopped, mid-sentence or mid-word if that is where the cut fell, so your next words join straight onto it. Don't apologise, and don't repeat or sum up anything already written. Split what is left into smaller pieces: one section, or one smaller file or tool call, at a time.",
+  "carry_on_unsaid": "Your last reply reached the output token limit before any of your answer was written, so nothing from it is on the person's screen. Write your answer now. Don't apologise, and don't recap or restate your thinking. Split it into smaller pieces: one section, or one smaller file or tool call, at a time.",
   "message": "The answer kept reaching the model's output limit and couldn't be finished, even in smaller pieces. Ask for it in smaller parts, such as one section at a time.",
   "sources": [
     "Claude Code, measured from 1,104 of its own session transcripts on this Mac (Claude Code 2.1.x, Opus 5.5): max_tokens 128,000 on 99.99% of requests, read 2026-12-14",
