@@ -1,15 +1,3 @@
-import {
-  IconHome,
-  IconLogout,
-  IconMessageCircle,
-  IconPin,
-  IconPinFilled,
-  IconPinnedOff,
-  IconPlus,
-  IconSearch,
-  IconTrash,
-  IconUsersGroup,
-} from "@tabler/icons-react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -21,30 +9,52 @@ import {
 import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { BrandName } from "@/components/edition/brand-name";
 import { navigationRender } from "@/components/edition/team-features-dialog";
+import {
+  IconArrowsExchange,
+  IconHome,
+  IconLogout,
+  IconMessageCircle,
+  IconPin,
+  IconPinFilled,
+  IconPinnedOff,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+  IconUsersGroup,
+} from "@/components/icons";
 import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
   useBeforeCommandNavigate,
 } from "@/components/navigation/command-menu";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
 import { useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { fuseSearchBox, fuseSearchIcon } from "./bots-sheet";
 import { useFuse } from "./context";
 import { MainChatLink, NewChatLink } from "./links";
 import {
@@ -123,19 +133,17 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
             New group
           </FuseLinkButton>
         </div>
-        <label className="relative block">
-          <IconSearch
-            aria-hidden="true"
-            className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-4 size-4 text-muted-foreground"
-          />
-          <input
-            aria-label="Search conversations"
-            className="min-h-[45px] w-full rounded-[19px] border border-border bg-card py-3 pr-4 pl-10 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-[var(--openfuse-focus)]"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search conversations"
-            value={search}
-          />
-        </label>
+        <SearchInput
+          aria-label="Search conversations"
+          className={fuseSearchBox}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search conversations"
+          value={search}
+        >
+          <InputGroupAddon className={fuseSearchIcon}>
+            <IconSearch aria-hidden="true" />
+          </InputGroupAddon>
+        </SearchInput>
         {channels.isPending ? null : channels.error ? (
           <ErrorNotice
             error={loadFailureText(
@@ -197,7 +205,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
               icon={IconLogout}
               onClick={async () => {
                 const { leaving } = await signOut.mutateAsync();
-                if (!leaving) await navigate({ to: "/sign" });
+                if (!leaving) await openSignedOutPage(navigate);
               }}
               small
             >
@@ -213,7 +221,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
 
 /**
  * One conversation, laid out as this look lists a side chat: its Bots' faces and title, then its actions as pills.
- * Pin and delete are the same two OpenBot offers on its sidebar row.
+ * Pin, Move to… and Delete are the same OpenBot offers on its sidebar row.
  */
 function ConversationRow({
   channel,
@@ -230,6 +238,14 @@ function ConversationRow({
   });
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const movable = mayMoveConversation({
+    offered: useChangesConversationBots(),
+    botCount: channel.agentIds.length,
+    startedByYou: channel.canRename,
+    task: channel.task,
+  });
+  const botId = channel.agentIds[0];
   const group = channel.agentIds.length > 1;
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
@@ -247,7 +263,7 @@ function ConversationRow({
     <div className="flex flex-col gap-2.5 border-border border-b py-3">
       <Item
         className={cn(
-          "flex-nowrap items-start gap-2.5 border-0 p-0 [a]:hover:bg-transparent",
+          "flex-nowrap items-start gap-2.5 border-0 p-0 [a,button]:hover:bg-transparent",
           channel.id === openId && "[&_[data-slot=item-title]]:underline",
         )}
         render={
@@ -313,11 +329,29 @@ function ConversationRow({
         >
           {channel.pinned ? "Unpin" : "Pin"}
         </FuseButton>
+        {movable && botId ? (
+          <FuseButton
+            icon={IconArrowsExchange}
+            onClick={() => setMoving(true)}
+            small
+          >
+            Move to…
+          </FuseButton>
+        ) : null}
         <FuseButton icon={IconTrash} onClick={() => setConfirming(true)} small>
           Delete
         </FuseButton>
       </div>
       <ErrorNotice failure={setPinned.error} />
+      {movable && botId ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={busy}
+          channelId={channel.id}
+          onOpenChange={setMoving}
+          open={moving}
+        />
+      ) : null}
       <DeleteConversationDialog
         channelId={channel.id}
         leave={channel.id === openId ? () => navigate({ to: "/" }) : undefined}

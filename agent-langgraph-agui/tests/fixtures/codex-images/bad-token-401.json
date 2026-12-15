@@ -1,0 +1,10 @@
+{
+  "captured": "2026-11-30, POST /backend-api/codex/images/generations with a bearer the backend can't parse",
+  "status": 401,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "detail": "Could not parse your authentication token. Please try signing in again."
+  }
+}

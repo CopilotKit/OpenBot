@@ -35,6 +35,7 @@ import type {
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -122,6 +123,7 @@ export const getListLinkedAccountsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -178,6 +180,7 @@ export type ListLinkedAccountsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -189,6 +192,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -225,6 +229,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -261,6 +266,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -293,6 +299,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -389,6 +396,7 @@ export const getLinkAccountMutationOptions = <
     | OwnOnlyResponse
     | LinkProviderUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -438,6 +446,7 @@ export type LinkAccountMutationError =
   | OwnOnlyResponse
   | LinkProviderUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -458,6 +467,7 @@ export const useLinkAccount = <
     | OwnOnlyResponse
     | LinkProviderUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -541,6 +551,7 @@ export const getDeleteLinkedAccountMutationOptions = <
     | OwnOnlyResponse
     | LinkedAccountNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -596,6 +607,7 @@ export type DeleteLinkedAccountMutationError =
   | OwnOnlyResponse
   | LinkedAccountNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -616,6 +628,7 @@ export const useDeleteLinkedAccount = <
     | OwnOnlyResponse
     | LinkedAccountNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -696,6 +709,7 @@ export const getListLinkedAccountProvidersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -747,6 +761,7 @@ export type ListLinkedAccountProvidersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -758,6 +773,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -793,6 +809,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -828,6 +845,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -859,6 +877,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,

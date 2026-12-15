@@ -171,6 +171,29 @@ test("Run now says it started and links to the conversation the Bot posts in", a
   await view.findByText("A conversation");
 });
 
+test("the run a person started reads Manual under Runs, and only the button says Run now", async () => {
+  serving();
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: RUN_BUTTON }));
+
+  // The run the press started, as its row under Runs says it.
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(runs).toBeTruthy();
+  await within(runs).findByText(/^Manual · /);
+  expect(runs.textContent).not.toContain("Run now");
+
+  // Run now is still the button's word, and nothing else on the page says it.
+  const button = view.getByRole("button", { name: RUN_BUTTON });
+  expect(within(button).getByText("Run now")).toBeTruthy();
+  const saying = view
+    .getAllByText(/Run now/)
+    .filter((element) => !button.contains(element));
+  expect(saying).toEqual([]);
+});
+
 test("while the server is asked, the row says it is starting and can't be pressed again", async () => {
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
@@ -202,6 +225,30 @@ test("a routine whose conversation was deleted says the run shows under Runs", a
   await user.click(await view.findByRole("button", { name: RUN_BUTTON }));
   const said = await view.findByText("Started. It shows under Runs.");
   expect(said.getAttribute("role")).toBe("status");
+});
+
+test("a routine an import brought has no conversation yet, links to none, and says where its first run posts", async () => {
+  const imported: RoutineRecord = {
+    ...ROUTINE,
+    conversation: { ...ROUTINE.conversation, started: false },
+  };
+  serving({ routine: imported });
+  const view = draw(imported);
+  const user = userEvent.setup({ document });
+  await view.findByText("No conversation yet");
+  expect(
+    view.getByText(
+      "Its first run posts in your conversation with this Bot, and starts one if you have none.",
+    ),
+  ).toBeTruthy();
+  // Nothing links to a conversation that isn't there yet, under Runs included.
+  await user.click(await view.findByRole("button", { name: RUN_BUTTON }));
+  await view.findByText("Started. It shows under Runs.");
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  await within(runs).findByText(/^Manual · /);
+  expect(view.queryByRole("link", { name: /Open conversation/ })).toBeNull();
 });
 
 test("a refused run says why, and never says it started", async () => {

@@ -4,6 +4,8 @@ import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ActivityLog } from "@/components/computer/activity-log";
+import { useConversationActivity } from "@/lib/computers/activity";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -17,10 +19,13 @@ setCurrentOrganization("default");
  * bundle and load in a real browser: the transcript the app draws, through the renderers it
  * registers, from a conversation as a reload has it.
  *
- * `?state=done`: asked for the day's top articles, the Bot browsed the site, ran a command that
- * printed a screen of output, used Gmail, sent the person a file and answered; asked to invite
- * somebody, it is waiting for the person's approval. `?state=running`: the same command, still
- * running in a turn that is still going.
+ * `?state=done`: asked for the day's top articles, the Bot browsed the site, ran three commands on
+ * its computer (the first printed a screen of output), used Gmail, sent the person a file and
+ * answered; asked to invite somebody, it is waiting for the person's approval. `?state=running`: the
+ * first command done and the second still running, in a turn that is still going.
+ *
+ * Beside the conversation, the Computer panel's activity as the side rail draws it, fed from the same
+ * conversation.
  */
 
 const COMMAND =
@@ -97,6 +102,27 @@ const RAN: Call = {
   result: { ok: true, exitCode: 0, stdout: PRINTED, stderr: "" },
 };
 
+/** Two more commands after the first: the run is three commands on the computer. */
+const RAN_MORE: Call[] = [
+  {
+    id: "run-2",
+    name: "computer_run_command",
+    args: { command: "python3 save_csv.py top-articles.csv" },
+    result: {
+      ok: true,
+      exitCode: 0,
+      stdout: "Wrote 5 rows to top-articles.csv",
+      stderr: "",
+    },
+  },
+  {
+    id: "run-3",
+    name: "computer_run_command",
+    args: { command: "wc -l top-articles.csv" },
+    result: { ok: true, exitCode: 0, stdout: "6 top-articles.csv", stderr: "" },
+  },
+];
+
 const GMAIL: Call[] = [1, 2].map((n) => ({
   id: `gmail-${n}`,
   name: "mcp__composio-gmail__GMAIL_FETCH_EMAILS",
@@ -136,7 +162,7 @@ const state = new URLSearchParams(location.search).get("state") ?? "done";
 
 const done: Message[] = [
   ASKED,
-  ...[...BROWSED, RAN, ...GMAIL, SENT].flatMap((step, index) =>
+  ...[...BROWSED, RAN, ...RAN_MORE, ...GMAIL, SENT].flatMap((step, index) =>
     call(index, step),
   ),
   { id: "answer", role: "assistant", content: ANSWER },
@@ -150,8 +176,8 @@ const done: Message[] = [
 
 const running: Message[] = [
   ASKED,
-  ...[...BROWSED, { ...RAN, result: undefined }].flatMap((step, index) =>
-    call(index, step),
+  ...[...BROWSED, RAN, { ...RAN_MORE[0], result: undefined } as Call].flatMap(
+    (step, index) => call(index, step),
   ),
 ];
 
@@ -206,19 +232,43 @@ window.fetch = (async (
   return realFetch(input, init);
 }) as typeof fetch;
 
-function Page() {
+/** The Bot whose computer it is: the one the conversation's renderers act for when none is chosen. */
+const BOT = "default";
+
+/**
+ * The Computer panel's activity, beside the conversation as the side rail has it, fed from the
+ * conversation by the hook the app's own panel uses. Here a command's output stays in full view.
+ */
+function SideRail({ messages }: { messages: Message[] }) {
+  useConversationActivity(BOT, messages);
   return (
-    <main className="bg-background text-foreground" data-state={state}>
+    <aside
+      aria-label="Computer activity"
+      className="min-w-0 border-border border-t p-4 lg:border-t-0 lg:border-l"
+    >
+      <ActivityLog computerId={BOT} />
+    </aside>
+  );
+}
+
+function Page() {
+  const messages = state === "running" ? running : done;
+  return (
+    <main
+      className="grid bg-background text-foreground lg:grid-cols-[minmax(0,1fr)_400px]"
+      data-state={state}
+    >
       <QueryClientProvider client={queryClient}>
         <CopilotKitProvider runtimeUrl="/api/copilotkit">
           <ComputerTools />
-          <section aria-label="Conversation" className="flex flex-col">
+          <section aria-label="Conversation" className="flex min-w-0 flex-col">
             <ChatTranscript
               busy={state === "running"}
-              messages={state === "running" ? running : done}
+              messages={messages}
               restoring={false}
             />
           </section>
+          <SideRail messages={messages} />
         </CopilotKitProvider>
       </QueryClientProvider>
     </main>

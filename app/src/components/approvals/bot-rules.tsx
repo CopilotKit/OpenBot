@@ -1,7 +1,7 @@
-import { IconChecklist } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChecklist } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -9,7 +9,7 @@ import {
 } from "@/components/layout/page-shell";
 import { Separator } from "@/components/ui/separator";
 import {
-  approvalInboxOptions,
+  approvalSettingsOptions,
   createApprovalRuleMutationOptions,
   revokeApprovalRuleMutationOptions,
   ruleCoversBot,
@@ -17,7 +17,7 @@ import {
 } from "@/lib/approvals";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { RuleForm, RuleRow } from "./rules";
+import { RuleForm, RuleRow, useRuleWrites } from "./rules";
 
 /**
  * The person's approval rules for one Bot, and the team rules that reach it, locked, as one card of
@@ -25,12 +25,13 @@ import { RuleForm, RuleRow } from "./rules";
  * `botId` is the Bot's id, or a pattern covering it.
  */
 export function BotApprovalRules({ agentId }: { agentId: string }) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const addRule = useMutation(createApprovalRuleMutationOptions(queryClient));
   const changeRule = useMutation(
     updateApprovalRuleMutationOptions(queryClient),
   );
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
+  const rowWrites = useRuleWrites();
   const error = inbox.error ?? changeRule.error ?? revoke.error;
   if (inbox.isPending && !error) return null;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
@@ -70,7 +71,11 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
         </p>
       ) : null}
       {saved === 0 && inbox.data !== undefined ? (
-        <PageEmpty icon={IconChecklist} title="No rules for this Bot" />
+        <PageEmpty icon={IconChecklist} title="No rules for this Bot">
+          {canAdd
+            ? "A rule chooses what this Bot does before it uses a tool or app."
+            : null}
+        </PageEmpty>
       ) : null}
       {saved > 0 || canAdd ? (
         <PageRows>
@@ -91,7 +96,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
             <Fragment key={rule.id}>
               {team.length + index > 0 ? <Separator /> : null}
               <RuleRow
-                disabled={revoke.isPending || changeRule.isPending}
+                {...rowWrites(rule.id)}
                 locked={rulesOff}
                 onChange={(behaviour) =>
                   changeRule.mutate({ id: rule.id, behaviour })

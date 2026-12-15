@@ -1,5 +1,6 @@
-import { IconArrowUpRight, IconWorld } from "@tabler/icons-react";
+import { formatDate } from "@openbot/shared/time-text";
 import { useState } from "react";
+import { IconArrowUpRight, IconWorld } from "@/components/icons";
 import type { ResearchSource } from "@/lib/plugins/research-results";
 
 /** Enough to see what came back without the list taking over the conversation. */
@@ -41,6 +42,7 @@ export function ResearchResults({
       {hidden > 0 || all ? (
         <button
           className="w-full border-t border-border px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          aria-expanded={all}
           onClick={() => setAll(!all)}
           type="button"
         >
@@ -95,6 +97,7 @@ function SourceEntry({ source }: { source: ResearchSource }) {
           </p>
           {long ? (
             <button
+              aria-expanded={open}
               className="mt-1 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setOpen(!open)}
               type="button"
@@ -115,7 +118,7 @@ function publishedOn(value: string | undefined): string | undefined {
     ? new Date(`${value}T00:00:00Z`)
     : new Date(value);
   if (Number.isNaN(day.getTime())) return undefined;
-  return day.toLocaleDateString(undefined, {
+  return formatDate(day, {
     year: "numeric",
     month: "short",
     day: "numeric",

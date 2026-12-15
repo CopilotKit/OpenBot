@@ -89,6 +89,11 @@ let busy = false;
 const UNREACHABLE = "Couldn't reach Learning in the backend. Try again.";
 const posts: string[] = [];
 const patches: { url: string; body: unknown }[] = [];
+/** Whether the server reads recordings' titles with their ids in a body (readRecordingTitles). */
+let titlesInBody = true;
+/** Every read of recordings' titles: in the body or in the address, and the ids it named. */
+const titleReads: { via: "body" | "address"; url: string; ids: string[] }[] =
+  [];
 
 const proposal = (
   key: string,
@@ -147,6 +152,8 @@ beforeEach(() => {
   queryClient.clear();
   posts.length = 0;
   patches.length = 0;
+  titlesInBody = true;
+  titleReads.length = 0;
   review = body(false);
   insights = [];
   recordingTitles = [];
@@ -174,6 +181,7 @@ beforeEach(() => {
           );
         if (request.path === ME.recordingTitles) {
           const ids = (request.query.get("ids") ?? "").split(",");
+          titleReads.push({ via: "address", url, ids });
           return served(learningContract.GetRecordingTitlesResponse, {
             recordings: recordingTitles.filter((recording) =>
               ids.includes(recording.id),
@@ -210,6 +218,20 @@ beforeEach(() => {
         return served(learningContract.UpdatePersonLearningSettingsResponse, {
           mode: "closed",
           autoApprove: request.body?.autoApprove ?? null,
+        });
+      }
+      // The titles with their ids in the body, unless this is an OpenBot from before it.
+      if (
+        request.method === "POST" &&
+        request.path === `${ME.recordingTitles}/read` &&
+        titlesInBody
+      ) {
+        const ids = (request.body as { ids?: string[] } | undefined)?.ids ?? [];
+        titleReads.push({ via: "body", url, ids });
+        return served(learningContract.ReadRecordingTitlesResponse, {
+          recordings: recordingTitles.filter((recording) =>
+            ids.includes(recording.id),
+          ),
         });
       }
       if (request.method === "POST") {
@@ -288,7 +310,7 @@ function refuseLearnNow(container: string) {
 
 test("lists the pending proposals with what each does", async () => {
   const view = draw();
-  await view.findByText("Waiting for an admin");
+  await view.findByText(/An admin reviews these/);
   expect(await view.findByText("New skill")).toBeTruthy();
   expect(view.getByText("Update to Close ticket")).toBeTruthy();
   expect(view.getByText("Remove Old skill")).toBeTruthy();
@@ -336,27 +358,6 @@ test("says some were unreadable when another source was read", async () => {
   expect(alert.textContent).toContain("Couldn't read some of your");
 });
 
-test("on a team, says what to expect when nothing is waiting", async () => {
-  review = reviewOf(true, null, []);
-  const view = draw();
-  expect(await view.findByText("Nothing to review")).toBeTruthy();
-  expect(
-    await view.findByText(
-      "New proposals show up here after Learning analyses your recordings.",
-    ),
-  ).toBeTruthy();
-});
-
-test("in the personal edition the empty state mentions conversations", async () => {
-  review = reviewOf(true, false, []); // personal: autoApprove is a boolean
-  const view = draw();
-  expect(
-    await view.findByText(
-      "New proposals show up here after Learning analyses your recordings and conversations.",
-    ),
-  ).toBeTruthy();
-});
-
 test("with people approving, the latest run shows and Learn now starts one", async () => {
   review = body(true);
   const first = review.spaces[0];
@@ -367,10 +368,14 @@ test("with people approving, the latest run shows and Learn now starts one", asy
     };
   const view = draw();
   expect(await view.findByText("Latest run finished.")).toBeTruthy();
-  fireEvent.click(await view.findByRole("button", { name: "Learn now" }));
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  );
   await waitFor(() => expect(posts).toEqual([startedIn("user-1")]));
   const busy = await view.findByRole("button", {
-    name: "Learning in progress…",
+    name: /Learning in progress…/,
   });
   expect((busy as HTMLButtonElement).disabled).toBe(true);
   expect(view.queryByText(/Learning started/)).toBeNull();
@@ -404,13 +409,20 @@ test("turning automatic approval off shows proposals from recordings and from co
     }),
   ]);
   const view = draw();
-  expect(await view.findByText("From your recordings")).toBeTruthy();
-  expect(view.getByText("From your conversations")).toBeTruthy();
+  expect(await view.findByText("Learn from saved recordings")).toBeTruthy();
+  expect(view.getByText("Learn from finished conversations")).toBeTruthy();
   expect(view.getByText("Refund order")).toBeTruthy();
   expect(view.getByText("Reply politely")).toBeTruthy();
-  expect(view.getByText("No run yet.")).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: /^Learn from saved recordings/ }),
+  ).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: /^Learn from finished conversations/ }),
+  ).toBeTruthy();
   expect(view.getByText("Latest run finished.")).toBeTruthy();
-  const buttons = view.getAllByRole("button", { name: "Learn now" });
+  const buttons = view.getAllByRole("button", {
+    name: /^Learn from (?!.*Learning in progress)/,
+  });
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[1] as HTMLElement);
   await waitFor(() => expect(posts).toEqual([startedIn("user-1-chat")]));
@@ -431,13 +443,19 @@ test("sources with the same label make one group with one Learn now", async () =
   );
   const view = draw();
   expect(await view.findByText("Skill a")).toBeTruthy();
-  expect(view.getAllByText("From your conversations")).toHaveLength(1);
+  expect(view.getAllByText("Learn from finished conversations")).toHaveLength(
+    1,
+  );
   fireEvent.click(view.getByText("Skill b"));
   fireEvent.click(await view.findByText("Approve and publish"));
   await waitFor(() => expect(posts).toEqual([approvedIn("p-b", "bot-b")]));
   posts.length = 0;
   fireEvent.click(await view.findByText("Done"));
-  fireEvent.click(await view.findByRole("button", { name: "Learn now" }));
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  );
   await waitFor(() =>
     expect(posts).toEqual([startedIn("bot-a"), startedIn("bot-b")]),
   );
@@ -452,12 +470,17 @@ test("Learn now starts every source in the group even when one fails", async () 
         containerId: `bot-${id}`,
         kind: "conversations",
         label: "From your conversations",
+        proposals: [proposal(`p-${id}`, `skill-${id}`, "add")],
       }),
     ),
   );
   refuseLearnNow("bot-a");
   const view = draw();
-  fireEvent.click(await view.findByRole("button", { name: "Learn now" }));
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  );
   await waitFor(() =>
     expect(posts).toEqual([startedIn("bot-a"), startedIn("bot-b")]),
   );
@@ -466,8 +489,12 @@ test("Learn now starts every source in the group even when one fails", async () 
 
 test("with admins approving, there is no Learn now", async () => {
   const view = draw();
-  await view.findByText("Waiting for an admin");
-  expect(view.queryByRole("button", { name: "Learn now" })).toBeNull();
+  await view.findByText(/An admin reviews these/);
+  expect(
+    view.queryByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toBeNull();
   expect(view.queryByText(/Latest run/)).toBeNull();
 });
 
@@ -504,6 +531,53 @@ test("evidence names the recording by its title", async () => {
   expect(view.getAllByText("Open the order, Click Refund")).toHaveLength(2);
 });
 
+/*
+ * A proposal learned from many recordings: 120 of them, read fifty at a time. The ids go in the body
+ * (readRecordingTitles), so no list of ids rides in an address however many there are.
+ */
+test("the titles of 120 recordings are read fifty at a time, with the ids in the body", async () => {
+  const keys = Array.from({ length: 120 }, (_, index) => `rec${index}`);
+  // Two insights of sixty recordings each: an insight cites at most a hundred.
+  insights = [0, 1].map((half) => ({
+    id: testId(`i${half}`),
+    statement: `Refunds start from the order page, part ${half + 1}.`,
+    impact: "Faster refunds.",
+    evidence: keys
+      .slice(half * 60, half * 60 + 60)
+      .map((key) => recording(key, 1, ["Open the order"])),
+  }));
+  recordingTitles = keys.map((key) => ({
+    id: testId(key),
+    title: `Refund ${key}`,
+  }));
+  const view = draw();
+  fireEvent.click(await view.findByText("Refund order"));
+  expect(await view.findByText("Refund rec119")).toBeTruthy();
+  expect(titleReads.map((read) => [read.via, read.ids.length])).toEqual([
+    ["body", 50],
+    ["body", 50],
+    ["body", 20],
+  ]);
+  expect(titleReads.every((read) => !read.url.includes("ids="))).toBe(true);
+});
+
+test("an OpenBot from before the read in a body is asked for titles in the address, as before", async () => {
+  titlesInBody = false;
+  insights = [
+    {
+      id: testId("i1"),
+      statement: "Refunds start from the order page.",
+      impact: "Faster refunds.",
+      evidence: [recording("r1", 2, ["Open the order", "Click Refund"])],
+    },
+  ];
+  recordingTitles = [{ id: testId("r1"), title: "Refund an order" }];
+  const view = draw();
+  fireEvent.click(await view.findByText("Refund order"));
+  expect(await view.findByText("Refund an order")).toBeTruthy();
+  expect(titleReads.map((read) => read.via)).toEqual(["address"]);
+});
+
 test("the personal edition shows Learning with automatic approval on and no sharing", async () => {
   const base = body(true);
   review = {
@@ -522,7 +596,11 @@ test("the personal edition shows Learning with automatic approval on and no shar
   expect(approve.getAttribute("aria-checked")).toBe("true");
   await view.findByText("Your skills");
   expect(view.queryByText("Who else's Bots use your skills")).toBeNull();
-  expect(view.getByRole("button", { name: "Learn now" })).toBeTruthy();
+  expect(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toBeTruthy();
   expect(view.queryByText("Nothing to review")).toBeNull();
   fireEvent.click(approve);
   await waitFor(() =>
@@ -532,7 +610,7 @@ test("the personal edition shows Learning with automatic approval on and no shar
   );
 });
 
-test("Waiting for your review shows only once a skill is waiting, not while Learning runs with automatic approval on", async () => {
+test("review instructions appear when a proposal needs a decision", async () => {
   const base = body(true, true);
   const source = (
     proposals: LearningProposal[],
@@ -548,48 +626,49 @@ test("Waiting for your review shows only once a skill is waiting, not while Lear
       <LearningSettingsPage />
     </QueryClientProvider>,
   );
-  await view.findByRole("button", { name: "Learning in progress…" });
+  await view.findByRole("switch", { name: "Approve new skills automatically" });
   await view.findByText("Your skills");
   expect(view.queryByText("Waiting for your review")).toBeNull();
   expect(view.queryByText(/Approve a skill to publish it/)).toBeNull();
-  expect(view.getByRole("heading", { name: "New skills" })).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Proposed skills" })).toBeNull();
 
   // The run finished and its skill was approved automatically: still nothing waits.
   review = { ...base, spaces: [source([], null)] };
   await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
-  await view.findByRole("button", { name: "Learn now" });
+  expect(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toBeTruthy();
   expect(view.queryByText("Waiting for your review")).toBeNull();
 
-  // One skill is waiting: now the heading says so.
+  // A pending proposal adds instructions under the same heading.
   review = {
     ...base,
     spaces: [source([proposal("p1", "refund-order", "add")], null)],
   };
   await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
   expect(
-    await view.findByRole("heading", { name: "Waiting for your review" }),
+    await view.findByText("Approve a skill to publish it to your Bots."),
   ).toBeTruthy();
   expect(
-    view.getByText("Approve a skill to publish it to your Bots."),
+    view.getByRole("heading", { level: 2, name: "Proposed skills" }),
   ).toBeTruthy();
   expect(view.getByText("Refund order")).toBeTruthy();
-  expect(view.queryByRole("heading", { name: "New skills" })).toBeNull();
 });
 
-test("with nothing waiting, the empty state shows under New skills, not under a Waiting heading", async () => {
-  review = reviewOf(true, false, []);
+test("an empty queue has no Proposed skills section", async () => {
+  review = reviewOf(true, false, [space({ proposals: [] })]);
   const view = draw();
-  expect(await view.findByText("Nothing to review")).toBeTruthy();
-  expect(view.queryByText("Waiting for your review")).toBeNull();
-  expect(view.getByRole("heading", { name: "New skills" })).toBeTruthy();
-  cleanup();
-  queryClient.clear();
-
-  // On a team where admins approve, the same rule holds for Waiting for an admin.
-  review = reviewOf(false, null, []);
-  const team = draw();
-  expect(await team.findByText("Nothing to review")).toBeTruthy();
-  expect(team.queryByText("Waiting for an admin")).toBeNull();
+  await view.findByRole("switch", { name: "Approve new skills automatically" });
+  fireEvent.click(
+    view.getByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  );
+  await waitFor(() => expect(posts).toEqual([startedIn("user-1")]));
+  expect(view.queryByRole("heading", { name: "Proposed skills" })).toBeNull();
+  expect(view.queryByText("Nothing to review")).toBeNull();
 });
 
 test("a source Learning is off for says so plainly, without the read failure alert", async () => {
@@ -634,19 +713,30 @@ test("a Learn now failure in one group does not show in another", async () => {
         containerId: `src-${id}`,
         kind: "conversations",
         label: `Group ${id}`,
+        proposals: [proposal(`p-${id}`, `skill-${id}`, "add")],
       }),
     ),
   );
   refuseLearnNow("src-a");
   const view = draw();
-  const buttons = await view.findAllByRole("button", { name: "Learn now" });
+  const buttons = await view.findAllByRole("button", {
+    name: /^Learn from (?!.*Learning in progress)/,
+  });
   fireEvent.click(buttons[0] as HTMLElement);
   expect((await view.findByRole("alert")).textContent).toBe(UNREACHABLE);
-  fireEvent.click(view.getAllByRole("button", { name: "Learn now" })[1]!);
-  await view.findByRole("button", { name: "Learning in progress…" });
+  fireEvent.click(
+    view.getAllByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    })[1]!,
+  );
+  await view.findByRole("button", { name: /Learning in progress…/ });
   // Group b's start does not wipe or borrow group a's failure, and a's button comes back.
   expect(view.getByRole("alert").textContent).toBe(UNREACHABLE);
-  expect(view.getAllByRole("button", { name: "Learn now" })).toHaveLength(1);
+  expect(
+    view.getAllByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toHaveLength(1);
 });
 
 test("Learn now stays disabled until the run it started has finished", async () => {
@@ -654,8 +744,12 @@ test("Learn now stays disabled until the run it started has finished", async () 
   const first = review.spaces[0];
   if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z");
   const view = draw();
-  fireEvent.click(await view.findByRole("button", { name: "Learn now" }));
-  await view.findByRole("button", { name: "Learning in progress…" });
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  );
+  await view.findByRole("button", { name: /Learning in progress…/ });
   const next = review.spaces[0];
   if (next) next.latestRun = run("run-2", "2026-11-02T00:00:00Z", "batching");
   await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
@@ -663,7 +757,7 @@ test("Learn now stays disabled until the run it started has finished", async () 
   expect(
     (
       view.getByRole("button", {
-        name: "Learning in progress…",
+        name: /Learning in progress…/,
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
@@ -671,8 +765,11 @@ test("Learn now stays disabled until the run it started has finished", async () 
   await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
   await view.findByText("Latest run finished.");
   expect(
-    (view.getByRole("button", { name: "Learn now" }) as HTMLButtonElement)
-      .disabled,
+    (
+      view.getByRole("button", {
+        name: /^Learn from (?!.*Learning in progress)/,
+      }) as HTMLButtonElement
+    ).disabled,
   ).toBe(false);
 });
 
@@ -682,7 +779,7 @@ test("a run already going shows Learning in progress, disabled", async () => {
   if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z", "queued");
   const view = draw();
   const busy = await view.findByRole("button", {
-    name: "Learning in progress…",
+    name: /Learning in progress…/,
   });
   expect((busy as HTMLButtonElement).disabled).toBe(true);
 });
@@ -745,7 +842,8 @@ test("a busy backend keeps the last review on screen and says the backend is bus
   const view = draw();
   await view.findByText("Latest run finished.");
   busy = true;
-  await queryClient
+  // Not awaited: refused 429, the read is asked again quietly until it is answered (query-client.ts).
+  void queryClient
     .refetchQueries({ queryKey: ["learning", "review"] })
     .catch(() => {});
   expect(

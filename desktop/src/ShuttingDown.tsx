@@ -230,8 +230,8 @@ export function ShuttingDown({ status }: { status: QuitStatus | null }) {
   const clock = useRef<QuitClock | null>(null);
   const running = !failed && status !== null;
   const explanation = failed
-    ? "Part of it could not be stopped. OpenBot says what happened the next time it opens."
-    : "OpenBot is stopping what it started on this computer, then it closes.";
+    ? "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens."
+    : "OpenBot is stopping everything it runs on this computer. Then it closes.";
   return (
     <SetupPage
       className="quit-layout"

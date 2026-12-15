@@ -4,6 +4,6 @@
 import type { ComputerProblem } from "./computerProblem";
 
 /**
- * The computer could not be reached, or is still starting: the call was not performed, and is worth sending again in a moment.
+ * The computer could not be reached, or is still starting: the call was not performed, and is worth sending again in a moment. Or it can't start (COMPUTER_CANT_START): the call was not performed, and sending it again does nothing until the computer is started afresh, which recoverable says may work.
  */
 export type ComputerUnavailableResponse = ComputerProblem;

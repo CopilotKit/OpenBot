@@ -10,7 +10,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { StarOnGitHubSection } from "@/components/settings/star-on-github";
+import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -18,7 +18,7 @@ import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Settings → General's permanent link to star OpenBot on GitHub. Only in the personal edition, like
+ * Settings → General's permanent link to star OpenBot on GitHub, a button beside the page title. Only in the personal edition, like
  * the card: a team's or a company's OpenBot never asks for a star. It stays whether or not the
  * person answered the card; pressing it is counted as a Settings click and answers the card, so
  * somebody who starred here is not asked again.
@@ -98,19 +98,13 @@ function setup(edition: "personal" | "team") {
   );
   return render(
     <QueryClientProvider client={queryClient}>
-      <StarOnGitHubSection />
+      <StarOnGitHubButton />
     </QueryClientProvider>,
   );
 }
 
-test("personal edition: Settings lists Star OpenBot on GitHub, linking to the repository in a new tab", () => {
+test("personal edition: Settings shows a Star on GitHub button, linking to the repository in a new tab", () => {
   const view = setup("personal");
-  expect(view.getByText("Star OpenBot on GitHub")).toBeTruthy();
-  expect(
-    view.getByText(
-      "OpenBot is open source. A star helps us keep making it better.",
-    ),
-  ).toBeTruthy();
   const link = view.getByRole("link", { name: "Star on GitHub" });
   expect(link.getAttribute("href")).toBe(
     "https://github.com/CopilotKit/OpenBot",
@@ -121,7 +115,6 @@ test("personal edition: Settings lists Star OpenBot on GitHub, linking to the re
 
 test("a team's OpenBot lists nothing", () => {
   const view = setup("team");
-  expect(view.queryByText("Star OpenBot on GitHub")).toBeNull();
   expect(view.queryByRole("link", { name: "Star on GitHub" })).toBeNull();
 });
 

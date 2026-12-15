@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
+import type { TeamBot } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { teamBotKeys } from "@/lib/team-bots";
+import { teamBotOf } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -36,16 +39,61 @@ test("shows the Bot's name, what it does, and that it is private", () => {
   view.getByText(
     "Finance Operations · Reads every expense claim against the travel policy.",
   );
-  view.getByText("Private");
-  expect(view.queryByText("Public")).toBeNull();
+  expect(sharingTag(view)).toBe("private");
 });
 
-test("a public Bot says so", () => {
+test("a public Bot says everyone in the organization can use it", () => {
   const view = draw(
     <ConversationIntro agent={{ ...expenseReview, visibility: "public" }} />,
   );
-  view.getByText("Public");
+  expect(sharingTag(view)).toBe("everyone");
 });
+
+/*
+ * Reported on 1.2.14 (backend #1513's screenshots): a Bot published to everyone in the organization
+ * kept its private visibility, and the header read visibility alone and said "Private".
+ */
+test("a private Bot published to everyone says everyone can use it, never Private", () => {
+  const view = draw(<ConversationIntro agent={expenseReview} />, "team", [
+    teamBotOf(expenseReview.id, expenseReview.name, {
+      audience: "team",
+      mine: false,
+    }),
+  ]);
+  expect(sharingTag(view)).toBe("everyone");
+  expect(view.queryByText("Private")).toBeNull();
+});
+
+test("a private Bot published to people or teams says it's shared", () => {
+  const view = draw(<ConversationIntro agent={expenseReview} />, "team", [
+    teamBotOf(expenseReview.id, expenseReview.name, {
+      audience: "people",
+      people: ["sam@acme.test"],
+    }),
+  ]);
+  expect(sharingTag(view)).toBe("people");
+  expect(view.queryByText("Private")).toBeNull();
+});
+
+test("nothing is said about who can use it until the Team Bots list answers", () => {
+  const client = new QueryClient();
+  client.setQueryData(deploymentKeys.capabilities(), { edition: "team" });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationIntro agent={expenseReview} />
+    </QueryClientProvider>,
+  );
+  expect(sharingTag(view)).toBeNull();
+  expect(view.queryByText("Private")).toBeNull();
+});
+
+function sharingTag(view: ReturnType<typeof render>): string | null {
+  return (
+    view.container
+      .querySelector("[data-sharing]")
+      ?.getAttribute("data-sharing") ?? null
+  );
+}
 
 test("a Bot with no role shows its title alone", () => {
   const view = draw(
@@ -82,7 +130,9 @@ test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
   const orb = view.getByRole("img");
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
-  expect(orb.dataset.variant).toBe("live");
+  // 96px, with the designers' silk folds.
+  expect(orb.style.width).toBe("96px");
+  expect(orb.querySelector(".bot-orb-silk")).not.toBeNull();
 });
 
 test("a paragraph-long role is held to two lines, with the whole text on hover", () => {
@@ -97,9 +147,14 @@ test("a paragraph-long role is held to two lines, with the whole text on hover",
   expect(line.className).toContain("line-clamp-2");
 });
 
-function draw(screen: ReactNode, edition: "team" | "personal" = "team") {
+function draw(
+  screen: ReactNode,
+  edition: "team" | "personal" = "team",
+  teamBots: TeamBot[] = [],
+) {
   const client = new QueryClient();
   client.setQueryData(deploymentKeys.capabilities(), { edition });
+  client.setQueryData(teamBotKeys.all, teamBots);
   return render(
     <QueryClientProvider client={client}>{screen}</QueryClientProvider>,
   );

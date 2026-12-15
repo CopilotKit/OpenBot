@@ -38,6 +38,7 @@ import type {
   TeamBotPage,
   TeamBotPublication,
   TeamBotResponse,
+  TooManyRequestsResponse,
   UnassignTeamBotHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -121,6 +122,7 @@ export const getListTeamBotsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -162,6 +164,7 @@ export type ListTeamBotsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -172,6 +175,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -202,6 +206,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -232,6 +237,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -258,6 +264,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -322,6 +329,7 @@ export const getGetTeamBotQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -367,6 +375,7 @@ export type GetTeamBotQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TeamBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -377,6 +386,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -407,6 +417,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -437,6 +448,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -463,6 +475,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -552,6 +565,7 @@ export const getPublishTeamBotMutationOptions = <
     | TeamBotForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -600,6 +614,7 @@ export type PublishTeamBotMutationError =
   | TeamBotForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PublishTeamBotMutationVariables = {
@@ -619,6 +634,7 @@ export const usePublishTeamBot = <
     | TeamBotForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -696,6 +712,7 @@ export const getUnpublishTeamBotMutationOptions = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -744,6 +761,7 @@ export type UnpublishTeamBotMutationError =
   | ForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpublishTeamBotMutationVariables = {
@@ -762,6 +780,7 @@ export const useUnpublishTeamBot = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -843,6 +862,7 @@ export const getAssignTeamBotMutationOptions = <
     | AdminOnlyResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -891,6 +911,7 @@ export type AssignTeamBotMutationError =
   | AdminOnlyResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AssignTeamBotMutationVariables = {
@@ -910,6 +931,7 @@ export const useAssignTeamBot = <
     | AdminOnlyResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -988,6 +1010,7 @@ export const getUnassignTeamBotMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1042,6 +1065,7 @@ export type UnassignTeamBotMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnassignTeamBotMutationVariables = {
@@ -1061,6 +1085,7 @@ export const useUnassignTeamBot = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1144,6 +1169,7 @@ export const getAnswerTeamBotConsentMutationOptions = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1198,6 +1224,7 @@ export type AnswerTeamBotConsentMutationError =
   | ForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AnswerTeamBotConsentMutationVariables = {
@@ -1217,6 +1244,7 @@ export const useAnswerTeamBotConsent = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1300,6 +1328,7 @@ export const getClearTeamBotConsentsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1353,6 +1382,7 @@ export type ClearTeamBotConsentsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ClearTeamBotConsentsMutationVariables = {
@@ -1371,6 +1401,7 @@ export const useClearTeamBotConsents = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

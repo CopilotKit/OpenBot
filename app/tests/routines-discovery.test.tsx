@@ -9,7 +9,6 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import type * as React from "react";
-import { RoutineComposerButton } from "@/components/routines/new-routine-button";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import { RoutinesConnectionPage } from "@/components/routines/routines-connection-page";
 import { RoutinesList } from "@/components/routines/routines-list";
@@ -68,7 +67,7 @@ function routine(overrides: Partial<RoutineRecord>): RoutineRecord {
 /** The routines and the Bots list in the shapes the server sends them. */
 function draw(element: React.ReactNode, page: RoutinesPage) {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    // The same list draws goals and check-ins; none here.
+    // The same list draws goals and proactive checks; none here.
     const schedules = answerScheduleLists(input, init, page);
     if (schedules) return schedules;
     return (
@@ -145,17 +144,6 @@ test("the Routines page says which Bot each routine belongs to", async () => {
   });
   const bot = await details.findByRole("link", { name: /Lead Desk/ });
   expect(bot.getAttribute("href")).toBe("/bots/lead-desk/routines");
-});
-
-test("the clock beside the message box opens New routine for this Bot, posting here", async () => {
-  const view = draw(
-    <RoutineComposerButton agentId="lead-desk" channelId="conversation-1" />,
-    { routines: [] },
-  );
-  const clock = await view.findByRole("button", { name: "Set up a routine" });
-  expect(clock.getAttribute("href")).toBe(
-    "/routines/new?agentId=lead-desk&channelId=conversation-1",
-  );
 });
 
 test("the schedule picker writes the cron it reads back in words", () => {

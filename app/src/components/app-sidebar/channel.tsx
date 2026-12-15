@@ -1,21 +1,25 @@
-import {
-  IconPencil,
-  IconPin,
-  IconPinnedOff,
-  IconTrash,
-} from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { memo, useState } from "react";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
+import {
+  IconArrowsExchange,
+  IconPencil,
+  IconPin,
+  IconPinnedOff,
+  IconTrash,
+} from "@/components/icons";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
@@ -27,8 +31,9 @@ import { ChannelItemContent } from "./channel-item-content";
  * Memoized roster row. `use-channel-events` preserves unchanged row identity, and
  * `content-visibility` keeps off-screen rows cheap without virtualization.
  *
- * Right-click opens Pin, Rename and Delete. Rename is offered only to the person who started the
- * conversation, which is who the server lets rename it. Deleting is confirmed in a dialog that
+ * Right-click opens Pin, Rename, Move to… and Delete. Rename and Move to… are offered only to the
+ * person who started the conversation, which is who the server lets rename it or move it to another
+ * Bot (`mayMoveConversation`). Deleting is confirmed in a dialog that
  * names the channel, because the row it was invoked on is one of several identical-looking rows.
  */
 export const Channel = memo(function Channel({
@@ -40,11 +45,16 @@ export const Channel = memo(function Channel({
   lastMessageAt,
   pinned,
   canRename,
+  task = false,
   unread,
+  routine = false,
+  importedFrom,
   busy,
+  status,
   emphasis,
   view = "detailed",
   avatar = true,
+  detail,
   "data-slot": slot,
 }: {
   channelId: string;
@@ -58,13 +68,23 @@ export const Channel = memo(function Channel({
   pinned: boolean;
   /** Whether this person started the conversation, and so may rename it. The server's answer. */
   canRename: boolean;
+  /** Whether it is a task's own conversation, which stays with the Bot doing the task. */
+  task?: boolean;
   unread: boolean;
+  /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
+  routine?: boolean;
+  /** The assistant it was imported from ("ChatGPT"), for an imported conversation. */
+  importedFrom?: string;
   busy: boolean;
+  /** What its Bot is doing while it works, said in place of its age. See `ChannelItemContent`. */
+  status?: string;
   emphasis: MessageListEmphasis;
   /** One line or two: see `ChannelItemContent`. */
   view?: ConversationView;
   /** False under its Bot in the Bots panel: see `ChannelItemContent`. */
   avatar?: boolean;
+  /** Compact only: a search result's second line, its Bot and where the search was found. */
+  detail?: string;
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -83,6 +103,14 @@ export const Channel = memo(function Channel({
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const movable = mayMoveConversation({
+    offered: useChangesConversationBots(),
+    botCount: participantIds.length,
+    startedByYou: canRename,
+    task,
+  });
+  const botId = participantIds[0];
   /**
    * Why a pin did not take, said on the row it was asked of.
    *
@@ -108,13 +136,16 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              "flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
+              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
-                ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
+                ? detail
+                  ? "py-1.5 [contain-intrinsic-size:auto_3.75rem]"
+                  : "py-1.5 [contain-intrinsic-size:auto_2rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
-              className: "bg-foreground/5",
+              className: "bg-sidebar-accent text-sidebar-accent-foreground",
             }}
           >
             <ChannelItemContent
@@ -125,11 +156,15 @@ export const Channel = memo(function Channel({
               lastMessageAt={lastMessageAt}
               emphasis={emphasis}
               busy={busy}
+              status={status}
               unread={unread}
+              routine={routine}
+              importedFrom={importedFrom}
               pinned={pinned}
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
+              detail={detail}
             />
           </Link>
         </ContextMenuTrigger>
@@ -152,6 +187,12 @@ export const Channel = memo(function Channel({
               Rename conversation…
             </ContextMenuItem>
           ) : null}
+          {movable ? (
+            <ContextMenuItem onClick={() => setMoving(true)}>
+              <IconArrowsExchange />
+              Move to…
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             variant="destructive"
             onClick={() => setConfirming(true)}
@@ -172,6 +213,15 @@ export const Channel = memo(function Channel({
         open={renaming}
         title={summary || untitled || ""}
       />
+      {movable && botId ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={busy}
+          channelId={channelId}
+          onOpenChange={setMoving}
+          open={moving}
+        />
+      ) : null}
       <DeleteConversationDialog
         channelId={channelId}
         // Away first when this row's channel is the one on screen.

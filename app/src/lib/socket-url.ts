@@ -13,8 +13,13 @@
  * HTTP response and the socket never opens. So those two runtimes address the server directly, by
  * the port each announces on `window.__OPENBOT_WS_PORT__`. Nothing announces it in the built bundle
  * the server hands out, so a production page has no port to override with and stays same-origin.
+ *
+ * Embedded in a host page, the page's origin is the host's, not the server's. The socket then opens
+ * at the configured API host, with the scheme following the API's (wss for https), and neither the
+ * announced port nor `window.location` is consulted.
  */
 import { organizationId } from "@/lib/api/request";
+import { embedConfig } from "@/lib/embed/config";
 
 declare global {
   interface Window {
@@ -57,6 +62,11 @@ export function socketUrl(
   } = window.location,
   port: string = announcedPort(),
 ): string {
+  const embed = embedConfig();
+  if (embed) {
+    const api = new URL(embed.apiBaseUrl);
+    return `${api.protocol === "https:" ? "wss:" : "ws:"}//${api.host}${path}`;
+  }
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   // A port only when a Vite runtime named one: the app is not same-origin with the server there.
   // Otherwise the browser's own host, which is the server's own origin in production.

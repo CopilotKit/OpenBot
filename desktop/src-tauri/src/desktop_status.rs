@@ -6,7 +6,272 @@
 //! called `openbot`, names its own that way. Memory is Docker's own figure for each container,
 //! OpenBot's own server among them, so the total is what the machine is actually spending.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use openbot_desktop_lib::engine::{self, Address};
 use serde::Serialize;
+
+/**
+How long what the engine said about this installation is trusted when nothing says it changed: which
+engine answers, where, which of its containers are this installation's, and whether its server
+publishes OpenBot's ports. Each costs processes to learn (`docker version`, `ps`, `container
+inspect`, `compose ps`), and the Status window started 10 to 20 of them every 5 seconds re-learning
+what had not changed.
+
+Something saying it changed re-learns it at once: a call against the known engine that fails, the
+running containers changing, or a start, a stop or an update finishing ([`Reads::changed`]).
+*/
+pub const KNOWN_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// With no engine answering, how soon a read looks again: one being started should be seen soon.
+pub const NOTHING_ANSWERED_FOR: Duration = Duration::from_secs(30);
+
+/// How long one listing of the engine's containers is waited for.
+const LISTING_WITHIN: Duration = Duration::from_secs(20);
+
+/// What reading the status asks of the engine. Every call starts one process or more.
+pub trait EngineCalls {
+    /// The engine that answers now (`engine::detect`), or none.
+    fn detect(&mut self) -> Option<Address>;
+    /// The running containers, `name<TAB>memory` a line: `stats` with `memory`, a plain `ps` (the
+    /// second column empty) without. None when the engine did not answer.
+    fn listing(&mut self, address: &Address, memory: bool) -> Option<String>;
+    /// This installation's own running containers, by name (`stack::running_containers_of`).
+    fn owned(&mut self, address: &Address) -> Vec<String>;
+    /// Whether this installation's own `server` container publishes OpenBot's ports.
+    fn publishes(&mut self, address: &Address) -> bool;
+}
+
+/// What one read found: the engine, its containers' listing, and which are this installation's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    pub address: Option<Address>,
+    pub listing: String,
+    pub owned: Vec<String>,
+}
+
+/// How a read is asked for.
+#[derive(Clone, Copy, Debug)]
+pub struct Ask<'a> {
+    /// Measure each container's memory (`stats`, about two seconds), or only list them (`ps`).
+    pub memory: bool,
+    /// The engine this session holds the installation's containers on, when it holds them: that is
+    /// the engine, and nothing needs to look for one.
+    pub held: Option<&'a Address>,
+    /// Asked by a Status window that is not on screen: answered from what is known, and nothing
+    /// is started. Its page stops reading while hidden; this holds even for one that does not.
+    pub quiet: bool,
+}
+
+/// What a read keeps for the next one.
+struct Known {
+    address: Option<Address>,
+    since: Instant,
+    /// The names of the engine's running containers when `owned` was learned.
+    running: Option<BTreeSet<String>>,
+    owned: Vec<String>,
+    publishes: Option<bool>,
+    listing: String,
+}
+
+impl Known {
+    fn fresh(address: Option<Address>, since: Instant) -> Self {
+        Known {
+            address,
+            since,
+            running: None,
+            owned: Vec::new(),
+            publishes: None,
+            listing: String::new(),
+        }
+    }
+}
+
+/// The status reads of this session, and what they know between them.
+#[derive(Default)]
+pub struct Reads {
+    known: Option<Known>,
+}
+
+impl Reads {
+    /// Something changed what the engine runs (a start, a stop, an update): the next read learns
+    /// everything again.
+    pub fn changed(&mut self) {
+        self.known = None;
+    }
+
+    /**
+    The engine's containers now, starting as few processes as what is known allows: one listing
+    (`stats` or `ps`), which every read needs for the memory and to see what runs now. The engine
+    is looked for, and the installation's own containers listed, only when that is not known: the
+    first read, after `KNOWN_FOR`, after a change, or when the listing shows other containers
+    running than when they were listed.
+    */
+    pub fn read(&mut self, calls: &mut impl EngineCalls, now: Instant, ask: Ask) -> Seen {
+        if ask.quiet {
+            return self.last();
+        }
+        let stale = self.known.as_ref().is_none_or(|known| {
+            let age = now.saturating_duration_since(known.since);
+            age >= KNOWN_FOR
+                || (known.address.is_none() && age >= NOTHING_ANSWERED_FOR)
+                // Held since: the held engine is the one, whichever was found before.
+                || ask.held.is_some_and(|held| known.address.as_ref() != Some(held))
+        });
+        if stale {
+            let address = ask.held.cloned().or_else(|| calls.detect());
+            self.known = Some(Known::fresh(address, now));
+        }
+        let known = self.known.as_mut().expect("known by now");
+        let Some(mut address) = known.address.clone() else {
+            return Seen::default();
+        };
+        let listing = match calls.listing(&address, ask.memory) {
+            Some(listing) => Some(listing),
+            // It did not answer where it did: looked for again at once, and asked once more.
+            None if !stale => match calls.detect() {
+                Some(found) => {
+                    if found != address {
+                        *known = Known::fresh(Some(found.clone()), now);
+                        address = found;
+                    }
+                    calls.listing(&address, ask.memory)
+                }
+                None => {
+                    *known = Known::fresh(None, now);
+                    return Seen::default();
+                }
+            },
+            None => None,
+        };
+        let listing = listing.unwrap_or_default();
+        let running = names_in(&listing);
+        if known.running.as_ref() != Some(&running) {
+            known.owned = calls.owned(&address);
+            known.running = Some(running);
+            known.publishes = None;
+        }
+        known.listing = listing.clone();
+        Seen {
+            address: Some(address),
+            listing,
+            owned: known.owned.clone(),
+        }
+    }
+
+    /// What the last read found, with nothing asked of the engine.
+    fn last(&self) -> Seen {
+        self.known
+            .as_ref()
+            .and_then(|known| {
+                Some(Seen {
+                    address: Some(known.address.clone()?),
+                    listing: known.listing.clone(),
+                    owned: known.owned.clone(),
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether this installation's server publishes OpenBot's ports on the engine the last read
+    /// found. Asked only once OpenBot answers on them, which needs no process, and kept as long as
+    /// what the last read learned is.
+    pub fn publishes(&mut self, calls: &mut impl EngineCalls, quiet: bool) -> bool {
+        let Some(known) = self.known.as_mut() else {
+            return false;
+        };
+        let Some(address) = known.address.clone() else {
+            return false;
+        };
+        if let Some(publishes) = known.publishes {
+            return publishes;
+        }
+        if quiet {
+            return false;
+        }
+        let publishes = calls.publishes(&address);
+        known.publishes = Some(publishes);
+        publishes
+    }
+}
+
+/// The names in a `name<TAB>…` listing, as [`containers`] reads them.
+fn names_in(listing: &str) -> BTreeSet<String> {
+    listing
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(name, _)| name.trim().trim_start_matches('/').to_owned())
+        .collect()
+}
+
+/// The status reads, and what the Status window's page was last told about whether it shows.
+#[derive(Default)]
+pub struct StatusReads {
+    pub reads: Mutex<Reads>,
+    told: Mutex<Option<bool>>,
+}
+
+impl StatusReads {
+    /// The Status window shows (`true`) or does not, now: `Some` when that is news to its page.
+    pub fn told(&self, shows: bool) -> Option<bool> {
+        let mut told = self
+            .told
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (*told != Some(shows)).then(|| {
+            *told = Some(shows);
+            shows
+        })
+    }
+}
+
+/// The calls a real engine answers, for the installation at `root`.
+pub struct EngineReads<'a> {
+    pub root: &'a Path,
+    /// OpenBot's server and app ports, which its `server` container publishes.
+    pub ports: Option<[u16; 2]>,
+}
+
+impl EngineCalls for EngineReads<'_> {
+    fn detect(&mut self) -> Option<Address> {
+        let found = engine::detect();
+        found.address.filter(|_| found.responding)
+    }
+
+    fn listing(&mut self, address: &Address, memory: bool) -> Option<String> {
+        let mut listing = address.command();
+        if memory {
+            listing.args([
+                "stats",
+                "--no-stream",
+                "--format",
+                "{{.Name}}\t{{.MemUsage}}",
+            ]);
+        } else {
+            // The same two columns, the second empty, so one parser reads both.
+            listing.args(["ps", "--format", "{{.Names}}\t"]);
+        }
+        openbot_desktop_lib::quiet::output_within(&mut listing, LISTING_WITHIN)
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn owned(&mut self, address: &Address) -> Vec<String> {
+        // By their Compose project label, never by a name prefix another project can share.
+        openbot_desktop_lib::stack::running_containers_of(address, self.root)
+    }
+
+    fn publishes(&mut self, address: &Address) -> bool {
+        self.ports.is_some_and(|ports| {
+            crate::server_container_publisher(Some(address), self.root, &ports)
+                .is_ok_and(|publisher| publisher.is_some())
+        })
+    }
+}
 
 /// One container or process and its memory, as the window lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -67,6 +332,322 @@ pub fn containers(stats: &str, owned: &[String], stack: Option<&str>) -> (Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An engine that counts the processes each call would start on a Mac with Docker: `version`
+    /// to find it, one `stats` or `ps` to list the running containers, a `ps` and one `container
+    /// inspect` for the installation's own, and `compose ps` for what its server publishes.
+    struct CountingEngine {
+        answering: bool,
+        running: Vec<String>,
+        own: Vec<String>,
+        /// The next listings that fail, as against an engine that stopped answering there.
+        failing_listings: usize,
+        processes: usize,
+        detects: usize,
+        owned_asked: usize,
+        publishes_asked: usize,
+    }
+
+    impl CountingEngine {
+        /// OpenBot's eight containers running on Docker, and the Intelligence stack's two.
+        fn running_openbot() -> Self {
+            let own: Vec<String> = [
+                "server",
+                "postgres",
+                "worker",
+                "supervisor",
+                "harness",
+                "sidecar",
+                "recorder",
+                "computer-person-me",
+            ]
+            .iter()
+            .map(|part| format!("openbot-{part}-1"))
+            .collect();
+            let mut running = own.clone();
+            running.extend([
+                "k3d-local-abc-server-0".into(),
+                "k3d-local-abc-tools".into(),
+            ]);
+            CountingEngine {
+                answering: true,
+                running,
+                own,
+                failing_listings: 0,
+                processes: 0,
+                detects: 0,
+                owned_asked: 0,
+                publishes_asked: 0,
+            }
+        }
+    }
+
+    impl EngineCalls for CountingEngine {
+        fn detect(&mut self) -> Option<Address> {
+            self.processes += 1;
+            self.detects += 1;
+            self.answering
+                .then(|| Address::new(engine::Engine::Docker, None))
+        }
+
+        fn listing(&mut self, _address: &Address, _memory: bool) -> Option<String> {
+            self.processes += 1;
+            if self.failing_listings > 0 {
+                self.failing_listings -= 1;
+                return None;
+            }
+            Some(
+                self.running
+                    .iter()
+                    .map(|name| format!("{name}\t100MiB / 8GiB\n"))
+                    .collect(),
+            )
+        }
+
+        fn owned(&mut self, _address: &Address) -> Vec<String> {
+            self.processes += 2;
+            self.owned_asked += 1;
+            self.own
+                .iter()
+                .filter(|name| self.running.contains(name))
+                .cloned()
+                .collect()
+        }
+
+        fn publishes(&mut self, _address: &Address) -> bool {
+            self.processes += 1;
+            self.publishes_asked += 1;
+            true
+        }
+    }
+
+    /// The Status window's page over `minutes`, reading every `every` (memory and all) and, as
+    /// OpenBot answers on its ports, asking whether its server publishes them. `shown` false is a
+    /// window closed to the tray or minimized whose page kept its timer, as the page on Windows
+    /// did: the shell is asked with `quiet`.
+    fn window_reads(
+        reads: &mut Reads,
+        engine: &mut CountingEngine,
+        start: Instant,
+        minutes: u64,
+        every: Duration,
+        shown: bool,
+    ) -> Vec<Seen> {
+        let mut seen = Vec::new();
+        let mut at = Duration::ZERO;
+        while at <= Duration::from_secs(minutes * 60) {
+            let ask = Ask {
+                memory: true,
+                held: None,
+                quiet: !shown,
+            };
+            seen.push(reads.read(engine, start + at, ask));
+            reads.publishes(engine, ask.quiet);
+            at += every;
+        }
+        seen
+    }
+
+    /// Ten minutes of the Status window open, read as its page reads (every 30 seconds), costs
+    /// what is learned once every `KNOWN_FOR` (finding the engine, listing the installation's
+    /// containers, asking what the server publishes) and one `stats` a read. Before, every read
+    /// learned everything again: 10 to 20 processes every 5 seconds.
+    #[test]
+    fn ten_minutes_of_the_open_status_window_start_one_process_a_read() {
+        let mut engine = CountingEngine::running_openbot();
+        let mut reads = Reads::default();
+        let start = Instant::now();
+        let seen = window_reads(
+            &mut reads,
+            &mut engine,
+            start,
+            10,
+            Duration::from_secs(30),
+            true,
+        );
+        assert_eq!(seen.len(), 21);
+        // At 0, 5 and 10 minutes: `version`, `stats`, `ps` + `container inspect`, `compose ps`.
+        // Every other read: one `stats`.
+        assert_eq!(
+            (
+                engine.processes,
+                engine.detects,
+                engine.owned_asked,
+                engine.publishes_asked
+            ),
+            (3 * 5 + 18, 3, 3, 3)
+        );
+        // Each read still says what runs, with its memory.
+        for read in &seen {
+            let (openbot, intelligence) = containers(&read.listing, &read.owned, Some("local-abc"));
+            assert_eq!((openbot.len(), intelligence.len()), (8, 2));
+            assert!(openbot.iter().all(|part| part.memory_bytes.is_some()));
+        }
+    }
+
+    /// Ten minutes with the Status window closed to the tray, its page still asking every 5
+    /// seconds as it did on Windows: nothing is started. Shown again, it reads at once, and what
+    /// was learned before it was hidden is learned again only once `KNOWN_FOR` is up.
+    #[test]
+    fn a_hidden_status_window_starts_nothing_and_reads_at_once_when_shown() {
+        let mut engine = CountingEngine::running_openbot();
+        let mut reads = Reads::default();
+        let start = Instant::now();
+        // Opened, and read once.
+        window_reads(
+            &mut reads,
+            &mut engine,
+            start,
+            0,
+            Duration::from_secs(30),
+            true,
+        );
+        let opened = engine.processes;
+        assert_eq!(opened, 5);
+        let hidden = window_reads(
+            &mut reads,
+            &mut engine,
+            start + Duration::from_secs(1),
+            10,
+            Duration::from_secs(5),
+            false,
+        );
+        assert_eq!(hidden.len(), 121);
+        assert_eq!(engine.processes, opened, "a hidden window starts nothing");
+        // What it is answered meanwhile is what was last read, not an empty window.
+        assert_eq!(hidden.last().unwrap().owned.len(), 8);
+        // Shown again after the ten minutes: one read at once, which learns everything again.
+        let shown = window_reads(
+            &mut reads,
+            &mut engine,
+            start + Duration::from_secs(11 * 60),
+            0,
+            Duration::from_secs(30),
+            true,
+        );
+        assert_eq!(shown[0].owned.len(), 8);
+        assert_eq!(engine.processes, opened + 5);
+    }
+
+    /// The running containers are listed by every read anyway. When they change (a Bot's computer
+    /// starts or stops, or the services do) the installation's own are listed again, then and
+    /// only then, so the window never shows a part that stopped or misses one that started.
+    #[test]
+    fn a_container_starting_or_stopping_is_seen_by_the_next_read() {
+        let mut engine = CountingEngine::running_openbot();
+        let mut reads = Reads::default();
+        let now = Instant::now();
+        let ask = Ask {
+            memory: true,
+            held: None,
+            quiet: false,
+        };
+        assert_eq!(reads.read(&mut engine, now, ask).owned.len(), 8);
+        assert_eq!(engine.owned_asked, 1);
+        reads.read(&mut engine, now + Duration::from_secs(30), ask);
+        assert_eq!(
+            engine.owned_asked, 1,
+            "nothing changed, nothing listed again"
+        );
+        // A Bot's computer starts.
+        engine.own.push("openbot-computer-person-you".into());
+        engine.running.push("openbot-computer-person-you".into());
+        let seen = reads.read(&mut engine, now + Duration::from_secs(60), ask);
+        assert_eq!(engine.owned_asked, 2);
+        assert!(seen
+            .owned
+            .contains(&"openbot-computer-person-you".to_owned()));
+        // And stops.
+        engine
+            .running
+            .retain(|name| name != "openbot-computer-person-you");
+        let seen = reads.read(&mut engine, now + Duration::from_secs(90), ask);
+        assert_eq!(engine.owned_asked, 3);
+        assert!(!seen
+            .owned
+            .contains(&"openbot-computer-person-you".to_owned()));
+        // The server's ports are asked about again after a change, not before.
+        reads.publishes(&mut engine, false);
+        reads.publishes(&mut engine, false);
+        assert_eq!(engine.publishes_asked, 1);
+    }
+
+    /// The engine stops answering where it did: the read looks for it again at once, once, rather
+    /// than showing an empty window until `KNOWN_FOR` is up. A start or a stop learns everything
+    /// again too.
+    #[test]
+    fn a_failed_listing_or_a_start_learns_the_engine_again() {
+        let mut engine = CountingEngine::running_openbot();
+        let mut reads = Reads::default();
+        let now = Instant::now();
+        let ask = Ask {
+            memory: true,
+            held: None,
+            quiet: false,
+        };
+        reads.read(&mut engine, now, ask);
+        assert_eq!(engine.detects, 1);
+        engine.failing_listings = 1;
+        let seen = reads.read(&mut engine, now + Duration::from_secs(30), ask);
+        assert_eq!(engine.detects, 2);
+        assert_eq!(seen.owned.len(), 8, "{seen:?}");
+        // Gone altogether: nothing answers, and the window says so.
+        engine.answering = false;
+        engine.failing_listings = usize::MAX;
+        let seen = reads.read(&mut engine, now + Duration::from_secs(60), ask);
+        assert_eq!(seen, Seen::default());
+        // Not looked for again on every read, but soon.
+        let before = engine.processes;
+        reads.read(&mut engine, now + Duration::from_secs(70), ask);
+        assert_eq!(engine.processes, before);
+        engine.answering = true;
+        engine.failing_listings = 0;
+        let seen = reads.read(
+            &mut engine,
+            now + Duration::from_secs(60) + NOTHING_ANSWERED_FOR,
+            ask,
+        );
+        assert_eq!(seen.owned.len(), 8);
+        // A start finished: everything is learned again at the next read.
+        let detects = engine.detects;
+        reads.changed();
+        reads.read(&mut engine, now + Duration::from_secs(120), ask);
+        assert_eq!(engine.detects, detects + 1);
+    }
+
+    /// An engine this session holds the installation's containers on is the engine: nothing looks
+    /// for one, ever.
+    #[test]
+    fn the_held_engine_is_never_looked_for() {
+        let mut engine = CountingEngine::running_openbot();
+        let mut reads = Reads::default();
+        let held = Address::new(engine::Engine::Docker, None);
+        let now = Instant::now();
+        for minute in 0..20 {
+            let seen = reads.read(
+                &mut engine,
+                now + Duration::from_secs(minute * 60),
+                Ask {
+                    memory: true,
+                    held: Some(&held),
+                    quiet: false,
+                },
+            );
+            assert_eq!(seen.address.as_ref(), Some(&held));
+        }
+        assert_eq!(engine.detects, 0);
+    }
+
+    /// The Status window's page is told when the window shows and when it stops, once each.
+    #[test]
+    fn the_page_is_told_only_what_is_news() {
+        let reads = StatusReads::default();
+        assert_eq!(reads.told(true), Some(true));
+        assert_eq!(reads.told(true), None);
+        assert_eq!(reads.told(false), Some(false));
+        assert_eq!(reads.told(false), None);
+        assert_eq!(reads.told(true), Some(true));
+    }
 
     #[test]
     fn docker_memory_reads_the_used_half_in_either_unit_family() {

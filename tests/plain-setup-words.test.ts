@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Guard: what OpenBot Desktop says while it sets up, starts or updates, and when that stops, is in
@@ -108,6 +111,11 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     file: "desktop/src-tauri/src/acquire.rs",
     word: /\bCompose\b/,
     why: "the last resort: the person installs Compose v2 themselves",
+  },
+  {
+    file: "desktop/src-tauri/src/acquire.rs",
+    word: /Windows Subsystem for Linux/,
+    why: "a Windows admin turns on the services Windows names Windows Subsystem for Linux",
   },
   {
     file: "desktop/src/ProviderPicker.tsx",

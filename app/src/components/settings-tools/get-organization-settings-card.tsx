@@ -1,5 +1,5 @@
-import { IconBuilding } from "@tabler/icons-react";
 import { HOST_LABELS } from "@/components/approvals/rules";
+import { IconBuilding } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
 import {
   NotSet,
@@ -100,8 +100,8 @@ export function GetOrganizationSettingsCard({
           {onOff(settings.skillSharing)}
         </SettingsRow>
         {typeof settings.checkInsPerDay === "number" ? (
-          <SettingsRow label="Check-ins daily limit">
-            {`Up to ${settings.checkInsPerDay} a day per Bot for each person`}
+          <SettingsRow label="Proactivity daily limit">
+            {`Up to ${settings.checkInsPerDay} looks a day for each person`}
           </SettingsRow>
         ) : null}
         {typeof settings.inactiveComputerDays === "number" ? (

@@ -1,7 +1,12 @@
-import { IconCheck, IconX } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import * as React from "react";
+import { IconCheck, IconX } from "@/components/icons";
 import { PageRows, PageShell } from "@/components/layout/page-shell";
 import { RowMark } from "@/components/layout/row-mark";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -16,6 +21,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { cameFrom, connectedWhere } from "@/lib/moves/imported-apps";
 import { botList, type MovedApp } from "@/lib/moves/moved-apps";
 import { clearReconnectReturn, useMovedApps } from "@/lib/moves/use-moved-apps";
 import {
@@ -27,8 +33,9 @@ import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
- * The apps a move to OpenBot Cloud left to connect again, one row each, for the person to work
- * through before getting back to their Bots.
+ * The apps a move to OpenBot Cloud, or an import from another assistant (ChatGPT, Claude, Grok Bot),
+ * left to connect again, one row each, for the person to work through before getting back to their
+ * Bots. An imported app's row says where it came from ("From ChatGPT").
  *
  * Where a move lands them (after Connect your AI when their organization has no AI yet), and where
  * each app's page brings them back once that app is connected (`useReturnToReconnectList`). An app
@@ -36,7 +43,7 @@ import { searchTextEntry } from "@/lib/search-text";
  * leaves it. They go on to OpenBot when they choose, or are taken there once the last app is
  * connected. Everything here is read from the server, so a reload, or another device, shows the same.
  *
- * Nobody who never moved has anything here: the page sends them home.
+ * Nobody who never moved or imported has anything here: the page sends them home.
  */
 export const Route = createFileRoute("/_authed/_app/reconnect")({
   component: ReconnectPage,
@@ -48,20 +55,38 @@ export const Route = createFileRoute("/_authed/_app/reconnect")({
     searchTextEntry("notAdded", search.notAdded),
 });
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /**
+     * Set by `/reconnect/<appId>` coming back with `?notAdded=`: the server's own words for why
+     * adding the app was refused (it couldn't be reached, say). In navigation state, not the
+     * address, so a link can't put words on the list; a reload has none, and the row says it
+     * couldn't turn the app on.
+     */
+    reconnectRefused?: string;
+  }
+}
+
 const TITLE = "Reconnect your apps";
 /*
  * True of every app listed: one the person signed in to, whose sign-in stayed with the service it
  * was made through, and one meant to come across connected that wasn't, whose row says why. The
- * apps that came across connected are never listed.
+ * apps that came across connected are never listed. Where they were connected is the move's
+ * computer, or the assistant an import brought them from (`connectedWhere`).
  */
-const DESCRIPTION =
-  "These apps were connected in OpenBot on your computer. Connect each one again here.";
+const describe = (apps: readonly MovedApp[]) =>
+  apps.length === 0
+    ? undefined
+    : `These apps were connected ${connectedWhere(apps)}. Connect each one again here.`;
 
 function ReconnectPage() {
   const { notAdded } = Route.useSearch();
+  const refused = useRouterState({
+    select: (state) => state.location.state.reconnectRefused,
+  });
   // Arriving at the list means no app page is waiting to bring the person back.
   React.useEffect(() => clearReconnectReturn(), []);
-  return <ReconnectList notAdded={notAdded} />;
+  return <ReconnectList notAdded={notAdded} refused={refused} />;
 }
 
 /**
@@ -71,9 +96,12 @@ function ReconnectPage() {
  */
 export function ReconnectList({
   notAdded,
+  refused,
   working,
 }: {
   notAdded?: string;
+  /** Why adding `notAdded` was refused, in the server's words, where it gave them. */
+  refused?: string;
   working?: string;
 }) {
   const moved = useMovedApps();
@@ -99,12 +127,12 @@ export function ReconnectList({
 
   if (moved.error) {
     return (
-      <PageShell description={DESCRIPTION} title={TITLE}>
+      <PageShell description={describe(moved.apps)} title={TITLE}>
         <div className="flex flex-col items-start gap-3" role="alert">
           <p className="text-destructive text-sm">
             {loadFailure(
               moved.error,
-              "Couldn't load the apps from your move. Try again in a moment.",
+              "Couldn't load the apps to reconnect. Try again in a moment.",
             )}
           </p>
           <Button
@@ -121,7 +149,7 @@ export function ReconnectList({
   }
   if (!moved.ready || nothingHere) {
     return (
-      <PageShell description={DESCRIPTION} title={TITLE}>
+      <PageShell description={describe(moved.apps)} title={TITLE}>
         {null}
       </PageShell>
     );
@@ -142,7 +170,7 @@ export function ReconnectList({
           {done ? "Done" : "Go to OpenBot"}
         </Button>
       }
-      description={DESCRIPTION}
+      description={describe(moved.apps)}
       title={TITLE}
     >
       <PageRows>
@@ -160,6 +188,7 @@ export function ReconnectList({
               mayAdd={moved.mayAdd}
               notAdded={notAdded === app.appId}
               onDismiss={() => moved.dismiss(app)}
+              refused={notAdded === app.appId ? refused : undefined}
               working={working === app.appId}
             />
             {index !== moved.apps.length - 1 && <Separator />}
@@ -178,10 +207,14 @@ export function ReconnectList({
   );
 }
 
-/** What a moved app's second line says: its account, then which Bots used it. */
+/**
+ * What a listed app's second line says: where an import brought it from ("From ChatGPT"), its
+ * account, then which Bots used it.
+ */
 export function movedAppSummary(app: MovedApp): string {
   const bots = app.botNames ?? [];
   return [
+    cameFrom(app),
     app.accountLabel,
     bots.length > 0 ? `Used by ${botList(bots)}` : undefined,
   ]
@@ -192,13 +225,15 @@ export function movedAppSummary(app: MovedApp): string {
 /**
  * Why a moved app can't be connected from here yet, or null when it can: the organization hasn't
  * added it, and either only an admin may (the person isn't one, and is told who they are), or adding
- * it was just refused.
+ * it was just refused, in the server's words where it gave them (`refused`: "Couldn't reach
+ * mcp.example.com.").
  */
 function blockedBecause(
   app: MovedApp,
   mayAdd: boolean,
   notAdded: boolean,
   admins: readonly AdminName[],
+  refused?: string,
 ): string | null {
   if (app.cloudId !== null) return null;
   if (!mayAdd)
@@ -207,7 +242,9 @@ function blockedBecause(
       admins,
     );
   if (notAdded)
-    return `Couldn't turn ${app.appName} on here. Try again in a moment.`;
+    return (
+      refused ?? `Couldn't turn ${app.appName} on here. Try again in a moment.`
+    );
   return null;
 }
 
@@ -223,9 +260,10 @@ export function movedAppNote(
   mayAdd: boolean,
   notAdded: boolean,
   admins: readonly AdminName[],
+  refused?: string,
 ): { said: string; reason: boolean } | null {
   if (app.reconnected) return null;
-  const blocked = blockedBecause(app, mayAdd, notAdded, admins);
+  const blocked = blockedBecause(app, mayAdd, notAdded, admins, refused);
   if (blocked && notAdded) return { said: blocked, reason: false };
   if (app.reason) {
     const who = blocked ? yourAdmins(admins) : "";
@@ -242,6 +280,7 @@ function MovedAppRow({
   notAdded,
   dismissing,
   onDismiss,
+  refused,
   working,
 }: {
   admins: readonly AdminName[];
@@ -251,11 +290,13 @@ function MovedAppRow({
   notAdded: boolean;
   dismissing: boolean;
   onDismiss: () => void;
+  /** Why its add was just refused, in the server's words, where it gave them. */
+  refused?: string;
   /** Its Reconnect is under way: the button says so, and nothing on the row can be pressed. */
   working: boolean;
 }) {
   const summary = movedAppSummary(app);
-  const note = movedAppNote(app, mayAdd, notAdded, admins);
+  const note = movedAppNote(app, mayAdd, notAdded, admins, refused);
   return (
     <Item data-moved-app={app.appId} size="sm">
       <RowMark>

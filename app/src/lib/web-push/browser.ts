@@ -1,6 +1,8 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { SaveWebPushSubscriptionRequest } from "@/lib/api/generated/model";
 import { desktopShell } from "@/lib/desktop/shell";
 import { newId } from "@/lib/new-id";
+import { scriptURL } from "@/lib/trusted-types";
 
 /**
  * Web push in this browser: what it supports, its service worker, and the subscription it holds.
@@ -84,10 +86,10 @@ let unkeptId: string | undefined;
  */
 export function browserSubscriptionId(): string {
   try {
-    const kept = window.localStorage.getItem(ID_STORAGE_KEY);
+    const kept = localStore().getItem(ID_STORAGE_KEY);
     if (kept) return kept;
     const made = newId();
-    window.localStorage.setItem(ID_STORAGE_KEY, made);
+    localStore().setItem(ID_STORAGE_KEY, made);
     return made;
   } catch {
     unkeptId ??= newId();
@@ -148,7 +150,8 @@ export async function workerRegistration(): Promise<
  * at once.
  */
 export async function registerWorker(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register(WEB_PUSH_WORKER, {
+  // A script URL, which Trusted Types takes only from OpenBot's own policy.
+  await navigator.serviceWorker.register(scriptURL(WEB_PUSH_WORKER), {
     scope: "/",
     updateViaCache: "none",
   });

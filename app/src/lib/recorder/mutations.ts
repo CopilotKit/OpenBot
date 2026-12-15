@@ -1,4 +1,7 @@
-import type { ConnectCodeResponse } from "@openbot/shared/recorder-api";
+import type {
+  ConnectCodeResponse,
+  RecorderConnectionsResponse,
+} from "@openbot/shared/recorder-api";
 import {
   RECORDER_PAGE_MESSAGES,
   type RecorderPageMessage,
@@ -10,6 +13,7 @@ import {
   deleteRecorderConnection,
 } from "@/lib/api/generated/recorder/recorder";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import {
   connectRefusalSentence,
   sendConnectCode,
@@ -30,8 +34,25 @@ export function revokeRecorderConnectionMutationOptions(
         { fallback: "Couldn't disconnect this browser." },
       );
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: recorderKeys.all }),
+    /*
+     * Out of the list once the server has signed it out: until then it can still record, and its
+     * row says "Disconnecting…". The rest is read again behind the screen.
+     */
+    onSuccess: (_answer, connectionId) => {
+      queryClient.setQueryData<RecorderConnectionsResponse>(
+        recorderKeys.connections(),
+        (answer) =>
+          answer && {
+            ...answer,
+            connections: answer.connections.filter(
+              (connection) => connection.id !== connectionId,
+            ),
+          },
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: recorderKeys.all }),
+      );
+    },
   });
 }
 
@@ -70,9 +91,14 @@ export function connectRecorderHereMutationOptions(queryClient: QueryClient) {
           answer.connected !== true && answer.awaitingConfirmation === true,
       };
     },
-    // The new connection is the server's as well as the Recorder's, so Settings, Browsers lists it too.
+    /*
+     * The new connection is the server's as well as the Recorder's, so Settings, Browsers lists it
+     * too: read again behind the screen, since the Browser button says connected from the answer.
+     */
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: recorderKeys.all }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: recorderKeys.all }),
+      ),
   });
 }
 
@@ -92,12 +118,15 @@ async function askRecorderHere(
 
 /** Record, from OpenBot, in the browser it is open in: the Recorder starts on this tab and follows every tab the person
  * uses. Then the Recorder is asked again, so the red dot and the popover read what it is doing now. */
-/** A recording that starts or stops changes the list of recordings (a new "Still sending" row, a final state). */
+/**
+ * A recording that starts or stops changes the list of recordings (a new "Still sending" row, a final
+ * state). Read again behind the screen: the Recorder's answer is already what it is doing now.
+ */
 function invalidateRecorderHere(queryClient: QueryClient) {
-  return Promise.all([
+  inBackground(
     queryClient.invalidateQueries({ queryKey: recorderKeys.here() }),
     queryClient.invalidateQueries({ queryKey: recorderKeys.recordings() }),
-  ]);
+  );
 }
 
 export function recordHereMutationOptions(queryClient: QueryClient) {

@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
@@ -26,15 +34,65 @@ import { settleReactWork } from "./settle-react-work";
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
+/**
+ * THE TWO READS THE COMPOSER MAKES, ANSWERED HERE. Its free-trial line under the box (`TrialNote`)
+ * reads the organization's plan and who is signed in. Unanswered, they went out for real to the
+ * page's address, port 80 on this computer, and every test here logged two ECONNREFUSED. They are
+ * answered as a self-hosted OpenBot answers them: no plan needed, a member signed in. Any other
+ * request is one this file never meant to make, and fails the test that made it.
+ */
+const PLAN_PATH = "/api/v2/organizations/default/plan";
+const ME_PATH = "/api/v2/organizations/default/people/me";
+const originalFetch = globalThis.fetch;
+let unrouted: string[] = [];
+
 beforeAll(() =>
   GlobalRegistrator.register({
     url: "http://127.0.0.1/",
     settings: { navigator: { userAgent: MAC } },
   }),
 );
+beforeEach(() => {
+  unrouted = [];
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        location.href,
+      );
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.pathname === PLAN_PATH)
+        return Response.json({
+          required: false,
+          status: "not_required",
+          trialEndsAt: null,
+          renewsAt: null,
+          addCardUrl: null,
+        });
+      if (method === "GET" && url.pathname === ME_PATH)
+        return Response.json({
+          person: {
+            id: "person-1",
+            email: "ada@example.com",
+            name: "Ada",
+            needsName: false,
+            image: null,
+            role: "member",
+            onboarding: null,
+            providers: [],
+          },
+          openbotVersion: "test",
+        });
+      unrouted.push(`${method} ${url.pathname}`);
+      return new Response(null, { status: 500 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  globalThis.fetch = originalFetch;
   removeDesktopShell();
   const speech = globalThis as {
     SpeechRecognition?: unknown;
@@ -42,6 +100,7 @@ afterEach(() => {
   };
   delete speech.SpeechRecognition;
   delete speech.webkitSpeechRecognition;
+  expect(unrouted).toEqual([]);
 });
 afterAll(async () => {
   await settleReactWork();
@@ -121,6 +180,163 @@ for (const compact of [true, false]) {
     );
   });
 }
+
+/**
+ * FOUND IN DOGFOODING (2026-12-02). Send while dictating did nothing: the button was off until the
+ * person pressed Stop. Send now stops listening, waits for the last words, and sends them, in one
+ * press, as Claude Code does. Enter still only stops (above), so the person can read what was heard.
+ */
+for (const compact of [true, false]) {
+  test(`${compact ? "compact" : "default"} desktop: Send while listening stops, waits for the last words, and sends them in one press`, async () => {
+    noProvider();
+    const { calls } = installDesktopShell(desktop);
+    const sent: string[] = [];
+    const { view, box } = renderComposer(compact, sent);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Dictate a message" }),
+    );
+    await waitFor(() =>
+      expect(box().textContent).toBe("Existing draft book a table for two"),
+    );
+    const send = view.getByRole("button", {
+      name: "Send message",
+    }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+
+    fireEvent.click(send);
+    // "tonight" is the desktop's last word, handed over only once it was asked to stop.
+    await waitFor(() =>
+      expect(sent).toEqual(["Existing draft book a table for two tonight"]),
+    );
+    await view.findByRole("button", { name: "Dictate a message" });
+    expect(view.queryByRole("button", { name: "Stop dictation" })).toBeNull();
+    expect(calls.map((call) => call.command)).toContain(
+      "plugin:openbot-desktop|speech_stop",
+    );
+    /*
+     * Waited for, not read at once. The composer empties its state before it hands the message on,
+     * but the box's text is written by prompt-area's own effect, a few of React's scheduler turns
+     * after `onSubmit` ran. The `waitFor` above can see the message sent while the box still shows
+     * it, and on a busy runner those turns land after both of its drains: CI read the whole message
+     * still in the box (the 1.2.10 release run).
+     */
+    await waitFor(() => expect(box().textContent).toBe(""));
+  });
+}
+
+test("desktop: Send while listening sends the last words even when the Desktop window's channel delivers them out of order", async () => {
+  noProvider();
+  const { calls } = installDesktopShell({ ...desktop, reorder: true });
+  const sent: string[] = [];
+  const { view, box } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe("Existing draft book a table for two"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(sent).toEqual(["Existing draft book a table for two tonight"]),
+  );
+  await view.findByRole("button", { name: "Dictate a message" });
+  expect(calls.map((call) => call.command)).toEqual([
+    "plugin:openbot-desktop|speech_available",
+    "plugin:openbot-desktop|speech_start",
+    "plugin:openbot-desktop|speech_stop",
+  ]);
+});
+
+test("web: Send while Chrome's Web Speech API listens stops it and sends the words", async () => {
+  noProvider();
+  installChrome(null);
+  const sent: string[] = [];
+  const { view, box } = renderComposer(false, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe(
+      "Existing draft I am opening the expenses page",
+    ),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(sent).toEqual(["Existing draft I am opening the expenses page"]),
+  );
+  await view.findByRole("button", { name: "Dictate a message" });
+});
+
+test("desktop: Send while listening sends nothing when dictation fails, and says why", async () => {
+  noProvider();
+  installDesktopShell({
+    ...desktop,
+    atStop: [{ type: "error", error: "audio-capture" }],
+  });
+  const sent: string[] = [];
+  const { view, box } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe("Existing draft book a table for two"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(liveProblem("audio-capture", "mac") ?? "");
+  expect(box().textContent).toBe("Existing draft book a table for two");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+});
+
+test("desktop: Send while listening sends nothing when nothing was heard and the box is empty, and says why", async () => {
+  noProvider();
+  installDesktopShell({ heard: [said(0, "um")], atStop: [said(0, "", true)] });
+  const sent: string[] = [];
+  const view = render(
+    <Composer
+      compact
+      onSubmit={(draft) => {
+        sent.push(draft.text);
+      }}
+    />,
+  );
+  const box = () => view.getByRole("textbox", { name: "Message" });
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() => expect(box().textContent).toBe("um"));
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(
+    "No words were heard, so nothing was sent. Try again.",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+});
+
+test("desktop: Send while the system still asks for permission stops waiting and sends the box as it is", async () => {
+  noProvider();
+  const { calls } = installDesktopShell({
+    ...desktop,
+    availability: "downloading",
+  });
+  const sent: string[] = [];
+  const { view } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await view.findByText(
+    "Waiting for permission to use the microphone and speech recognition.",
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(sent).toEqual(["Existing draft"]));
+  await view.findByRole("button", { name: "Dictate a message" });
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(calls.some((call) => call.command.endsWith("|speech_start"))).toBe(
+    false,
+  );
+});
 
 test("desktop: Stop keeps the words in the box and sends nothing", async () => {
   noProvider();

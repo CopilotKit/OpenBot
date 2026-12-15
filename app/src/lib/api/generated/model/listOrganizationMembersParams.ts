@@ -3,6 +3,7 @@
  */
 import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
+import type { PersonRole } from "./personRole";
 
 export type ListOrganizationMembersParams = {
   /**
@@ -11,6 +12,12 @@ export type ListOrganizationMembersParams = {
    * @pattern ^[^\x00]*$
    */
   search?: string;
+  /**
+   * Only the members with any of these roles, separated by commas, such as owner,admin. Leaving it out lists every member, as before.
+   * @minItems 1
+   * @maxItems 3
+   */
+  role?: PersonRole[];
   /**
    * Most items in one page.
    * @minimum 1

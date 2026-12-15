@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A message sent from home when OpenBot doesn't answer.
@@ -148,7 +150,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the server was asked, and what never reached it. */
 type Trail = { routed: number; unanswered: number };
@@ -243,8 +245,8 @@ describe.skipIf(!asked)("A message sent from home that gets no answer", () => {
           await line.waitFor();
           // Back home, with the words back in the box to send again.
           expect(new URL(page.url()).pathname).toBe("/");
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).textContent(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).textContent(),
           ).toBe("hello world");
           expect(trail).toEqual({ routed: 1, unanswered: 1 });
           if (shots) {

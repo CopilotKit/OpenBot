@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -9,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { SetupSections } from "@/components/bot-profile/setup";
+import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -18,7 +20,7 @@ import { queryClient } from "@/query-client";
 /**
  * A Bot whose instructions run to the most they take, 5000 characters, for
  * bot-long-instructions-layout.test.tsx to bundle and load in a browser. `?screen=new-bot` opens
- * the New Bot sheet; anything else, the Bot's Setup page. The server's answers come from a fetch
+ * the New Bot sheet; anything else, the Bot's Setup page, whose fields are edited in place. The server's answers come from a fetch
  * here, as the API gives them, and a change is kept and read back.
  */
 setCurrentOrganization("default");
@@ -88,23 +90,45 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 const newBot = new URLSearchParams(location.search).get("screen") === "new-bot";
+const rootRoute = createRootRoute();
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bots/$agentId/setup",
+  component: () => (
+    <div className="h-svh overflow-auto bg-background text-foreground">
+      <BotSubpage
+        agentId="expense-review"
+        description="Edit this Bot’s name, instructions and model."
+        title="Setup"
+      >
+        {(agent) => <SetupSections agent={agent} />}
+      </BotSubpage>
+    </div>
+  ),
+});
+// A row's own screen, as the app's `bots.$agentId.setup_.$field.tsx` draws it.
+const fieldRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bots/$agentId/setup/$field",
+  component: function FieldScreen() {
+    const { agentId, field } = fieldRoute.useParams();
+    return (
+      <div className="h-svh overflow-auto bg-background text-foreground">
+        <BotSetupFieldPage agentId={agentId} slug={field} />
+      </div>
+    );
+  },
+});
+const newBotRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: () => <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+});
 const router = createRouter({
-  routeTree: createRootRoute({
-    component: newBot
-      ? () => <NewBotSheet onClose={() => {}} onCreated={() => {}} open />
-      : () => (
-          <div className="h-svh overflow-auto bg-background text-foreground">
-            <BotSubpage
-              agentId="expense-review"
-              description="Edit this Bot’s name, instructions and model."
-              title="Setup"
-            >
-              {(agent) => <SetupSections agent={agent} />}
-            </BotSubpage>
-          </div>
-        ),
+  routeTree: rootRoute.addChildren([newBotRoute, setupRoute, fieldRoute]),
+  history: createMemoryHistory({
+    initialEntries: [newBot ? "/" : "/bots/expense-review/setup"],
   }),
-  history: createMemoryHistory({ initialEntries: ["/"] }),
 });
 
 const root = document.getElementById("root");

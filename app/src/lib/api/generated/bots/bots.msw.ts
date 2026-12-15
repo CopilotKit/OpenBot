@@ -8,6 +8,7 @@ import type {
   BotActivity,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
@@ -18,6 +19,8 @@ import type {
   BotReset,
   BotResetRequest,
   BotResponse,
+  BotsRead,
+  BotsReadResult,
   CreateBotRequest,
   StopBotHandoffRequest,
   UpdateBotRequest,
@@ -149,6 +152,36 @@ export const getTestBotConnectionResponseMock = (): BotConnectionTest => ({
     "RUN_FINISHED",
   ],
   reason: null,
+});
+
+export const getReadBotsResponseMock = (): BotsReadResult => ({
+  bots: [
+    {
+      id: "general-assistant",
+      name: "General Assistant",
+      title: "Everyday Work",
+      roleDescription:
+        "Help with everyday work using clear, concise, and accurate answers.",
+      avatarSeed: "general-assistant",
+      visibility: "public",
+      hidden: false,
+      pinned: false,
+      systemOwned: true,
+      endpoint: null,
+      hasAuth: false,
+      hasCallbackToken: false,
+      isolated: false,
+      framework: "OpenBot",
+      canManage: false,
+      mine: false,
+      assignedToMe: false,
+      builtIn: false,
+      runsOnOpenBotModel: true,
+      keyFromOpenBot: false,
+      isolationActive: false,
+      isolationOffReason: null,
+    },
+  ],
 });
 
 export const getDuplicateBotResponseMock = (): BotResponse => ({
@@ -323,6 +356,34 @@ export const getRevokeBotCallbackTokenResponseMock = (): BotResponse => ({
   },
 });
 
+export const getRemoveBotKeyResponseMock = (): BotResponse => ({
+  bot: {
+    id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    name: "Expense Review",
+    title: "Finance Operations",
+    roleDescription:
+      "Review receipts, categorize expenses, and prepare reimbursement reports.",
+    avatarSeed: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    visibility: "private",
+    hidden: false,
+    pinned: false,
+    systemOwned: false,
+    endpoint: null,
+    hasAuth: false,
+    hasCallbackToken: false,
+    isolated: false,
+    framework: "OpenBot",
+    canManage: true,
+    mine: true,
+    assignedToMe: false,
+    builtIn: false,
+    runsOnOpenBotModel: true,
+    keyFromOpenBot: false,
+    isolationActive: false,
+    isolationOffReason: null,
+  },
+});
+
 export const getGetBotHandoffResponseMock = (): BotHandoff => ({
   enabled: true,
   canGrant: false,
@@ -401,7 +462,27 @@ export const getGetBotActivityResponseMock = (): BotActivity => ({
   ],
   onDemand: [],
   completed: [],
+  completedNextCursor: null,
 });
+
+export const getListBotCompletedActivityResponseMock =
+  (): BotCompletedActivityPage => ({
+    completed: [
+      {
+        id: "routine-run:run_3f9a",
+        kind: "routine",
+        title: "Morning inbox summary",
+        detail: null,
+        status: "succeeded",
+        at: "2026-11-13T09:01:12.000Z",
+        channelId: "chn_2b7d",
+        needsYou: false,
+        stoppable: false,
+        cancellable: false,
+      },
+    ],
+    nextCursor: null,
+  });
 
 export const getListBotAttentionResponseMock = (): BotAttentionPage => ({
   attention: [
@@ -604,6 +685,36 @@ export const getTestBotConnectionMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getTestBotConnectionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadBotsMockHandler = (
+  overrideResponse?:
+    | BotsReadResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BotsRead>
+        >[0],
+      ) => Promise<BotsReadResult> | BotsReadResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BotsRead>(
+    "*/api/v2/organizations/:organizationId/bots/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BotsRead>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotsResponseMock(),
         { status: 200 },
       );
     },
@@ -814,6 +925,36 @@ export const getRevokeBotCallbackTokenMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getRevokeBotCallbackTokenResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getRemoveBotKeyMockHandler = (
+  overrideResponse?:
+    | BotResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotResponse> | BotResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/remove-key",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRemoveBotKeyResponseMock(),
         { status: 200 },
       );
     },
@@ -1040,6 +1181,36 @@ export const getGetBotActivityMockHandler = (
   );
 };
 
+export const getListBotCompletedActivityMockHandler = (
+  overrideResponse?:
+    | BotCompletedActivityPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotCompletedActivityPage> | BotCompletedActivityPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/activity/completed",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotCompletedActivityResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStopBotHandoffMockHandler = (
   overrideResponse?:
     | void
@@ -1112,6 +1283,7 @@ export const getBotsMock = () => [
   getUpdateBotMockHandler(),
   getDeleteBotMockHandler(),
   getTestBotConnectionMockHandler(),
+  getReadBotsMockHandler(),
   getDuplicateBotMockHandler(),
   getHideBotMockHandler(),
   getUnhideBotMockHandler(),
@@ -1119,6 +1291,7 @@ export const getBotsMock = () => [
   getUnpinBotMockHandler(),
   getIssueBotCallbackTokenMockHandler(),
   getRevokeBotCallbackTokenMockHandler(),
+  getRemoveBotKeyMockHandler(),
   getReportBotDeclineMockHandler(),
   getGetBotHandoffMockHandler(),
   getGetBotLifecycleMockHandler(),
@@ -1126,6 +1299,7 @@ export const getBotsMock = () => [
   getResumeBotMockHandler(),
   getResetBotMockHandler(),
   getGetBotActivityMockHandler(),
+  getListBotCompletedActivityMockHandler(),
   getStopBotHandoffMockHandler(),
   getListBotAttentionMockHandler(),
 ];

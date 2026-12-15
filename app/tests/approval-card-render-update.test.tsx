@@ -5,7 +5,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
@@ -132,10 +132,10 @@ function transcript(messages: Message[]) {
 test("a step and the approval it waits on, arriving together, draw the card without updating the transcript mid-render", async () => {
   // The inbox as it reads once the server has stopped the turn to ask the person.
   inbox = [waiting];
-  const asked = await queryClient.fetchQuery(approvalInboxOptions());
+  const asked = await queryClient.fetchQuery(approvalQueueOptions());
   inbox = [];
-  queryClient.removeQueries({ queryKey: approvalInboxOptions().queryKey });
-  await queryClient.fetchQuery(approvalInboxOptions());
+  queryClient.removeQueries({ queryKey: approvalQueueOptions().queryKey });
+  await queryClient.fetchQuery(approvalQueueOptions());
 
   const errors = spyOn(console, "error");
   try {
@@ -150,7 +150,7 @@ test("a step and the approval it waits on, arriving together, draw the card with
     // The Bot's step streams in as the inbox read that holds its approval lands: one render.
     inbox = [waiting];
     act(() => {
-      queryClient.setQueryData(approvalInboxOptions().queryKey, asked);
+      queryClient.setQueryData(approvalQueueOptions().queryKey, asked);
       view.rerender(transcript(invited));
     });
     expect(

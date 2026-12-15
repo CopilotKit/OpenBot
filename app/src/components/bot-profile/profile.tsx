@@ -1,13 +1,8 @@
-import {
-  IconBell,
-  IconChevronRight,
-  IconMessage,
-  IconPlayerPause,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
@@ -18,7 +13,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -32,6 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import {
   setBotNotifyMutationOptions,
   setBotPausedMutationOptions,
@@ -40,7 +35,8 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { loadFailure } from "@/lib/load-failure";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { BotActivityRow } from "./activity";
 import { BotPausedBanner } from "./pause-banner";
@@ -52,15 +48,30 @@ const NOTIFY_LABEL: Record<BotNotify, string> = {
   none: "Nothing (badges only)",
 };
 
-/** The top of a Bot's page: its orb, what it is for and what it does. */
+/** The top of a Bot's page: its orb, what it is for and what it does, and whose it is. */
 export function BotProfileHeader({
   agent,
 }: {
   agent: Pick<
     AgentProfile,
     "name" | "title" | "roleDescription" | "avatarSeed"
-  >;
+  > &
+    Partial<Pick<AgentProfile, "mine" | "ownerless">>;
 }) {
+  const team =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
+  /*
+   * WHOSE IT IS, in the team edition: the person's own, or one nobody owns that everyone in the
+   * organization uses, which only an admin gives apps. FOUND IN DOGFOODING: a member asked his
+   * organization's shared assistant for an app, not knowing it wasn't his, or why that mattered.
+   */
+  const whose = !team
+    ? null
+    : agent.ownerless === true
+      ? `${SHARED_BOT_LINE}.`
+      : agent.mine === true
+        ? "Your Bot."
+        : null;
   return (
     <div className="mt-6 flex items-center gap-3">
       <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
@@ -74,6 +85,11 @@ export function BotProfileHeader({
         <p className="line-clamp-2 text-muted-foreground text-sm">
           {agent.roleDescription}
         </p>
+        {whose ? (
+          <p className="text-muted-foreground text-sm" data-testid="bot-whose">
+            {whose}
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -89,7 +105,7 @@ export function BotProfile({
   manage,
 }: {
   agent: AgentProfile;
-  /** The "Settings for this Bot" card. */
+  /** The Bot's settings rows, where a page draws them here; the Bot page puts them on its Settings tab. */
   settings?: React.ReactNode;
   /** Pin, hide, duplicate, reset, delete. */
   manage?: React.ReactNode;
@@ -98,6 +114,8 @@ export function BotProfile({
   const { done } = useNeedsYou(agent.id);
   const pause = useMutation(setBotPausedMutationOptions(queryClient));
   const notify = useMutation(setBotNotifyMutationOptions(queryClient));
+  // The last refusal of either: pressing one clears what the other said.
+  const refused = pause.error ?? notify.error;
 
   return (
     <>
@@ -124,101 +142,108 @@ export function BotProfile({
             )}
           </p>
         ) : (
-          <PageRows>
-            <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlayerPause />
-              </ItemMedia>
-              <ItemContent>
-                {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
+          <>
+            {/*
+             * Active and Notifications show the pressed value at once and go back when the server
+             * refuses: this says why, in the server's own words.
+             */}
+            {refused ? (
+              <p className="mt-4 text-destructive text-sm" role="alert">
+                {failureSaid(refused)}
+              </p>
+            ) : null}
+            <PageRows>
+              <Item size="sm">
+                <ItemContent>
+                  {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
                     the row showed the word "Paused" beside a switch that was off for a running Bot. */}
-                <ItemTitle>Active</ItemTitle>
-                <ItemDescription>
-                  {lifecycle.data.paused
-                    ? "Paused. Nothing runs for you until you turn it back on."
-                    : "Works on its goals, routines, hand-offs and follow-ups for you."}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Switch
-                  aria-label="Active"
-                  checked={!lifecycle.data.paused}
-                  disabled={pause.isPending}
-                  onCheckedChange={(active) =>
-                    pause.mutate({ agentId: agent.id, paused: !active })
-                  }
-                />
-              </ItemActions>
-            </Item>
-            <Separator />
-            <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconBell />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Notifications</ItemTitle>
-                <ItemDescription>
-                  {NOTIFY_LABEL[lifecycle.data.notify]}. Sidebar badges always
-                  show.
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Select
-                  disabled={notify.isPending}
-                  // The label map, so the closed trigger says "Everything" rather than the raw value.
-                  items={NOTIFY_LABEL}
-                  onValueChange={(next) => {
-                    if (next === lifecycle.data.notify) return;
-                    notify.mutate({
-                      agentId: agent.id,
-                      notify: next as BotNotify,
-                    });
-                  }}
-                  value={lifecycle.data.notify}
-                >
-                  <SelectTrigger aria-label="Notifications">
-                    <SelectValue />
-                  </SelectTrigger>
-                  {/* Below the control and level with its right edge, as wide as the longest label.
+                  <ItemTitle>Active</ItemTitle>
+                  <ItemDescription>
+                    {lifecycle.data.paused
+                      ? "Paused. Nothing runs for you until you turn it back on."
+                      : "Works on its goals, routines, hand-offs and follow-ups for you."}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Switch
+                    aria-label="Active"
+                    checked={!lifecycle.data.paused}
+                    disabled={pause.isPending}
+                    onCheckedChange={(active) => {
+                      if (notify.isError) notify.reset();
+                      pause.mutate({ agentId: agent.id, paused: !active });
+                    }}
+                  />
+                </ItemActions>
+              </Item>
+              <Separator />
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Notifications</ItemTitle>
+                  <ItemDescription>
+                    {NOTIFY_LABEL[lifecycle.data.notify]}. Sidebar badges always
+                    show.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Select
+                    disabled={notify.isPending}
+                    // The label map, so the closed trigger says "Everything" rather than the raw value.
+                    items={NOTIFY_LABEL}
+                    onValueChange={(next) => {
+                      if (next === lifecycle.data.notify) return;
+                      // Only a refusal is cleared: a write still out keeps its control waiting.
+                      if (pause.isError) pause.reset();
+                      notify.mutate({
+                        agentId: agent.id,
+                        notify: next as BotNotify,
+                      });
+                    }}
+                    value={lifecycle.data.notify}
+                  >
+                    <SelectTrigger aria-label="Notifications">
+                      <SelectValue />
+                    </SelectTrigger>
+                    {/* Below the control and level with its right edge, as wide as the longest label.
                       Laid over the trigger at its width, "Only when it needs me" was cut off and the
                       list ran past the card's edge. */}
-                  <SelectContent
-                    align="end"
-                    alignItemWithTrigger={false}
-                    className="w-max min-w-(--anchor-width)"
-                  >
-                    {(Object.keys(NOTIFY_LABEL) as BotNotify[]).map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {NOTIFY_LABEL[value]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </ItemActions>
-            </Item>
-            {/*
-             * Browser notifications, until they are on: the same one press as the offer in a
-             * conversation and Settings' switch, which all read one state, so a yes anywhere shows here.
-             */}
-            <NotificationsOfferRow />
-            <Separator />
-            <Item
-              render={<Link to="/channel/new" search={{ agent: agent.id }} />}
-              size="sm"
-            >
-              <ItemMedia variant="icon">
-                <IconMessage />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Message {agent.name}</ItemTitle>
-                <ItemDescription>Start a conversation.</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <IconChevronRight className="size-4 text-muted-foreground" />
-              </ItemActions>
-            </Item>
-            <BotActivityRow agentId={agent.id} />
-          </PageRows>
+                    <SelectContent
+                      align="end"
+                      alignItemWithTrigger={false}
+                      className="w-max min-w-(--anchor-width)"
+                    >
+                      {(Object.keys(NOTIFY_LABEL) as BotNotify[]).map(
+                        (value) => (
+                          <SelectItem key={value} value={value}>
+                            {NOTIFY_LABEL[value]}
+                          </SelectItem>
+                        ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                </ItemActions>
+              </Item>
+              {/*
+               * Browser notifications, until they are on: the same one press as the offer in a
+               * conversation and Settings' switch, which all read one state, so a yes anywhere shows here.
+               */}
+              <NotificationsOfferRow />
+              <Separator />
+              <Item
+                render={<Link to="/channel/new" search={{ agent: agent.id }} />}
+                size="sm"
+              >
+                <ItemContent>
+                  <ItemTitle>Message {agent.name}</ItemTitle>
+                  <ItemDescription>Start a conversation.</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <IconChevronRight className="size-4 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+              <BotActivityRow agentId={agent.id} />
+            </PageRows>
+          </>
         )}
       </PageSection>
 

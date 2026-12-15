@@ -8,11 +8,16 @@ import {
   ToolActivity,
   type ToolGroup,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 import { readResearchSources } from "../src/lib/plugins/research-results";
 import { TRUNCATED_PARALLEL_SEARCH } from "./research-step-truncated.fixture";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -68,8 +73,12 @@ function renderStep(step: ToolItem) {
       <ToolActivity group={group} active={false} />
     </QueryClientProvider>,
   );
-  // The folded line, then the step inside it.
-  for (const summary of view.container.querySelectorAll("summary"))
+  // The folded line, then the step inside it, which is drawn once the line is opened.
+  for (
+    let summary = view.container.querySelector("details:not([open]) > summary");
+    summary;
+    summary = view.container.querySelector("details:not([open]) > summary")
+  )
     fireEvent.click(summary);
   return view;
 }

@@ -29,6 +29,7 @@ import type {
   BatchUpdateBotGrantsHeaders,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppConflictResponse,
   BotAppGiven,
   BotAppPage,
@@ -45,6 +46,8 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   BotNotFoundResponse,
   BotOrAppNotFoundResponse,
   DeleteBotGrantHeaders,
@@ -61,14 +64,19 @@ import type {
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
+  ReadBotAppHeaders,
+  ReadBotGrantsHeaders,
   ReplaceAppTeamGrantsHeaders,
   ReplaceBotGrantHeaders,
   ReplayBotGrantsHeaders,
   ServerErrorResponse,
   TakeBackBotAppHeaders,
+  TeamGrantsChange,
+  TooManyRequestsResponse,
   TranslateBotGrantsHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateAppTeamGrantsHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -153,6 +161,7 @@ export const getListBotGrantsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -200,6 +209,7 @@ export type ListBotGrantsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -209,6 +219,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -239,6 +250,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -269,6 +281,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -295,6 +308,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -326,6 +340,150 @@ export function useListBotGrants<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadBotGrantsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bot-grants/read`;
+};
+
+/**
+ * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
+ * @summary Read what several Bots may use
+ */
+export const readBotGrants = async (
+  organizationId: string,
+  botGrantsRead: BotGrantsRead,
+  headers: ReadBotGrantsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotGrantsReadResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotGrantsReadResult>(getReadBotGrantsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botGrantsRead),
+  });
+};
+
+export const getReadBotGrantsMutationKey = () => ["readBotGrants"] as const;
+
+export const getReadBotGrantsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBotGrants>>,
+    TError,
+    ReadBotGrantsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBotGrants>>,
+  TError,
+  ReadBotGrantsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotGrantsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBotGrants>>,
+    ReadBotGrantsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readBotGrants(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotGrantsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBotGrants>>
+>;
+export type ReadBotGrantsMutationBody = BotGrantsRead;
+export type ReadBotGrantsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotGrantsMutationVariables = {
+  organizationId: string;
+  data: BotGrantsRead;
+  headers: ReadBotGrantsHeaders;
+};
+
+/**
+ * @summary Read what several Bots may use
+ */
+export const useReadBotGrants = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBotGrants>>,
+      TError,
+      ReadBotGrantsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBotGrants>>,
+  TError,
+  ReadBotGrantsMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotGrantsMutationOptions(options), queryClient);
+};
 export const getBatchUpdateBotGrantsUrl = (
   organizationId: string,
   botId: string,
@@ -390,6 +548,7 @@ export const getBatchUpdateBotGrantsMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -444,6 +603,7 @@ export type BatchUpdateBotGrantsMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchUpdateBotGrantsMutationVariables = {
@@ -463,6 +623,7 @@ export const useBatchUpdateBotGrants = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -552,6 +713,7 @@ export const getTranslateBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -608,6 +770,7 @@ export type TranslateBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -629,6 +792,7 @@ export const useTranslateBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -719,6 +883,7 @@ export const getReplayBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -773,6 +938,7 @@ export type ReplayBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplayBotGrantsMutationVariables = {
@@ -792,6 +958,7 @@ export const useReplayBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -879,6 +1046,7 @@ export const getReplaceBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -934,6 +1102,7 @@ export type ReplaceBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceBotGrantMutationVariables = {
@@ -954,6 +1123,7 @@ export const useReplaceBotGrant = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1035,6 +1205,7 @@ export const getDeleteBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1089,6 +1260,7 @@ export type DeleteBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotGrantNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotGrantMutationVariables = {
@@ -1108,6 +1280,7 @@ export const useDeleteBotGrant = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1186,6 +1359,7 @@ export const getListBotAppsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1233,6 +1407,7 @@ export type ListBotAppsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1242,6 +1417,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1272,6 +1448,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1302,6 +1479,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1328,6 +1506,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1418,6 +1597,7 @@ export const getGetBotAppQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1469,6 +1649,7 @@ export type GetBotAppQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotOrAppNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1478,6 +1659,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1509,6 +1691,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1540,6 +1723,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1567,6 +1751,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1600,6 +1785,165 @@ export function useGetBotApp<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadBotAppUrl = (
+  organizationId: string,
+  botId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/apps/${encodeURIComponent(String(appId))}/read`;
+};
+
+/**
+ * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const readBotApp = async (
+  organizationId: string,
+  botId: string,
+  appId: string,
+  botAppActionsRead: BotAppActionsRead,
+  headers: ReadBotAppHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApp> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotApp>(getReadBotAppUrl(organizationId, botId, appId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botAppActionsRead),
+  });
+};
+
+export const getReadBotAppMutationKey = () => ["readBotApp"] as const;
+
+export const getReadBotAppMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBotApp>>,
+    TError,
+    ReadBotAppMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBotApp>>,
+  TError,
+  ReadBotAppMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotAppMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBotApp>>,
+    ReadBotAppMutationVariables
+  > = (props) => {
+    const { organizationId, botId, appId, data, headers } = props ?? {};
+
+    return readBotApp(
+      organizationId,
+      botId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotAppMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBotApp>>
+>;
+export type ReadBotAppMutationBody = BotAppActionsRead;
+export type ReadBotAppMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotOrAppNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotAppMutationVariables = {
+  organizationId: string;
+  botId: string;
+  appId: string;
+  data: BotAppActionsRead;
+  headers: ReadBotAppHeaders;
+};
+
+/**
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const useReadBotApp = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBotApp>>,
+      TError,
+      ReadBotAppMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBotApp>>,
+  TError,
+  ReadBotAppMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotAppMutationOptions(options), queryClient);
+};
 export const getGiveBotAppUrl = (
   organizationId: string,
   botId: string,
@@ -1665,6 +2009,7 @@ export const getGiveBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1720,6 +2065,7 @@ export type GiveBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type GiveBotAppMutationVariables = {
@@ -1740,6 +2086,7 @@ export const useGiveBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1821,6 +2168,7 @@ export const getTakeBackBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1875,6 +2223,7 @@ export type TakeBackBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TakeBackBotAppMutationVariables = {
@@ -1894,6 +2243,7 @@ export const useTakeBackBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1981,6 +2331,7 @@ export const getApproveBotAppMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2038,6 +2389,7 @@ export type ApproveBotAppMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -2060,6 +2412,7 @@ export const useApproveBotApp = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2125,6 +2478,7 @@ export const getGetAppTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2176,6 +2530,7 @@ export type GetAppTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2186,6 +2541,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2220,6 +2576,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2254,6 +2611,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2284,6 +2642,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2381,6 +2740,7 @@ export const getReplaceAppTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2435,6 +2795,7 @@ export type ReplaceAppTeamGrantsMutationError =
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceAppTeamGrantsMutationVariables = {
@@ -2454,6 +2815,7 @@ export const useReplaceAppTeamGrants = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2476,6 +2838,171 @@ export const useReplaceAppTeamGrants = <
 > => {
   return useMutation(
     getReplaceAppTeamGrantsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUpdateAppTeamGrantsUrl = (
+  organizationId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/team-grants`;
+};
+
+/**
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant an app to some teams, or take it from some
+ */
+export const updateAppTeamGrants = async (
+  organizationId: string,
+  appId: string,
+  teamGrantsChange: TeamGrantsChange,
+  headers: UpdateAppTeamGrantsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppTeamGrants> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AppTeamGrants>(
+    getUpdateAppTeamGrantsUrl(organizationId, appId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(teamGrantsChange),
+    },
+  );
+};
+
+export const getUpdateAppTeamGrantsMutationKey = () =>
+  ["updateAppTeamGrants"] as const;
+
+export const getUpdateAppTeamGrantsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAppTeamGrants>>,
+    TError,
+    UpdateAppTeamGrantsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>,
+  TError,
+  UpdateAppTeamGrantsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateAppTeamGrantsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAppTeamGrants>>,
+    UpdateAppTeamGrantsMutationVariables
+  > = (props) => {
+    const { organizationId, appId, data, headers } = props ?? {};
+
+    return updateAppTeamGrants(
+      organizationId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAppTeamGrantsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>
+>;
+export type UpdateAppTeamGrantsMutationBody = TeamGrantsChange;
+export type UpdateAppTeamGrantsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | AppOrTeamNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateAppTeamGrantsMutationVariables = {
+  organizationId: string;
+  appId: string;
+  data: TeamGrantsChange;
+  headers: UpdateAppTeamGrantsHeaders;
+};
+
+/**
+ * @summary Grant an app to some teams, or take it from some
+ */
+export const useUpdateAppTeamGrants = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAppTeamGrants>>,
+      TError,
+      UpdateAppTeamGrantsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>,
+  TError,
+  UpdateAppTeamGrantsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateAppTeamGrantsMutationOptions(options),
     queryClient,
   );
 };
@@ -2536,6 +3063,7 @@ export const getListGiveableAppsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2591,6 +3119,7 @@ export type ListGiveableAppsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2601,6 +3130,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +3166,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2671,6 +3202,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2702,6 +3234,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

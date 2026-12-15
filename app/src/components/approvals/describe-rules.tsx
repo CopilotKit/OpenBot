@@ -1,3 +1,9 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { AuditEvent } from "@/components/audit/audit-cells";
+import {
+  type ReplayRow,
+  ReplayRows,
+} from "@/components/boundaries/dry-run-changes";
 import {
   IconDeviceDesktop,
   IconFolder,
@@ -6,13 +12,8 @@ import {
   IconPlus,
   IconTrash,
   IconUsers,
-} from "@tabler/icons-react";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import type { AuditEvent } from "@/components/audit/audit-cells";
-import {
-  type ReplayRow,
-  ReplayRows,
-} from "@/components/boundaries/dry-run-changes";
+} from "@/components/icons";
+import { BotPicker } from "@/components/manage/bot-picker";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -24,7 +25,6 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ApprovalBacktest,
   ApprovalRulesPreview,
@@ -32,8 +32,8 @@ import type {
 } from "@/lib/approval-rules/queries";
 import type { RuleRowProblem } from "@/lib/approval-rules/translate";
 import { type ApprovalRuleInput, BEHAVIOUR_LABELS } from "@/lib/approvals";
-import { LabelSelect } from "./rules";
 import { failureSaid } from "@/lib/load-failure";
+import { LabelSelect } from "./rules";
 
 /** More than this is not one description's worth; the server refuses it too. */
 export const MAX_RULES = 8;
@@ -60,19 +60,11 @@ const FIELDS: {
   { key: "scope", label: "Target", placeholder: "*, an app, a site" },
 ];
 
-/**
- * The Bots a rule can name, by the names people know them by: every Bot, each Bot, and whatever the
- * rule names now when it is none of those (a pattern, or a Bot that is gone), as it is written.
- */
-function botLabels(
-  bots: readonly AgentProfile[] | undefined,
-  current: string,
-): Record<string, string> {
-  const labels: Record<string, string> = { "*": "Every Bot" };
-  for (const bot of bots ?? []) labels[bot.id] = bot.name;
-  if (!(current in labels)) labels[current] = current || "No Bot";
-  return labels;
-}
+/** The one choice for a rule's Bot that isn't a Bot. */
+const EVERY_BOT = [{ value: "*", label: "Every Bot" }];
+
+/** What a rule's Bot says when it names none this person can see: a pattern, or a Bot that's gone. */
+const asWritten = (value: string) => value || "No Bot";
 
 /**
  * The rules the model wrote, each a set of fields the admin can change before saving. What is wrong
@@ -88,8 +80,11 @@ export function RuleRowsEditor({
   problems: RuleRowProblem[];
   onChange: (rules: ApprovalRuleInput[]) => void;
 }) {
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
-  const bots = useQuery(agentListQueryOptions(false, useBotListScope()));
+  /*
+   * Under Admin, any Bot in the organization (lib/agents/list-scope.tsx), found by typing its name:
+   * each rule's Bot picker asks the server (`BotPicker`) and never reads every Bot.
+   */
+  const scope = useBotListScope();
   const set = (index: number, change: Partial<ApprovalRuleInput>) =>
     onChange(
       rules.map((rule, at) => (at === index ? { ...rule, ...change } : rule)),
@@ -130,7 +125,9 @@ export function RuleRowsEditor({
                     <IconTrash />
                   </Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                {/* `grid-cols-1` on a phone so a long Bot's name in its select can't widen the
+                    column, and with it every field of the rule, past the card. */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {FIELDS.map((field) => {
                     const problem = problemFor(field.key);
                     return (
@@ -163,10 +160,12 @@ export function RuleRowsEditor({
                   })}
                   <Field>
                     <FieldLabel htmlFor={`${id}-botId`}>Bot</FieldLabel>
-                    <LabelSelect
+                    <BotPicker
+                      extras={EVERY_BOT}
                       id={`${id}-botId`}
-                      labels={botLabels(bots.data, rule.botId)}
                       onChange={(botId) => set(index, { botId })}
+                      scope={scope}
+                      unknown={asWritten}
                       value={rule.botId}
                     />
                     {problemFor("botId") ? (

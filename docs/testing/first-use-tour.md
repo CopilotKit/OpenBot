@@ -1,7 +1,8 @@
 # First-use starter tasks
 
 The tour uses CopilotKit's suggestion component. It is offered before the first new conversation
-with `picked-harness` or `personal-assistant`, including for existing users after updating.
+with the Bot whose package id (`packageBotId`) is `picked-harness` or `personal-assistant`,
+including for existing users after updating.
 Both IDs share one account-level record. The suggestions stay in that conversation;
 other conversations do not show them. There is no dismiss control. The saved conversation ID does
 not describe task completion.

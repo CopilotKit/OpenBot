@@ -15,7 +15,9 @@
  * Commands are signed as well as delivered over mutual TLS. The service signs each one with
  * Ed25519 over the canonical JSON (RFC 8785) of the command without its `signature`; the agent
  * runs a command only when that signature verifies against the public key in its chart values,
- * the command has not expired, and its kind is one it knows (`readCommands`).
+ * it names the agent's own install (`installId`, under the signature), the command has not
+ * expired, and its kind is one it knows (`readCommands`). The agent keeps the id of every command
+ * it handled until that command expires, so none runs twice.
  *
  * What the install should run is signed the same way. Every reply carries, among its commands, one
  * signed desired state (`SignedDesiredState`, kind `desired-state`): the version to move to with its
@@ -28,6 +30,20 @@
  * expired, and its counter is not below the last one the agent accepted (`readDesiredState`). The
  * reply's own `desired`, `window` and `paused` fields are unsigned: they stay for agents that read
  * them, and an agent that reads the signed desired state ignores them.
+ *
+ * An agent names the release manifest it already holds in a heartbeat header
+ * (`HELD_MANIFEST_HEADER`), and the reply then leaves that manifest's text out (`replyFor`): the
+ * signed digest still binds it, and the agent puts back the text it holds. An agent that names none
+ * gets the manifest in every reply.
+ *
+ * The command key can be replaced without a chart upgrade. An agent that says so
+ * (`COMMAND_KEYS_HEADER`) trusts a set of keys, each named by its id (`commandKeyId`), and is sent
+ * every command and desired state with the `keyId` that signed it, under the signature. The signed
+ * desired state also carries the keys the service trusts and the ids it has revoked
+ * (`commandKeys`): signed by a key the agent already trusts, it adds the new key before the service
+ * signs with it, and removes a revoked one. This is The Update Framework's root rotation, where the
+ * new root is signed by the old one, applied to one key.
+ * https://theupdateframework.github.io/specification/latest/#key-management-and-migration
  */
 import canonicalize from "canonicalize";
 import { z } from "zod";
@@ -135,6 +151,16 @@ const ChartRef = z.strictObject({
   digest: ociDigest,
 });
 
+/** A Helm chart version, as Chart.yaml writes it: semantic, no leading v. */
+const chartVersion = z
+  .string()
+  .max(128)
+  .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+
+/** The agent's own chart in a release: where it is, its exact digest, and its chart version, which
+ * the agent compares with the chart it runs from. */
+const AgentChartRef = ChartRef.extend({ version: chartVersion });
+
 export const DesiredState = z.strictObject({
   version: text,
   releaseManifestSha256: sha256Hex,
@@ -147,9 +173,63 @@ export const DesiredState = z.strictObject({
     .string()
     .min(2)
     .max(256 * 1024),
-  charts: z.strictObject({ openbot: ChartRef, bundle: ChartRef }),
+  charts: z.strictObject({
+    openbot: ChartRef,
+    bundle: ChartRef,
+    /**
+     * The release's `openbot-agent` chart: the agent moves its own release to it before the product
+     * (management-agent/src/self-upgrade.ts). Optional, and sent only to an agent whose heartbeat
+     * names its own chart (`AGENT_CHART_HEADER`): an agent from before it reads `charts` strictly
+     * and would refuse the whole desired state over a field it does not know.
+     */
+    agent: AgentChartRef.optional(),
+  }),
 });
 export type DesiredState = z.infer<typeof DesiredState>;
+
+/**
+ * The header on a heartbeat that names the version of the `openbot-agent` chart the agent runs
+ * from, sent by an agent that moves its own release to the release's agent chart. The service puts
+ * `charts.agent` in the desired state it signs for that agent only (`forAgent`); every other agent
+ * gets the desired state without it, as before. A header for the same reason as
+ * `HELD_MANIFEST_HEADER`: a service from before it ignores a header, and would refuse a field.
+ */
+export const AGENT_CHART_HEADER = "openbot-agent-chart";
+
+/**
+ * The header on a heartbeat from an agent that reads commands bound to its install: the service then
+ * names the install in every command it sends it, and says so in the signed desired state
+ * (`boundCommands`), after which the agent refuses any command that does not name its install. An
+ * agent from before it sends no header and gets commands as before. A header for the same reason as
+ * `HELD_MANIFEST_HEADER`.
+ */
+export const BOUND_COMMANDS_HEADER = "openbot-bound-commands";
+/** The one value `BOUND_COMMANDS_HEADER` carries. */
+export const BOUND_COMMANDS_VERSION = "1";
+
+/** Whether a heartbeat's `BOUND_COMMANDS_HEADER` says the agent reads bound commands. */
+export function readsBoundCommands(header: string | null | undefined) {
+  return header?.trim() === BOUND_COMMANDS_VERSION;
+}
+
+/** The agent chart version a heartbeat names, or null when it names none or not a chart version. */
+export function agentChartVersion(header: string | null | undefined) {
+  const parsed = chartVersion.safeParse(header?.trim());
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The desired state as it goes to one agent: without `charts.agent` unless the agent named its own
+ * chart (`agentChartVersion`). Null stays null.
+ */
+export function forAgent<T extends { charts: DesiredState["charts"] } | null>(
+  desired: T,
+  agentChart: string | null,
+): T {
+  if (!desired || agentChart !== null || !desired.charts.agent) return desired;
+  const { agent: _agent, ...charts } = desired.charts;
+  return { ...desired, charts };
+}
 
 export const MaintenanceWindow = z.strictObject({
   /** 0 is Sunday. */
@@ -158,6 +238,47 @@ export const MaintenanceWindow = z.strictObject({
   hours: z.number().min(SHORTEST_WINDOW_HOURS).max(168),
 });
 export type MaintenanceWindow = z.infer<typeof MaintenanceWindow>;
+
+/**
+ * The header on a heartbeat from an agent that trusts a set of command keys by id. The service then
+ * names the signing key (`keyId`) in every command and signed desired state it sends that agent, and
+ * puts the keys it trusts and the ids it revoked in the signed desired state (`commandKeys`). An agent
+ * from before it sends no header and gets both as before: it reads them strictly and would refuse a
+ * field it does not know. A header for the same reason as `HELD_MANIFEST_HEADER`.
+ */
+export const COMMAND_KEYS_HEADER = "openbot-command-keys";
+/** The one value `COMMAND_KEYS_HEADER` carries. */
+export const COMMAND_KEYS_VERSION = "1";
+
+/** Whether a heartbeat's `COMMAND_KEYS_HEADER` says the agent trusts command keys by id. */
+export function readsCommandKeys(header: string | null | undefined) {
+  return header?.trim() === COMMAND_KEYS_VERSION;
+}
+
+/**
+ * A command key's id: `ed25519:` and the first 16 hex digits of the SHA-256 of its raw 32 bytes
+ * (`commandKeyId`). Taken from the key itself, so an id can never name another key, and the same key
+ * has the same id wherever it is configured.
+ */
+export const CommandKeyId = z.string().regex(/^ed25519:[0-9a-f]{16}$/);
+
+/** A command key the agent trusts: its id and base64 of its raw 32-byte Ed25519 public key. */
+export const CommandKey = z.strictObject({
+  keyId: CommandKeyId,
+  publicKey: z.base64(),
+});
+export type CommandKey = z.infer<typeof CommandKey>;
+
+/**
+ * The command keys the service trusts and the ids it revoked, in a signed desired state. An agent
+ * that accepts the desired state adds each trusted key it does not hold yet (unless that id is
+ * revoked) and stops trusting every revoked id, for good, except the key that signed this one.
+ */
+export const CommandKeys = z.strictObject({
+  trust: z.array(CommandKey).max(4),
+  revoke: z.array(CommandKeyId).max(16),
+});
+export type CommandKeys = z.infer<typeof CommandKeys>;
 
 /** A JSON value, so a command's arguments canonicalize the same on both sides. */
 const JsonValue: z.ZodType<unknown> = z.lazy(() =>
@@ -171,10 +292,26 @@ const JsonValue: z.ZodType<unknown> = z.lazy(() =>
   ]),
 );
 
+/** The longest a command may be good for, from `issuedAt` to `expiresAt`. An agent refuses a longer
+ * one, so the command ids it keeps against replay (until each one's expiry) stay bounded. */
+export const COMMAND_MAX_TTL_SECONDS = 7 * 86_400;
+
 export const Command = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
   kind: z.enum(COMMAND_KINDS),
   args: z.record(z.string(), JsonValue),
+  /**
+   * The install the command is for, under the signature. An agent refuses a command that names
+   * another install. Optional because an agent from before it reads commands strictly and would
+   * refuse one carrying it: the service names the install only for an agent that says it reads it
+   * (`BOUND_COMMANDS_HEADER`).
+   */
+  installId: z.uuid().optional(),
+  /**
+   * The key that signed it, under the signature. Sent only to an agent that trusts keys by id
+   * (`COMMAND_KEYS_HEADER`): one from before it reads commands strictly and would refuse one with it.
+   */
+  keyId: CommandKeyId.optional(),
   issuedAt: isoTime,
   expiresAt: isoTime,
   /** Base64 Ed25519 signature over `canonicalCommand(command)`. */
@@ -209,6 +346,17 @@ export const SignedDesiredState = z.strictObject({
   desired: DesiredState.nullable(),
   window: MaintenanceWindow,
   paused: z.boolean(),
+  /**
+   * The service names this install in every command it sends this agent. Once an agent accepts a
+   * signed desired state saying so, it keeps that for good and refuses any command that does not
+   * name its install (`readCommands`). Sent only to an agent that says it reads bound commands
+   * (`BOUND_COMMANDS_HEADER`): one from before it reads this object strictly and would refuse it.
+   */
+  boundCommands: z.literal(true).optional(),
+  /** The key that signed it, as a command's `keyId`, and sent only as it is. */
+  keyId: CommandKeyId.optional(),
+  /** The keys the service trusts and the ids it revoked (`CommandKeys`). Sent only with `keyId`. */
+  commandKeys: CommandKeys.optional(),
   /** Base64 Ed25519 signature over `canonicalDesiredState(this)`: every field but the signature and
    * the release manifest's text, which `desired.releaseManifestSha256` binds. */
   signature: z.base64(),
@@ -228,6 +376,67 @@ export const HeartbeatReply = z.strictObject({
   commands: z.array(z.union([Command, SignedDesiredState])).max(32),
 });
 export type HeartbeatReply = z.infer<typeof HeartbeatReply>;
+
+/**
+ * The header on a heartbeat that names, as lowercase hex, the SHA-256 of the release manifest the
+ * agent already holds: the one in the last signed desired state it accepted. When that is the
+ * manifest the reply would carry, the service leaves its text out (`replyFor`), so a reply does not
+ * carry the same manifest, up to 256 KiB, every minute. An agent that does not send it (every agent
+ * from before it, and any agent just started) gets the manifest in every reply, as before.
+ *
+ * A header rather than a heartbeat field because the heartbeat is strict: a service from before it
+ * would refuse a field it does not know, and ignores a header.
+ */
+export const HELD_MANIFEST_HEADER = "openbot-held-release-manifest";
+
+/** The held manifest's digest a heartbeat names, or null when it names none or not a SHA-256. */
+export function heldManifestDigest(header: string | null | undefined) {
+  const parsed = sha256Hex.safeParse(header?.trim());
+  return parsed.success ? parsed.data : null;
+}
+
+/** A desired state as a reply may carry it: without its release manifest's text when the agent
+ * holds that manifest already. */
+export const DesiredStateWire = DesiredState.extend({
+  releaseManifest: DesiredState.shape.releaseManifest.optional(),
+});
+export type DesiredStateWire = z.infer<typeof DesiredStateWire>;
+
+function withoutManifest(desired: DesiredState): DesiredStateWire {
+  const { releaseManifest: _manifest, ...rest } = desired;
+  return rest;
+}
+
+/**
+ * The reply as it goes to an agent that holds the manifest named by `held` (`heldManifestDigest`),
+ * or to one that holds none (null): unchanged for none. For one that holds a manifest, the signed
+ * desired state leaves the manifest's text out when its digest is `held`; the signature still
+ * covers that digest (`canonicalDesiredState`), and the agent puts back the text it holds. The
+ * unsigned `desired`, there only for agents from before the signed desired state, goes without its
+ * manifest: an agent that names a held manifest reads only the signed one.
+ */
+export function replyFor(
+  reply: HeartbeatReply,
+  held: string | null,
+):
+  | HeartbeatReply
+  | (Omit<HeartbeatReply, "desired" | "commands"> & {
+      desired: DesiredStateWire | null;
+      commands: unknown[];
+    }) {
+  if (held === null) return reply;
+  return {
+    ...reply,
+    desired: reply.desired ? withoutManifest(reply.desired) : null,
+    commands: reply.commands.map((entry) =>
+      entry.kind === DESIRED_STATE_KIND &&
+      entry.desired &&
+      entry.desired.releaseManifestSha256 === held
+        ? { ...entry, desired: withoutManifest(entry.desired) }
+        : entry,
+    ),
+  };
+}
 
 export const CommandResult = z.strictObject({
   commandId: Command.shape.id,
@@ -352,6 +561,92 @@ export function verifyCommandSignature(
   return verifySigned(command.signature, canonicalCommand(command), publicKey);
 }
 
+/** A command key's id (`CommandKeyId`): taken from the key's own raw 32 bytes. */
+export async function commandKeyId(publicKey: string): Promise<string> {
+  const raw = fromBase64(publicKey);
+  if (raw.length !== 32)
+    throw new Error("Command public key must be 32 raw bytes in base64");
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", raw as BufferSource),
+  );
+  return `ed25519:${[...digest.subarray(0, 8)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+/** The command keys an agent verifies with, by id. */
+export interface TrustedCommandKeys {
+  /** Key id to base64 public key. */
+  keys: ReadonlyMap<string, string>;
+  /**
+   * Whether a command or desired state that names no key (from a service before `keyId`) is
+   * accepted, when any trusted key verifies it. Only for the transition: once every service names
+   * its key, an agent set to refuse it accepts nothing unnamed.
+   */
+  acceptUnkeyed: boolean;
+}
+
+/**
+ * The trusted set from keys as configured or staged. Throws on a key whose id is not its own
+ * (`commandKeyId`), so a key can never be trusted under another key's id.
+ */
+export async function trustedCommandKeys(
+  keys: readonly CommandKey[],
+  acceptUnkeyed: boolean,
+): Promise<TrustedCommandKeys> {
+  const byId = new Map<string, string>();
+  for (const key of keys) {
+    if ((await commandKeyId(key.publicKey)) !== key.keyId)
+      throw new Error(`command key ${key.keyId} is not that key's id`);
+    byId.set(key.keyId, key.publicKey);
+  }
+  return { keys: byId, acceptUnkeyed };
+}
+
+/** The trusted set a reading uses: `keys`, or the one `publicKey` (unnamed signatures accepted),
+ * as every agent and check from before key ids passes it. */
+async function trustedFrom(options: {
+  publicKey?: string;
+  keys?: TrustedCommandKeys;
+}): Promise<TrustedCommandKeys> {
+  if (options.keys) return options.keys;
+  if (options.publicKey === undefined)
+    throw new Error("a reading needs the trusted command keys");
+  return {
+    keys: new Map([[await commandKeyId(options.publicKey), options.publicKey]]),
+    acceptUnkeyed: true,
+  };
+}
+
+/**
+ * Which trusted key signed `message`: the one `keyId` names, or, for a message that names none and
+ * only while unnamed ones are accepted, any trusted key. The key's id, or why it is refused.
+ */
+async function verifyTrusted(
+  signature: string,
+  message: string,
+  keyId: string | undefined,
+  trusted: TrustedCommandKeys,
+): Promise<{ ok: true; keyId: string } | { ok: false; reason: string }> {
+  if (keyId !== undefined) {
+    const key = trusted.keys.get(keyId);
+    if (key === undefined)
+      return {
+        ok: false,
+        reason: `signed by ${keyId}, a key this agent does not trust`,
+      };
+    return (await verifySigned(signature, message, key))
+      ? { ok: true, keyId }
+      : { ok: false, reason: "signature does not verify" };
+  }
+  if (!trusted.acceptUnkeyed)
+    return { ok: false, reason: "names no signing key" };
+  for (const [id, key] of trusted.keys)
+    if (await verifySigned(signature, message, key))
+      return { ok: true, keyId: id };
+  return { ok: false, reason: "signature does not verify" };
+}
+
 /** Signs a command: what the management service does before it puts one in a reply. */
 export async function signCommand(
   command: UnsignedCommand,
@@ -381,6 +676,13 @@ export interface AcceptedDesiredState {
   signature: string;
 }
 
+/** The release manifest of the last signed desired state an agent accepted, which it names in its
+ * heartbeat so the reply can leave the text out. Kept in memory: a restarted agent names none. */
+export interface HeldManifest {
+  sha256: string;
+  manifest: string;
+}
+
 export type DesiredStateReading =
   | {
       ok: true;
@@ -392,7 +694,8 @@ export type DesiredStateReading =
 
 /**
  * The signed desired state in a reply's commands, as the agent may act on it. Refused, with why:
- * none in the reply, or more than one; malformed; a signature that does not verify with `publicKey`;
+ * none in the reply, or more than one; malformed; a signature that no trusted key verifies (`keys`,
+ * or the one `publicKey`; by its `keyId` when it names one);
  * a release manifest whose bytes don't hash to the signed `releaseManifestSha256`; signed for another
  * install; expired; issued in the future; or a counter below the last one
  * accepted for this install (`last`), or equal to it without being that same signed desired state
@@ -406,9 +709,14 @@ export type DesiredStateReading =
 export async function readDesiredState(
   commands: unknown[],
   options: {
-    publicKey: string;
+    /** The one trusted key, as an agent from before key ids passes it. Or `keys`. */
+    publicKey?: string;
+    keys?: TrustedCommandKeys;
     installId: string;
     last: AcceptedDesiredState | null;
+    /** The release manifest the agent holds and named in its heartbeat (`HELD_MANIFEST_HEADER`):
+     * put back where the reply left its text out. */
+    held?: HeldManifest | null;
     now?: Date;
   },
 ): Promise<DesiredStateReading> {
@@ -426,18 +734,39 @@ export async function readDesiredState(
       ok: false,
       reason: "the reply carries more than one signed desired state",
     };
-  const parsed = SignedDesiredState.safeParse(found[0]);
+  let candidate = found[0] as { desired?: unknown };
+  const desired = candidate.desired;
+  if (
+    desired !== null &&
+    typeof desired === "object" &&
+    !("releaseManifest" in desired)
+  ) {
+    // Left out because the agent named it as held: the text goes back in, and the digest check
+    // below holds it to the signed digest as it would a manifest the reply carried.
+    const digest = (desired as { releaseManifestSha256?: unknown })
+      .releaseManifestSha256;
+    if (!options.held || digest !== options.held.sha256)
+      return {
+        ok: false,
+        reason:
+          "the reply leaves out a release manifest this agent does not hold",
+      };
+    candidate = {
+      ...candidate,
+      desired: { ...desired, releaseManifest: options.held.manifest },
+    };
+  }
+  const parsed = SignedDesiredState.safeParse(candidate);
   if (!parsed.success)
     return { ok: false, reason: "malformed signed desired state" };
   const signed = parsed.data;
-  if (
-    !(await verifySigned(
-      signed.signature,
-      canonicalDesiredState(signed),
-      options.publicKey,
-    ))
-  )
-    return { ok: false, reason: "signature does not verify" };
+  const verified = await verifyTrusted(
+    signed.signature,
+    canonicalDesiredState(signed),
+    signed.keyId,
+    await trustedFrom(options),
+  );
+  if (!verified.ok) return { ok: false, reason: verified.reason };
   // The signature covers the manifest's digest, not its text: text that doesn't hash to the signed
   // digest is refused here, before anything reads it.
   if (
@@ -481,16 +810,39 @@ export async function readDesiredState(
 
 export type IgnoredCommand = { id: string | null; reason: string };
 
+/** Why `readCommands` ignored a signed command that names another install. */
+export const OTHER_INSTALL_REASON = "for another install";
+/** Why `readCommands` ignored a signed command that names no install, once they must. */
+export const NO_INSTALL_REASON = "names no install";
+
 /**
- * The commands in a reply the agent may run: those that parse, are signed by `publicKey`, were not
- * issued in the future and have not expired. Every other one is returned with why it was ignored,
- * so one bad command never hides the rest. The signed desired state is left to `readDesiredState`.
+ * The commands in a reply the agent may run: those that parse, are signed by a trusted key (by
+ * the `keyId` they name, or any while unnamed ones are accepted), are for
+ * `installId`, were not issued in the future, have not expired and are good for no longer than
+ * COMMAND_MAX_TTL_SECONDS. A command that names another install is always refused; one that names
+ * none is refused once `requireInstall` is set (the agent has accepted a signed desired state with
+ * `boundCommands`). Every other one is returned with why it was ignored, so one bad command never
+ * hides the rest. The signed desired state is left to `readDesiredState`. Replay of an accepted
+ * command within its lifetime is the caller's to refuse, by its id, until its `expiresAt`.
+ *
+ * The audience and expiry checks are JWT's `aud` and `exp` (RFC 7519 sections 4.1.3, 4.1.4).
  */
 export async function readCommands(
   commands: unknown[],
-  publicKey: string,
-  now: Date = new Date(),
+  options: {
+    /** The one trusted key, as an agent from before key ids passes it. Or `keys`. */
+    publicKey?: string;
+    keys?: TrustedCommandKeys;
+    /** The agent's own install. */
+    installId: string;
+    /** Refuse a command that names no install. */
+    requireInstall: boolean;
+    now?: Date;
+  },
 ): Promise<{ accepted: Command[]; ignored: IgnoredCommand[] }> {
+  const { installId, requireInstall } = options;
+  const trusted = await trustedFrom(options);
+  const now = options.now ?? new Date();
   const accepted: Command[] = [];
   const ignored: IgnoredCommand[] = [];
   for (const value of commands) {
@@ -519,8 +871,29 @@ export async function readCommands(
       continue;
     }
     const command = parsed.data;
-    if (!(await verifyCommandSignature(command, publicKey))) {
-      ignored.push({ id, reason: "signature does not verify" });
+    const verified = await verifyTrusted(
+      command.signature,
+      canonicalCommand(command),
+      command.keyId,
+      trusted,
+    );
+    if (!verified.ok) {
+      ignored.push({ id, reason: verified.reason });
+      continue;
+    }
+    if (command.installId !== undefined && command.installId !== installId) {
+      ignored.push({ id, reason: OTHER_INSTALL_REASON });
+      continue;
+    }
+    if (command.installId === undefined && requireInstall) {
+      ignored.push({ id, reason: NO_INSTALL_REASON });
+      continue;
+    }
+    if (
+      Date.parse(command.expiresAt) - Date.parse(command.issuedAt) >
+      COMMAND_MAX_TTL_SECONDS * 1000
+    ) {
+      ignored.push({ id, reason: "good for longer than a command may be" });
       continue;
     }
     if (Date.parse(command.expiresAt) <= now.getTime()) {
@@ -545,6 +918,8 @@ export async function readCommands(
  * failing the whole reply.
  */
 export const HeartbeatReplyWire = HeartbeatReply.extend({
+  /** Without its manifest's text when the agent named a held manifest (`replyFor`). */
+  desired: DesiredStateWire.nullable(),
   commands: z.array(z.unknown()).max(32),
 });
 
@@ -577,7 +952,7 @@ export async function releaseManifestDigest(manifest: string) {
  *   POST /enroll/v1/approvals                        EnrollmentApproval        -> 200 EnrollmentPreview   (Clerk session JWT)
  *   POST /enroll/v1/approvals/{userCode}/confirm     (no body)                 -> 204                    (Clerk session JWT)
  *   POST /enroll/v1/certificates                     CertificateRequest        -> 201 CertificateIssued
- *   GET  /enroll/v1/installs/{installId}/status      (Bearer enrollment or status token) -> InstallStatus
+ *   GET  /enroll/v1/installs/{installId}/status      (Bearer status token, or an unused enrollment token) -> InstallStatus
  *
  * And on OpenBot's internal status port, for the agent alone:
  *
@@ -639,9 +1014,12 @@ const certificates = z
   );
 
 /**
- * How an enrollment is approved. `approval`: an admin approves the code on the enrollment page (the
- * admin screen's Connect). `licence`: the licence approves it at once, when it is a valid team licence
- * and its organization isn't blocked, so a team install connects by default with no step.
+ * How an enrollment was started. `approval`: an admin pressed Connect on the admin screen.
+ * `licence`: the server asked by itself, where its chart installs the agent, on start and every hour.
+ * Either way an admin of the licence's organization approves it on the enrollment page, by its code
+ * or from the page's list of the organization's waiting installs: a licence alone approves nothing.
+ * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
+ * replaces its own older one that nobody approved.
  */
 export const ENROLLMENT_MODES = ["approval", "licence"] as const;
 export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
@@ -650,8 +1028,8 @@ export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
  * The `code` an enrollment refusal (EnrollmentProblem) carries, for the server to report:
  * invalid-licence (401), not-team (403: not a team licence, or a demo licence), blocked (403: CopilotKit
  * turned managed updates off for the organization), not-entitled (403: the same, on the approval page),
- * already-enrolled (409, with `installId`: a live install already exists for this licence's organization
- * and server address).
+ * already-enrolled (409: a live install already exists for this licence's organization and server;
+ * the answer doesn't name it).
  */
 export const ENROLLMENT_REFUSAL_CODES = [
   "invalid-licence",
@@ -753,6 +1131,45 @@ export const CertificateIssued = z.strictObject({
 });
 export type CertificateIssued = z.infer<typeof CertificateIssued>;
 
+/**
+ * Renewal, on the fleet host over mutual TLS with the install's current certificate: the agent sends
+ * a request for a new key of its own, with the same subject as enrollment, before its certificate
+ * expires (at two thirds of its life), and the service answers `CertificateIssued`. The certificate
+ * it renews from stays valid until it expires or is revoked. The service renews from the install's
+ * newest certificate, or from an older one while no later certificate has been used (an answer lost
+ * on its way, or one the agent could not save), and only after half of its life has passed. The
+ * agent saves a renewed certificate before it uses it, so after a restart it always holds one the
+ * service still renews from. A renewal from a certificate a used successor superseded is refused
+ * with 409.
+ *
+ *   POST /v1/certificate   body CertificateRenewal   answer 201 CertificateIssued
+ */
+export const CERTIFICATE_RENEWAL_PATH = "/v1/certificate";
+export const CertificateRenewal = z.strictObject({
+  csrPem: pem("CERTIFICATE REQUEST"),
+});
+export type CertificateRenewal = z.infer<typeof CertificateRenewal>;
+/** How far into a certificate's life the agent renews it. */
+export const CERTIFICATE_RENEW_AT = 2 / 3;
+
+/**
+ * The header on a token poll and a status read from an OpenBot server that keeps whatever status
+ * token the service hands it. The service then gives that server's status token a shorter life and
+ * replaces it before it expires: a status read answers with the new token and its expiry
+ * (`InstallStatus.statusToken`, `statusTokenExpiresAt`), and the token it replaced keeps working
+ * until the new one is first used or a short overlap ends, so an answer lost on the way never locks
+ * the server out. A server from before it sends no header, keeps its token as it is, and never gets
+ * the two fields, which it would refuse: it reads InstallStatus strictly.
+ */
+export const STATUS_TOKEN_ROTATION_HEADER = "openbot-status-token-rotation";
+/** The one value `STATUS_TOKEN_ROTATION_HEADER` carries. */
+export const STATUS_TOKEN_ROTATION_VERSION = "1";
+
+/** Whether a request's `STATUS_TOKEN_ROTATION_HEADER` says its server keeps a replaced status token. */
+export function rotatesStatusToken(header: string | null | undefined) {
+  return header?.trim() === STATUS_TOKEN_ROTATION_VERSION;
+}
+
 /** 5. What OpenBot's screen shows once the admin has run the helm command. */
 export const InstallStatus = z.strictObject({
   enrolled: z.boolean(),
@@ -766,6 +1183,14 @@ export const InstallStatus = z.strictObject({
   window: MaintenanceWindow.optional(),
   /** The last heartbeat's `upgrades`, when the agent sends it. */
   upgrades: z.enum(UPGRADES).optional(),
+  /**
+   * The status token that replaces the one this read was made with: the server keeps it in place of
+   * the old one and sends it from then on. Only to a server that sent `STATUS_TOKEN_ROTATION_HEADER`,
+   * and only when the service replaced the token on this read.
+   */
+  statusToken: bearerSecret.optional(),
+  /** When `statusToken` expires. Sent with it, and only with it. */
+  statusTokenExpiresAt: isoTime.optional(),
 });
 export type InstallStatus = z.infer<typeof InstallStatus>;
 

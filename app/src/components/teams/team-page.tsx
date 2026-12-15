@@ -1,24 +1,20 @@
 import {
-  IconBuildingBank,
-  IconCheck,
-  IconChevronRight,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconShieldCheck,
-  IconSitemap,
-  IconUser,
-  IconUsers,
-} from "@tabler/icons-react";
-import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
+import {
+  IconCheck,
+  IconChevronRight,
+  IconPlus,
+  IconSearch,
+  IconUsers,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -51,6 +47,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -61,6 +58,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { changedFields } from "@/lib/changed-fields";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
@@ -68,6 +66,7 @@ import { NO_PARENT, teamDetailsFrom } from "@/lib/teams/form";
 import {
   deleteTeamMutationOptions,
   forgetTeam,
+  putTeamMemberKey,
   putTeamMemberMutationOptions,
   removeTeamMemberMutationOptions,
   updateTeamMutationOptions,
@@ -75,17 +74,15 @@ import {
 import {
   isInTeam,
   type OrganizationPerson,
-  possibleParents,
   type TeamPerson,
   type TeamSummary,
-  teamListQueryOptions,
   teamMemberMatchesQueryOptions,
   teamMemberPagesQueryOptions,
   teamQueryOptions,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { parentLabels } from "./new-team-page";
 import { PeopleTypeahead } from "./people-typeahead";
+import { TeamCombobox, useNoParentToChoose } from "./team-combobox";
 import { TeamModelsRow } from "./team-models";
 import {
   backToTeams,
@@ -94,6 +91,7 @@ import {
   teamPaths,
 } from "./team-paths";
 import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
+import { useTeamsNamed } from "./use-teams";
 
 /**
  * One team: what it is called and for, the team it is under, and its people.
@@ -106,7 +104,6 @@ import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
  */
 function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
   const team = useQuery(teamQueryOptions(teamId));
-  const list = useQuery(teamListQueryOptions());
 
   if (team.isPending) return null;
   if (team.error) {
@@ -118,28 +115,22 @@ function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
       </PageShell>
     );
   }
-  return (
-    <TeamDetail paths={paths} team={team.data} teams={list.data?.teams ?? []} />
-  );
+  return <TeamDetail paths={paths} team={team.data} />;
 }
 
-function TeamDetail({
-  paths,
-  team,
-  teams,
-}: {
-  paths: TeamPaths;
-  team: TeamSummary;
-  /** The organization's teams, to name this one's parent and to choose another from. */
-  teams: readonly TeamSummary[];
-}) {
+function TeamDetail({ paths, team }: { paths: TeamPaths; team: TeamSummary }) {
   const [open, setOpen] = useState<"details" | "parent" | "delete" | null>(
     null,
   );
   const fromDirectory = team.source === "directory";
   const canEdit = team.canManage;
   const canMove = team.canMove;
-  const parent = teams.find((other) => other.id === team.parentTeamId);
+  // The parent is read on its own, to name it: never the whole organization.
+  const parentRead = useTeamsNamed(
+    team.parentTeamId ? [team.parentTeamId] : [],
+  );
+  const parent = parentRead.byId.get(team.parentTeamId ?? "") ?? undefined;
+  const parentPending = parentRead.isPending;
   const close = () => setOpen(null);
 
   return (
@@ -153,9 +144,6 @@ function TeamDetail({
           {fromDirectory ? (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBuildingBank />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>From your company's directory</ItemTitle>
                   <ItemDescription className="line-clamp-none">
@@ -175,9 +163,6 @@ function TeamDetail({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPencil />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Name and description</ItemTitle>
                   <ItemDescription>
@@ -199,15 +184,16 @@ function TeamDetail({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconSitemap />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Parent team</ItemTitle>
-              <ItemDescription className="line-clamp-none">
+              {/* A team's name with nowhere to break breaks at the row's edge, never past it. */}
+              <ItemDescription className="line-clamp-none wrap-break-word">
                 {parent
                   ? `${parent.name}. People here can also use what ${parent.name} is given.`
-                  : "None"}
+                  : team.parentTeamId && parentPending
+                    ? // Its name is on its way: nothing, rather than "None" taken back.
+                      ""
+                    : "None"}
               </ItemDescription>
             </ItemContent>
             {canMove ? (
@@ -241,9 +227,7 @@ function TeamDetail({
       {open === "details" ? (
         <DetailsDialog onClose={close} team={team} />
       ) : null}
-      {open === "parent" ? (
-        <ParentDialog onClose={close} team={team} teams={teams} />
-      ) : null}
+      {open === "parent" ? <ParentDialog onClose={close} team={team} /> : null}
       {open === "delete" ? (
         <DeleteDialog onClose={close} paths={paths} team={team} />
       ) : null}
@@ -273,9 +257,30 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
   // The person reading, from their own row (the server marks it), once they press Leave team.
   const [leaving, setLeaving] = useState<TeamPerson | null>(null);
   const fromDirectory = team.source === "directory";
-  const busy = putMember.isPending || removeMember.isPending;
+  /*
+   * Each person's row waits on its own role change alone: one change used to disable every row's
+   * role, Remove and Leave until the server and every teams read had answered. A person being taken
+   * out is off the list from the press (`removeTeamMemberMutationOptions`).
+   */
+  const roleChanges = useMutationState({
+    filters: { mutationKey: putTeamMemberKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as
+        | { teamId: string; memberId: string; role: TeamPerson["role"] }
+        | undefined,
+  });
+  const changing = (person: TeamPerson) =>
+    roleChanges.findLast(
+      (change) => change?.teamId === team.id && change.memberId === person.id,
+    );
   const failure = putMember.error ?? removeMember.error;
   const rows = members.data?.pages.flatMap((page) => page.members) ?? [];
+  /*
+   * The role just picked, from the moment it is picked, until the read that carries it lands. A
+   * refusal ends the write and puts the role back, with the refusal said under the list.
+   */
+  const shownRole = (person: TeamPerson) =>
+    changing(person)?.role ?? person.role;
 
   const addPerson = (variant: "ghost" | "outline") => (
     <Button onClick={() => setAdding(true)} size="sm" variant={variant}>
@@ -299,7 +304,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         the first page. Shown once there is somebody to search, or something typed.
       */}
       {search || query || rows.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search people in this team"
           className="mt-4"
           maxLength={SEARCH_MAX}
@@ -314,7 +319,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         </p>
       ) : rows.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`Nobody in this team matches "${query}".`}
+          {`Nobody in this team matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : rows.length === 0 ? (
         <PageEmpty
@@ -332,16 +337,10 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         <PageRows>
           {rows.map((person, index) => {
             const isSelf = person.isCaller;
+            const busy = changing(person) !== undefined;
             return (
               <div key={person.id}>
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    {person.role === "maintainer" ? (
-                      <IconShieldCheck />
-                    ) : (
-                      <IconUser />
-                    )}
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{person.name ?? person.email}</ItemTitle>
                     <ItemDescription>
@@ -377,7 +376,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
                             role,
                           });
                         }}
-                        value={person.role}
+                        value={shownRole(person)}
                       >
                         <SelectTrigger
                           aria-label={`Role of ${person.name ?? person.email}`}
@@ -472,6 +471,10 @@ function DetailsDialog({
   const update = useMutation(updateTeamMutationOptions(queryClient));
   const [name, setName] = useState(team.name);
   const [description, setDescription] = useState(team.description ?? "");
+  // What it said when this opened. A save sends only what was changed here (changed-fields.ts).
+  const [opened] = useState(() =>
+    teamDetailsFrom({ name: team.name, description: team.description ?? "" }),
+  );
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -486,11 +489,17 @@ function DetailsDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
+              const change = changedFields(
+                opened,
+                teamDetailsFrom({ name, description }),
+              );
+              // Nothing changed is not a save.
+              if (Object.keys(change).length === 0) {
+                onClose();
+                return;
+              }
               update.mutate(
-                {
-                  teamId: team.id,
-                  change: teamDetailsFrom({ name, description }),
-                },
+                { teamId: team.id, change },
                 { onSuccess: onClose },
               );
             }}
@@ -547,16 +556,14 @@ function DetailsDialog({
 /** The team this one sits under, chosen from the teams it may be put under, or none. */
 function ParentDialog({
   team,
-  teams,
   onClose,
 }: {
   team: TeamSummary;
-  teams: readonly TeamSummary[];
   onClose: () => void;
 }) {
   const formId = useId();
   const update = useMutation(updateTeamMutationOptions(queryClient));
-  const parents = possibleParents(teams, team.id);
+  const noOther = useNoParentToChoose(team.id) === true;
   const [parentId, setParentId] = useState(team.parentTeamId ?? NO_PARENT);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -586,30 +593,20 @@ function ParentDialog({
           >
             <Field>
               <FieldLabel htmlFor={`${formId}-parent`}>Parent team</FieldLabel>
-              {parents.length === 0 ? (
+              {noOther ? (
                 <FieldDescription>
                   There's no other team to put it under yet.
                 </FieldDescription>
               ) : null}
-              <Select
-                items={parentLabels(parents)}
-                onValueChange={(value) => setParentId(String(value))}
-                value={parentId}
-              >
-                <SelectTrigger className="w-full" id={`${formId}-parent`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={NO_PARENT}>None</SelectItem>
-                    {parents.map((other) => (
-                      <SelectItem key={other.id} value={other.id}>
-                        {other.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <TeamCombobox
+                className="w-full"
+                id={`${formId}-parent`}
+                none="None"
+                notUnder={team.id}
+                onChange={(chosen) => setParentId(chosen?.id ?? NO_PARENT)}
+                parents
+                value={parentId === NO_PARENT ? null : parentId}
+              />
             </Field>
           </form>
           {update.error ? (
@@ -881,7 +878,7 @@ function DeleteDialog({
  */
 export function TeamDetailPage({
   teamId,
-  shell = "app",
+  shell = "settings",
 }: {
   teamId: string;
   shell?: TeamsShell;

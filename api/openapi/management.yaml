@@ -12,15 +12,17 @@ paths:
       summary: Read whether this OpenBot is connected to CopilotKit management
       description: >-
         Return where connecting this OpenBot to CopilotKit's management
-        service stands: not connected; connecting by itself, by its licence,
-        with the management agent OpenBot's own chart installed; waiting for
-        somebody at CopilotKit's page to approve the code; waiting for the
+        service stands: not connected; waiting for somebody at CopilotKit's
+        page to approve the code; connecting by itself, once approved, with
+        the management agent OpenBot's own chart installed; waiting for the
         management agent to be installed in the cluster with the Helm command
         given; connected, with the agent's last heartbeat and version; or
-        opted out, after an administrator disconnected it. A team OpenBot
-        whose chart installs the management agent connects by itself when
-        it starts, and tries again every hour until it is connected, unless
-        an administrator disconnected it or the chart turned management off
+        opted out, after an administrator disconnected it or declined its
+        code. A team OpenBot whose chart installs the management agent asks
+        to connect by itself when it starts, with a code an administrator of
+        the licence's organization approves at CopilotKit's page, and asks
+        again every hour until it is connected, unless an administrator
+        disconnected it or the chart turned management off
         (`management.enabled: false`). Management is for the
         whole OpenBot, so it is answered only in the organization `default`,
         and only to its administrators. It applies only to the team edition
@@ -63,6 +65,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/ManagementUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -78,13 +82,15 @@ paths:
         Ask CopilotKit's management service to connect this OpenBot. OpenBot
         sends its CopilotKit licence and its name. Where OpenBot's own chart
         installs the management agent (agentInstalledByChart true), it
-        connects by licence: a team licence is accepted at once, with no code
-        to approve, OpenBot collects the install's one-time token on its own,
-        the agent picks it up, and the answer is connecting. This also ends
-        an opt-out: after an administrator disconnected OpenBot, this is how
-        managed updates are turned back on, and OpenBot connects by itself
-        again from then on. Where the chart turned the agent off, it is the
-        approval flow: OpenBot gets back a short code and the page where
+        connects by licence: the answer is waiting for approval with a short
+        code, as below, and once the code is approved OpenBot collects the
+        install's one-time token on its own, the agent picks it up, and the
+        state is connecting, with no Helm command. A licence alone never
+        approves anything. This also ends an opt-out: after an administrator
+        disconnected OpenBot, this is how managed updates are turned back
+        on, and OpenBot asks by itself again from then on. Where the chart
+        turned the agent off, it is the approval flow: OpenBot gets back a
+        short code and the page where
         somebody signed in to CopilotKit, as an admin of the organization the
         licence names, approves it (the OAuth device authorization grant, RFC
         8628); OpenBot then waits for the approval on its own, and once
@@ -127,6 +133,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -185,6 +193,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -270,7 +280,8 @@ components:
           description: >-
             True when OpenBot's own chart installs the management agent
             beside it (`management.enabled`, on by default), so connecting
-            needs no Helm command and OpenBot connects by itself. False when
+            needs no Helm command and OpenBot asks to connect by itself, with
+            a code an administrator approves. False when
             the chart turned it off: connecting then gives helmCommand to
             install the agent by hand. Present in every state.
         agentRemovedWithChart:

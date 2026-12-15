@@ -103,6 +103,30 @@ test("an approval for a settings change says what it changes, in words a person 
       person: "Tom",
     }),
   ).toBe("take someone out of a team");
+  // The organization's own tools, by what each action does.
+  expect(asks("manage_teams", { action: "leave", team: "Sales" })).toBe(
+    "leave a team",
+  );
+  expect(asks("manage_teams", { action: "delete", team: "Sales" })).toBe(
+    "delete a team",
+  );
+  expect(
+    asks("manage_people", { action: "cancel_invitation", email: "a@b.c" }),
+  ).toBe("cancel an invitation to your organization");
+  expect(asks("manage_app_for_org", { action: "turn_off", app: "Gmail" })).toBe(
+    "turn an app off for everyone",
+  );
+  expect(
+    asks("manage_app_for_org", { action: "publish_component", value: true }),
+  ).toBe("publish or unpublish a component");
+  expect(asks("manage_app_for_org")).toBe("change your organization's apps");
+  expect(asks("manage_organization", { action: "rename", name: "Acme" })).toBe(
+    "rename your organization",
+  );
+  expect(asks("manage_organization", { action: "revoke_key" })).toBe(
+    "revoke one of your organization's keys",
+  );
+  expect(asks("manage_organization")).toBe("change your organization");
   // What a Bot can use in an app, by the Bot and the app its preview names.
   expect(
     asks(
@@ -135,6 +159,8 @@ test("an approval for a settings change says what it changes, in words a person 
     "update_organization_settings",
     "manage_people",
     "manage_teams",
+    "manage_app_for_org",
+    "manage_organization",
   ]) {
     expect(asks(tool)).not.toContain("OpenBot settings");
     expect(asks(tool)).not.toContain(tool.replaceAll("_", " "));
@@ -197,6 +223,50 @@ test("how to do a job: opening the screen then the job, three answers at most, o
   ]);
   expect(read[0]?.steps).toEqual(["Open **Bots**.", "Turn on **Gmail**."]);
   expect(howDoIAnswers(null)).toEqual([]);
+});
+
+test("how to do a job: who does it, as the server says, and as before from a server that doesn't say", () => {
+  const answer = (extra: Record<string, unknown>) => ({
+    task: "Connect your own AI",
+    screen: { topic: "ai_keys", title: "AI connection", path: "/x" },
+    open: [],
+    steps: ["Press **Connect your AI**."],
+    tool: null,
+    ...extra,
+  });
+  const [byHand, older, unknown, skill] = howDoIAnswers({
+    answers: [
+      answer({ doneBy: "byHand", reason: " It needs a key typed in. " }),
+      answer({ tool: "update_my_bot" }),
+      answer({ doneBy: "byTelepathy", reason: "Nope." }),
+    ],
+  }).concat(
+    howDoIAnswers({
+      answers: [
+        answer({
+          tool: "save_bot",
+          doneBy: "tool",
+          toolNeeds: 'A Bot with the "Make a Bot" skill can do it for you.',
+        }),
+      ],
+    }),
+  );
+  expect(byHand).toMatchObject({
+    doneBy: "byHand",
+    reason: "It needs a key typed in.",
+    tool: null,
+  });
+  // A server from before the field: who does it is read from `tool`, as it always was.
+  expect(older).toMatchObject({
+    doneBy: null,
+    tool: "update_my_bot",
+    reason: null,
+  });
+  // A value this app doesn't know is read as not said.
+  expect(unknown?.doneBy).toBeNull();
+  expect(skill?.toolNeeds).toBe(
+    'A Bot with the "Make a Bot" skill can do it for you.',
+  );
 });
 
 test("what a Bot is asked to use in an app reads as the app's page names each action", () => {

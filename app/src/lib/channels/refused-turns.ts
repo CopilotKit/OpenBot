@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { frameBrief, readBrief } from "@openbot/shared/orchestration";
+import { readLiveCheckIn } from "@openbot/shared/live-check-in";
 import { frameFiring, readFiring } from "@openbot/shared/routine-firing";
 import type { RefusedTurn } from "./queries";
 
@@ -10,9 +11,9 @@ import type { RefusedTurn } from "./queries";
  * reload the person's message was gone, and the notice that said why with it. The server keeps
  * each refused turn (`listRefusedTurns`), and this puts it back where it was sent:
  *
- * - its message after `afterMessageId`, or after the thread's messages where that is null or names
- *   a message this thread doesn't hold. Refused turns after the same message go oldest first, and
- *   a turn sent after an earlier refused one follows it.
+ * - its message where `refusedTurnAnchor` says, or after the thread's messages where nothing the
+ *   turn came after is held. Refused turns after the same message go oldest first, and a turn sent
+ *   after an earlier refused one follows it.
  * - the person's message as a message they sent; what a routine asked as the transcript draws a
  *   routine's turn ("Routine ran." and its instruction, `readFiring`); what a task asked as a
  *   task's brief (sent from the Bot, `readBrief`). Each is framed the way its own turn is when it
@@ -34,10 +35,7 @@ export function withRefusedTurns(
     a.createdAt.localeCompare(b.createdAt),
   );
   for (const turn of oldestFirst) {
-    const anchor =
-      turn.afterMessageId !== null && held.has(turn.afterMessageId)
-        ? turn.afterMessageId
-        : null;
+    const anchor = refusedTurnAnchor(turn, messages, held, isPersons);
     if (turn.message === null) {
       // Nothing was said: the notice goes under the message the turn came after.
       const under = anchor ?? messages.at(-1)?.id;
@@ -67,8 +65,59 @@ export function withRefusedTurns(
   return { messages: shown, refusals };
 }
 
+const isPersons = (message: Message) => message.role === "user";
+
+/**
+ * The message a refused turn is drawn after, or null for after the thread's messages.
+ *
+ * NEVER PINNED BELOW LATER TURNS BECAUSE ITS ONE ANCHOR WENT MISSING. Found on staging in the key
+ * loop, 14 Dec 2026: "Reply with the word again." failed before its run started, stayed on screen,
+ * and went in the next run's body; that run was refused and kept with `afterMessageId` naming the
+ * failed copy, which never reached the thread. The refused turn was drawn after everything, below
+ * the later working turn, after every reload. So the server says every message the turn came after
+ * (`afterMessageIds`, newest first) and the turn goes after the newest the thread holds (`held`, the
+ * thread's messages and the refused ones already placed):
+ *
+ * - right after it where it is the very message the turn came after;
+ * - otherwise at the end of that message's turn, before the next message the person sent: what came
+ *   between it and the turn either never reached the thread or is kept there under another id (a
+ *   reply's stored id can differ from the one streamed), and it was all part of that turn.
+ *
+ * A server that keeps only `afterMessageId` says that one.
+ */
+export function refusedTurnAnchor<M extends { id: string }>(
+  turn: Pick<RefusedTurn, "afterMessageId" | "afterMessageIds">,
+  messages: readonly M[],
+  held: ReadonlySet<string>,
+  isPersons: (message: M) => boolean,
+): string | null {
+  const named =
+    turn.afterMessageIds && turn.afterMessageIds.length > 0
+      ? turn.afterMessageIds
+      : turn.afterMessageId !== null
+        ? [turn.afterMessageId]
+        : [];
+  for (const [at, id] of named.entries()) {
+    if (!held.has(id)) continue;
+    if (at === 0) return id;
+    const from = messages.findIndex((message) => message.id === id);
+    // A refused message already placed: its turn has nothing more in it.
+    if (from < 0) return id;
+    let end = from;
+    while (end + 1 < messages.length) {
+      const next = messages[end + 1];
+      if (next === undefined || isPersons(next)) break;
+      end += 1;
+    }
+    return messages[end]?.id ?? id;
+  }
+  return null;
+}
+
 /** What a refused turn asked, framed as its own kind of turn is, so the transcript draws it so. */
 function asked(initiator: string, text: string): string {
+  // A live check-in's turn is kept framed as it ran, and drawn as one (`readLiveCheckIn`).
+  if (readLiveCheckIn(text) !== null) return text;
   if (initiator === "routine")
     return readFiring(text) !== null ? text : frameFiring(text);
   if (initiator === "task")

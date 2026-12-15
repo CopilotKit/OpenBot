@@ -31,7 +31,7 @@ export type SectionRoute = { id: SectionId; to: string };
 /**
  * The section a page belongs to. Home and every conversation are Conversations'; any other page is
  * the section whose address it is or sits under (`/bots/x/activity` is Bots'). A page no section
- * owns (`/teams`, `/invitations`) belongs to none, and the strip keeps what was open.
+ * owns (`/invitations`) belongs to none, and the strip keeps what was open.
  */
 export function sectionForPath(
   pathname: string,
@@ -90,6 +90,15 @@ export function SectionProvider({ children }: { children: ReactNode }) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  /*
+   * Home with a Bot in its box for good (`/?bot=`) is the Bots section's: pressing a Bot in the Bots
+   * panel opens it, and the panel stays, with that Bot open in it.
+   */
+  const homeForABot = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/" &&
+      typeof (state.location.search as { bot?: unknown }).bot === "string",
+  });
   // What was open before this page, read while working out where a conversation belongs.
   const lastRef = useRef<SectionId>(CONVERSATIONS);
   /*
@@ -103,12 +112,20 @@ export function SectionProvider({ children }: { children: ReactNode }) {
     ? lastRef.current === "bots"
       ? "bots"
       : CONVERSATIONS
-    : sectionForPath(pathname, routes);
+    : homeForABot
+      ? "bots"
+      : sectionForPath(pathname, routes);
   // What `show` picked, and the page it was picked on: a new page hands the choice back to the route.
   const [shown, setShown] = useState<{
     id: SectionId;
     pathname: string;
   } | null>(null);
+  /*
+   * Gone once the page changes, not only out of sight: otherwise coming back to the page it was
+   * picked on brought it back. Conversations opened on Routines, then Bots' page, then Routines
+   * again, showed Conversations' panel over Routines with Routines' icon dark.
+   */
+  if (shown && shown.pathname !== pathname) setShown(null);
   // The section open on the last page, for pages that belong to none: the page's own, or the one
   // `show` opened on it.
   const [last, setLast] = useState<SectionId>(routed ?? CONVERSATIONS);

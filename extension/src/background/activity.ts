@@ -7,6 +7,9 @@
 // a time, always with the newest state, and OpenBot not answering, or answering anything but signed out, is let go
 // (OpenBot treats a report older than 90 s as stale, so one that never arrives ends the red dot rather than freezing
 // it). A signed-out answer goes the way any other signed-out answer goes.
+//
+// It is also how a running recording learns that its connection was revoked or signed out: the report passes the same
+// Recorder guard as recorder/me, with the recording's own token, every 30 s. There is no separate identity check.
 import type { RecorderActivity } from "@openbot/shared/recorder-api";
 import type { RecorderState } from "../protocol/messages";
 import { reportRecorderActivity } from "../shared/generated/recorder";

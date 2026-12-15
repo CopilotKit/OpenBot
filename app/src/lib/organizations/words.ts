@@ -44,8 +44,8 @@ export const UNNAMED_PERSON = "Unnamed member";
 export const NOT_OPENED_YET = "Hasn't opened OpenBot yet";
 
 /**
- * The label beside a member whose account is scheduled to be deleted (`deactivated`, the server's
- * verdict): they can't use OpenBot, and the membership ends with the account unless they cancel.
+ * The label beside a member whose account is still being deleted (`deactivated`, the server's
+ * verdict): they can't use OpenBot, and the membership ends when the deletion finishes.
  */
 export const DEACTIVATED = "Deactivated";
 
@@ -192,10 +192,13 @@ export function receivedInvitationLine(invitation: ReceivedInvitation): string {
   }
 }
 
-/** The link that opens an invitation, for the inviter to pass on. */
+/**
+ * The link that opens an invitation, for the inviter to pass on. On this OpenBot's own web address
+ * (`usePublicAppAddress`), or a path where it has none.
+ */
 export function invitationLink(
   invitationId: string,
-  origin: string = window.location.origin,
+  origin: string | null,
 ): string {
-  return `${origin}/invitations/${encodeURIComponent(invitationId)}`;
+  return `${origin ?? ""}/invitations/${encodeURIComponent(invitationId)}`;
 }

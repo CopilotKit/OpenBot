@@ -1,14 +1,13 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconPlugConnectedX,
-  IconSparkles,
-  IconStar,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
 import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  IconAlertTriangle,
+  IconChevronRight,
+  IconSparkles,
+} from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -22,10 +21,10 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -45,7 +44,9 @@ import {
   AI_PROVIDERS,
   GOOGLE_SIGN_IN_ENDED,
   isSignIn,
+  PROVIDER_RETIRED,
   providerById,
+  providerRetired,
   signInRetired,
 } from "@/lib/ai-connection/providers";
 import {
@@ -59,8 +60,9 @@ import {
   type PersonalAiConnection,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import { desktopShell } from "@/lib/desktop/shell";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { connectionImages, connectionImagesWords } from "@/lib/models/images";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
 import {
@@ -125,11 +127,8 @@ export function ProvidersSettingsPage() {
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.
    * Inside OpenBot Desktop the section draws the row from before on its own.
    */
-  const nothingHere =
-    settled &&
-    !cloud &&
-    connection.data?.editable !== true &&
-    desktopShell() === null;
+  const canConnect = useCanConnectProviders();
+  const nothingHere = settled && !canConnect;
   return (
     <PageShell
       description={
@@ -167,8 +166,17 @@ export function ProviderPage({
   const entry = providers.list.data?.connections.find(
     (connection) => connection.id === id,
   );
-  // Just connected, the list may still be the one read before it: wait for it to be read again.
-  if (providers.pending || (!entry && providers.list.isFetching))
+  /*
+   * Just connected, the list may still be the one read before it: wait for it to be read again.
+   * Coming from a switch of the one in use, too, until that read is in: the switch's answer names
+   * no entry, so the one listed may still say it isn't the default.
+   */
+  if (
+    providers.pending ||
+    (providers.list.isFetching &&
+      (!entry ||
+        (connected === "in-use" && !providers.list.isFetchedAfterMount)))
+  )
     return (
       <PageShell backButton={back} title={nameFromAddress(id)}>
         {null}
@@ -269,6 +277,33 @@ function ProviderDetails({
   const name = connectionName(entry);
   const described = describeConnection(entry, owner);
   const retired = signInRetired(entry);
+  // A provider OpenBot no longer offers: nothing changes it or makes it the default; it is removed.
+  const gone = providerRetired(entry);
+  /*
+   * A plan inside OpenBot Desktop runs only while it is the default (its engine runs beside the
+   * default alone), so the server lists one beside the default as not answering, and making it the
+   * default is its fix: Make default starts its engine first.
+   */
+  const waitsForDefault =
+    desktop && entry.login === "plan" && entry.problem?.code === "unreachable";
+  const canMakeDefault = entry.ready || waitsForDefault;
+  // The way to fix a connection that can't run, as the Change row names it.
+  const fixLabel = retired
+    ? GOOGLE_SIGN_IN_ENDED.action
+    : isSignIn(entry.login)
+      ? "Sign in again"
+      : "Replace key";
+  // What disconnecting does, said beside the button and again in the dialog that asks first.
+  const disconnectSays = !entry.isDefault
+    ? "Its models are no longer offered in conversations. The default stays as it is."
+    : onlyOne
+      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
+      : choosing
+        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
+        : noneCanTakeOver
+          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
+          : lastGoes(scope, organizationWide, personal);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -290,9 +325,11 @@ function ProviderDetails({
     <PageShell
       backButton={back}
       description={
-        entry.isDefault
-          ? "Bots use it when nobody picked a model. OpenBot keeps the key or sign-in and never shows it."
-          : "Bots use it when someone picks one of its models. OpenBot keeps the key or sign-in and never shows it."
+        gone
+          ? "OpenBot keeps the key or sign-in and never shows it."
+          : entry.isDefault
+            ? "Bots use it when nobody picked a model. OpenBot keeps the key or sign-in and never shows it."
+            : "Bots use it when someone picks one of its models. OpenBot keeps the key or sign-in and never shows it."
       }
       title={name}
     >
@@ -312,9 +349,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{GOOGLE_SIGN_IN_ENDED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -329,6 +363,38 @@ function ProviderDetails({
                 size="sm"
               >
                 {GOOGLE_SIGN_IN_ENDED.action}
+              </Button>
+            </ItemActions>
+          </Item>
+        </PageRows>
+      ) : gone ? (
+        /*
+         * A provider OpenBot no longer offers: the server's words, and the way on, connecting another
+         * AI. The organization's default is changed in place to it, as Change does (inside OpenBot
+         * Desktop that is the only way off the default); any other is connected beside it, and
+         * Disconnect, below, removes this one.
+         */
+        <PageRows>
+          <Item role="alert" size="sm">
+            <ItemContent>
+              <ItemTitle>{PROVIDER_RETIRED.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {entry.problem?.detail}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                render={(props) => (
+                  <Link
+                    {...(changesInPlace
+                      ? paths.change(entry.id, scope)
+                      : paths.connect(scope))}
+                    {...props}
+                  />
+                )}
+                size="sm"
+              >
+                {PROVIDER_RETIRED.connect}
               </Button>
             </ItemActions>
           </Item>
@@ -348,17 +414,27 @@ function ProviderDetails({
                   <ItemTitle>{detail.label}</ItemTitle>
                 </ItemContent>
                 <ItemActions className="min-w-0">
-                  <span className="truncate text-muted-foreground text-sm">
+                  <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
                     {detail.value}
                   </span>
                 </ItemActions>
               </Item>
             </Fragment>
           ))}
-          {/* A retired sign-in's way on is the notice's button above: it is the change. */}
-          {retired ? null : (
+          {/* Whether it makes pictures: only of a connection that can run, since one that can't makes none. */}
+          {entry.ready && !retired && !gone ? (
             <>
               {described?.details.length ? <Separator /> : null}
+              <ImagesRow provider={entry.provider} />
+            </>
+          ) : null}
+          {/*
+           * A retired sign-in's way on is the notice's button above: it is the change. A retired
+           * provider has no change at all.
+           */}
+          {retired || gone ? null : (
+            <>
+              {described?.details.length || entry.ready ? <Separator /> : null}
               <Item
                 render={<Link {...paths.change(entry.id, scope)} />}
                 size="sm"
@@ -385,32 +461,42 @@ function ProviderDetails({
           )}
         </PageRows>
       </PageSection>
-      {entry.isDefault ? null : (
+      {entry.isDefault || gone ? null : (
         <PageSection title="Default">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconStar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
-                  {entry.ready
+                  {canMakeDefault
                     ? "Bots use the default when nobody picked a model."
                     : "Fix it before you make it the default."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button
-                  disabled={busy || !entry.ready}
-                  onClick={() => makeDefault.mutate({ entry, desktop })}
-                  size="sm"
-                  variant="outline"
-                >
-                  {makeDefault.isPending
-                    ? "Making it the default…"
-                    : "Make default"}
-                </Button>
+                {canMakeDefault ? (
+                  <Button
+                    disabled={busy}
+                    onClick={() => makeDefault.mutate({ entry, desktop })}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {makeDefault.isPending
+                      ? "Making it the default…"
+                      : "Make default"}
+                  </Button>
+                ) : (
+                  // Never a dead end: the fix itself, right where it is asked for.
+                  <Button
+                    render={(props) => (
+                      <Link {...paths.change(entry.id, scope)} {...props} />
+                    )}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {fixLabel}
+                  </Button>
+                )}
               </ItemActions>
             </Item>
           </PageRows>
@@ -425,44 +511,19 @@ function ProviderDetails({
         <PageSection title="Disconnect">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlugConnectedX />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {!entry.isDefault
-                    ? "Its models are no longer offered in conversations. The default stays as it is."
-                    : onlyOne
-                      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
-                      : choosing
-                        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
-                        : noneCanTakeOver
-                          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
-                          : lastGoes(scope, organizationWide, personal)}
+                  {disconnectSays}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   disabled={busy}
-                  onClick={() =>
-                    /*
-                     * Awaited rather than mutate's own onSuccess: the list read again after the
-                     * removal no longer has this connection, so this page goes before the removal
-                     * settles, and a callback passed to mutate never runs once it has.
-                     */
-                    remove
-                      .mutateAsync({
-                        id: entry.id,
-                        nextDefault: choosing
-                          ? others.find((other) => other.id === nextDefault)
-                          : undefined,
-                        desktop,
-                      })
-                      .then(afterRemoving)
-                      // Said under the button from remove.error.
-                      .catch(() => {})
-                  }
+                  onClick={() => {
+                    remove.reset();
+                    setDisconnecting(true);
+                  }}
                   size="sm"
                   variant="destructive"
                 >
@@ -495,7 +556,39 @@ function ProviderDetails({
               ) : null}
             </Item>
           </PageRows>
-          {remove.error ? (
+          <ConfirmDialog
+            action="Disconnect"
+            error={remove.error}
+            onConfirm={() =>
+              /*
+               * Awaited rather than mutate's own onSuccess: the list read again after the
+               * removal no longer has this connection, so this page goes before the removal
+               * settles, and a callback passed to mutate never runs once it has.
+               */
+              remove
+                .mutateAsync({
+                  id: entry.id,
+                  nextDefault: choosing
+                    ? others.find((other) => other.id === nextDefault)
+                    : undefined,
+                  desktop,
+                })
+                .then(() => {
+                  setDisconnecting(false);
+                  afterRemoving();
+                })
+                // Said in the dialog from remove.error.
+                .catch(() => {})
+            }
+            onOpenChange={setDisconnecting}
+            open={disconnecting}
+            pending={remove.isPending}
+            pendingAction="Disconnecting…"
+            title={`Disconnect ${name}?`}
+          >
+            <p>{disconnectSays}</p>
+          </ConfirmDialog>
+          {!disconnecting && remove.error ? (
             <p className="mt-3 text-destructive text-sm" role="alert">
               {failureSaid(remove.error)}
             </p>
@@ -503,6 +596,42 @@ function ProviderDetails({
         </PageSection>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Whether this connection makes pictures, read-only: the image model Bots use, or that it has none.
+ * Nothing to set: OpenBot picks the model itself, and a person can ask for another by name.
+ */
+function ImagesRow({ provider }: { provider: string }) {
+  const catalogue = useQuery(modelCatalogueQueryOptions());
+  // While the catalogue is read the row holds its place with no value: nothing to say yet.
+  const said = catalogue.data
+    ? connectionImagesWords(connectionImages(catalogue.data, provider))
+    : null;
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>Images</ItemTitle>
+      </ItemContent>
+      <ItemActions className="min-w-0">
+        {catalogue.error ? (
+          <span
+            className="text-end text-pretty text-destructive text-sm"
+            role="alert"
+          >
+            {loadFailure(
+              catalogue.error,
+              "Couldn't check. Try again in a moment.",
+            )}
+          </span>
+        ) : (
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
+            {said}
+          </span>
+        )}
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -571,6 +700,7 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
             signIns: list.signIns,
             connected: list.connections,
             owner: providers.owner,
+            inDesktop: providers.inDesktop && scope === "organization",
           }}
           onBack={() => void navigate(paths.list())}
           onConnected={({ connection }) =>
@@ -614,7 +744,9 @@ export function ChangeProviderPage({
   // Desktop's sentence when it couldn't finish after the switch: shown here, not lost on the way.
   const [done, setDone] = useState<Connected | null>(null);
   const back = {
-    label: nameFromAddress(id),
+    // A provider this app doesn't know has no name of its own: the connection's, as its page says.
+    label:
+      providerById(id) || !entry ? nameFromAddress(id) : connectionName(entry),
     linkProps: paths.provider(id, scope),
   };
   const name = entry ? connectionName(entry) : nameFromAddress(id);
@@ -658,6 +790,26 @@ export function ChangeProviderPage({
       </PageShell>
     );
   const list = providers.list.data;
+  // A provider OpenBot no longer offers can't be connected again: another AI goes beside it.
+  if (providerRetired(entry) && !changesInPlace)
+    return (
+      <PageShell backButton={back} title={name}>
+        <PageEmpty
+          action={
+            <Button
+              render={(props) => <Link {...paths.connect(scope)} {...props} />}
+              size="sm"
+            >
+              {PROVIDER_RETIRED.connect}
+            </Button>
+          }
+          icon={IconAlertTriangle}
+          title={PROVIDER_RETIRED.title}
+        >
+          {entry.problem?.detail}
+        </PageEmpty>
+      </PageShell>
+    );
   return (
     <PageShell
       backButton={back}
@@ -688,6 +840,7 @@ export function ChangeProviderPage({
                   provider: entry.provider,
                   login: entry.login,
                   reconnecting: name,
+                  inDesktop: providers.inDesktop && scope === "organization",
                 }
           }
           onBack={() => void navigate(paths.provider(id, scope))}

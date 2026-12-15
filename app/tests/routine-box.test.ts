@@ -58,7 +58,8 @@ describe("lineForReading", () => {
     expect(lineForReading({ outcome: "notRoutine" }, ctx)).toEqual({
       kind: "unread",
       botId: "b1",
-      text: "Couldn't read that as a routine.",
+      // The Bot's name leads the line, so it says which Bot couldn't.
+      text: expect.stringMatching(/^Ada /),
     });
   });
 
@@ -126,7 +127,8 @@ describe("lineForReading", () => {
     expect(lineForReading(needsMore("somethingNew"), ctx)).toEqual({
       kind: "unread",
       botId: "b1",
-      text: "Couldn't read that as a routine.",
+      // The Bot's name leads the line, so it says which Bot couldn't.
+      text: expect.stringMatching(/^Ada /),
     });
   });
 
@@ -148,7 +150,7 @@ describe("lineForReading", () => {
     ).toEqual({
       kind: "refused",
       botId: "b1",
-      text: "Your admin turned check-ins off, so Ada can only act for you.",
+      text: "Your admin turned proactivity off, so Ada can only act for you.",
       fix: null,
     });
   });
@@ -174,7 +176,7 @@ describe("lineForReading", () => {
     ).toEqual({
       kind: "refused",
       botId: "b1",
-      text: "Ada already checks in on “Inbox”.",
+      text: "Ada already watches “Inbox”.",
       fix: null,
     });
   });
@@ -204,7 +206,7 @@ describe("lineForReading", () => {
       ),
     ).toMatchObject({
       kind: "refused",
-      text: "Ada already checks in on “Look at the inbox”.",
+      text: "Ada already watches “Look at the inbox”.",
     });
   });
 

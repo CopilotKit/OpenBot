@@ -1,12 +1,12 @@
 /**
- * The phone app's security floor. Metro bundles only mobile/, so the app carries its own copy of
+ * OpenBot Mobile's security floor. Metro bundles only mobile/, so the app carries its own copy of
  * shared/security-floor.ts; this holds the copy to the original and drives the phone's decision
  * through the same signed documents the other apps read (shared/fixtures/security-floor/cases.json).
  *
  * The phone verifies with @noble/curves (Hermes has no WebCrypto Ed25519), so the noble verifier is
  * checked against every fixture and against WebCrypto, and once more with no random source at all.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import cases from "../../shared/fixtures/security-floor/cases.json";
@@ -22,6 +22,9 @@ import {
   nobleVerify,
   refreshedFloorDecision,
 } from "../src/security-floor-check";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (36 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPO = join(import.meta.dir, "..", "..");
 const keys = [cases.publicKey];
@@ -64,7 +67,7 @@ const phone = (release: string, origin = CLOUD) => ({
   keys,
 });
 
-test("the phone app's copies of the floor rule and its keys are the shared ones, byte for byte", () => {
+test("OpenBot Mobile's copies of the floor rule and its keys are the shared ones, byte for byte", () => {
   for (const name of ["security-floor.ts", "security-floor.json"]) {
     const copy = readFileSync(join(REPO, "mobile", "src", name));
     const original = readFileSync(join(REPO, "shared", name));
@@ -110,7 +113,7 @@ describe("the phone's Ed25519", () => {
   });
 });
 
-describe("whether the phone app stops", () => {
+describe("whether OpenBot Mobile stops", () => {
   test("below the floor it stops and names the release to update to; at or above it runs", async () => {
     const current = await verifySecurityFloor(
       doc("current"),

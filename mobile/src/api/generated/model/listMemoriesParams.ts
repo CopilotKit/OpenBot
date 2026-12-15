@@ -6,6 +6,12 @@ import type { LimitParameter } from "./limitParameter";
 
 export type ListMemoriesParams = {
   /**
+   * Part of a memory's words or of where it came from, matched without regard to case. Leading and trailing spaces are ignored; empty lists every memory. A cursor from one search is refused with another.
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  search?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

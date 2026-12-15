@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { AbstractAgent, CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -35,6 +36,8 @@ import {
 } from "./ask-person-replay.fixture";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { openWorkedFor } from "./open-folds";
 import {
   ANSWER_TEXT,
   ANSWERED_EARLY,
@@ -42,7 +45,6 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 
 /*
  * Opening a conversation shows what it already holds without waiting for the join's replay.
@@ -83,7 +85,12 @@ let originalFetch: typeof fetch;
 let gateway: ReturnType<typeof Bun.serve>;
 let script: Script = async () => {};
 let joins = 0;
-let history: () => Response | Promise<Response>;
+/**
+ * The store's answer to a read of the history. `read` is which read of the test this is, counted as
+ * it is asked: an answer that depends on it reads it here, never `historyReads` after a delay, by
+ * when a read asked after this one has counted itself too.
+ */
+let history: (read: number) => Response | Promise<Response>;
 /** How many times the stored history was read in the current test. */
 let historyReads = 0;
 /** Whether the gateway has sent `replay_complete` in the current test. */
@@ -129,6 +136,7 @@ beforeAll(() => {
     },
     websocket: {
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, event] = JSON.parse(
           String(message),
         ) as Frame;
@@ -243,7 +251,7 @@ beforeAll(() => {
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
         historyReads += 1;
-        return history();
+        return history(historyReads);
       }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
     },
@@ -433,6 +441,9 @@ for (const turn of turns) {
     await sleep(500);
 
     expect(shown(view.container, turn.user)).toBe(1);
+    // What the Bot said on the way folds with its steps once the turn is over; opened, each line is
+    // there once, as the answer is.
+    await act(async () => openWorkedFor(view.container));
     for (const reply of turn.replies)
       expect(shown(view.container, reply)).toBe(1);
     expect(historyReads).toBeGreaterThan(0);
@@ -473,6 +484,47 @@ test("opening reads the history once when the reply has Markdown and paragraphs"
 
   expect(historyReads).toBe(1);
 }, 10_000);
+
+/*
+ * A LONG CONVERSATION OPENS WITH ITS HISTORY, ASKED FOR ONCE. Seen on OpenBot Cloud: the store
+ * builds a long conversation's whole history for every read, which takes seconds, and the gateway's
+ * replay of it is slower than the join's deadline. Every read of it was cut off at 1.5 seconds and
+ * asked again, five times on one opening, so the conversation opened empty with "Couldn't load
+ * earlier messages", and the store built that history five times over for nothing.
+ */
+test("a long conversation whose history takes seconds to read opens with it, reading it once", async () => {
+  const turns = 150;
+  const stored = Array.from({ length: turns }, (_, index) => [
+    { id: `long-user-${index}`, role: "user", content: `Question ${index}` },
+    {
+      id: `long-reply-${index}`,
+      role: "assistant",
+      content: `Answer number ${index} to the question.`,
+    },
+  ]).flat();
+  const last = `Answer number ${turns - 1} to the question.`;
+  // Slower than the join's deadline, as a long thread's replay is.
+  script = replaying(plainReplay(), 6_000);
+  history = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    return NativeResponse.json({ messages: stored });
+  };
+  roster(false, last);
+
+  const view = opened();
+  await waitFor(() => expect(shown(view.container, last)).toBe(1), {
+    timeout: 8_000,
+  });
+  // Past every try a failed read would have taken, and the replay's late arrival.
+  await sleep(2_500);
+
+  expect(shown(view.container, last)).toBe(1);
+  expect(shown(view.container, `Question ${turns - 1}`)).toBe(1);
+  expect(view.container.textContent).not.toContain(
+    "Couldn't load earlier messages",
+  );
+  expect(historyReads).toBe(1);
+}, 20_000);
 
 test("a turn still running streams in live", async () => {
   const LIVE_TEXT = "Matching the lookups against the cycle now";
@@ -535,6 +587,8 @@ test("a turn that ended just before opening is kept", async () => {
   await sleep(500);
 
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
+  // Said on the way to the question, it folds with the turn's steps; opened, it is there once.
+  await act(async () => openWorkedFor(view.container));
   expect(shown(view.container, ASKING_TEXT)).toBe(1);
   expect(historyReads).toBeGreaterThan(0);
 }, 10_000);
@@ -708,10 +762,12 @@ test("the stored copy can't be acted on at all while the replay runs", async () 
 }, 10_000);
 
 /*
- * Only the stored copy waits for the replay. What is typed meanwhile is queued, and the person can
- * take it back during the replay: the queued line is not part of the stored copy.
+ * Only the stored copy waits for the replay. A message sent meanwhile is not queued behind it: a
+ * replay is no turn, and "Queued" under a message with nothing ahead of it, and no "Thinking", read
+ * as OpenBot doing nothing for as long as the replay took. It is sent, drawn at once with "Thinking"
+ * under it, and its run waits for the join as every turn's does.
  */
-test("a message queued while the replay runs can be taken back during it", async () => {
+test("a message sent while the replay runs is drawn at once, with Thinking, and not queued", async () => {
   const turn = turns[0];
   if (!turn) throw new Error("No turn");
   script = replaying(turn.replay());
@@ -727,23 +783,36 @@ test("a message queued while the replay runs can be taken back during it", async
     view.getByRole("textbox", { name: "Message" }),
     "One more thing.",
   );
-  await user.click(view.getByRole("button", { name: "Queue message" }));
-  const remove = await waitFor(() => {
-    const found = view.container.querySelector<HTMLButtonElement>(
-      "[aria-label^='Remove queued message']",
-    );
-    if (!found) throw new Error("Not queued");
-    return found;
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => {
+    expect(shown(view.container, "One more thing.")).toBe(1);
+    expect(
+      view
+        .getAllByRole("status")
+        .some((status) => status.textContent?.trim() === "Thinking"),
+    ).toBe(true);
   });
-  expect(replayEnded).toBe(false);
-  expect(remove.closest("[inert]")).toBeNull();
-
-  await user.click(remove);
   expect(replayEnded).toBe(false);
   expect(
     view.container.querySelector("[aria-label^='Remove queued message']"),
   ).toBeNull();
-}, 10_000);
+
+  /*
+   * The turn it started ends in this test, not in the next. Its run goes on when the conversation
+   * closes, as a person's does (src/lib/copilot/kept-agents.ts), and ended in whichever test came
+   * next: that test's open conversation read its history again for a turn it never had, and a
+   * store answering later reads with a failure said "Couldn't load earlier messages".
+   */
+  await waitFor(
+    () =>
+      expect(
+        view
+          .queryAllByRole("status")
+          .some((status) => status.textContent?.trim() === "Thinking"),
+      ).toBe(false),
+    { timeout: 8000 },
+  );
+}, 15_000);
 
 /** Longer than the join's deadline (`JOIN_DEADLINE_MS`, 1500 ms), which ends the join part way. */
 const SLOW_REPLAY_MS = 2500;
@@ -767,6 +836,7 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
   });
   // Looked at every 20 ms from the stored copy until well after the read that replaces it.
   const from = Date.now();
+  // Clock-bound on purpose: a hold, proving the stored copy stays up, unchanged, through the slow replay and the read after it.
   while (Date.now() - from < 4500) {
     expect(shown(view.container, PLAIN_USER)).toBe(1);
     expect(shown(view.container, PLAIN_REPLY)).toBe(1);
@@ -785,9 +855,9 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
  */
 test("a read after a slow replay that fails keeps the stored copy, and says nothing failed", async () => {
   script = replaying(plainReplay(), SLOW_REPLAY_MS);
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
-    return historyReads === 1
+    return read === 1
       ? NativeResponse.json({ messages: plainStored() })
       : NativeResponse.json({ error: "unavailable" }, { status: 503 });
   };
@@ -813,10 +883,10 @@ test("a read after a slow replay that fails keeps the stored copy, and says noth
  */
 test("an empty stored history leaves the conversation loading until the replay ends", async () => {
   script = replaying(plainReplay());
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
     return NativeResponse.json({
-      messages: historyReads === 1 ? [] : plainStored(),
+      messages: read === 1 ? [] : plainStored(),
     });
   };
   roster();
@@ -864,10 +934,10 @@ test("a reply the early read held only part of is not cut short to that part", a
   const PART = "The cycle is on";
   // The replay's copy lost its first piece, so it does not start with the store's.
   const PIECES = "cycle is on track and nothing is blocked.";
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
     return NativeResponse.json({
-      messages: plainStored(historyReads === 1 ? PART : PLAIN_REPLY),
+      messages: plainStored(read === 1 ? PART : PLAIN_REPLY),
     });
   };
   script = replaying(plainReplay(PIECES));

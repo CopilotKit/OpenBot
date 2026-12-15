@@ -29,6 +29,7 @@ import type {
   ComputerReset,
   ComputerRestore,
   ComputerRestoreRequest,
+  ComputerRetention,
   ComputerScreenshot,
   ComputerScroll,
   ComputerSecretAsk,
@@ -127,6 +128,14 @@ export const getGetWorkspaceSnapshotsResponseMock = (): WorkspaceSnapshots => ({
   },
 });
 
+export const getGetComputerRetentionResponseMock = (): ComputerRetention => ({
+  computer: "person:user_2b8kq4",
+  removeUnusedAfterDays: 30,
+  unusedSince: "2026-11-13T17:42:08Z",
+  removesAt: "2026-12-13T17:42:08Z",
+  removedAt: null,
+});
+
 export const getRestoreComputerResponseMock = (): ComputerRestore => ({
   id: "rst_5f2a9c",
   snapshotId: "snap_20261120t0300z_7mn3",
@@ -142,6 +151,8 @@ export const getGetComputerScreenshotResponseMock = (): ComputerScreenshot => ({
   ready: false,
   state: "absent",
 });
+
+export const getGetComputerScreenshotImageResponseMock = () => ({});
 
 export const getGetComputerPageFrameResponseMock =
   (): ComputerPageFrameAnswer => ({ frame: null });
@@ -506,6 +517,36 @@ export const getGetWorkspaceSnapshotsMockHandler = (
   );
 };
 
+export const getGetComputerRetentionMockHandler = (
+  overrideResponse?:
+    | ComputerRetention
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerRetention> | ComputerRetention),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/retention",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetComputerRetentionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getRestoreComputerMockHandler = (
   overrideResponse?:
     | ComputerRestore
@@ -570,6 +611,38 @@ export const getGetComputerScreenshotMockHandler = (
           : getGetComputerScreenshotResponseMock(),
         { status: 200 },
       );
+    },
+    options,
+  );
+};
+
+export const getGetComputerScreenshotImageMockHandler = (
+  overrideResponse?:
+    | Blob
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<Blob> | Blob),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/screenshot/image",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      const binaryBody =
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetComputerScreenshotImageResponseMock();
+      return new HttpResponse(binaryBody, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
     },
     options,
   );
@@ -1326,8 +1399,10 @@ export const getComputersMock = () => [
   getGetComputerMockHandler(),
   getWakeComputerMockHandler(),
   getGetWorkspaceSnapshotsMockHandler(),
+  getGetComputerRetentionMockHandler(),
   getRestoreComputerMockHandler(),
   getGetComputerScreenshotMockHandler(),
+  getGetComputerScreenshotImageMockHandler(),
   getGetComputerPageFrameMockHandler(),
   getReadComputerPageMockHandler(),
   getGetComputerControlMockHandler(),

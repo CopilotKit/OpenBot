@@ -1,8 +1,13 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
-import { PUT_TO } from "@/lib/copilot/markers";
-import { saidItWentAhead } from "@/lib/plugins/tool-result";
+import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
+import {
+  asText,
+  flaggedFailure,
+  refusalOf,
+  saidItWentAhead,
+} from "@/lib/plugins/tool-result";
 
 /**
  * How a Bot stopping to ask a person reads in the transcript.
@@ -38,11 +43,33 @@ function reached(result: unknown): boolean {
   return saidItWentAhead(result, PUT_TO);
 }
 
+/**
+ * Whether the question was put to nobody because the Bot could settle it itself: a choice that is
+ * easy to undo, or something its tools can find. The Bot then chooses and says which in its reply,
+ * so the call is drawn as nothing at all. Drawn as "Asked you" and Blocked, it read as a question
+ * the person had missed, about a choice they were never meant to make.
+ */
+export function settledInstead(result: unknown): boolean {
+  if (result === undefined) return false;
+  if (saidItWentAhead(result, NOT_ASKED)) return true;
+  /*
+   * As the server sent it until 2026-12-05, and as conversations from then keep it: every Bot's
+   * question went through the one path connected Bots use, which marked anything but "Put to" a
+   * refusal, so a settled question arrived as "Refused. Not asked: ...", wrapped as a failure by the
+   * Claude Agent SDK harness. Drawn as "Asked you" and Blocked, it read as a question the platform
+   * had stopped (PX-12 on staging).
+   */
+  const text = asText(result);
+  const reason = refusalOf(flaggedFailure(text) ?? text);
+  return reason?.startsWith(NOT_ASKED.trim()) ?? false;
+}
+
 export function EscalationTool() {
   useRenderTool({
     name: "ask_person",
     parameters,
     render: ({ parameters: given, result, status }) => {
+      if (settledInstead(result)) return null;
       const running = status !== "complete" && result === undefined;
       return (
         <ToolLine

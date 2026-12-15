@@ -40,6 +40,49 @@ export function currentSkinId(value: unknown): SkinId | undefined {
   return Object.entries(RENAMED_SKIN_IDS).find(([old]) => old === value)?.[1];
 }
 
+/**
+ * How the model picker offers models (app/src/lib/models/picker-mode.ts): `auto` (OpenBot picks),
+ * or one of the two ways to choose with Auto off, `all` (every model and its efforts) and
+ * `simplified` (a slider of sizes).
+ *
+ * Here rather than in the app because the choice is saved on the person's account, so the server
+ * has to know which values it may store.
+ */
+export const MODEL_PICKER_MODES = ["auto", "all", "simplified"] as const;
+export type ModelPickerMode = (typeof MODEL_PICKER_MODES)[number];
+/** The ways to choose with Auto off. */
+export const MODEL_PICKER_MANUAL_MODES = ["all", "simplified"] as const;
+export type ModelPickerManualMode = (typeof MODEL_PICKER_MANUAL_MODES)[number];
+
+/** The picker's mode, and the way last used with Auto off, which turning Auto off goes back to. */
+export type ModelPickerChoice = {
+  mode: ModelPickerMode;
+  manualMode: ModelPickerManualMode;
+};
+
+/**
+ * The choice as a server answers it. Its lists can grow, so a mode a later build added reads as a
+ * string this build doesn't know (`modelPickerChoice` reads it as no choice).
+ */
+export type ModelPickerAnswer = {
+  mode: ModelPickerMode | (string & {});
+  manualMode: ModelPickerManualMode | (string & {});
+};
+
+/** The choice a saved value names, or undefined for anything else, a value a later build added included. */
+export function modelPickerChoice(
+  value: unknown,
+): ModelPickerChoice | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { mode, manualMode } = value as Record<string, unknown>;
+  const knownMode = MODEL_PICKER_MODES.find((known) => known === mode);
+  const knownManual = MODEL_PICKER_MANUAL_MODES.find(
+    (known) => known === manualMode,
+  );
+  if (!knownMode || !knownManual) return undefined;
+  return { mode: knownMode, manualMode: knownManual };
+}
+
 export type UserPreferences = {
   /** Server-owned first new eligible conversation; shared by both starter Bots. */
   starterTourChannelId?: string;
@@ -74,6 +117,12 @@ export type UserPreferences = {
    * on, off and interval stay as they were, so turning this back on restores them.
    */
   proactive: ProactivePreference;
+  /**
+   * How the model picker offers models for this person, on every device they sign in from. Null
+   * until they choose, when the picker opens on Simplified. Absent from a server from before this,
+   * where the app keeps the choice in that browser alone, as it did then.
+   */
+  modelPicker?: ModelPickerAnswer | null;
 };
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -83,4 +132,5 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   narration: null,
   skin: DEFAULT_SKIN,
   proactive: "on",
+  modelPicker: null,
 };

@@ -61,18 +61,23 @@ const NativeResponse = globalThis.Response;
 let openbot: ReturnType<typeof Bun.serve>;
 let releaseSlow: () => void = () => {};
 let slowArrived = false;
+/** The page's error reports the server has taken in this test (`reportsDelivered`). */
+let appErrorsReceived = 0;
 let calls: ShellCall[] = [];
 
 /** The recorder's clock and timers, in the test's hands. */
 let now = 0;
 let timers = new Map<number, { at: number; run: () => void }>();
 let timersStarted = 0;
+/** Every timer's id, unique across the file's tests (see `beforeEach`). */
+let lastTimerId = 0;
 const clock: ProblemClock = {
   now: () => now,
   setTimeout: (run, ms) => {
     timersStarted += 1;
-    timers.set(timersStarted, { at: now + ms, run });
-    return timersStarted;
+    lastTimerId += 1;
+    timers.set(lastTimerId, { at: now + ms, run });
+    return lastTimerId;
   },
   clearTimeout: (timer) => {
     timers.delete(timer as number);
@@ -86,6 +91,15 @@ function waitOut(ms: number) {
       timers.delete(id);
       timer.run();
     }
+}
+
+/**
+ * Waits until the server has taken `count` of the page's error reports. A report goes out after the
+ * browser is read, waited on by nobody (lib/error-reporting.tsx), so a test that makes one waits
+ * for it here: otherwise it went out during the next test, in that test's count of requests.
+ */
+async function reportsDelivered(count: number) {
+  await waitFor(() => expect(appErrorsReceived).toBe(count));
 }
 
 /** What the page handed the desktop app, in order. */
@@ -104,12 +118,12 @@ const problemBody = (status: number, detail: string, requestId: string) => ({
 });
 
 beforeAll(() => {
-  (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__ = VERSION;
   openbot = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/api/v2/app-errors") appErrorsReceived += 1;
       if (path === "/api/v2/people/me/organizations")
         return NativeResponse.json(
           problemBody(500, "Something broke.", "req_list500"),
@@ -151,13 +165,21 @@ beforeAll(() => {
     },
   });
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
+  // The page as the server serves it, naming the release it runs as.
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<meta name="openbot:release" content="${VERSION}" />`,
+  );
   globalThis.fetch = pageFetch();
 });
 beforeEach(() => {
   now = 1_000_000;
+  // Ids go on counting from the last test's, never back to 1: a request an earlier test left in
+  // flight that settles now clears its own timer, never one of this test's.
   timers = new Map();
   timersStarted = 0;
   slowArrived = false;
+  appErrorsReceived = 0;
   setProblemClock(clock);
   resetAppErrorReports();
   setCurrentOrganization(undefined);
@@ -169,7 +191,6 @@ afterEach(() => {
   globalThis.fetch = pageFetch();
 });
 afterAll(async () => {
-  delete (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__;
   globalThis.fetch = nativeFetch;
   await settleReactWork();
   await GlobalRegistrator.unregister();
@@ -383,15 +404,17 @@ test("an error the page threw and a promise nobody handled are handed over once 
       appVersion: VERSION,
     },
   ]);
+  await reportsDelivered(2);
 });
 
-test("a long message is cut to 500 characters", () => {
+test("a long message is cut to 500 characters", async () => {
   installAppErrorReporting();
   window.dispatchEvent(
     new ErrorEvent("error", { error: new Error("é".repeat(800)) }),
   );
   const [problem] = recorded() as { message: string }[];
   expect(Array.from(problem?.message ?? "")).toHaveLength(500);
+  await reportsDelivered(1);
 });
 
 test("a run that ends with an error is handed over as the sentence the person was shown", async () => {
@@ -426,8 +449,9 @@ test("a run whose request the server refused is handed over with the request id 
     await bot.runAgent().catch(() => undefined);
     await waitFor(() => expect(recorded()).toHaveLength(1));
     stop();
+    // The backend answered (a 500 problem): it was reached, and is not said to be out of reach.
     const sentence =
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+      "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
     expect(shown.at(-1)).toBe(sentence);
     expect(recorded()).toEqual([
       {
@@ -522,7 +546,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
     {
       kind: "run",
       message:
-        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+        "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
       requestId: "req_run500",
       appVersion: VERSION,
     },
@@ -535,11 +559,14 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
       appVersion: VERSION,
     },
   ]);
-  // Only the app's own requests left the page: no problem was sent anywhere.
+  // Only the app's own requests left the page, and the error the page threw went to OpenBot's own
+  // server as every unhandled error does (no organization is known here, so to the address that
+  // names none). The troubleshooting record itself was sent nowhere.
   expect(sent).toEqual([
     "/api/v2/people/me/organizations?limit=1",
     "/api/things/starting",
     "/api/things/one",
+    "/api/v2/app-errors",
   ]);
   // Nothing was waiting to be handed over to a desktop app either.
   calls = installDesktopShell().calls;

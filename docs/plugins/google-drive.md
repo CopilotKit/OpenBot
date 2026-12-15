@@ -11,9 +11,9 @@ Program; the REST API underneath has been generally available since 2015, so thi
 "no dependency on a preview", which for a connector people rely on is the better side of the trade.
 The tool names match Google's MCP server exactly, so a later swap back to it would keep every grant.
 
-This built-in connector is in the team edition only. OpenBot Personal doesn't list it on
-Connections: it reaches Google Drive through Composio's directory instead, so the same app isn't listed twice.
-An install that already added this connector keeps it listed and working.
+This built-in connector is no longer listed in either edition: a person finds Google Drive in the
+broker's directory (Composio or Arcade) instead, so the same app isn't listed twice. An install that
+already added this connector keeps it listed and working, and this page is for those.
 
 Setting it up takes two people, and neither can do the other's half:
 
@@ -63,21 +63,23 @@ Keep the client ID and client secret for the next step.
 
 At `/admin/plugins/google-drive`:
 
-1. Turn on **Enable for this organization**.
-2. Open **OAuth client** and paste the client ID and secret. The secret is encrypted with
-   `KEY_ENCRYPTION_KEY` and never read back out to the browser.
-3. Press **Refresh tools**, which records the four read tools this connector implements.
+1. Press **Connect**. That adds the connector for everyone in the organization and, with no client
+   saved yet, opens the **OAuth client** form.
+2. Paste the client ID and secret. The secret is encrypted with `KEY_ENCRYPTION_KEY` and never read
+   back out to the browser. Saving goes on to Google's consent screen for *your* account.
+3. Press **Refresh tools**, which records the four read tools this
+   connector implements.
 
-That completes setup. No personal account is needed to get this far — the tool list for this
-connector is OpenBot's own code rather than an answer from a remote server, so there is nothing to
-authenticate in order to read it. For the same reason, after an upgrade the server brings the
-recorded tools up to date with the new release when it starts; nobody has to press Refresh again.
-Which Bots hold them is left as it was.
+The tool list for this connector is OpenBot's own code rather than an answer from a remote server,
+so there is nothing to authenticate in order to read it. For the same reason, after an upgrade the
+server brings the recorded tools up to date with the new release when it starts; nobody has to press
+Refresh again. Which Bots hold them is left as it was.
 
-To check it actually works, use **Your account** on the same page: it connects *your* Google account
-and returns you here. That is a personal grant like anybody else's, reaching your documents only, and
-it is not part of configuring the connector — a deployment is correctly set up whether or not the
-administrator ever connects.
+Your own account, connected in step 2 or later under **Your account** on the same page, is a
+personal grant like anybody else's, reaching your documents only. It is not part of configuring the
+connector: a deployment is correctly set up whether or not the administrator ever connects. Once
+added, the **On for everyone** switch on the same page turns the connector off for the whole
+organization, along with every Bot's access to its tools.
 
 ### 5. Grant tools to a Bot
 
@@ -87,7 +89,7 @@ audit row.
 
 ## What each person does
 
-At `/connections`, Google Drive appears once an administrator has enabled it. Open it
+At `/connections`, Google Drive appears once an administrator has added it. Open it
 and press **Connect**. That leaves OpenBot for Google's own consent screen — the arrow on the button
 says so — and returns to the same page, which then reads **Connected** with the scope Google actually
 granted.
@@ -98,10 +100,10 @@ expires.
 
 ### Disconnecting
 
-**Not built yet.** Until it is, revoke it in Google's own third-party access settings
-([myaccount.google.com/connections](https://myaccount.google.com/connections)), which stops this
-deployment reading anything immediately. The page says the same thing rather than offering a control
-that would report access withdrawn when it had not been.
+**Disconnect**, on the same page, asks Google to revoke the grant first and then forgets the
+connection here. Where Google can't be asked or doesn't answer, the connection is still forgotten
+here and the page says so: finish it in Google's own third-party access settings
+([myaccount.google.com/connections](https://myaccount.google.com/connections)).
 
 ## Troubleshooting
 

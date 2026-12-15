@@ -1,5 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { Reaction, Task, TaskTurn } from "@/lib/api/generated/model";
+import type {
+  Reaction,
+  RunStopReason,
+  Task,
+  TaskTurn,
+} from "@/lib/api/generated/model";
 import { listReactions } from "@/lib/api/generated/reactions/reactions";
 import {
   getTask,
@@ -7,13 +12,16 @@ import {
   listTaskTurns,
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
+import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { stoppedLabel } from "@/lib/run-stop";
 
 /*
  * The person's tasks: what Start makes of an item a Bot's check-in found. Each runs in a conversation
  * of its own, as the person's own turn, so every send or change it makes meets the approval gate.
  *
  * `status` is the server's word, worked out on every read from the work queue, the approval inbox and
- * the questions its Bot asked, never stored (server/src/tasks). The app adds one thing the server
+ * the questions its Bot asked, never stored (the server). The app adds one thing the server
  * cannot see: a turn running in the person's own browser, from the conversation's live busy signal.
  */
 
@@ -27,7 +35,9 @@ export type KnownTaskStatus =
   | "working"
   | "resolved"
   | "failed"
-  | "ready_for_review";
+  | "ready_for_review"
+  /** OpenBot stopped its turn before its Bot finished (`stopReason`); a reply carries it on. */
+  | "stopped";
 
 /**
  * A task's status as the server answers it: one of `KnownTaskStatus`, or one a newer server added
@@ -52,7 +62,15 @@ export type BotTask = {
   /** The conversation a delegated task was asked for in, where its result is said. */
   originChannelId: string | null;
   status: TaskStatus;
-  /** Why its turn couldn't finish, in plain words, while `failed`. Null otherwise. */
+  /**
+   * Why OpenBot stopped its turn, while `stopped`: the step limit, or a Bot that kept repeating
+   * itself. Null otherwise, and absent from a server that predates it.
+   */
+  stopReason?: RunStopReason | null;
+  /**
+   * Why its turn couldn't finish, in plain words, while `failed`, or why OpenBot stopped it, while
+   * `stopped`. Null otherwise.
+   */
   failure: string | null;
   failedAt: string | null;
   /**
@@ -103,11 +121,16 @@ export const taskKeys = {
 /** A Bot's reaction to one of the person's messages, in place of a line of its own. */
 export type { Reaction };
 
-/** Something is moving: read again soon. Otherwise only now and then, for a change made elsewhere. */
+/**
+ * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
+ * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ *
+ * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
+ * the list used to be read every three seconds for as long as one did. Their answer, and anything
+ * else that moves the task, is announced.
+ */
 const LIVE_MS = 3_000;
-const QUIET_MS = 30_000;
-const moving = (status: TaskStatus) =>
-  status === "working" || status === "needs_input";
+const moving = (status: TaskStatus) => status === "working";
 
 /**
  * Every open task of the person's, and the ones marked done in the last 7 days, kept live while any
@@ -151,10 +174,17 @@ export const taskListQueryOptions = () =>
       } while (cursor && !seen.has(cursor));
       return tasks;
     },
+    staleTime: HINTED_STALE_MS,
+    /*
+     * Every change of a task's state is announced (`needsYou`), so the list, read to its end, is read
+     * on that word alone. Only a server that sends no such word has it read every few seconds while
+     * a task works.
+     */
     refetchInterval: (query) =>
+      !hintsSent("needsYou") &&
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
-        : QUIET_MS,
+        : hintedInterval("needsYou"),
   });
 
 /**
@@ -178,20 +208,49 @@ export const delegatingConversationsQueryOptions = () =>
   queryOptions({ ...taskListQueryOptions(), select: workingOrigins });
 
 /**
+ * Whether a refusal says this OpenBot has no such task for the person: the task's own not-found,
+ * never the organization's (a 404 `ORGANIZATION_NOT_FOUND`, which the query client answers for the
+ * whole app).
+ */
+export function taskNotFound(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    error.status === 404 &&
+    error.code === "NOT_FOUND"
+  );
+}
+
+/**
  * One task, as its card in the conversation that asked for it reads it: kept live while it works or
  * waits on the person, and left alone once it is done or couldn't finish.
+ *
+ * NULL IS AN ANSWER: THIS OPENBOT HAS NO SUCH TASK. A conversation can name a task that is not here:
+ * a conversation moved from another OpenBot carries its messages, and with them the cards of tasks
+ * that stayed behind. Read as a failure, such a task was asked for again by every card that drew it,
+ * on every mount and on every work event in any conversation, and its card said Working for ever.
+ * Answered as null it is asked once, never read again (`staleTime`), and its cards draw nothing.
  */
 export const taskQueryOptions = (id: string) =>
   queryOptions({
     queryKey: taskKeys.one(id),
-    queryFn: async (): Promise<BotTask> =>
-      botTaskOf(
-        (
-          await getTask(organizationId(), id, {
-            fallback: "Couldn't load this task",
-          })
-        ).task,
-      ),
+    queryFn: async (): Promise<BotTask | null> => {
+      try {
+        return botTaskOf(
+          (
+            await getTask(organizationId(), id, {
+              fallback: "Couldn't load this task",
+            })
+          ).task,
+        );
+      } catch (error) {
+        if (taskNotFound(error)) return null;
+        throw error;
+      }
+    },
+    staleTime: (query) =>
+      query.state.status === "success" && query.state.data === null
+        ? Number.POSITIVE_INFINITY
+        : 0,
     refetchInterval: (query) =>
       query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
   });
@@ -271,7 +330,31 @@ export const TASK_STATUS_LABEL: Record<KnownTaskStatus, string> = {
   failed: "Failed",
   working: "Working",
   resolved: "Resolved",
+  stopped: "Stopped",
 };
+
+/**
+ * A task's status in a word or two, as every row and card says it: one OpenBot stopped says why
+ * (`stoppedLabel`), never Done or Failed. Nothing for a status a newer server sends that this app
+ * doesn't know.
+ */
+export function taskStateLabel(task: {
+  status: TaskStatus;
+  stopReason?: RunStopReason | null;
+}): string | null {
+  return task.status === "stopped"
+    ? stoppedLabel(task.stopReason)
+    : taskStatusLabel(task.status);
+}
+
+/**
+ * Whether OpenBot stopped this task's turn before its Bot finished: at the step limit of a run
+ * nobody watches, or because its Bot kept repeating itself. Not the person's own stop
+ * (`stoppedByYou`), and not a failure: a reply in its conversation carries it on.
+ */
+export function stoppedByOpenBot(task: { status?: TaskStatus }): boolean {
+  return task.status === "stopped";
+}
 
 /** A status in a word or two, or nothing for one a newer server sends that this app doesn't know. */
 export function taskStatusLabel(status: TaskStatus): string | null {
@@ -331,6 +414,12 @@ export const TASK_DONE_LABEL = "Done";
 
 /** A stopped task's status in a word, on its card and on every row that lists it. */
 export const TASK_STOPPED_LABEL = "Stopped";
+
+/**
+ * What a task OpenBot stopped says after its status, when the server gave no sentence of its own:
+ * the one way on. The limit is fixed, so nothing offers to raise it.
+ */
+export const TASK_STOPPED_SHORT = "Reply in its conversation to carry it on.";
 
 /** What a stopped task says after its status. Stopping never undoes what was already done. */
 export const TASK_STOPPED =

@@ -23,12 +23,15 @@ import type {
   AuditEventNotExplainableResponse,
   AuditEventNotFoundResponse,
   CheckWhatIfHeaders,
+  GetWhatIfVocabularyParams,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
+  ListWhatIfVocabularyBotsParams,
   ModelFailedResponse,
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   WhatIfActionNotUnderstoodResponse,
@@ -38,6 +41,7 @@ import type {
   WhatIfQuestion,
   WhatIfReading,
   WhatIfVocabulary,
+  WhatIfVocabularyBotPage,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -66,20 +70,36 @@ const withQueryKey = <T extends object, K>(
   return result;
 };
 
-export const getGetWhatIfVocabularyUrl = (organizationId: string) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/what-if/vocabulary`;
+export const getGetWhatIfVocabularyUrl = (
+  organizationId: string,
+  params?: GetWhatIfVocabularyParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/what-if/vocabulary?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/what-if/vocabulary`;
 };
 
 /**
- * Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it.
+ * Return what an action can name in this organization: its Bots and their owners, its people, its directory groups, and its apps with their tools. These are the only values an action may hold. Only an administrator may read it. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listWhatIfVocabularyBots and listOrganizationMembers instead. Without it, the answer is what it has always been: every Bot, and people up to 1,000.
  * @summary Read what an action can name
  */
 export const getWhatIfVocabulary = async (
   organizationId: string,
+  params?: GetWhatIfVocabularyParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WhatIfVocabulary> => {
   return apiRequest<WhatIfVocabulary>(
-    getGetWhatIfVocabularyUrl(organizationId),
+    getGetWhatIfVocabularyUrl(organizationId, params),
     {
       ...options,
       method: "GET",
@@ -87,22 +107,29 @@ export const getWhatIfVocabulary = async (
   );
 };
 
-export const getGetWhatIfVocabularyQueryKey = (organizationId: string) => {
+export const getGetWhatIfVocabularyQueryKey = (
+  organizationId: string,
+  params?: GetWhatIfVocabularyParams,
+) => {
   return [
     `/api/v2/organizations/${organizationId}/what-if/vocabulary`,
+    ...(params ? [params] : []),
   ] as const;
 };
 
 export const getGetWhatIfVocabularyQueryOptions = <
   TData = Awaited<ReturnType<typeof getWhatIfVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetWhatIfVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -117,12 +144,13 @@ export const getGetWhatIfVocabularyQueryOptions = <
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getGetWhatIfVocabularyQueryKey(organizationId);
+    queryOptions?.queryKey ??
+    getGetWhatIfVocabularyQueryKey(organizationId, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getWhatIfVocabulary>>
   > = ({ signal }) =>
-    getWhatIfVocabulary(organizationId, { signal, ...requestOptions });
+    getWhatIfVocabulary(organizationId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -140,22 +168,27 @@ export type GetWhatIfVocabularyQueryResult = NonNullable<
   Awaited<ReturnType<typeof getWhatIfVocabulary>>
 >;
 export type GetWhatIfVocabularyQueryError =
+  | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
 export function useGetWhatIfVocabulary<
   TData = Awaited<ReturnType<typeof getWhatIfVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params: undefined | GetWhatIfVocabularyParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -181,13 +214,16 @@ export function useGetWhatIfVocabulary<
 export function useGetWhatIfVocabulary<
   TData = Awaited<ReturnType<typeof getWhatIfVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetWhatIfVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -213,13 +249,16 @@ export function useGetWhatIfVocabulary<
 export function useGetWhatIfVocabulary<
   TData = Awaited<ReturnType<typeof getWhatIfVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetWhatIfVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -241,13 +280,16 @@ export function useGetWhatIfVocabulary<
 export function useGetWhatIfVocabulary<
   TData = Awaited<ReturnType<typeof getWhatIfVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetWhatIfVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -264,6 +306,258 @@ export function useGetWhatIfVocabulary<
 } {
   const queryOptions = getGetWhatIfVocabularyQueryOptions(
     organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListWhatIfVocabularyBotsUrl = (
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/what-if/vocabulary/bots?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/what-if/vocabulary/bots`;
+};
+
+/**
+ * Return one page of the Bots an action can name: the same Bots the what-if vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart, and an action runs on its Bot's owner's account unless somebody says otherwise. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an action can name
+ */
+export const listWhatIfVocabularyBots = async (
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WhatIfVocabularyBotPage> => {
+  return apiRequest<WhatIfVocabularyBotPage>(
+    getListWhatIfVocabularyBotsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListWhatIfVocabularyBotsQueryKey = (
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/what-if/vocabulary/bots`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListWhatIfVocabularyBotsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListWhatIfVocabularyBotsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listWhatIfVocabularyBots>>
+  > = ({ signal }) =>
+    listWhatIfVocabularyBots(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListWhatIfVocabularyBotsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWhatIfVocabularyBots>>
+>;
+export type ListWhatIfVocabularyBotsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListWhatIfVocabularyBots<
+  TData = Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListWhatIfVocabularyBotsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+          TError,
+          Awaited<ReturnType<typeof listWhatIfVocabularyBots>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListWhatIfVocabularyBots<
+  TData = Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+          TError,
+          Awaited<ReturnType<typeof listWhatIfVocabularyBots>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListWhatIfVocabularyBots<
+  TData = Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the Bots an action can name
+ */
+
+export function useListWhatIfVocabularyBots<
+  TData = Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWhatIfVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWhatIfVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListWhatIfVocabularyBotsQueryOptions(
+    organizationId,
+    params,
     options,
   );
 
@@ -332,6 +626,7 @@ export const getAskWhatIfMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | WhatIfActionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -383,6 +678,7 @@ export type AskWhatIfMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | WhatIfActionNotUnderstoodResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -404,6 +700,7 @@ export const useAskWhatIf = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | WhatIfActionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -484,6 +781,7 @@ export const getCheckWhatIfMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -532,6 +830,7 @@ export type CheckWhatIfMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CheckWhatIfMutationVariables = {
@@ -550,6 +849,7 @@ export const useCheckWhatIf = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -613,6 +913,7 @@ export const getExplainAuditEventQueryOptions = <
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -667,6 +968,7 @@ export type ExplainAuditEventQueryError =
   | AdminOnlyResponse
   | AuditEventNotFoundResponse
   | AuditEventNotExplainableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -677,6 +979,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -711,6 +1014,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -745,6 +1049,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -775,6 +1080,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

@@ -10,12 +10,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 goes with Google's placeholder for its thought signature,
+# which AG2 keeps between runs only on its own Gemini config, not on an OpenAI-compatible
+# endpoint. See gemini_signatures.py.
+gemini_signatures.install()
 
 from ag2 import Agent
 from ag2.ag_ui import AGUIStream
 from ag2.config import AnthropicConfig, OpenAICompletionsConfig, OpenAIResponsesConfig
+from ag2.middleware import Middleware
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from .progress_reminder import ProgressReminder
 
 TOKEN_HEADER = "x-openbot-agent-token"
 
@@ -52,6 +61,8 @@ agent = Agent(
     name="openbot",
     prompt="Answer the question you are asked, briefly and correctly.",
     config=_config(),
+    # A line now and then on a long job: see progress_reminder.py.
+    middleware=[Middleware(ProgressReminder)],
 )
 stream = AGUIStream(agent)
 

@@ -22,6 +22,7 @@ import type {
   BotAssignedResponse,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
@@ -34,6 +35,8 @@ import type {
   BotReset,
   BotResetRequest,
   BotResponse,
+  BotsRead,
+  BotsReadResult,
   CreateBotHeaders,
   CreateBotRequest,
   DeleteBotHeaders,
@@ -46,11 +49,14 @@ import type {
   InvalidRequestResponse,
   IssueBotCallbackTokenHeaders,
   ListBotAttentionParams,
+  ListBotCompletedActivityParams,
   ListBotsParams,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   PauseBotHeaders,
   PinBotHeaders,
+  ReadBotsHeaders,
+  RemoveBotKeyHeaders,
   ReportBotDeclineHeaders,
   ResetBotHeaders,
   ResumeBotHeaders,
@@ -59,6 +65,7 @@ import type {
   StopBotHandoffHeaders,
   StopBotHandoffRequest,
   TestBotConnectionHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnhideBotHeaders,
@@ -114,7 +121,7 @@ export const getListBotsUrl = (
 };
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 export const listBots = async (
@@ -145,6 +152,7 @@ export const getListBotsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -184,6 +192,7 @@ export type ListBotsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -194,6 +203,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -224,6 +234,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -254,6 +265,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -280,6 +292,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -361,6 +374,7 @@ export const getCreateBotMutationOptions = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -409,6 +423,7 @@ export type CreateBotMutationError =
   | BotForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateBotMutationVariables = {
@@ -427,6 +442,7 @@ export const useCreateBot = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -479,6 +495,7 @@ export const getGetBotQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -520,6 +537,7 @@ export type GetBotQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -530,6 +548,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -560,6 +579,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -590,6 +610,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -616,6 +637,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -646,7 +668,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -698,6 +720,7 @@ export const getUpdateBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -746,6 +769,7 @@ export type UpdateBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateBotMutationVariables = {
@@ -765,6 +789,7 @@ export const useUpdateBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -838,6 +863,7 @@ export const getDeleteBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -886,6 +912,7 @@ export type DeleteBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotMutationVariables = {
@@ -904,6 +931,7 @@ export const useDeleteBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -986,6 +1014,7 @@ export const getTestBotConnectionMutationOptions = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1034,6 +1063,7 @@ export type TestBotConnectionMutationError =
   | BotForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TestBotConnectionMutationVariables = {
@@ -1052,6 +1082,7 @@ export const useTestBotConnection = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1073,6 +1104,153 @@ export const useTestBotConnection = <
   TContext
 > => {
   return useMutation(getTestBotConnectionMutationOptions(options), queryClient);
+};
+export const getReadBotsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/read`;
+};
+
+/**
+ * Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can't see, or that doesn't exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin's list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.
+ * @summary Read some Bots by id
+ */
+export const readBots = async (
+  organizationId: string,
+  botsRead: BotsRead,
+  headers: ReadBotsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotsReadResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotsReadResult>(getReadBotsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botsRead),
+  });
+};
+
+export const getReadBotsMutationKey = () => ["readBots"] as const;
+
+export const getReadBotsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBots>>,
+    TError,
+    ReadBotsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBots>>,
+  TError,
+  ReadBotsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBots>>,
+    ReadBotsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readBots(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBots>>
+>;
+export type ReadBotsMutationBody = BotsRead;
+export type ReadBotsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotsMutationVariables = {
+  organizationId: string;
+  data: BotsRead;
+  headers: ReadBotsHeaders;
+};
+
+/**
+ * @summary Read some Bots by id
+ */
+export const useReadBots = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBots>>,
+      TError,
+      ReadBotsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBots>>,
+  TError,
+  ReadBotsMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotsMutationOptions(options), queryClient);
 };
 export const getDuplicateBotUrl = (organizationId: string, botId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/duplicate`;
@@ -1125,6 +1303,7 @@ export const getDuplicateBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1173,6 +1352,7 @@ export type DuplicateBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DuplicateBotMutationVariables = {
@@ -1191,6 +1371,7 @@ export const useDuplicateBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1264,6 +1445,7 @@ export const getHideBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | BotAssignedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1312,6 +1494,7 @@ export type HideBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | BotAssignedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type HideBotMutationVariables = {
@@ -1330,6 +1513,7 @@ export const useHideBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | BotAssignedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1403,6 +1587,7 @@ export const getUnhideBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1451,6 +1636,7 @@ export type UnhideBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnhideBotMutationVariables = {
@@ -1469,6 +1655,7 @@ export const useUnhideBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1542,6 +1729,7 @@ export const getPinBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1590,6 +1778,7 @@ export type PinBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PinBotMutationVariables = {
@@ -1608,6 +1797,7 @@ export const usePinBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1681,6 +1871,7 @@ export const getUnpinBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1729,6 +1920,7 @@ export type UnpinBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpinBotMutationVariables = {
@@ -1747,6 +1939,7 @@ export const useUnpinBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1827,6 +2020,7 @@ export const getIssueBotCallbackTokenMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1880,6 +2074,7 @@ export type IssueBotCallbackTokenMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type IssueBotCallbackTokenMutationVariables = {
@@ -1898,6 +2093,7 @@ export const useIssueBotCallbackToken = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1981,6 +2177,7 @@ export const getRevokeBotCallbackTokenMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2034,6 +2231,7 @@ export type RevokeBotCallbackTokenMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeBotCallbackTokenMutationVariables = {
@@ -2052,6 +2250,7 @@ export const useRevokeBotCallbackToken = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2076,6 +2275,148 @@ export const useRevokeBotCallbackToken = <
     getRevokeBotCallbackTokenMutationOptions(options),
     queryClient,
   );
+};
+export const getRemoveBotKeyUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/remove-key`;
+};
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+export const removeBotKey = async (
+  organizationId: string,
+  botId: string,
+  headers: RemoveBotKeyHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotResponse>(getRemoveBotKeyUrl(organizationId, botId), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getRemoveBotKeyMutationKey = () => ["removeBotKey"] as const;
+
+export const getRemoveBotKeyMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeBotKey>>,
+    TError,
+    RemoveBotKeyMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeBotKey>>,
+  TError,
+  RemoveBotKeyMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemoveBotKeyMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeBotKey>>,
+    RemoveBotKeyMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return removeBotKey(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveBotKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeBotKey>>
+>;
+
+export type RemoveBotKeyMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotForbiddenResponse
+  | BotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RemoveBotKeyMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: RemoveBotKeyHeaders;
+};
+
+/**
+ * @summary Remove a Bot's key
+ */
+export const useRemoveBotKey = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof removeBotKey>>,
+      TError,
+      RemoveBotKeyMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof removeBotKey>>,
+  TError,
+  RemoveBotKeyMutationVariables,
+  TContext
+> => {
+  return useMutation(getRemoveBotKeyMutationOptions(options), queryClient);
 };
 export const getReportBotDeclineUrl = (
   organizationId: string,
@@ -2138,6 +2479,7 @@ export const getReportBotDeclineMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2192,6 +2534,7 @@ export type ReportBotDeclineMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReportBotDeclineMutationVariables = {
@@ -2211,6 +2554,7 @@ export const useReportBotDecline = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2268,6 +2612,7 @@ export const getGetBotHandoffQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2313,6 +2658,7 @@ export type GetBotHandoffQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2323,6 +2669,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2353,6 +2700,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2383,6 +2731,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2409,6 +2758,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2479,6 +2829,7 @@ export const getGetBotLifecycleQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2528,6 +2879,7 @@ export type GetBotLifecycleQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2538,6 +2890,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2572,6 +2925,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2606,6 +2960,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +2991,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2720,6 +3076,7 @@ export const getPauseBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2768,6 +3125,7 @@ export type PauseBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PauseBotMutationVariables = {
@@ -2786,6 +3144,7 @@ export const usePauseBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2859,6 +3218,7 @@ export const getResumeBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2907,6 +3267,7 @@ export type ResumeBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResumeBotMutationVariables = {
@@ -2925,6 +3286,7 @@ export const useResumeBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3004,6 +3366,7 @@ export const getResetBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3052,6 +3415,7 @@ export type ResetBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResetBotMutationVariables = {
@@ -3071,6 +3435,7 @@ export const useResetBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3098,7 +3463,7 @@ export const getGetBotActivityUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 export const getBotActivity = async (
@@ -3128,6 +3493,7 @@ export const getGetBotActivityQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3173,6 +3539,7 @@ export type GetBotActivityQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3183,6 +3550,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3213,6 +3581,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3243,6 +3612,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3269,6 +3639,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3287,6 +3658,270 @@ export function useGetBotActivity<
   const queryOptions = getGetBotActivityQueryOptions(
     organizationId,
     botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListBotCompletedActivityUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed`;
+};
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+export const listBotCompletedActivity = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotCompletedActivityPage> => {
+  return apiRequest<BotCompletedActivityPage>(
+    getListBotCompletedActivityUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotCompletedActivityQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/activity/completed`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListBotCompletedActivityQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotCompletedActivityQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotCompletedActivity>>
+  > = ({ signal }) =>
+    listBotCompletedActivity(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotCompletedActivity>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListBotCompletedActivityQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotCompletedActivity>>
+>;
+export type ListBotCompletedActivityQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotCompletedActivityParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCompletedActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCompletedActivity>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCompletedActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCompletedActivity>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the work a Bot finished for the caller
+ */
+
+export function useListBotCompletedActivity<
+  TData = Awaited<ReturnType<typeof listBotCompletedActivity>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCompletedActivity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListBotCompletedActivityQueryOptions(
+    organizationId,
+    botId,
+    params,
     options,
   );
 
@@ -3355,6 +3990,7 @@ export const getStopBotHandoffMutationOptions = <
     | ForbiddenResponse
     | HandoffNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3403,6 +4039,7 @@ export type StopBotHandoffMutationError =
   | ForbiddenResponse
   | HandoffNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopBotHandoffMutationVariables = {
@@ -3422,6 +4059,7 @@ export const useStopBotHandoff = <
     | ForbiddenResponse
     | HandoffNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3501,6 +4139,7 @@ export const getListBotAttentionQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3556,6 +4195,7 @@ export type ListBotAttentionQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3566,6 +4206,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3601,6 +4242,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3636,6 +4278,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3667,6 +4310,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

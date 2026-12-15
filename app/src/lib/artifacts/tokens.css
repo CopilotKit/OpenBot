@@ -1,0 +1,82 @@
+/* Written by `bun run tokens:generate` from tokens/src/scheme.ts. Don't edit it: change the scheme there. */
+
+:root {
+  color-scheme: light;
+  --background: oklch(0.986 0 0);
+  --foreground: oklch(0.179 0.0108 272);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.179 0.0108 272);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.179 0.0108 272);
+  --primary: oklch(0.179 0.0108 272);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.963 0.006 272);
+  --secondary-foreground: oklch(0.179 0.0108 272);
+  --muted: oklch(0.937 0.0054 272);
+  --muted-foreground: oklch(0.46 0.0078 272);
+  --accent: oklch(0.963 0.006 272);
+  --accent-foreground: oklch(0.179 0.0108 272);
+  --destructive: oklch(0.46 0.173 22.6);
+  --success: oklch(0.451 0.0903 168.6);
+  --warning: oklch(0.477 0.143 44);
+  --in-progress: oklch(0.448 0.189 261.7);
+  --border: oklch(0.179 0.0108 272 / 10%);
+  --input: oklch(0.179 0.0108 272 / 10%);
+  --border-lit: oklch(0.179 0.0108 272 / 6%);
+  --ring: oklch(0.567 0.1585 275.2);
+  --chart-1: oklch(0.46 0.2 264);
+  --chart-2: oklch(0.66 0.146 66);
+  --chart-3: oklch(0.62 0.122 170);
+  --chart-4: oklch(0.5 0.2 18);
+  --chart-5: oklch(0.6 0.2 286);
+  --empty-pattern-color: oklch(0.746 0.1268 275.2);
+  --sidebar: oklch(0.911 0.006 272);
+  --sidebar-foreground: oklch(0.179 0.0108 272);
+  --sidebar-primary: oklch(0.179 0.0108 272);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
+  --sidebar-accent-foreground: oklch(0.179 0.0108 272);
+  --sidebar-border: oklch(0.179 0.0108 272 / 10%);
+  --sidebar-ring: oklch(0.567 0.1585 275.2);
+  --radius: 0.75rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.172 0.0032 286);
+  --foreground: oklch(0.962 0.002 286);
+  --card: oklch(0.203 0.0031 286);
+  --card-foreground: oklch(0.962 0.002 286);
+  --popover: oklch(0.203 0.0031 286);
+  --popover-foreground: oklch(0.962 0.002 286);
+  --primary: oklch(0.962 0.002 286);
+  --primary-foreground: oklch(0.172 0.0032 286);
+  --secondary: oklch(0.246 0.0028 286);
+  --secondary-foreground: oklch(0.962 0.002 286);
+  --muted: oklch(0.323 0.0026 286);
+  --muted-foreground: oklch(0.719 0.0022 286);
+  --accent: oklch(0.323 0.0026 286);
+  --accent-foreground: oklch(0.962 0.002 286);
+  --destructive: oklch(0.77 0.135 22);
+  --success: oklch(0.782 0.1307 173);
+  --warning: oklch(0.783 0.156 60.7);
+  --in-progress: oklch(0.821 0.089 262.1);
+  --border: oklch(0.962 0.002 286 / 12%);
+  --input: oklch(0.962 0.002 286 / 12%);
+  --border-lit: oklch(0.962 0.002 286 / 20%);
+  --ring: oklch(0.61 0.1585 275.2);
+  --chart-1: oklch(0.58 0.2 264);
+  --chart-2: oklch(0.76 0.168 66);
+  --chart-3: oklch(0.86 0.17 170);
+  --chart-4: oklch(0.6 0.2 18);
+  --chart-5: oklch(0.76 0.128 286);
+  --empty-pattern-color: oklch(0.832 0.0951 275.2);
+  --sidebar: oklch(0.14 0.002 286);
+  --sidebar-foreground: oklch(0.962 0.002 286);
+  --sidebar-primary: oklch(0.962 0.002 286);
+  --sidebar-primary-foreground: oklch(0.172 0.0032 286);
+  --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
+  --sidebar-accent-foreground: oklch(0.962 0.002 286);
+  --sidebar-border: oklch(0.962 0.002 286 / 12%);
+  --sidebar-ring: oklch(0.61 0.1585 275.2);
+}

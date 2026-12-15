@@ -5,8 +5,8 @@ import { SkillFields } from "@/components/skills/skill-fields";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useManagePaths } from "@/lib/manage-paths";
-import { saveSkillMutationOptions } from "@/lib/skills/mutations";
 import { emptySkillForm } from "@/lib/skills/form";
+import { saveSkillMutationOptions } from "@/lib/skills/mutations";
 
 /**
  * Writing a skill for the whole deployment, on a screen of its own rather than in a dialog over the

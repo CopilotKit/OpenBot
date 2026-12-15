@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
+  readTaskReport,
   taskReportMessageId,
 } from "@openbot/shared/orchestration";
 import type { TranscriptItem } from "@/components/channels/tool-activity";
@@ -26,8 +27,32 @@ const card = (taskId: string, name = DELEGATE_TOOL): TranscriptItem => ({
 });
 const said = (id: string, role: "user" | "assistant" = "assistant") =>
   ({ kind: "text", id, role, text: "words" }) as TranscriptItem;
-const report = (kind: "result" | "needs" | "steer", taskId: string) =>
-  said(taskReportMessageId(kind, taskId, `run-${kind}`));
+const report = (
+  kind: "result" | "needs" | "failed" | "steer",
+  taskId: string,
+) => said(taskReportMessageId(kind, taskId, `run-${kind}`));
+
+/*
+ * FOUND IN THE PRODUCT (2026-12-09): a task OpenBot stopped reported its line directly under its
+ * card, and that line carried an Open thread under the card's own. Every report a conversation draws
+ * is under its card or not by the same rule, never only a result.
+ */
+test("every report under its own card, past that task's own lines, is under its card; a steer is never drawn as one", () => {
+  const items = [
+    card("a"),
+    report("needs", "a"),
+    report("steer", "a"),
+    report("failed", "a"),
+    card("b"),
+    report("failed", "c"),
+  ];
+  expect([...reportsUnderTheirCards(items)].sort()).toEqual(
+    [
+      taskReportMessageId("needs", "a", "run-needs"),
+      taskReportMessageId("failed", "a", "run-failed"),
+    ].sort(),
+  );
+});
 
 test("a result under its own card, past that task's own lines, is under its card; anything else between is not", () => {
   const items = [
@@ -48,7 +73,11 @@ test("a result under its own card, past that task's own lines, is under its card
     card("e", FOLLOW_UP_TOOL),
     report("result", "e"),
   ];
-  expect([...reportsUnderTheirCards(items)].sort()).toEqual(
+  expect(
+    [...reportsUnderTheirCards(items)]
+      .filter((id) => readTaskReport(id)?.kind === "result")
+      .sort(),
+  ).toEqual(
     [
       taskReportMessageId("result", "a", "run-result"),
       taskReportMessageId("result", "e", "run-result"),

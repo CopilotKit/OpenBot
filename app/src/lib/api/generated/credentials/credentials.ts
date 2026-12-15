@@ -34,6 +34,7 @@ import type {
   OrganizationNotFoundResponse,
   RevokeCredentialHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -118,6 +119,7 @@ export const getListCredentialsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -165,6 +167,7 @@ export type ListCredentialsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -176,6 +179,7 @@ export function useListCredentials<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -211,6 +215,7 @@ export function useListCredentials<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -246,6 +251,7 @@ export function useListCredentials<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -277,6 +283,7 @@ export function useListCredentials<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -368,6 +375,7 @@ export const getCreateCredentialMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -417,6 +425,7 @@ export type CreateCredentialMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -436,6 +445,7 @@ export const useCreateCredential = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -517,6 +527,7 @@ export const getRevokeCredentialMutationOptions = <
     | AdminOnlyResponse
     | CredentialNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -571,6 +582,7 @@ export type RevokeCredentialMutationError =
   | AdminOnlyResponse
   | CredentialNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -590,6 +602,7 @@ export const useRevokeCredential = <
     | AdminOnlyResponse
     | CredentialNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -642,6 +655,7 @@ export const getGetModelKeyQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -683,6 +697,7 @@ export type GetModelKeyQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | ModelKeyNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -694,6 +709,7 @@ export function useGetModelKey<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -724,6 +740,7 @@ export function useGetModelKey<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -754,6 +771,7 @@ export function useGetModelKey<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -780,6 +798,7 @@ export function useGetModelKey<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,

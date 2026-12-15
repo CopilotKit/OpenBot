@@ -1,16 +1,23 @@
-import { IconDeviceDesktop } from "@tabler/icons-react";
+import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
+import { passwordKeys } from "@/lib/passwords/queries";
+import { queryClient } from "@/query-client";
+import { useComputerInUse } from "./use-computer-in-use";
 
 /** The same ownership action appears in chat, the computer sidebar, and the full-size viewer. */
 export function ComputerControlButton({
   computerId,
   onTakeControl,
+  onSignedIn,
   prominent = false,
 }: {
   computerId: string;
   onTakeControl?: () => void;
+  /** The person said "I've signed in" here: the sign-in they held the wheel for is done, and so is their screen. */
+  onSignedIn?: () => void;
   /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
   prominent?: boolean;
 }) {
@@ -18,6 +25,8 @@ export function ComputerControlButton({
     useComputerControl(computerId);
   // Someone else's wheel is not the person's to hand back, and not theirs to take from under them either.
   const human = control?.holder === "human" && !someoneElse;
+  // Holding it to sign in: handing it back is saying so, and the server finishes the sign-in with it.
+  const signIn = useSignInAtWheel(control, human);
   return (
     <div className="flex flex-col items-start gap-1">
       <Button
@@ -28,10 +37,17 @@ export function ComputerControlButton({
         onClick={async () => {
           if (await change?.(human ? "release" : "take")) {
             if (!human) onTakeControl?.();
+            // The sign-in finished with the hand-back: its card and form say so now, not at their next look.
+            if (signIn) {
+              void queryClient.invalidateQueries({
+                queryKey: passwordKeys.all,
+              });
+              onSignedIn?.();
+            }
           }
         }}
       >
-        {human ? "Hand back" : "Take control"}
+        {human ? (signIn ? "I've signed in" : "Hand back") : "Take control"}
       </Button>
       {control?.transitioning ? (
         <span className="text-xs text-muted-foreground" role="status">
@@ -49,7 +65,9 @@ export function ComputerControlButton({
 
 /**
  * The header's way into the Computer: an icon that opens and closes it, with a dot when the
- * Computer wants the person. Taking and handing back control happen inside the Computer, where the
+ * Computer wants the person, and a green one, pulsing, while the Bot is using it
+ * (`useComputerInUse`). Using it never opens the Computer: that took the conversation away from
+ * the person reading it, during the first task too. The live dot is the browser narration's own. Taking and handing back control happen inside the Computer, where the
  * person can see what they are taking over; the Computer opens itself once for each new prompt.
  *
  * NOT OVER THE CARD ASKING. Where the Computer has no room beside the conversation (`fitsBeside`, a
@@ -90,6 +108,7 @@ export function ComputerChatControls({
         control.recoveryRequired ||
         control.secretWanted !== undefined),
   );
+  const inUse = useComputerInUse(noComputers ? undefined : computerId);
   const promptKey = needsYou
     ? `${computerId}:${control?.secretWanted ?? control?.request?.id ?? "human"}`
     : null;
@@ -119,6 +138,12 @@ export function ComputerChatControls({
         <span
           aria-label="Needs you"
           className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-background"
+          role="img"
+        />
+      ) : inUse && !open ? (
+        <span
+          aria-label="In use"
+          className="absolute top-1 right-1 size-2 rounded-full bg-success ring-2 ring-background motion-safe:animate-pulse"
           role="img"
         />
       ) : null}

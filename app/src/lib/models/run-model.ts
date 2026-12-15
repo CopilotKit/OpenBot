@@ -48,6 +48,30 @@ export function unverifiedModelNotice(picked: string, now: string): string {
 }
 
 /**
+ * The pick as the picker shows it: on the model the conversation moved to after its own model
+ * declined a message (`fallback`), while it stays there.
+ *
+ * Claude Code keeps its fallback model for the rest of the session once a refusal forces it, and the
+ * way back is to pick a model with `/model`
+ * (https://code.claude.com/docs/en/model-config#automatic-model-fallback). OpenBot's server keeps it
+ * for the rest of the conversation the same way, so the picker shows the model the next message
+ * really uses, and picking any model, the one that declined included, is a change that puts the
+ * conversation back on it. A fallback model the list doesn't offer is shown as the pick was.
+ */
+export function onFallback(
+  saved: ConversationModel | undefined,
+  catalogue: ModelCatalogue | undefined,
+): ConversationModel | undefined {
+  const to = saved?.fallback?.to;
+  if (!saved || !to || !catalogue) return saved;
+  const bare = (id: string) => id.split("/").at(-1) ?? id;
+  const offered = everyModel(catalogue).find(
+    (option) => option.id === to || bare(option.id) === bare(to),
+  );
+  return offered ? { ...saved, model: offered.id } : saved;
+}
+
+/**
  * The model and thinking effort one conversation runs on, as its picker shows them, and the way
  * to change them.
  *
@@ -58,8 +82,8 @@ export function unverifiedModelNotice(picked: string, now: string): string {
  *
  * A PICK THAT STOPS BEING OFFERED IS SAID, NEVER SWAPPED SILENTLY. An admin can take the picked
  * model off the allowlist while the conversation is open. The server then runs the next message on
- * the default and keeps the pick for when the model is offered again. So each send first asks the
- * server again what the conversation runs on, which also brings the picker in line, and when the
+ * the default and keeps the pick for when the model is offered again. So each send asks the server
+ * again, beside the message, what the conversation runs on, which also brings the picker in line, and when the
  * person's own pick has turned into the default without them choosing it, and the model is no
  * longer offered, `notice` says so in the composer. It goes when the person picks a model, or when
  * the model is offered again.
@@ -76,7 +100,9 @@ export function useConversationModel(
   const botDefault = offeredBotDefault(saved.data?.defaultModel, catalogue);
   const save = useMutation(setConversationModelMutationOptions(queryClient));
   const pendingSave = useRef<Promise<ConversationModel> | null>(null);
-  const picked = save.isPending ? save.variables.pick : saved.data;
+  const picked = save.isPending
+    ? save.variables.pick
+    : onFallback(saved.data, catalogue);
 
   const [withdrawn, setWithdrawn] = useState<{
     channelId: string;
@@ -91,8 +117,6 @@ export function useConversationModel(
   const labels = useRef(new Map<string, string>());
   for (const option of everyModel(catalogue))
     labels.current.set(option.id, option.label);
-  /** The check of a pick that turned into the default, while one is under way. */
-  const checking = useRef<Promise<void> | null>(null);
 
   /**
    * Hear what the server says the conversation runs on now. A pick that became the default is only
@@ -115,29 +139,29 @@ export function useConversationModel(
       return Promise.resolve();
     }
     if (!before) return Promise.resolve();
-    const check = queryClient
-      .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
-      .then((fresh) => {
-        if (everyModel(fresh).some((option) => option.id === before)) return;
-        const defaultModel =
-          offeredBotDefault(data.defaultModel, fresh)?.model ?? fresh.default;
-        const now =
-          fresh.models.find((option) => option.id === defaultModel)?.label ??
-          defaultModel;
-        setWithdrawn({
-          channelId,
-          model: before,
-          notice: withdrawnModelNotice(
-            labels.current.get(before) ?? before,
-            now,
-            fresh.exposure,
-          ),
-        });
-      })
-      // The server decides what a run uses either way; a check that failed only goes unsaid.
-      .catch(() => undefined);
-    checking.current = check;
-    return check;
+    return (
+      queryClient
+        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        .then((fresh) => {
+          if (everyModel(fresh).some((option) => option.id === before)) return;
+          const defaultModel =
+            offeredBotDefault(data.defaultModel, fresh)?.model ?? fresh.default;
+          const now =
+            fresh.models.find((option) => option.id === defaultModel)?.label ??
+            defaultModel;
+          setWithdrawn({
+            channelId,
+            model: before,
+            notice: withdrawnModelNotice(
+              labels.current.get(before) ?? before,
+              now,
+              fresh.exposure,
+            ),
+          });
+        })
+        // The server decides what a run uses either way; a check that failed only goes unsaid.
+        .catch(() => undefined)
+    );
   };
   const hearRef = useRef(hear);
   hearRef.current = hear;
@@ -150,6 +174,8 @@ export function useConversationModel(
 
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     /** What the picker shows. Undefined until both the catalogue and the pick have loaded. */
     value:
       choosable && saved.data === undefined
@@ -178,20 +204,27 @@ export function useConversationModel(
           )
         : null) ??
       (withdrawn?.channelId === channelId ? withdrawn.notice : null),
-    // Read the ref at submission time, including a choice made before React renders again.
+    /*
+     * Waits only for a pick still being saved: the run reads the saved pick, so it must be there.
+     * Read the ref at submission time, including a choice made before React renders again.
+     *
+     * NOT FOR THE SERVER'S ANSWER. The server reads the pick when the run starts, so the message
+     * goes at once on the pick this screen holds, and what the conversation runs on is asked again
+     * beside it, which brings the picker in line and says a withdrawn pick in the composer. Every
+     * send used to wait on that read first (and on reading the model list again after it), for an
+     * answer that changes what the screen says, never what the run uses.
+     */
     beforeSend: async () => {
       await pendingSave.current;
       if (!choosable) return;
-      try {
-        const now = await queryClient.fetchQuery({
+      void queryClient
+        .fetchQuery({
           ...conversationModelQueryOptions(channelId),
           staleTime: 0,
-        });
-        await hear(now);
-      } catch {
+        })
+        .then((now) => hear(now))
         // The server reads the pick when the run starts; a failed look here holds nothing back.
-      }
-      await checking.current;
+        .catch(() => undefined);
     },
     choose: (pick: ModelPick) => {
       const requested = requestFor(pick, catalogue, botDefault);
@@ -245,6 +278,8 @@ export function useDraftModel(
   const requested = value ? requestFor(value, catalogue, botDefault) : null;
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
     requested:
@@ -278,26 +313,56 @@ function sayModelNotUsed(bot: AgentProfile) {
  * It starts on the catalogue's default. `pickFor` is what `startPicked` (and a start with an `@`)
  * asks once the Bot is known: the pick to save with that Bot's conversation, before the first
  * message runs, and the line to say once it has started when that Bot takes no pick
- * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default. A Bot
- * that could not be read takes the pick, as `useBotTakesModelChoice` reads it.
+ * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default: the
+ * Bot's own default runs. Any other pick runs, whatever the Bot's default is. A Bot that could not
+ * be read takes the pick, as `useBotTakesModelChoice` reads it.
  */
 export function usePickedBotModel(
   catalogue: ModelCatalogue | undefined,
   roster: readonly AgentProfile[] | undefined,
+  /**
+   * The Bot the message already goes to, when the box knows it before sending: the Bot the box is
+   * locked to (`/?bot=`), or one named with `@`. Undefined while OpenBot is still to pick.
+   */
+  addressed?: AgentProfile,
 ) {
-  const draft = useDraftModel(catalogue);
+  /*
+   * THE ADDRESSED BOT'S OWN DEFAULT, BEFORE THE FIRST MESSAGE. With a Bot already in the box, the
+   * picker shows that Bot's default, as ChatGPT starts a GPT's conversation on the GPT's recommended
+   * model, because that is what the first message runs on. It used to show the catalogue's default
+   * whatever Bot was in the box (Atai, 1.2.14: Sales Assistant set to GPT-6.2 Astra at High, the
+   * box read GPT-6.2 Sol at Low), and a hand pick of the catalogue default was then saved as
+   * "the default" and ran on the Bot's.
+   */
+  const draft = useDraftModel(catalogue, addressed?.defaultModel);
   const pickFor = async (
     agentId: string,
   ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {
-    const pick = draft.requested;
-    if (!pick) return { pick: null };
+    // On the default (untouched, Auto, or picked by hand), the pick follows the Bot's own default.
+    const shown = draft.value;
+    if (!draft.requested || !shown) return { pick: null };
     const bot =
       roster?.find((agent) => agent.id === agentId) ??
       (await queryClient
         .fetchQuery(agentQueryOptions(agentId))
         .catch(() => undefined));
-    if (!bot || !(await takesNoModelChoice(queryClient, bot))) return { pick };
-    return { pick: null, notUsed: () => sayModelNotUsed(bot) };
+    if (bot && (await takesNoModelChoice(queryClient, bot)))
+      return { pick: null, notUsed: () => sayModelNotUsed(bot) };
+    /*
+     * THE PERSON'S PICK OVER THE BOT'S DEFAULT. What the picker showed is saved as it reads against
+     * the Bot the message went to. Saved against the catalogue's default instead, a pick of the
+     * default model at another effort was kept as "the default", and the Bot's own default replaced
+     * it in that conversation, in the run and in the picker. Against the Bot's default, the default
+     * model is named outright (`pinModel`), and nothing is saved only for the Bot's default itself.
+     */
+    const request = requestFor(
+      shown,
+      catalogue,
+      offeredBotDefault(bot?.defaultModel, catalogue),
+    );
+    return {
+      pick: request.model === null && request.effort === null ? null : request,
+    };
   };
   return { ...draft, pickFor };
 }

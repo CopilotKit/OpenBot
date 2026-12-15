@@ -7,6 +7,7 @@ import {
   type AuthProviderId,
   authProvidersQueryOptions,
 } from "@/lib/auth/queries";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 
 /**
  * SIGNING IN AGAIN, WITHOUT SIGNING OUT, to do something that needs a recent sign-in (deleting the
@@ -23,6 +24,11 @@ import {
  * `login_hint`, so the provider offers the same account. They come back to General settings, where
  * the delete dialog opens again (pending.ts), with a new session: the sign-in the API counts.
  *
+ * Apple is asked for nothing extra. Its authorization request documents neither `prompt` nor
+ * `max_age`, and Apple refuses a request it doesn't expect, which would leave the person unable to
+ * sign in again at all. Apple may sign them straight back in without asking; that is fine, because
+ * any completed sign-in makes a new session, and a new session is what the API counts.
+ *
  * Sent as Better Auth's social sign-in `additionalParams`, the extra query parameters it puts on
  * the provider's authorization request (better-auth.com/docs/concepts/oauth).
  *
@@ -35,6 +41,7 @@ import {
 export function freshSignInParams(
   provider: AuthProviderId,
 ): Record<string, string> {
+  if (provider === "apple") return {};
   return provider === "google"
     ? { prompt: "select_account", max_age: "0" }
     : { prompt: "login", max_age: "0" };
@@ -53,8 +60,9 @@ export const reauthenticationDeps = {
     authClient.signIn.social(input as never) as Promise<Started>,
   origin: () => window.location.origin,
   /**
-   * What the sign-in screen offers, asked as nobody is: on the pending page every signed-in read but
-   * the person's own is refused (ACCOUNT_PENDING_DELETION), and the sign-in screen's is anybody's.
+   * What the sign-in screen offers, asked as nobody is: on the being-deleted page every signed-in
+   * read but the person's own is refused (ACCOUNT_PENDING_DELETION), and the sign-in screen's is
+   * anybody's.
    */
   signInOptionsAsNobody: async () => {
     const body = await getDeployment(DEPLOYMENT_ORGANIZATION, {
@@ -76,7 +84,9 @@ export async function signInAgainAtProvider(
   queryClient: QueryClient,
   person: { email: string; providers?: string[] },
 ): Promise<boolean> {
-  if (await connectedThroughDesktop(queryClient)) return false;
+  // OpenBot Desktop's window signs in only in the person's own browser (lib/desktop/window-sign-in.ts).
+  if (inDesktopCookieMode() || (await connectedThroughDesktop(queryClient)))
+    return false;
   const options = await queryClient
     .ensureQueryData(authProvidersQueryOptions())
     .catch(() => reauthenticationDeps.signInOptionsAsNobody())

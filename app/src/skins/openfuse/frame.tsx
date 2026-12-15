@@ -1,13 +1,3 @@
-import {
-  IconBell,
-  IconBulb,
-  IconChevronDown,
-  IconMenu2,
-  IconMessageCircle,
-  IconSquareCheck,
-  IconTable,
-  IconTriangleSquareCircle,
-} from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -17,10 +7,23 @@ import {
   BotsNavBadge,
   useWaitingCount,
 } from "@/components/bot-profile/attention";
+import {
+  IconBell,
+  IconBulb,
+  IconChevronDown,
+  IconMenu2,
+  IconMessageCircle,
+  IconSquareCheck,
+  IconTable,
+  IconTriangleSquareCircle,
+} from "@/components/icons";
+import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -147,6 +150,9 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
       >
         <ConnectionBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
+        <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         {/* Beside the header, the column's own margin moves the window too (`data-desktop-drag`). */}
@@ -262,8 +268,8 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                 const className = cn(
                   "flex h-[47px] flex-1 items-center justify-center rounded-[28px] text-foreground outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none",
                   active
-                    ? "bg-[var(--openfuse-tab-active)]"
-                    : "hover:bg-[var(--openfuse-tab-hover)]",
+                    ? "bg-[var(--openfuse-selected)]"
+                    : "hover:bg-[var(--openfuse-hover)]",
                 );
                 return item.id === "chat" ? (
                   <MainChatLink

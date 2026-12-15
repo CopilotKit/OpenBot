@@ -1,11 +1,9 @@
-import { IconBell } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -37,9 +35,6 @@ export function NotificationsOfferRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconBell />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Browser notifications</ItemTitle>
           {/* Whole on a phone too: clamped, the sentence lost what it was for. */}

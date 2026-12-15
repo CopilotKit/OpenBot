@@ -12,10 +12,11 @@ import { COMMANDS } from "../src/fakeNative/registry";
 import { PAGE_COMMANDS } from "../src/fakeNative/pageRegistry";
 import { loadScenesInBun } from "./sceneCatalog";
 import { ensureServer } from "./server";
+import { shotName } from "./shotName";
 import { DEFAULT_WINDOW, decodeState, encodeState } from "./urlState";
 
 const USAGE =
-  "Usage: bun run desktop-workbench:shot [preset] [--url <workbench-link>] [--route </path>] [--size <w>x<h>] [--os mac|windows] [--theme light|dark] [--host desktop|browser] [--role member|admin|owner] [--skin <skin>] [--sidebar open|closed] [--grid] [--out <dir>]";
+  "Usage: bun run desktop-workbench:shot [preset] [--url <workbench-link>] [--route </path>] [--fake <#hash|?search#hash>] [--size <w>x<h>] [--os mac|windows] [--theme light|dark] [--host desktop|browser] [--role member|admin|owner] [--skin <skin>] [--sidebar open|closed] [--grid] [--out <dir>]";
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const catalog = await loadScenesInBun();
   const params = new URLSearchParams();
@@ -39,6 +40,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     } else if (
       [
         "--route",
+        "--fake",
         "--os",
         "--theme",
         "--host",
@@ -79,7 +81,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await page.goto(`${server.url}/workbench/?${encodeState(decoded.state)}`);
     await page.waitForFunction(() => window.__workbenchPage?.ready === true);
     await nextFrame(page);
-    const path = resolve(out, decoded.state.scene);
+    const path = resolve(out, shotName(decoded.state));
     await page
       .locator("[data-workbench-window]")
       .screenshot({ path: `${path}.png` });

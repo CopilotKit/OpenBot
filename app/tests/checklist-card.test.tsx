@@ -40,8 +40,11 @@ test("the model is told a checklist is for work to tick off, not for presenting 
   const description = checklist?.description.toLowerCase() ?? "";
   expect(description).toContain("tasks");
   expect(description).toMatch(/not .*(information|findings|recommendations)/);
-  // The guidance every Bot reads no longer sends "a list" to a checklist.
-  const guidance = COMPONENT_GUIDANCE.replace(/\s+/g, " ");
-  expect(guidance).not.toMatch(/a list or a plan: a checklist/i);
-  expect(guidance).toMatch(/recommendations[^.]*never a checklist/i);
+  // The guidance every Bot reads names a checklist since 14 Dec 2026 (David's shape list), and says
+  // the same as the tool: only for tasks someone ticks off. Every mention of it is that one line, so
+  // no other kind of answer (information, steps to follow, findings) is sent to a checklist.
+  const mentions = COMPONENT_GUIDANCE.split("\n").filter((line) =>
+    /checklist/i.test(line),
+  );
+  expect(mentions).toEqual(["- tasks someone ticks off: a checklist"]);
 });

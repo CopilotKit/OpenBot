@@ -222,7 +222,7 @@ test("a task that starts waiting on the person sends a browser notification, tho
         title: "Expenses needs you",
         body: "1 task waiting on you",
         tag: "openbot-attention-expenses",
-        path: "/bots/expenses",
+        path: "/bots/expenses?organization=default",
       },
     ]),
   );
@@ -249,7 +249,7 @@ test("a Bot that starts waiting in a conversation sends a notice that opens that
         body: "1 question",
         // The conversation's tag: its reply notice, if any, is replaced by this one.
         tag: "openbot-channel-plan",
-        path: "/channel/channel-plan",
+        path: "/channel/channel-plan?organization=default",
       },
     ]),
   );
@@ -276,7 +276,7 @@ test("what check-ins found alone is a dot, not a number", async () => {
   serving([attention("knowledge", { items: 2 })]);
   const { view } = draw();
   expect(
-    await view.findByRole("img", { name: "Your check-ins found something" }),
+    await view.findByRole("img", { name: "Proactivity found something" }),
   ).toBeTruthy();
   expect(view.queryByText("2")).toBeNull();
 });
@@ -315,7 +315,7 @@ test("a ping of three items sends one browser notification, and nothing more unt
       "Knowledge: Fix the stale onboarding page",
     ].join("\n"),
     tag: "openbot-ping-ping-1",
-    path: "/bots",
+    path: "/bots?organization=default",
   });
 
   // The same ping read again, and an item raised after it that waits for the hourly slot: no news.
@@ -340,7 +340,7 @@ test("a ping of three items sends one browser notification, and nothing more unt
     title: "One thing needs you",
     body: "Expenses: Book the venue",
     tag: "openbot-ping-ping-2",
-    path: "/bots",
+    path: "/bots?organization=default",
   });
 });
 
@@ -375,7 +375,7 @@ test("a ping that carried one thing twice, from two Bots, lists it once, labelle
       "Expenses: Confirm November offsite headcount",
     ].join("\n"),
     tag: "openbot-ping-ping-1",
-    path: "/bots",
+    path: "/bots?organization=default",
   });
 });
 

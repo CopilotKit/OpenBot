@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersTheModel,
+  approvalPhrase,
   approvalWords,
   readToolName,
 } from "@openbot/shared/tool-name";
@@ -18,6 +19,16 @@ describe("naming a tool call", () => {
       expect(readToolName(name, true)).toEqual({ label: "Looking for a tool" });
       expect(answersTheModel(name)).toBe(true);
     }
+  });
+
+  test("a connected Bot's call of a tool it found is put in words, when it is drawn at all", () => {
+    expect(readToolName("call_found_tool")).toEqual({
+      label: "Used a tool it found",
+    });
+    expect(readToolName("call_found_tool", true)).toEqual({
+      label: "Using a tool it found",
+    });
+    expect(answersTheModel("call_found_tool")).toBe(true);
   });
 
   test("a research call says what it did and not which provider did it", () => {
@@ -45,7 +56,7 @@ describe("naming a tool call", () => {
   test("an MCP tool reads as an action against a named server", () => {
     expect(readToolName("mcp__slack__post_message")).toEqual({
       label: "Post message",
-      detail: "slack",
+      detail: "Slack",
     });
   });
 
@@ -93,12 +104,73 @@ describe("naming a tool call", () => {
     });
   });
 
+  test("an initialism in camelCase is its own word", () => {
+    // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
+    expect(readToolName("mcp__web__getHTMLContent")).toEqual({
+      label: "Get HTML content",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__getPRDiff")).toEqual({
+      label: "Get PR diff",
+      detail: "GitHub",
+    });
+    expect(readToolName("listMCPServers")).toEqual({
+      label: "List mcp servers",
+    });
+  });
+
+  test("a plural initialism in camelCase stays one word", () => {
+    // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
+    expect(readToolName("mcp__catalog__listAPIs")).toEqual({
+      label: "List APIs",
+      detail: "catalog",
+    });
+    expect(readToolName("mcp__web__getURLs")).toEqual({
+      label: "Get URLs",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__listPRs")).toEqual({
+      label: "List PRs",
+      detail: "GitHub",
+    });
+    expect(readToolName("mcp__docs__createPDFs")).toEqual({
+      label: "Create PDFs",
+      detail: "docs",
+    });
+    expect(readToolName("mcp__users__getIDs")).toEqual({
+      label: "Get IDs",
+      detail: "users",
+    });
+    // A plural initialism in the middle of a name is still one word, and the next word still splits.
+    expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
+      label: "List PRs for repo",
+      detail: "GitHub",
+    });
+    expect(readToolName("getIDsByName")).toEqual({
+      label: "Get ids by name",
+    });
+  });
+
+  test("ordinary camelCase and snake_case names split as before", () => {
+    expect(readToolName("searchNotes")).toEqual({ label: "Search notes" });
+    expect(readToolName("search_notes")).toEqual({ label: "Search notes" });
+    expect(readToolName("list-repos")).toEqual({ label: "List repos" });
+    expect(readToolName("getUserById")).toEqual({ label: "Get user by id" });
+    expect(readToolName("mcp__notes__searchNotes")).toEqual({
+      label: "Search notes",
+    });
+    expect(readToolName("mcp__google-drive__list_files")).toEqual({
+      label: "List files",
+      detail: "Google Drive",
+    });
+  });
+
   test("a tool name containing the separator keeps all of it", () => {
     // The server is the first segment and everything after it is the tool, however many
     // separators the vendor used.
     expect(readToolName("mcp__box__list__files")).toEqual({
       label: "List files",
-      detail: "box",
+      detail: "Box",
     });
   });
 
@@ -115,7 +187,7 @@ describe("naming a tool call", () => {
     );
     expect(
       readToolName("mcp__composio-googlecalendar__GOOGLECALENDAR_CREATE_EVENT"),
-    ).toEqual({ label: "Create event", detail: "Googlecalendar" });
+    ).toEqual({ label: "Create event", detail: "Google Calendar" });
   });
 
   test("an action that does not lead with its app is kept whole, beside the app", () => {
@@ -165,7 +237,7 @@ describe("naming a tool call", () => {
     // screen. This is what proves the check was tightened rather than deleted.
     expect(readToolName("mcp__google-drive__search_files")).toEqual({
       label: "Search files",
-      detail: "google-drive",
+      detail: "Google Drive",
     });
   });
 
@@ -199,6 +271,13 @@ describe("this deployment's own tools", () => {
     });
   });
 
+  test("generate_image says it is making an image, then that it made one", () => {
+    expect(readToolName("generate_image", true)).toEqual({
+      label: "Making an image",
+    });
+    expect(readToolName("generate_image")).toEqual({ label: "Made an image" });
+  });
+
   test("any other bare name reads in words, never as its identifier", () => {
     expect(readToolName("run_command", true)).toEqual({ label: "Run command" });
   });
@@ -213,7 +292,7 @@ describe("naming what an approval asks to do", () => {
   test("an app's tool reads as the action in words, on the app by its name", () => {
     expect(
       approvalWords({ toolRef: "requests/get_request", scope: "requests" }),
-    ).toEqual({ action: "get request", place: "Requests" });
+    ).toEqual({ action: "get request", place: "requests" });
     expect(
       approvalWords({
         toolRef: "google-drive/createFile",
@@ -241,9 +320,16 @@ describe("naming what an approval asks to do", () => {
     expect(
       approvalWords({ toolRef: "computer_click", scope: "example.com" }),
     ).toEqual({ action: "click", place: "example.com" });
+    /*
+     * A command or a file on the Bot's own computer is on its computer, never "on workspace", which
+     * read as a folder on the person's own computer (dogfooding, 8 Dec 2026).
+     */
     expect(
       approvalWords({ toolRef: "computer_write_file", scope: "workspace" }),
-    ).toEqual({ action: "save a file", place: "workspace" });
+    ).toEqual({ action: "save a file", place: "its computer" });
+    expect(
+      approvalPhrase({ toolRef: "computer_run_command", scope: "workspace" }),
+    ).toBe("run a command on its computer");
     expect(
       approvalWords({ toolRef: "host/run_command", scope: "grant-1" }),
     ).toEqual({ action: "run a command", place: "grant-1" });

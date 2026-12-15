@@ -4,7 +4,8 @@ import {
   type ScreenSocket,
 } from "../src/lib/computers/screen-connection";
 
-function rig() {
+/** `random` is each retry's draw: 1 by default, so every wait is the whole of its ceiling. */
+function rig(random: () => number = () => 1) {
   const sockets: ScreenSocket[] = [];
   const timers: { run: () => void; delay: number; cancelled: boolean }[] = [];
   const statuses: string[] = [];
@@ -38,6 +39,7 @@ function rig() {
       stopped++;
     },
     onMessage: () => undefined,
+    random,
   });
   return {
     sockets,
@@ -64,6 +66,18 @@ test("connection loss disables input, retries boundedly, then asks for Retry", a
   expect(r.timers.map((t) => t.delay)).toEqual([500, 1000, 2000, 4000, 8000]);
   expect(r.statuses.at(-1)).toContain("Retry");
   expect(r.stopped()).toBe(6);
+  r.control.stop();
+});
+
+test("each retry waits a random time under its ceiling, so screens a deploy dropped don't all come back at once", () => {
+  const r = rig(() => 0.5);
+  r.sockets[0]?.onopen?.();
+  r.sockets[0]?.onclose?.();
+  for (let i = 0; i < 5; i++) {
+    r.timers[i]?.run();
+    r.sockets[i + 1]?.onclose?.();
+  }
+  expect(r.timers.map((t) => t.delay)).toEqual([250, 500, 1000, 2000, 4000]);
   r.control.stop();
 });
 
@@ -160,6 +174,72 @@ test("a drop being retried reports reconnecting, and no problem until the retrie
   }
   expect(reconnecting.at(-1)).toBe(false);
   expect(problems.at(-1)).toContain("Retry");
+});
+
+/*
+ * A socket that never opens and never closes (a computer that keeps crashing, a connection held half open) had no
+ * deadline: the terminal said "Reconnecting…" for as long as the browser cared to wait, and the backoff never ran.
+ * Each attempt now gives up at its own deadline and counts as a drop.
+ */
+test("an attempt that never opens is given up at its deadline, and the next one runs", () => {
+  const sockets: (ScreenSocket & { closed: boolean })[] = [];
+  const retries: { run: () => void; delay: number }[] = [];
+  const deadlines: { run: () => void; delay: number; cancelled: boolean }[] =
+    [];
+  const reconnecting: boolean[] = [];
+  const problems: (string | null)[] = [];
+  const control = connectScreen({
+    open: () => {
+      const socket = {
+        onopen: null,
+        onclose: null,
+        onerror: null,
+        onmessage: null,
+        closed: false,
+        close: () => {
+          socket.closed = true;
+        },
+      } as ScreenSocket & { closed: boolean };
+      sockets.push(socket);
+      return socket;
+    },
+    schedule: (run, delay) => {
+      retries.push({ run, delay });
+      return () => undefined;
+    },
+    random: () => 1,
+    deadline: (run, delay) => {
+      const timer = { run, delay, cancelled: false };
+      deadlines.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
+    verifyOwnership: async () => false,
+    onReady: () => undefined,
+    onProblem: (problem) => problems.push(problem),
+    onReconnecting: (value) => reconnecting.push(value),
+    onDisconnect: () => undefined,
+    onMessage: () => undefined,
+  });
+
+  // The first attempt hangs: neither open nor closed. Its deadline gives it up as a drop.
+  expect(deadlines[0]?.delay).toBe(10_000);
+  deadlines[0]?.run();
+  expect(sockets[0]?.closed).toBe(true);
+  expect(reconnecting.at(-1)).toBe(true);
+  expect(retries.map((r) => r.delay)).toEqual([500]);
+
+  // The next attempt runs, opens in time, and its deadline is cancelled.
+  retries[0]?.run();
+  expect(sockets).toHaveLength(2);
+  void sockets[1]?.onopen?.();
+  expect(deadlines[1]?.cancelled).toBe(true);
+  // A close that comes late from the given-up socket changes nothing.
+  sockets[0]?.onclose?.();
+  expect(retries).toHaveLength(1);
+  expect(problems.filter(Boolean)).toEqual([]);
+  control.stop();
 });
 
 test("unmount cancels a pending reconnect and ignores old socket callbacks", () => {

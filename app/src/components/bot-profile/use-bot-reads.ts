@@ -12,7 +12,7 @@ import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
  * read again, and only then goes back to Bots. A read in that moment asks about a Bot that is gone
  * and is answered 404. So from the moment a delete of this Bot is on its way, these are not read:
  * the delete drops what was read of the Bot (`deleteAgentMutationOptions`), and nothing here asks
- * again, the polls of its activity and its apps included.
+ * again, the poll of its activity and a refresh of its apps included.
  */
 function useBotDeletedHere(agentId: string) {
   return useDeletedHere<string>(deleteAgentMutationKey, (id) => id === agentId);

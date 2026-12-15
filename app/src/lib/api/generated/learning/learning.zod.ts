@@ -177,7 +177,7 @@ export const GetLearningSettingsResponse = zod.object({
 });
 
 /**
- * Change the settings sent and keep the rest. bots replaces every Bot's own space at once. At least one is required. Only an administrator may change them. Recorded on the audit trail.
+ * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
 
@@ -214,6 +214,16 @@ export const updateLearningSettingsBodyBotsOneContainerIdRegExp = new RegExp(
   "^[a-z0-9]+(?:-[a-z0-9]+)*$",
 );
 export const updateLearningSettingsBodyBotsOneRevisionMax = 128;
+
+export const updateLearningSettingsBodyBotChangesOneContainerIdMax = 64;
+
+export const updateLearningSettingsBodyBotChangesOneContainerIdRegExp =
+  new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsBodyBotChangesOneRevisionMax = 128;
+
+export const updateLearningSettingsBodyBotsToDefaultItemMax = 200;
+
+export const updateLearningSettingsBodyBotsToDefaultMax = 1000;
 
 export const UpdateLearningSettingsBody = zod.object({
   enabled: zod.boolean().optional(),
@@ -270,7 +280,51 @@ export const UpdateLearningSettingsBody = zod.object({
       ]),
     )
     .optional()
-    .describe("Replaces every Bot's own space."),
+    .describe(
+      "Replaces every Bot's own space. To change some Bots and keep the others as they are, send botChanges and botsToDefault instead.",
+    ),
+  botChanges: zod
+    .record(
+      zod.string(),
+      zod.union([
+        zod
+          .object({
+            containerId: zod
+              .string()
+              .min(1)
+              .max(updateLearningSettingsBodyBotChangesOneContainerIdMax)
+              .regex(updateLearningSettingsBodyBotChangesOneContainerIdRegExp)
+              .describe(
+                "A Learning space's id in the backend (its container).",
+              ),
+            revision: zod
+              .string()
+              .min(1)
+              .max(updateLearningSettingsBodyBotChangesOneRevisionMax)
+              .optional()
+              .describe(
+                "A published revision to hold the space's skills at. Absent follows the latest.",
+              ),
+          })
+          .describe(
+            "A Learning space, by its id in the organization's backend.",
+          ),
+        zod.null(),
+      ]),
+    )
+    .optional()
+    .describe(
+      "The Bots whose own space changes, by Bot id: a space of its own, or null to keep it out of Learning. Every Bot not named keeps what it has, so a change made since this one was read is not undone. Applied after bots when both are sent.",
+    ),
+  botsToDefault: zod
+    .array(
+      zod.string().min(1).max(updateLearningSettingsBodyBotsToDefaultItemMax),
+    )
+    .max(updateLearningSettingsBodyBotsToDefaultMax)
+    .optional()
+    .describe(
+      "The Bots that go back to learning into the default space, by Bot id. Every Bot not named keeps what it has. A Bot named here may not also be in botChanges.",
+    ),
   personalReview: zod.enum(["admins", "people"]).optional(),
 });
 
@@ -1470,8 +1524,9 @@ export const ListPersonLearningProposalsResponse = zod.object({
 });
 
 /**
- * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
- * @summary Read the titles of a person's recordings
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
  */
 
 export const getRecordingTitlesPathPersonIdMax = 200;
@@ -1506,6 +1561,63 @@ export const GetRecordingTitlesQueryParams = zod.object({
 });
 
 export const GetRecordingTitlesResponse = zod.object({
+  recordings: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string().nullable(),
+    }),
+  ),
+});
+
+/**
+ * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn't the person's is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.
+ * @summary Read the titles of a person's recordings, named in the body
+ */
+
+export const readRecordingTitlesPathPersonIdMax = 200;
+
+export const readRecordingTitlesPathPersonIdRegExp = new RegExp("\\S");
+
+export const ReadRecordingTitlesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(readRecordingTitlesPathPersonIdMax)
+    .regex(readRecordingTitlesPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const readRecordingTitlesHeaderIdempotencyKeyMax = 128;
+
+export const ReadRecordingTitlesHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(readRecordingTitlesHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const readRecordingTitlesBodyIdsMax = 50;
+
+export const ReadRecordingTitlesBody = zod.object({
+  ids: zod
+    .array(zod.uuid())
+    .min(1)
+    .max(readRecordingTitlesBodyIdsMax)
+    .describe("The recordings, by the backend's id, at most 50."),
+});
+
+export const ReadRecordingTitlesResponse = zod.object({
   recordings: zod.array(
     zod.object({
       id: zod.string(),

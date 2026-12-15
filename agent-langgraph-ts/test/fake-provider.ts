@@ -28,13 +28,60 @@ export type Call = {
   /** Gemini's `thoughtSignature` on the call's part. */
   signature?: string;
 };
+/**
+ * Anthropic's thinking blocks, each before the step's text and calls, with its signature. Under
+ * `display: "omitted"` or `"updates"` a reasoning block's text is empty; under `"updates"` a
+ * progress update carries its summary.
+ */
+export type Thinking = { thinking: string; signature: string };
+/**
+ * A Responses API reasoning item, before the step's words and calls. Its `encrypted_content` is
+ * sent only when the request asked for it (`include: ["reasoning.encrypted_content"]`), as OpenAI
+ * sends it.
+ */
+export type Reasoning = { id: string; encrypted: string; summary?: string };
 export type Turn =
-  | { text?: string; calls?: Call[]; stop?: string }
-  | { status: number; body: unknown };
+  | {
+      text?: string;
+      calls?: Call[];
+      stop?: string;
+      thinking?: Thinking[];
+      reasoning?: Reasoning[];
+      /**
+       * The connection is reset part way (a TCP RST, so the engine's fetch reads `ECONNRESET`, as on
+       * OpenBot Cloud when a provider's stream broke under a call): the stream is sent up to and
+       * including the first frame that carries a call's arguments, or half its frames where there
+       * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
+       */
+      cut?: true;
+      /**
+       * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
+       * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
+       */
+      serverSearches?: number;
+      /**
+       * Anthropic: the usage `message_start` and `message_delta` carry, in place of the defaults. A
+       * call that ran server-side tools says one sampling's input on `message_start` and the sum of
+       * every sampling on `message_delta` (staging, 12 Dec 2026: 6,708 and 14,025 for three searches).
+       */
+      usage?: {
+        start?: Record<string, unknown>;
+        delta?: Record<string, unknown>;
+      };
+    }
+  /** An error answer, with the headers the provider sends beside it (`retry-after`). */
+  | { status: number; body: unknown; headers?: Record<string, string> }
+  /**
+   * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
+   * as its own wire sends one part way (`streamedError`).
+   */
+  | { streamError: unknown; text?: string };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
   body: Record<string, unknown>;
+  /** The request body byte for byte, as it came off the wire. */
+  raw: string;
   /** Gemini's refusal of the request, where the thought-signature rule refused it. */
   refused?: unknown;
 };
@@ -46,11 +93,26 @@ export type FakeProvider = {
   close: () => Promise<void>;
 };
 
-function sse(response: ServerResponse, frames: string[]) {
+/** Where a cut stream stops: after the first frame with a call's arguments in it. */
+const ARGUMENTS_FRAME =
+  /function_call_arguments\.delta|input_json_delta|"arguments":"(?!")/;
+
+function sse(response: ServerResponse, frames: string[], cut?: true) {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
   });
+  if (cut) {
+    const at = frames.findIndex((frame) => ARGUMENTS_FRAME.test(frame));
+    const sent = frames.slice(
+      0,
+      at >= 0 ? at + 1 : Math.ceil(frames.length / 2),
+    );
+    for (const frame of sent) response.write(frame);
+    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
+    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    return;
+  }
   for (const frame of frames) response.write(frame);
   response.end();
 }
@@ -62,7 +124,7 @@ const named = (name: string, value: unknown) =>
 function chatCompletions(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[] },
+  turn: { text?: string; calls?: Call[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const base = {
@@ -178,13 +240,13 @@ function chatCompletions(
     }),
   );
   frames.push("data: [DONE]\n\n");
-  sse(response, frames);
+  sse(response, frames, turn.cut);
 }
 
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[] },
+  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
@@ -202,6 +264,32 @@ function responses(
     type: "response.created",
     response: { ...shell, status: "in_progress", output: [] },
   });
+  const encrypted =
+    Array.isArray(body.include) &&
+    body.include.includes("reasoning.encrypted_content");
+  for (const reasoning of turn.reasoning ?? []) {
+    const index = output.length;
+    const summary = reasoning.summary
+      ? [{ type: "summary_text", text: reasoning.summary }]
+      : [];
+    const item = {
+      id: reasoning.id,
+      type: "reasoning",
+      summary,
+      ...(encrypted ? { encrypted_content: reasoning.encrypted } : {}),
+    };
+    events.push({
+      type: "response.output_item.added",
+      output_index: index,
+      item: { id: reasoning.id, type: "reasoning", summary: [] },
+    });
+    events.push({
+      type: "response.output_item.done",
+      output_index: index,
+      item,
+    });
+    output.push(item);
+  }
   if (turn.text) {
     const item = {
       id: "msg_fake",
@@ -294,13 +382,25 @@ function responses(
     events.map((event, index) =>
       named(String(event.type), { ...event, sequence_number: index }),
     ),
+    turn.cut,
   );
 }
 
 function anthropic(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; stop?: string },
+  turn: {
+    text?: string;
+    calls?: Call[];
+    stop?: string;
+    thinking?: Thinking[];
+    cut?: true;
+    serverSearches?: number;
+    usage?: {
+      start?: Record<string, unknown>;
+      delta?: Record<string, unknown>;
+    };
+  },
 ) {
   const message = {
     id: "msg_fake",
@@ -317,11 +417,83 @@ function anthropic(
         ...message,
         content: [],
         stop_reason: null,
-        usage: { input_tokens: 3, output_tokens: 0 },
+        usage: turn.usage?.start ?? { input_tokens: 3, output_tokens: 0 },
       },
     }),
   );
   let index = 0;
+  // As Anthropic streams its own tool search: the call, then its result, each a whole block.
+  for (let search = 0; search < (turn.serverSearches ?? 0); search += 1) {
+    const id = `srvtoolu_fake_${search}`;
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: {
+          type: "server_tool_use",
+          id,
+          name: "tool_search_tool_bm25",
+          input: {},
+        },
+      }),
+      named("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify({ query: `lookup ${search}` }),
+        },
+      }),
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: {
+          type: "tool_search_tool_result",
+          tool_use_id: id,
+          content: {
+            type: "tool_search_tool_search_result",
+            tool_references: [{ type: "tool_reference", tool_name: "lookup" }],
+          },
+        },
+      }),
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+  }
+  // As Anthropic streams a thinking block: opened empty, its text as `thinking_delta` (one empty
+  // delta for a block with none), then its `signature_delta`.
+  for (const block of turn.thinking ?? []) {
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      }),
+    );
+    for (const piece of block.thinking.match(/.{1,12}/gs) ?? [""])
+      frames.push(
+        named("content_block_delta", {
+          type: "content_block_delta",
+          index,
+          delta: { type: "thinking_delta", thinking: piece },
+        }),
+      );
+    frames.push(
+      named("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: { type: "signature_delta", signature: block.signature },
+      }),
+    );
+    frames.push(
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+  }
   if (turn.text) {
     frames.push(
       named("content_block_start", {
@@ -374,16 +546,16 @@ function anthropic(
     named("message_delta", {
       type: "message_delta",
       delta: { stop_reason: stop, stop_sequence: null },
-      usage: { output_tokens: 2 },
+      usage: turn.usage?.delta ?? { output_tokens: 2 },
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames);
+  sse(response, frames, turn.cut);
 }
 
 function gemini(
   response: ServerResponse,
-  turn: { text?: string; calls?: Call[]; stop?: string },
+  turn: { text?: string; calls?: Call[]; stop?: string; cut?: true },
 ) {
   const frames: string[] = [];
   if (turn.text) {
@@ -439,6 +611,88 @@ function gemini(
       modelVersion: "gemini-fake",
     }),
   );
+  sse(response, frames, turn.cut);
+}
+
+/**
+ * A stream that began with a 200 and then failed, with the provider's error as each wire sends it
+ * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}` and the Responses
+ * API's `event: error`. `streamError` is the frame's payload as the provider sends it.
+ */
+function streamedError(
+  response: ServerResponse,
+  path: string,
+  body: Record<string, unknown>,
+  turn: { streamError: unknown; text?: string },
+) {
+  const model = String(body.model ?? "model");
+  const frames: string[] = [];
+  if (path.endsWith("/messages")) {
+    frames.push(
+      named("message_start", {
+        type: "message_start",
+        message: {
+          id: "msg_fake",
+          type: "message",
+          role: "assistant",
+          model,
+          stop_sequence: null,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 3, output_tokens: 0 },
+        },
+      }),
+    );
+    if (turn.text) {
+      frames.push(
+        named("content_block_start", {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        }),
+        named("content_block_delta", {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: turn.text },
+        }),
+      );
+    }
+    frames.push(named("error", turn.streamError));
+  } else if (path.endsWith("/chat/completions")) {
+    const chunk = (delta: Record<string, unknown>) => ({
+      id: "chatcmpl-fake",
+      object: "chat.completion.chunk",
+      created: 0,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    });
+    frames.push(data(chunk({ role: "assistant", content: "" })));
+    if (turn.text) frames.push(data(chunk({ content: turn.text })));
+    frames.push(data(turn.streamError));
+  } else if (path.endsWith("/responses")) {
+    frames.push(
+      named("response.created", {
+        type: "response.created",
+        sequence_number: 0,
+        response: {
+          id: "resp_fake",
+          object: "response",
+          created_at: 0,
+          model,
+          status: "in_progress",
+          output: [],
+        },
+      }),
+      named("error", turn.streamError),
+    );
+  } else {
+    /*
+     * Gemini's `data: {"error":…}` part way is not sent here: @langchain/google reads it as an empty
+     * chunk and the run finishes, as the AI SDK's Google provider does for a built-in Bot. Neither
+     * throws it, so there is no refusal to read.
+     */
+    throw new Error(`no streamed error for ${path}`);
+  }
   sse(response, frames);
 }
 
@@ -560,16 +814,31 @@ function nativeSteps(body: Record<string, unknown>): Step[] {
 }
 
 /**
- * Models Google no longer serves to new keys, with its 404 as both wires send it (seen live on
- * 2026-11-27: "This model models/gemini-2.5-flash is no longer available to new users").
+ * Models Google no longer serves to new keys, with how it words the 404 and the model it names
+ * instead, as both wires send it (seen live on 2026-11-27 and again on 2026-12-10: "This model
+ * models/gemini-2.5-flash is no longer available to new users", and for a model shut down for
+ * everyone, "This model models/gemini-2.0-flash is no longer available").
  */
-const RETIRED_GEMINI = new Set(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+const RETIRED_GEMINI = new Map<string, { to: string; forNewUsers: boolean }>([
+  ["gemini-2.5-flash", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
+  ["gemini-2.5-flash-lite", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
+  ["gemini-2.5-pro", { to: "gemini-3.8-flash", forNewUsers: true }],
+  ["gemini-2.0-flash", { to: "gemini-3.8-flash", forNewUsers: false }],
+  [
+    "gemini-3-pro-preview",
+    { to: "gemini-3.1-pro-preview", forNewUsers: false },
+  ],
+]);
 
 function retired(model: string, wire: "chat" | "native") {
+  const { to, forNewUsers } = RETIRED_GEMINI.get(model) ?? {
+    to: "gemini-3.8-flash",
+    forNewUsers: true,
+  };
   const error = {
     error: {
       code: 404,
-      message: `This model models/${model} is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).`,
+      message: `This model models/${model} is no longer available${forNewUsers ? " to new users" : ""}. Please update your code to use models/${to} for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).`,
       status: "NOT_FOUND",
     },
   };
@@ -600,9 +869,81 @@ function geminiRefusal(
   return undefined;
 }
 
-export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
+/**
+ * OpenAI's refusal of a stateless Responses request (`store: false`) that sends a reasoning item
+ * back by id alone: nothing was kept, so there is nothing for the id to name. OpenAI's words.
+ */
+function responsesRefusal(
+  recorded: Recorded,
+): { status: number; body: unknown } | undefined {
+  if (!recorded.path.endsWith("/responses")) return undefined;
+  if (recorded.body.store !== false) return undefined;
+  const bare = ((recorded.body.input ?? []) as Record<string, unknown>[]).find(
+    (item) => item.type === "reasoning" && !item.encrypted_content,
+  );
+  if (!bare) return undefined;
+  return {
+    status: 404,
+    body: {
+      error: {
+        message: `Item with id '${String(bare.id)}' not found. Items are not persisted when \`store\` is set to false. Try again with \`store\` set to true, or remove this item from your input.`,
+        type: "invalid_request_error",
+        param: "input",
+        code: null,
+      },
+    },
+  };
+}
+
+/**
+ * Anthropic's refusal of a thinking block sent back with a signature it never issued, in its words:
+ * a block must come back complete and unmodified.
+ */
+function anthropicRefusal(
+  recorded: Recorded,
+  signed: ReadonlySet<string>,
+): { status: number; body: unknown } | undefined {
+  if (!recorded.path.endsWith("/messages")) return undefined;
+  for (const [index, message] of (
+    (recorded.body.messages ?? []) as {
+      role?: string;
+      content?: unknown;
+    }[]
+  ).entries()) {
+    if (message.role !== "assistant" || !Array.isArray(message.content))
+      continue;
+    for (const [at, block] of (
+      message.content as Record<string, unknown>[]
+    ).entries()) {
+      if (block.type !== "thinking") continue;
+      if (signed.has(String(block.signature))) continue;
+      return {
+        status: 400,
+        body: {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `messages.${index}.content.${at}: Invalid \`signature\` in \`thinking\` block`,
+          },
+        },
+      };
+    }
+  }
+  return undefined;
+}
+
+export async function fakeProvider(
+  respond: Responder,
+  /**
+   * Thinking signatures this account issued before this provider started (an earlier model's, on a
+   * switch): Anthropic takes them on any of its models, dropping what the new one can't read.
+   */
+  earlier: { signatures?: readonly string[] } = {},
+): Promise<FakeProvider> {
   const requests: Recorded[] = [];
   const issued: Issued = { byId: new Map(), all: new Set() };
+  /** Every thinking signature this provider gave out. */
+  const signed = new Set<string>(earlier.signatures ?? []);
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -612,9 +953,13 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       path,
       headers: request.headers,
       body: raw ? JSON.parse(raw) : {},
+      raw,
     };
     requests.push(recorded);
-    const refused = geminiRefusal(recorded, issued);
+    const refused =
+      geminiRefusal(recorded, issued) ??
+      responsesRefusal(recorded) ??
+      anthropicRefusal(recorded, signed);
     if (refused) {
       recorded.refused = refused.body;
       response.writeHead(refused.status, {
@@ -625,10 +970,16 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
     }
     const turn = respond(recorded, requests.length - 1);
     if ("status" in turn) {
-      response.writeHead(turn.status, { "content-type": "application/json" });
+      response.writeHead(turn.status, {
+        "content-type": "application/json",
+        ...(turn.headers ?? {}),
+      });
       response.end(JSON.stringify(turn.body));
       return;
     }
+    if ("streamError" in turn)
+      return streamedError(response, path, recorded.body, turn);
+    for (const block of turn.thinking ?? []) signed.add(block.signature);
     for (const call of turn.calls ?? []) {
       if (!call.signature) continue;
       issued.all.add(call.signature);

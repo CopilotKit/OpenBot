@@ -1,0 +1,10 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-claude-sdk
+ag-ui-claude-sdk==0.1.5
+claude-agent-sdk==0.2.182
+fastapi
+# Passes Claude Code's model calls on to OpenBot's model gateway (src/run_model_proxy.py).
+httpx>=0.28.1,<0.29
+python-multipart
+uvicorn[standard]

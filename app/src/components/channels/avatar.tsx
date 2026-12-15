@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import Avatar from "boring-avatars";
 import { memo, type ReactNode } from "react";
 import { useBotLook } from "@/components/agents/bot-look";
-import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  BotOrb,
+  type BotOrbStartedBy,
+  type BotOrbState,
+} from "@/components/agents/bot-orb";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { cn } from "@/lib/utils";
 
@@ -20,21 +24,39 @@ import { cn } from "@/lib/utils";
  * draws it, so a Bot is one color everywhere; a skin that has not opted in keeps the faces. The orbs
  * are hidden from screen readers: the row beside the avatar names the conversation, and an id read
  * aloud would name nothing.
+ *
+ * `waiting` bolds a lone Bot's orb (`BotOrb`'s state), for a conversation with
+ * something new in it; where the avatar is not one orb (`useOneOrb`) it draws nothing, and the row
+ * says it another way. `routine` draws the routine's clock inside that orb (`BotOrb`'s
+ * `startedBy`), for a conversation a routine spoke in last; elsewhere it draws nothing.
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
   size = 32,
   typing = false,
+  waiting = false,
+  routine = false,
 }: {
   participantIds: string[];
   size?: number;
   typing?: boolean;
+  waiting?: boolean;
+  routine?: boolean;
 }) {
   const orbs = useBotLook() === "orb";
   const face = orbs ? orbFace : boringFace;
   const avatar =
     participantIds.length === 1 ? (
-      face(participantIds[0], size)
+      orbs ? (
+        <OrbFace
+          id={participantIds[0]}
+          size={size}
+          startedBy={routine ? "routine" : undefined}
+          state={waiting ? "waiting" : "idle"}
+        />
+      ) : (
+        boringFace(participantIds[0], size)
+      )
     ) : (
       <GroupFaces
         face={face}
@@ -51,6 +73,14 @@ export const ChannelAvatar = memo(function ChannelAvatar({
     </div>
   );
 });
+
+/**
+ * Whether a conversation's avatar is one Bot's orb: the one avatar that can be bolded or wear the
+ * routine's clock. A group's faces are cut to fit round each other, and a face has no orb to draw on.
+ */
+export function useOneOrb(participantIds: readonly string[]): boolean {
+  return useBotLook() === "orb" && participantIds.length === 1;
+}
 
 /** Where each face sits in a group's avatar, as fractions of its size, back to front. */
 const LAYOUTS = {
@@ -97,14 +127,30 @@ function orbFace(id: string, size: number) {
  * A participant that is not a listed Bot, such as a computer, is seeded by its id. Its label is the
  * Bot's name and never the id, hidden or not: whatever reads the orb's label should hear a Bot.
  */
-function OrbFace({ id, size }: { id: string; size: number }) {
+function OrbFace({
+  id,
+  size,
+  state = "idle",
+  startedBy,
+}: {
+  id: string;
+  size: number;
+  state?: BotOrbState;
+  startedBy?: BotOrbStartedBy;
+}) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
     select: (agents) => agents.find((agent) => agent.id === id),
   });
   return (
     <span aria-hidden="true" className="contents">
-      <BotOrb name={bot?.name ?? ""} seed={bot?.avatarSeed ?? id} size={size} />
+      <BotOrb
+        name={bot?.name ?? ""}
+        seed={bot?.avatarSeed ?? id}
+        size={size}
+        startedBy={startedBy}
+        state={state}
+      />
     </span>
   );
 }
@@ -166,9 +212,10 @@ function GroupFaces({
 }
 
 /**
- * Three bouncing dots in a small badge, ringed in the sidebar's own colour so it sits on the
- * avatar as a badge rather than floating over it. The staggered negative delays start each dot at
- * a different point in the same bounce, which is what makes the three read as one wave.
+ * Three dots in a small badge, ringed in the sidebar's own colour so it sits on the avatar as a
+ * badge rather than floating over it. The staggered negative delays start each dot at a different
+ * point in the same cycle (`.typing-dot` in styles.css), which is what makes the three read as one
+ * wave.
  */
 function TypingBadge() {
   return (
@@ -184,7 +231,7 @@ function TypingBadge() {
 function Dot({ className }: { className?: string }) {
   return (
     <span
-      className={cn("size-1 rounded-full bg-primary animate-bounce", className)}
+      className={cn("typing-dot size-1 rounded-full bg-primary", className)}
     />
   );
 }

@@ -40,6 +40,9 @@ function invalidationRecorder() {
     invalidateQueries: async (filter: unknown) => {
       invalidated.push(filter);
     },
+    // The folder the answer names goes into the read first; nothing is read here.
+    cancelQueries: async () => {},
+    setQueryData: () => undefined,
   } as unknown as QueryClient;
   return { invalidated, queryClient };
 }
@@ -64,16 +67,24 @@ test("host access status has its own stable query key", async () => {
 });
 
 test("requesting a host folder sends only the Bot id", async () => {
-  const seen = capturingFetch({ connected: true, grants: [], pending: [] });
+  const grant = {
+    id: "grant-1",
+    botId: "research",
+    actorId: "dana",
+    displayName: "Invoices",
+    revoked: false,
+  };
+  const seen = capturingFetch(grant);
   const { invalidated, queryClient } = invalidationRecorder();
   const options = requestHostFolderGrantMutationOptions(queryClient);
 
-  await options.mutationFn?.(
+  const answered = await options.mutationFn?.(
     { botId: "research" },
     mutationContext(queryClient),
   );
+  expect(answered).toEqual(grant);
   await options.onSuccess?.(
-    { connected: true, grants: [], pending: [] },
+    grant,
     { botId: "research" },
     undefined as never,
     undefined as never,

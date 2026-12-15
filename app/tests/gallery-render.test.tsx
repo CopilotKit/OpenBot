@@ -219,7 +219,7 @@ test("a streaming table draws its complete rows through the gallery render", () 
     />,
   );
 
-  expect(view.queryByText(/Waiting for complete table data/)).toBeNull();
+  expect(view.queryByText(/Drawing the table/)).toBeNull();
   expect(view.getByText("Q1")).toBeTruthy();
 });
 

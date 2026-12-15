@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   issueCallbackTokenMutationOptions,
@@ -52,6 +53,7 @@ export function CallbackTokenPanel({
 
   /** Held in state, not in a query cache: it must not survive a refetch or a navigation. */
   const [token, setToken] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const error = issue.error ?? revoke.error;
 
   const heading = (
@@ -100,7 +102,8 @@ export function CallbackTokenPanel({
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={issue.isPending}
-            onClick={async () => setToken(await issue.mutateAsync(agentId))}
+            // A refusal is said below, from the write's own error, so nothing is left unhandled.
+            onClick={() => issue.mutate(agentId, { onSuccess: setToken })}
             size="sm"
             variant="outline"
           >
@@ -113,7 +116,10 @@ export function CallbackTokenPanel({
           {hasToken ? (
             <Button
               disabled={revoke.isPending}
-              onClick={() => revoke.mutate(agentId)}
+              onClick={() => {
+                revoke.reset();
+                setAsking(true);
+              }}
               size="sm"
               variant="outline"
             >
@@ -123,7 +129,26 @@ export function CallbackTokenPanel({
         </div>
       )}
 
-      {error ? (
+      <ConfirmDialog
+        action="Revoke key"
+        error={revoke.error}
+        onConfirm={() =>
+          revoke.mutate(agentId, { onSuccess: () => setAsking(false) })
+        }
+        onOpenChange={setAsking}
+        open={asking}
+        pending={revoke.isPending}
+        pendingAction="Revoking…"
+        title="Revoke this Bot's key?"
+      >
+        <p>
+          Your agent can't call OpenBot's tools with this key anymore. The Bot
+          still answers in its conversations. You can't undo this, but you can
+          make a new key.
+        </p>
+      </ConfirmDialog>
+
+      {!asking && error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(error)}
         </p>

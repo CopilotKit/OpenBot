@@ -1,18 +1,28 @@
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { formatTime } from "@openbot/shared/time-text";
 import {
-  IconAlertTriangle,
-  IconBolt,
-  IconDeviceDesktop,
-  IconDeviceDesktopOff,
-} from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { SharedComputersNotice } from "@/components/admin/shared-computers-notice";
 import {
   ClearBrowserDialog,
   useClearBrowserData,
 } from "@/components/browser/browser-bar";
+import {
+  IconAlertTriangle,
+  IconBolt,
+  IconDeviceDesktop,
+  IconDeviceDesktopOff,
+  IconSearch,
+} from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -36,7 +46,9 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -47,14 +59,19 @@ import {
   type HostAccessPendingOperation,
   type HostFolderGrant,
   hostAccessQueryOptions,
+  requestHostFolderGrantMutationKey,
   requestHostFolderGrantMutationOptions,
+  revokeHostFolderGrantMutationKey,
   revokeHostFolderGrantMutationOptions,
   stopHostAccessMutationOptions,
 } from "@/lib/computers/host-access";
-import { setComputerStateMutationOptions } from "@/lib/computers/mutations";
+import {
+  computerStateMutationKey,
+  setComputerStateMutationOptions,
+} from "@/lib/computers/mutations";
 import {
   type ComputerProfile,
-  computerFleetQueryOptions,
+  computerFleetPagesQueryOptions,
   workspaceSnapshotsQueryOptions,
 } from "@/lib/computers/queries";
 import {
@@ -63,6 +80,8 @@ import {
 } from "@/lib/deployment/queries";
 import { FailureNotice, isHeld } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { SEARCH_MAX } from "@/lib/people/queries";
+import { ComputerRetentionNotice } from "./computer-retention-notice";
 import {
   RestoreComputerDialog,
   WorkspaceSnapshotsSection,
@@ -130,8 +149,19 @@ export function ComputersPage({
   const paths = useManagePaths();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  /** The row currently running a stop/reset request. */
-  const [busy, setBusy] = useState<string | null>(null);
+  /*
+   * The rows running a stop, reset or update, each on its own: a second row's press used to take
+   * the first one's "Working…" away while it was still out.
+   */
+  const busy = useMutationState({
+    filters: { mutationKey: computerStateMutationKey, status: "pending" },
+    select: (write) => {
+      const target = write.state.variables as
+        | { computer: string; botId?: string }
+        | undefined;
+      return target ? `${target.computer}|${target.botId ?? ""}` : undefined;
+    },
+  });
   /** Reset deletes the browser profiles, so it requires confirmation. */
   const reset = useConfirmation();
   const confirming = reset.about;
@@ -142,6 +172,8 @@ export function ComputersPage({
   const restoreOther = useConfirmation();
   const queryClient = useQueryClient();
   const nameFor = useBotNames();
+  // Where the row already names the person: "Sam Lee · General Assistant".
+  const ownNameFor = useBotNames({ whose: false });
   /*
    * The person's own OpenBot browser is cleared the way Teach a Bot clears it: a recording in it ends first, and its
    * Recorder connection ends with the profile. A Bot's Reset does neither.
@@ -160,9 +192,27 @@ export function ComputersPage({
    * there are none.
    */
   const noComputers = useNoBotComputers();
-  const fleet = useQuery({
-    ...computerFleetQueryOptions(),
+  /*
+   * A page at a time, with Show more, as Admin's People and Teams are. Admin's list is searched on the
+   * server, so a computer past the first page is found; one Bot's page asks for that Bot's alone.
+   */
+  const searchable = !personal && agentId === undefined;
+  const [search, setSearch] = useState("");
+  // Debounced, so typing a name is one request rather than one per keystroke.
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const fleet = useInfiniteQuery({
+    ...computerFleetPagesQueryOptions(
+      agentId !== undefined
+        ? { botId: agentId }
+        : { search: searchable ? query : "" },
+    ),
     enabled: (agentId === undefined || admin) && noComputers === false,
+    // The rows already shown stay while a new search is asked, rather than the list going blank.
+    placeholderData: keepPreviousData,
   });
   /*
    * The copies of the computer this Bot runs on for the person reading: its own section draws them,
@@ -193,12 +243,47 @@ export function ComputersPage({
   const stopHostAccess = useMutation(
     stopHostAccessMutationOptions(queryClient),
   );
+  /** The folder revoke or the stop asked about first, kept while the dialog closes. */
+  const [hostAsk, setHostAsk] = useState<
+    { kind: "revoke"; grant: HostFolderGrant } | { kind: "stop" } | null
+  >(null);
+  const [askingHost, setAskingHost] = useState(false);
+  const askHost = (
+    which: { kind: "revoke"; grant: HostFolderGrant } | { kind: "stop" },
+  ) => {
+    setHostAsk(which);
+    setAskingHost(true);
+  };
+  /*
+   * Each Bot's folder request and each folder's revoke, on its own row: one mutation's variables
+   * named only the last press, so a second Revoke took the first one's "Revoking…" away while it
+   * was still out, and switched its button back on.
+   */
+  const requestingBotIds = useMutationState({
+    filters: {
+      mutationKey: requestHostFolderGrantMutationKey,
+      status: "pending",
+    },
+    select: (write) =>
+      (write.state.variables as { botId: string } | undefined)?.botId,
+  });
+  const revokingGrantIds = useMutationState({
+    filters: {
+      mutationKey: revokeHostFolderGrantMutationKey,
+      status: "pending",
+    },
+    select: (write) =>
+      (write.state.variables as { grantId: string } | undefined)?.grantId,
+  });
 
   const computers =
-    fleet.data?.computers.filter(
-      (computer) => agentId === undefined || computer.botId === agentId,
-    ) ?? null;
-  const isolation = fleet.data?.isolation ?? null;
+    fleet.data?.pages
+      .flatMap((page) => page.computers)
+      .filter(
+        (computer) => agentId === undefined || computer.botId === agentId,
+      ) ?? null;
+  const isolation = fleet.data?.pages[0]?.isolation ?? null;
+  const searched = searchable && query !== "";
   /*
    * A list that could not be read. A refused stop, reset or update is said beside the buttons
    * instead, because the top of this page is a long scroll away from them.
@@ -214,25 +299,21 @@ export function ComputersPage({
   const hostUnread = hostAccess.error ?? (agentId ? null : agents.error);
   const hostProblem =
     requestGrant.error ??
-    revokeGrant.error ??
-    stopHostAccess.error ??
+    // A refused revoke or stop is said in the dialog that asked, while it is open.
+    (askingHost ? null : (revokeGrant.error ?? stopHostAccess.error)) ??
     (held && isHeld(hostUnread) ? null : hostUnread);
 
   const run = (
     computer: ComputerProfile,
     action: "stop" | "reset" | "update",
   ) => {
-    setBusy(rowId(computer));
     reset.close();
     update.close();
-    setState.mutate(
-      {
-        action,
-        computer: computer.computer,
-        ...(computer.botId ? { botId: computer.botId } : {}),
-      },
-      { onSettled: () => setBusy(null) },
-    );
+    setState.mutate({
+      action,
+      computer: computer.computer,
+      ...(computer.botId ? { botId: computer.botId } : {}),
+    });
   };
 
   /**
@@ -255,7 +336,7 @@ export function ComputersPage({
       computer.person?.name ?? computer.person?.email ?? computer.personId;
     if (computer.kind === "person") {
       return computer.botId
-        ? `${person} · ${nameFor(computer.botId)}`
+        ? `${person} · ${ownNameFor(computer.botId)}`
         : `${person}'s computer`;
     }
     return computer.botId ? nameFor(computer.botId) : computer.computer;
@@ -288,7 +369,7 @@ export function ComputersPage({
   /** Whether its browser runs, and when it starts again. */
   const stateOf = (computer: ComputerProfile): string => {
     const since = computer.running
-      ? `Browser running since ${new Date(computer.startedAt ?? "").toLocaleTimeString()}`
+      ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
       : "No browser running";
     if (!isOwnBrowser(computer))
       return computer.running
@@ -303,6 +384,17 @@ export function ComputersPage({
 
   const body = (
     <>
+      {/*
+        First on a Bot's page, under the card that says whether its computer is on: losing its files
+        is the most urgent thing the page can say, and the folders and lists below are a scroll away.
+      */}
+      {agentId ? (
+        <ComputerRetentionNotice
+          botId={agentId}
+          className="mt-4"
+          enabled={noComputers === false}
+        />
+      ) : null}
       <FailureNotice
         className="mt-4"
         error={problem}
@@ -338,25 +430,58 @@ export function ComputersPage({
           loading={hostAccess.isPending || agents.isPending}
           nameFor={nameFor}
           onGrant={(botId) => requestGrant.mutate({ botId })}
-          onRevoke={(grantId) => revokeGrant.mutate({ grantId })}
-          onStop={() => stopHostAccess.mutate()}
+          onRevoke={(grantId) => {
+            const grant = hostAccess.data?.grants.find(
+              (one) => one.id === grantId,
+            );
+            if (!grant) return;
+            revokeGrant.reset();
+            askHost({ kind: "revoke", grant });
+          }}
+          onStop={() => {
+            stopHostAccess.reset();
+            askHost({ kind: "stop" });
+          }}
           pending={hostAccess.data?.pending ?? []}
           personal={personal}
           problem={hostProblem}
           unread={Boolean(hostUnread)}
-          requestingBotId={
-            requestGrant.isPending
-              ? (requestGrant.variables?.botId ?? null)
-              : null
-          }
-          revokingGrantId={
-            revokeGrant.isPending
-              ? (revokeGrant.variables?.grantId ?? null)
-              : null
-          }
+          requestingBotIds={requestingBotIds}
+          revokingGrantIds={revokingGrantIds}
           stopping={stopHostAccess.isPending}
         />
       )}
+      <ConfirmDialog
+        action={hostAsk?.kind === "stop" ? "Stop folder access" : "Revoke"}
+        error={
+          hostAsk?.kind === "stop" ? stopHostAccess.error : revokeGrant.error
+        }
+        onConfirm={() => {
+          const done = { onSuccess: () => setAskingHost(false) };
+          if (hostAsk?.kind === "stop") stopHostAccess.mutate(undefined, done);
+          else if (hostAsk?.kind === "revoke")
+            revokeGrant.mutate({ grantId: hostAsk.grant.id }, done);
+        }}
+        onOpenChange={setAskingHost}
+        open={askingHost}
+        pending={
+          hostAsk?.kind === "stop"
+            ? stopHostAccess.isPending
+            : revokeGrant.isPending
+        }
+        pendingAction={hostAsk?.kind === "stop" ? "Stopping…" : "Revoking…"}
+        title={
+          hostAsk?.kind === "revoke"
+            ? `Revoke ${nameFor(hostAsk.grant.botId)}'s access to ${hostAsk.grant.displayName}?`
+            : "Stop folder access for every Bot?"
+        }
+      >
+        <p>
+          {hostAsk?.kind === "revoke"
+            ? `${nameFor(hostAsk.grant.botId)} can't read this folder anymore. You can choose it again.`
+            : "No Bot can read a folder on this computer until you choose its folders again."}
+        </p>
+      </ConfirmDialog>
 
       {agentId && !admin ? null : (
         <PageSection
@@ -371,6 +496,22 @@ export function ComputersPage({
           }
         >
           <FailureNotice className="mb-3" error={setState.error} />
+          {/*
+            The server's search: filtering what already arrived would only search the pages read so
+            far. Shown once there is a computer to search, or something typed.
+          */}
+          {searchable &&
+          !noComputers &&
+          (search || query || (computers?.length ?? 0) > 0) ? (
+            <SearchInput
+              aria-label="Search computers"
+              className="mb-3"
+              maxLength={SEARCH_MAX}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by person or Bot"
+              value={search}
+            />
+          ) : null}
           {noComputers ? (
             <PageEmpty
               icon={IconDeviceDesktopOff}
@@ -384,7 +525,11 @@ export function ComputersPage({
               icon={IconAlertTriangle}
               title="Couldn't load the list"
             />
-          ) : computers === null ? null : computers.length === 0 ? (
+          ) : computers === null ? null : computers.length === 0 && searched ? (
+            <PageEmpty icon={IconSearch} title="No matches">
+              {`No computer matches "${query}". Clear the search to see them all.`}
+            </PageEmpty>
+          ) : computers.length === 0 ? (
             <PageEmpty
               icon={IconDeviceDesktop}
               title={personal ? "No browsers yet" : "No computers yet"}
@@ -434,7 +579,7 @@ export function ComputersPage({
                       ) : null}
                       {computer.updateAvailable ? (
                         <Button
-                          disabled={busy === rowId(computer)}
+                          disabled={busy.includes(rowId(computer))}
                           onClick={() => update.ask(computer)}
                           size="sm"
                           variant="outline"
@@ -443,17 +588,21 @@ export function ComputersPage({
                         </Button>
                       ) : null}
                       <Button
-                        disabled={busy === rowId(computer) || !computer.running}
+                        disabled={
+                          busy.includes(rowId(computer)) || !computer.running
+                        }
                         onClick={() => void run(computer, "stop")}
                         size="sm"
                         variant="outline"
                       >
-                        {busy === rowId(computer) ? "Working…" : "Stop browser"}
+                        {busy.includes(rowId(computer))
+                          ? "Working…"
+                          : "Stop browser"}
                       </Button>
                       {personal && isOwnBrowser(computer) ? (
                         <Button
                           disabled={
-                            busy === rowId(computer) ||
+                            busy.includes(rowId(computer)) ||
                             clearOwnBrowser.isPending
                           }
                           onClick={clearing.ask}
@@ -464,7 +613,7 @@ export function ComputersPage({
                         </Button>
                       ) : (
                         <Button
-                          disabled={busy === rowId(computer)}
+                          disabled={busy.includes(rowId(computer))}
                           onClick={() => reset.ask(computer)}
                           size="sm"
                           variant="outline"
@@ -479,6 +628,18 @@ export function ComputersPage({
               ))}
             </PageRows>
           )}
+          {/* Only when the server says there is another page, as on Admin's People. */}
+          {!noComputers && fleet.hasNextPage ? (
+            <Button
+              className="mt-4 self-start"
+              disabled={fleet.isFetchingNextPage}
+              onClick={() => fleet.fetchNextPage()}
+              size="sm"
+              variant="outline"
+            >
+              {fleet.isFetchingNextPage ? "Loading…" : "Show more"}
+            </Button>
+          ) : null}
         </PageSection>
       )}
 
@@ -530,7 +691,9 @@ export function ComputersPage({
             </Button>
             <Button
               disabled={
-                reset.open && confirming !== null && busy === rowId(confirming)
+                reset.open &&
+                confirming !== null &&
+                busy.includes(rowId(confirming))
               }
               onClick={() => {
                 if (confirming) void run(confirming, "reset");
@@ -538,7 +701,9 @@ export function ComputersPage({
               size="sm"
               variant="destructive"
             >
-              {reset.open && confirming !== null && busy === rowId(confirming)
+              {reset.open &&
+              confirming !== null &&
+              busy.includes(rowId(confirming))
                 ? "Resetting…"
                 : "Reset it"}
             </Button>
@@ -577,7 +742,7 @@ export function ComputersPage({
               disabled={
                 update.open &&
                 confirmingUpdate !== null &&
-                busy === rowId(confirmingUpdate)
+                busy.includes(rowId(confirmingUpdate))
               }
               onClick={() => {
                 if (confirmingUpdate) void run(confirmingUpdate, "update");
@@ -586,7 +751,7 @@ export function ComputersPage({
             >
               {update.open &&
               confirmingUpdate !== null &&
-              busy === rowId(confirmingUpdate)
+              busy.includes(rowId(confirmingUpdate))
                 ? "Updating…"
                 : "Update it"}
             </Button>
@@ -672,8 +837,10 @@ type HostFoldersSectionProps = {
   problem: unknown;
   /** The desktop app's state or the Bots couldn't be read, so neither is guessed at. */
   unread: boolean;
-  requestingBotId: string | null;
-  revokingGrantId: string | null;
+  /** The Bots whose folder request is out. */
+  requestingBotIds: readonly (string | undefined)[];
+  /** The folders whose revoke is out. */
+  revokingGrantIds: readonly (string | undefined)[];
   stopping: boolean;
 };
 
@@ -691,8 +858,8 @@ function HostFoldersSection({
   personal,
   problem,
   unread,
-  requestingBotId,
-  revokingGrantId,
+  requestingBotIds,
+  revokingGrantIds,
   stopping,
 }: HostFoldersSectionProps) {
   const paths = useManagePaths();
@@ -713,7 +880,9 @@ function HostFoldersSection({
       <FailureNotice className="mb-3" error={problem} />
 
       {desktop && !connected && !loading && !unread ? (
-        <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        <p
+          className={`mb-3 rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
+        >
           The desktop app is offline. Open it to approve folders or run
           commands.
         </p>
@@ -744,17 +913,19 @@ function HostFoldersSection({
                     onRevoke={onRevoke}
                     pending={pending}
                     personal={personal}
-                    revokingGrantId={revokingGrantId}
+                    revokingGrantIds={revokingGrantIds}
                   />
                 </ItemContent>
                 <ItemActions>
                   <Button
-                    disabled={!connected || requestingBotId === botId}
+                    disabled={!connected || requestingBotIds.includes(botId)}
                     onClick={() => onGrant(botId)}
                     size="sm"
                     variant="outline"
                   >
-                    {requestingBotId === botId ? "Waiting…" : "Choose folder"}
+                    {requestingBotIds.includes(botId)
+                      ? "Waiting…"
+                      : "Choose folder"}
                   </Button>
                 </ItemActions>
               </Item>
@@ -795,14 +966,14 @@ function FolderGrantList({
   onRevoke,
   pending,
   personal,
-  revokingGrantId,
+  revokingGrantIds,
 }: {
   botId: string;
   grants: HostFolderGrant[];
   onRevoke: (grantId: string) => void;
   pending: HostAccessPendingOperation[];
   personal: boolean;
-  revokingGrantId: string | null;
+  revokingGrantIds: readonly (string | undefined)[];
 }) {
   const botGrants = grants.filter(
     (grant) => grant.botId === botId && !grant.revoked,
@@ -827,18 +998,18 @@ function FolderGrantList({
             </p>
           </div>
           <Button
-            disabled={revokingGrantId === grant.id}
+            disabled={revokingGrantIds.includes(grant.id)}
             onClick={() => onRevoke(grant.id)}
             size="sm"
             variant="ghost"
           >
-            {revokingGrantId === grant.id ? "Revoking…" : "Revoke"}
+            {revokingGrantIds.includes(grant.id) ? "Revoking…" : "Revoke"}
           </Button>
         </div>
       ))}
       {botPending.map((request) => (
         <div
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          className={`rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
           key={request.operationId}
         >
           {pendingSentence(request, personal)}

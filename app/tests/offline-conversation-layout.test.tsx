@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A conversation opened while the OpenBot it is connected to can't be reached, in a real browser.
@@ -125,7 +128,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -203,7 +206,9 @@ describe.skipIf(!asked)(
                 });
               }
               const header = page.locator('[data-slot="conversation-header"]');
-              expect(await header.textContent()).toContain("Release Bot");
+              await expectSettled(() => header.textContent()).toContain(
+                "Release Bot",
+              );
               const drawn = await page
                 .getByText(PLACEHOLDER)
                 .evaluate((line) => {
@@ -224,7 +229,9 @@ describe.skipIf(!asked)(
                 sideways: false,
                 quiet: true,
               });
-              expect(await page.getByRole("alert").count()).toBe(0);
+              await expectSettled(() => page.getByRole("alert").count()).toBe(
+                0,
+              );
             } finally {
               await page.close();
             }

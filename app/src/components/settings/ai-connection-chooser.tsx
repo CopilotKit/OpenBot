@@ -1,14 +1,18 @@
+import { addressIn, bedrockRegionOf } from "@openbot/shared/ai-providers";
 import {
-  IconAlertTriangleFilled,
-  IconChevronRight,
-  IconCircleCheckFilled,
-  IconCloud,
-  IconExternalLink,
-  IconSparkles,
-} from "@tabler/icons-react";
+  CHATGPT_DEVICE_CODE_OFF,
+  OUTSIDE_STEPS,
+} from "@openbot/shared/outside-steps";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  AnimatePresence,
+  motion,
+  useIsPresent,
+  useReducedMotionConfig,
+} from "motion/react";
+import {
   createContext,
+  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -19,7 +23,17 @@ import {
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
 import {
+  IconAlertTriangleFilled,
+  IconChevronDown,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconCloud,
+  IconExternalLink,
+  IconSparkles,
+} from "@/components/icons";
+import {
   CHATGPT_DEAD_PAGE,
+  ChatGptCodeRefused,
   ChatGptCodeSteps,
   ChatGptPaste,
   ChatGptSettingsLink,
@@ -28,6 +42,11 @@ import {
 } from "@/components/settings/chatgpt-browser-sign-in";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   DialogBody,
   DialogDescription,
@@ -52,6 +71,15 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type AiConnectionOwner,
@@ -63,6 +91,7 @@ import {
   beginProviderSignIn,
   cancelPlanSignIn,
   cancelProviderSignIn,
+  desktopDetail,
   finishesInDesktop,
   finishPlanSignIn,
   finishProviderSignIn,
@@ -81,6 +110,7 @@ import {
   AI_PROVIDERS,
   type AiProvider,
   ENDPOINT_PRESETS,
+  fixedPreset,
   GOOGLE_SIGN_IN_ENDED,
   hostOf,
   isEndpointAddress,
@@ -88,6 +118,8 @@ import {
   loginsHere,
   personalLogins,
   providerById,
+  providersShownFirst,
+  SIGN_IN_MODELS,
   sharedLogins,
   signInRetired,
   signInWords,
@@ -115,9 +147,11 @@ import type {
 } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
+import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { queryClient } from "@/query-client";
 
 /**
@@ -185,6 +219,13 @@ export type ChooserMode =
       /** And on the connection's own way in, where the provider offers it: a key asks for the key. */
       login?: AiConnectionLogin | null;
       reconnecting?: string;
+      /**
+       * The organization's list inside OpenBot Desktop, which runs a ChatGPT or Claude plan and a
+       * provider sign-in itself: each is offered here as the setup window offers it, beside the
+       * sign-ins the server runs (`signIns`, none on Desktop's own OpenBot). Without it a plan
+       * connected at setup could never be connected again once removed.
+       */
+      inDesktop?: boolean;
     };
 
 export type ChooserSurface = "dialog" | "card";
@@ -236,13 +277,14 @@ function ChooserFooter({ children }: { children: ReactNode }) {
 
 /**
  * A card on a page that holds the chooser: the booking calendar's shape (a real control, so the
- * card's fill, never the illustrations' muted panel), with the dialog's padding.
+ * card's fill, never the illustrations' muted panel). The scrolling list sits flush with the
+ * card's edges, and the connection form uses the dialog's padding.
  */
 export function ChooserCard({ children }: { children: ReactNode }) {
   return (
     <SurfaceContext.Provider value="card">
       <div
-        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground"
+        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground has-data-[ai-providers-scroll]:overflow-hidden has-data-[ai-providers-scroll]:p-0"
         data-ai-chooser=""
       >
         {children}
@@ -251,18 +293,106 @@ export function ChooserCard({ children }: { children: ReactNode }) {
   );
 }
 
-/** A provider's mark on the row's tile, or a cloud for the row that stands for every provider. */
-export function ProviderTile({
-  provider,
-}: {
-  provider: AiProvider | undefined;
-}) {
+/**
+ * Rows in a list that scrolls inside its card. The top fades once the list is scrolled down, and
+ * the foot fades until it reaches the end. The mask lets the card's own color show through.
+ */
+function ScrollingRows({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    const read = () =>
+      setMore({
+        above: list.scrollTop > 1,
+        below: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
+      });
+    read();
+    list.addEventListener("scroll", read, { passive: true });
+    const resized =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    resized?.observe(list);
+    if (list.firstElementChild) resized?.observe(list.firstElementChild);
+    return () => {
+      list.removeEventListener("scroll", read);
+      resized?.disconnect();
+    };
+  }, []);
+  const fade = `linear-gradient(to bottom, ${more.above ? "transparent" : "black"}, black 3rem, black calc(100% - 3rem), ${more.below ? "transparent" : "black"})`;
   return (
-    <ItemMedia variant="icon">
-      {provider?.mark && markFor(provider.mark) ? (
-        <HarnessMark id={provider.mark} name={provider.name} />
-      ) : provider ? (
+    <div
+      className="max-h-96 overflow-y-auto [&_[data-slot=item]]:rounded-none [&_[data-slot=item]:focus-visible]:ring-inset"
+      data-ai-providers-scroll=""
+      data-more-above={more.above ? "" : undefined}
+      data-more-below={more.below ? "" : undefined}
+      ref={scroller}
+      style={{ maskImage: fade, WebkitMaskImage: fade }}
+    >
+      <div className="flex flex-col">{children}</div>
+    </div>
+  );
+}
+
+function ProviderPanel({ children }: { children: ReactNode }) {
+  const present = useIsPresent();
+  return (
+    <motion.div
+      animate={{ opacity: 1, y: 0 }}
+      data-ai-provider-panel=""
+      exit={{ opacity: 0, transition: { duration: 0.15, ease: EASE_OUT } }}
+      inert={!present}
+      initial={{ opacity: 0, y: 8 }}
+      transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
+ * named provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
+ * shared/ai-provider-brands.ts) shows the first letter of its name in the same space.
+ */
+export function ProviderTile({
+  plain = false,
+  provider,
+  header = false,
+}: {
+  plain?: boolean;
+  provider: AiProvider | undefined;
+  header?: boolean;
+}) {
+  const lettered =
+    provider && provider.id !== "openai-compatible" && !markFor(provider.mark);
+  return (
+    <ItemMedia
+      className={
+        header
+          ? "size-8 text-muted-foreground [&_svg]:size-5"
+          : plain
+            ? "size-8 text-muted-foreground [&_svg]:size-4"
+            : undefined
+      }
+      data-provider-letter={lettered ? "" : undefined}
+      variant={plain ? "default" : "icon"}
+    >
+      {provider?.id === "openai-compatible" ? (
         <IconCloud />
+      ) : lettered ? (
+        <span
+          aria-hidden="true"
+          className={header ? "font-medium text-base" : "font-medium text-sm"}
+        >
+          {provider.name.charAt(0)}
+        </span>
+      ) : provider ? (
+        <HarnessMark
+          className={header ? "size-8 rounded-md dark:p-1" : undefined}
+          id={provider.mark}
+          name={provider.name}
+        />
       ) : (
         <IconSparkles />
       )}
@@ -305,19 +435,37 @@ function loginLabel(login: AiConnectionLogin): string {
   }
 }
 
+const NO_SIGN_INS: readonly string[] = [];
+
 /** The ways in this chooser offers for a provider. */
-function loginsFor(provider: AiProvider, mode: ChooserMode) {
-  if (mode.kind === "personal" || mode.kind === "adding")
-    return personalLogins(provider, mode.signIns);
+function loginsFor(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
+  if (mode.kind === "personal") return personalLogins(provider, mode.signIns);
+  if (mode.kind === "adding") {
+    const server = personalLogins(provider, mode.signIns);
+    if (!mode.inDesktop) return server;
+    // Inside Desktop: its own plan and sign-ins too, in the setup window's order.
+    const desktop = loginsHere(provider, true, served);
+    return provider.logins.filter(
+      (login) => server.includes(login) || desktop.includes(login),
+    );
+  }
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
-  return loginsHere(provider, mode.inDesktop);
+  return loginsHere(provider, mode.inDesktop, served);
 }
 
 /** The provider row's second line: the setup window's, where its sign-in is offered here. */
-function providerSummary(provider: AiProvider, mode: ChooserMode) {
+function providerSummary(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode)[0] ?? null)
+  return loginsFor(provider, mode, served).some(isSignIn)
     ? provider.summary
     : provider.keySummary;
 }
@@ -382,10 +530,19 @@ export function ChooseConnection({
   connection,
   connectedHere = false,
   initialFocusProvider,
+  list = "more",
   mode,
   onBack,
   onConnected,
+  onProviderSelectionChange,
+  previewOnly = false,
 }: {
+  /**
+   * How the providers are listed. `more`: the first six, the rest behind Show more (Settings and
+   * its dialogs). `scroll`: every one, in a list that scrolls inside the card with its edges fading
+   * where there is more, with name-only choices (onboarding's Your AI).
+   */
+  list?: "more" | "scroll";
   /** The connection in use, for its kept keys. Absent when adding one more beside it. */
   connection?: AiConnection;
   /** Restore focus to this provider when the list remounts after a connection. */
@@ -399,7 +556,11 @@ export function ChooseConnection({
    */
   connectedHere?: boolean;
   onConnected: (connected: ConnectedResult) => void;
+  onProviderSelectionChange?: (selected: boolean) => void;
+  /** The dev onboarding preview may offer methods the server does not support. */
+  previewOnly?: boolean;
 }) {
+  const reduce = useReducedMotionConfig() ?? false;
   const initialFocusRow = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     initialFocusRow.current?.focus();
@@ -419,16 +580,66 @@ export function ChooseConnection({
       ? mode.share
       : null;
   // The server runs the sign-in (Connect your AI's), never OpenBot Desktop.
-  const serverRun = serverOwned || share !== null;
+  const serverRuns = serverOwned || share !== null;
   // Inside OpenBot Desktop, which can take a plan's redirect for the server's sign-in.
   const inDesktopWindow = desktopShell() !== null;
   // ChatGPT's first way: its browser sign-in where Desktop takes the redirect, a code elsewhere.
   const firstChatGptWay: ChatGptWay =
-    serverRun && inDesktopWindow ? "browser" : "code";
+    serverRuns && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
-  const logins = provider ? loginsFor(provider, mode) : [];
+  // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
+  const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
+  const logins = provider ? loginsFor(provider, mode, served) : [];
+  const onboarding = list === "scroll";
+  /*
+   * The list: the six every picker shows first, then the rest behind Show more
+   * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
+   * Desktop) would open onto nothing, so it is listed only once it is connected.
+   */
+  const isConnected = (row: AiProvider) =>
+    adding?.connected.some((one) => one.provider === row.id) === true;
+  const shown = providersShownFirst(
+    AI_PROVIDERS.filter(
+      (row) => loginsFor(row, mode, served).length > 0 || isConnected(row),
+    ),
+  );
+  // A provider already connected is never behind Show more: it is listed with the first ones.
+  const listed = {
+    first: [...shown.first, ...shown.more.filter(isConnected)],
+    more: shown.more.filter((row) => !isConnected(row)),
+  };
+  /*
+   * Open from the start where the row to come back to is behind it (the one just connected, whose
+   * focus is restored), so nothing the person had in hand is hidden.
+   */
+  const [showingMore, setShowingMore] = useState(() =>
+    listed.more.some((row) => row.id === initialFocusProvider),
+  );
+  /*
+   * Show more opens the rows below the list's end, which in a dialog is often below its fold: the
+   * press brings them into view, the button under them last, so it is plain something opened.
+   */
+  const showMoreButton = useRef<HTMLButtonElement>(null);
+  function showMore(open: boolean) {
+    setShowingMore(open);
+    if (open)
+      requestAnimationFrame(() =>
+        showMoreButton.current?.scrollIntoView({ block: "nearest" }),
+      );
+  }
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
+  /*
+   * A plan or a sign-in OpenBot Desktop runs for the organization's list, where the server runs no
+   * sign-in for that provider: Desktop signs in, as the organization's chooser does inside Desktop.
+   */
+  const desktopHeld =
+    adding?.inDesktop === true &&
+    !!provider &&
+    login !== null &&
+    isSignIn(login) &&
+    !personalLogins(provider, adding.signIns).includes(login);
+  const serverRun = serverRuns && !desktopHeld;
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
   const mineProvider = share?.mine
@@ -441,8 +652,15 @@ export function ChooseConnection({
       ? keptSignIn(mode, mineProvider, share.mine.login)
       : null;
   const preset = provider ? ENDPOINT_PRESETS[provider.id] : undefined;
+  /*
+   * A preset whose address is the provider's own asks for the key alone. One whose address is the
+   * person's own (a LiteLLM proxy) only starts the address, and asks for it and the model as an
+   * OpenAI-compatible endpoint does.
+   */
+  const fixed = provider ? fixedPreset(provider.id) : undefined;
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [region, setRegion] = useState("");
   const [model, setModel] = useState("");
   const [useSaved, setUseSaved] = useState(true);
   const [phase, setPhase] = useState<ConnectPhase>("checking");
@@ -503,7 +721,8 @@ export function ChooseConnection({
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
-    const nextLogins = next ? loginsFor(next, mode) : [];
+    onProviderSelectionChange?.(next !== null);
+    const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
      * list, which replaces it; anything else on the provider's first.
@@ -515,12 +734,28 @@ export function ChooseConnection({
             ?.login ?? null);
     const nextLogin =
       own && nextLogins.includes(own) ? own : (nextLogins[0] ?? null);
-    setLogin(nextLogin);
+    setLogin(onboarding && nextLogins.length > 1 ? null : nextLogin);
     const nextPreset = next ? ENDPOINT_PRESETS[next.id] : undefined;
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
     setBaseUrl(nextPreset?.baseUrl ?? "");
-    setModel(nextKept?.model ?? nextPreset?.model ?? "");
+    /*
+     * A provider with one address per region starts in the region its saved key was used in, so
+     * reconnecting changes nothing the person didn't; otherwise in its first region.
+     */
+    const savedRegion = next
+      ? (connection?.saved ?? [])
+          .filter((saved) => saved.provider === next.id)
+          .map((saved) => bedrockRegionOf(saved.endpointHost))
+          .find((code) => nextPreset?.regions?.some((one) => one.code === code))
+      : undefined;
+    setRegion(savedRegion ?? nextPreset?.regions?.[0]?.code ?? "");
+    setModel(
+      nextKept?.model ??
+        nextPreset?.model ??
+        (next ? SIGN_IN_MODELS[next.id] : "") ??
+        "",
+    );
     setUseSaved(true);
     setSignedIn(nextKept !== null);
     setSignInFailure(null);
@@ -538,16 +773,22 @@ export function ChooseConnection({
     setChatGptWay(next);
   }
 
-  function chooseLogin(next: AiConnectionLogin) {
+  function chooseLogin(next: AiConnectionLogin | null) {
     if (next === login) return;
     stopSignIn();
     connect.reset();
     setSignedIn(keptSignIn(mode, provider, next) !== null);
     setSignInFailure(null);
+    if (onboarding) {
+      setSignInCode("");
+      setChatGptWay(firstChatGptWay);
+      setPasteBack(false);
+    }
     setLogin(next);
   }
 
-  const address = preset ? preset.baseUrl : baseUrl;
+  // A provider whose address is one per region (Amazon Bedrock): the region's.
+  const address = fixed ? addressIn(fixed, region) : baseUrl;
   const host = hostOf(address);
   const savedKey =
     provider &&
@@ -568,34 +809,69 @@ export function ChooseConnection({
    * signed in again, so an upgrade changes nothing, and otherwise the provider's usual one.
    */
   const signInModel = (
-    (provider && login === "oauth" ? ownModel(provider.id) : null) ??
+    (provider && login === "oauth" ? ownModel(provider.id, "oauth") : null) ??
     kept?.model ??
     preset?.model ??
+    // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
+    (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
+  /*
+   * A named provider's key asks for no model either (Google Gemini, xAI, TrustedRouter,
+   * Privatemode AI): the server reads the provider's listing at its address, and the picker offers
+   * every model in it. The connection names the model a run uses when nobody picked: the one this
+   * provider's key already names where it is being replaced, so an upgrade changes nothing, and
+   * otherwise the preset's. Only an address of the person's own asks for a model by name.
+   */
+  const endpointModel = fixed
+    ? (
+        (provider && sameRegionAsSaved(provider.id)
+          ? ownModel(provider.id, "endpoint")
+          : null) ?? fixed.model
+      ).trim()
+    : typedModel;
+
+  /*
+   * Amazon Bedrock pairs a model with the AWS Region it is called in: an inference profile of one
+   * geography (`us.`) isn't callable from another's region. So a connection moved to another region
+   * starts on the preset's model, the global profile callable from every region the row offers,
+   * and the picker then lists what that region serves. A provider with one address keeps its own.
+   */
+  function sameRegionAsSaved(id: AiProvider["id"]): boolean {
+    if (!fixed?.regions) return true;
+    const saved = (connection?.saved ?? []).find(
+      (one) => one.provider === id && one.login === "endpoint",
+    );
+    return !saved || bedrockRegionOf(saved.endpointHost) === region;
+  }
 
   const ready =
+    !previewOnly &&
     !!provider &&
     !!login &&
     (login === "api-key"
       ? usingSaved || typedKey.length > 0
       : login === "endpoint"
         ? isEndpointAddress(address) &&
-          typedModel.length > 0 &&
-          (!preset || usingSaved || typedKey.length > 0)
+          endpointModel.length > 0 &&
+          (!fixed || usingSaved || typedKey.length > 0)
         : login === "oauth"
           ? signedIn && signInModel.length > 0
           : signedIn);
 
   /**
-   * The model this provider's sign-in already names, in the list or as the connection in use.
+   * The model this provider's sign-in or key already names, in the list or as the connection in
+   * use.
    */
-  function ownModel(id: AiProvider["id"]): string | null {
+  function ownModel(
+    id: AiProvider["id"],
+    way: "oauth" | "endpoint",
+  ): string | null {
     const listed = adding?.connected.find(
-      (entry) => entry.provider === id && entry.login === "oauth",
+      (entry) => entry.provider === id && entry.login === way,
     );
     if (listed) return listed.model;
-    return connection?.provider === id && connection.login === "oauth"
+    return connection?.provider === id && connection.login === way
       ? connection.model
       : null;
   }
@@ -611,7 +887,7 @@ export function ChooseConnection({
         provider: provider.id,
         login,
         baseUrl: address.trim(),
-        model: typedModel,
+        model: endpointModel,
         ...(usingSaved
           ? { useSavedKey: true }
           : typedKey
@@ -723,7 +999,7 @@ export function ChooseConnection({
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
   async function signIn(method?: AiSignInInputMethod) {
-    if (!provider || !login) return;
+    if (previewOnly || !provider || !login) return;
     stopSignIn();
     const mine = run.current;
     const current = () => run.current === mine;
@@ -755,7 +1031,9 @@ export function ChooseConnection({
         // Otherwise the browser comes back to Desktop, and it finishes on its own.
         await finishPlanSignIn(plan);
       } else {
-        const begun = await beginProviderSignIn();
+        const begun = await beginProviderSignIn(
+          provider.id as "xai" | "cloudflare",
+        );
         if (!current()) {
           void cancelProviderSignIn(begun.attemptId).catch(() => {});
           return;
@@ -871,7 +1149,11 @@ export function ChooseConnection({
   function send(body: AiConnectionInput) {
     if (connect.isPending) return;
     connect.mutate(
-      { input: body, desktop: inDesktop, onPhase: setPhase },
+      {
+        input: body,
+        desktop: inDesktop || adding?.inDesktop === true,
+        onPhase: setPhase,
+      },
       {
         onSuccess: (connected) => {
           setApiKey("");
@@ -893,49 +1175,133 @@ export function ChooseConnection({
   };
   /*
    * Back from a chosen provider: to the dialog's previous screen for the organization's AI, as it
-   * always was; to the list for a person's own, which has no screen before it on a page.
+   * always was; to the list for a person's own, and for any chooser with no screen before it (on a
+   * page, as onboarding's Your AI is), so a chosen provider always has a way back.
    */
   // Reconnecting one connection has no list to go back to: Back is the dialog's.
   const back =
-    serverOwned && provider && !adding?.provider ? () => choose(null) : onBack;
+    provider && !adding?.provider && (serverOwned || !onBack)
+      ? () => {
+          if (onboarding && logins.length > 1 && login) chooseLogin(null);
+          else choose(null);
+        }
+      : onBack;
+  const scrollingProviders = onboarding && !provider;
+  const footerButtonSize = onboarding ? "default" : "sm";
+  const chatGptPlan =
+    serverRun && provider?.id === "openai" && login === "plan";
+  const chatGptCode = chatGptPlan && chatGptWay === "code";
+  const startSignIn = () => (chatGptCode ? signIn("device") : signIn());
+  const confirmingShare = onboarding && share && signedIn && isSignIn(login);
+  const panelKey = provider
+    ? `${provider.id}:${confirmingShare ? "confirm" : (login ?? "method")}`
+    : "providers";
 
-  return (
-    <form
-      className="contents"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <ChooserHeader
-        description={
-          provider
-            ? adding
-              ? "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
-              : "OpenBot checks the connection before it switches. Nothing changes if the check fails."
-            : adding
-              ? "Choose another AI your Bots can use. The ones already connected keep working."
-              : personal
-                ? "Choose the AI your Bots use when they work for you. It's yours alone."
-                : organizationWide
-                  ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
-                  : "Choose the AI your Bots use. OpenBot keeps running while it switches."
+  /** One provider's row: in the list, or alone once it is chosen. */
+  function renderRow(row: AiProvider) {
+    if (onboarding && provider) {
+      return (
+        <Item className="p-0" key={row.id} size="sm">
+          <ProviderTile header plain provider={row} />
+          <ItemContent>
+            <h2 className="font-medium text-base">{row.name}</h2>
+          </ItemContent>
+        </Item>
+      );
+    }
+
+    // In the list, one already connected reads as connected (adding several).
+    const entry = provider
+      ? undefined
+      : adding?.connected.find((one) => one.provider === row.id);
+    return (
+      <Item
+        key={row.id}
+        render={
+          /*
+           * Changing one connection keeps to its provider: picking another here would connect
+           * that one beside it instead of changing this one.
+           */
+          provider && adding?.provider ? (
+            <div />
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() => choose(provider ? null : row)}
+              ref={
+                row.id === initialFocusProvider ? initialFocusRow : undefined
+              }
+              type="button"
+            />
+          )
         }
-        title={
-          adding
-            ? adding.reconnecting
-              ? `Reconnect ${adding.reconnecting}`
-              : "Connect another AI"
-            : personal
-              ? "Connect your AI"
-              : organizationWide
-                ? connection && describeConnection(connection)
-                  ? "Change your organization's AI"
-                  : "Set up your organization's AI"
-                : "Change AI connection"
+        // A button centres its text; a row reads from the left like every other.
+        className="text-left"
+        size="sm"
+        variant={onboarding ? "default" : "muted"}
+      >
+        <ProviderTile plain={onboarding} provider={row} />
+        <ItemContent>
+          <ItemTitle>
+            {row.name}
+            {entry?.isDefault && adding && adding.connected.length > 1 ? (
+              <span className="font-normal text-muted-foreground text-xs">
+                Default
+              </span>
+            ) : null}
+          </ItemTitle>
+          {!scrollingProviders || entry ? (
+            <ItemDescription>
+              {!entry ? (
+                providerSummary(row, mode, served)
+              ) : entry.ready ? (
+                describeConnection(entry, adding?.owner)?.summary
+              ) : (
+                <span className="text-destructive">
+                  {entry.problem?.detail}
+                </span>
+              )}
+            </ItemDescription>
+          ) : null}
+        </ItemContent>
+        <ItemActions>
+          {provider && adding?.provider ? null : provider ? (
+            <span className="text-muted-foreground text-xs">Change</span>
+          ) : entry && !entry.ready ? (
+            <>
+              <IconAlertTriangleFilled
+                aria-hidden
+                className="size-4 text-destructive"
+              />
+              <span className="text-muted-foreground text-xs">
+                {signInRetired(entry)
+                  ? GOOGLE_SIGN_IN_ENDED.action
+                  : "Reconnect"}
+              </span>
+            </>
+          ) : entry ? (
+            <IconCircleCheckFilled
+              aria-label="Connected"
+              className="size-5 text-success"
+              role="img"
+            />
+          ) : (
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          )}
+        </ItemActions>
+      </Item>
+    );
+  }
+
+  const panel = (
+    <>
+      <ChooserBody
+        className={
+          onboarding && provider
+            ? "flex flex-1 flex-col gap-6"
+            : "flex flex-col gap-4"
         }
-      />
-      <ChooserBody className="flex flex-col gap-4">
+      >
         {!provider && shareable?.provider && shareable.login ? (
           <ShareMine
             busy={busy}
@@ -948,98 +1314,108 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : AI_PROVIDERS).map((row) => {
-            // In the list, one already connected reads as connected (adding several).
-            const entry = provider
-              ? undefined
-              : adding?.connected.find((one) => one.provider === row.id);
-            return (
-              <Item
-                key={row.id}
+          {scrollingProviders ? (
+            <ScrollingRows>
+              {[...listed.first, ...listed.more].map((row, index) => (
+                <Fragment key={row.id}>
+                  {index > 0 ? (
+                    <Separator className="mx-4 data-horizontal:w-auto" />
+                  ) : null}
+                  {renderRow(row)}
+                </Fragment>
+              ))}
+            </ScrollingRows>
+          ) : (
+            (provider ? [provider] : listed.first).map(renderRow)
+          )}
+          {provider || list === "scroll" || listed.more.length === 0 ? null : (
+            <Collapsible
+              className="flex flex-col gap-2"
+              onOpenChange={showMore}
+              open={showingMore}
+            >
+              <CollapsibleContent className="flex flex-col gap-2">
+                {listed.more.map(renderRow)}
+              </CollapsibleContent>
+              <CollapsibleTrigger
                 render={
-                  /*
-                   * Changing one connection keeps to its provider: picking another here would connect
-                   * that one beside it instead of changing this one.
-                   */
-                  provider && adding?.provider ? (
-                    <div />
-                  ) : (
-                    <button
-                      disabled={busy}
-                      onClick={() => choose(provider ? null : row)}
-                      ref={
-                        row.id === initialFocusProvider
-                          ? initialFocusRow
-                          : undefined
-                      }
-                      type="button"
-                    />
-                  )
+                  <Button
+                    className="self-start"
+                    ref={showMoreButton}
+                    size="sm"
+                    variant="ghost"
+                  />
                 }
-                // A button centres its text; a row reads from the left like every other.
-                className="text-left"
-                size="sm"
-                variant="muted"
               >
-                <ProviderTile provider={row} />
-                <ItemContent>
-                  <ItemTitle>
-                    {row.name}
-                    {entry?.isDefault &&
-                    adding &&
-                    adding.connected.length > 1 ? (
-                      <span className="font-normal text-muted-foreground text-xs">
-                        Default
-                      </span>
-                    ) : null}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {!entry ? (
-                      providerSummary(row, mode)
-                    ) : entry.ready ? (
-                      describeConnection(entry, adding?.owner)?.summary
-                    ) : (
-                      <span className="text-destructive">
-                        {entry.problem?.detail}
-                      </span>
-                    )}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  {provider && adding?.provider ? null : provider ? (
-                    <span className="text-muted-foreground text-xs">
-                      Change
-                    </span>
-                  ) : entry && !entry.ready ? (
-                    <>
-                      <IconAlertTriangleFilled
-                        aria-hidden
-                        className="size-4 text-destructive"
-                      />
-                      <span className="text-muted-foreground text-xs">
-                        {signInRetired(entry)
-                          ? GOOGLE_SIGN_IN_ENDED.action
-                          : "Reconnect"}
-                      </span>
-                    </>
-                  ) : entry ? (
-                    <IconCircleCheckFilled
-                      aria-label="Connected"
-                      className="size-5 text-success"
-                      role="img"
-                    />
-                  ) : (
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  )}
-                </ItemActions>
-              </Item>
-            );
-          })}
+                {showingMore ? "Show less" : "Show more"}
+                <IconChevronDown
+                  className="transition-transform in-data-[panel-open]:rotate-180"
+                  data-icon="inline-end"
+                />
+              </CollapsibleTrigger>
+            </Collapsible>
+          )}
         </fieldset>
 
-        {provider && login ? (
-          <FieldGroup className="gap-4">
-            {logins.length > 1 ? (
+        {onboarding && provider && !login ? (
+          <section
+            aria-labelledby="ai-connection-method"
+            className="flex flex-col gap-4"
+          >
+            <h3 className="font-medium text-base" id="ai-connection-method">
+              Choose how to connect
+            </h3>
+            <div className="grid auto-rows-fr gap-3">
+              {logins.map((option) => (
+                <Item
+                  className="text-left"
+                  key={option}
+                  render={
+                    <button
+                      aria-describedby={`ai-method-description-${option}`}
+                      aria-label={loginLabel(option)}
+                      onClick={() => chooseLogin(option)}
+                      type="button"
+                    />
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  <ItemContent>
+                    <ItemTitle>{loginLabel(option)}</ItemTitle>
+                    <ItemDescription id={`ai-method-description-${option}`}>
+                      {option === "plan"
+                        ? `Use your ${signInWords(provider.id, option)}.`
+                        : option === "oauth"
+                          ? `Use your ${provider.name} account.`
+                          : "Use a key from your developer account."}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {provider && login && confirmingShare ? (
+          <section className="flex flex-col gap-3">
+            <h3 className="font-medium text-base">Connect for everyone</h3>
+            <p className="flex items-center gap-2 text-sm">
+              <IconCircleCheckFilled
+                aria-hidden
+                className="size-4 shrink-0 text-success"
+              />
+              You're signed in with your {signInWords(provider.id, login)}.
+            </p>
+            <p className="text-muted-foreground text-sm">
+              {shareNote(provider.id, login)}
+            </p>
+          </section>
+        ) : provider && login ? (
+          <FieldGroup className={onboarding ? "gap-6" : "gap-4"}>
+            {!onboarding && logins.length > 1 ? (
               <Tabs
                 onValueChange={(value) =>
                   chooseLogin(value as AiConnectionLogin)
@@ -1089,28 +1465,21 @@ export function ChooseConnection({
                 }
                 chatGptWay={chatGptWay}
                 onChatGptWay={chooseChatGptWay}
-                onSignIn={() =>
-                  // ChatGPT's plan where the server runs it: the way chosen, a code or the browser.
-                  serverRun &&
-                  provider.id === "openai" &&
-                  login === "plan" &&
-                  chatGptWay === "code"
-                    ? signIn("device")
-                    : signIn()
-                }
+                onSignIn={startSignIn}
                 provider={provider}
+                onboarding={onboarding}
                 signedIn={signedIn}
                 waiting={waiting}
               />
             ) : null}
 
-            {share && isSignIn(login) ? (
+            {!onboarding && share && isSignIn(login) ? (
               <p className="text-muted-foreground text-sm">
                 {shareNote(provider.id, login)}
               </p>
             ) : null}
 
-            {login === "endpoint" && !preset ? (
+            {login === "endpoint" && !fixed ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-address">Address</FieldLabel>
                 <Input
@@ -1129,12 +1498,14 @@ export function ChooseConnection({
                   value={baseUrl}
                 />
                 <FieldDescription>
-                  The address of a server that speaks OpenAI's API.
+                  {preset
+                    ? `Your ${provider.name} proxy's address.`
+                    : "The address of a server that speaks OpenAI's API."}
                 </FieldDescription>
               </Field>
             ) : null}
 
-            {login === "endpoint" ? (
+            {login === "endpoint" && !fixed ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-model">
                   Model name
@@ -1147,12 +1518,43 @@ export function ChooseConnection({
                     resetFailure();
                     setModel(event.target.value);
                   }}
-                  placeholder={
-                    preset?.model ?? "The name the server knows it by"
-                  }
+                  placeholder="The name the server knows it by"
                   spellCheck={false}
                   value={model}
                 />
+              </Field>
+            ) : null}
+
+            {login === "endpoint" && fixed?.regions ? (
+              <Field>
+                <FieldLabel htmlFor="ai-connection-region">Region</FieldLabel>
+                <Select
+                  disabled={busy}
+                  items={Object.fromEntries(
+                    fixed.regions.map((one) => [one.code, one.name]),
+                  )}
+                  onValueChange={(value) => {
+                    resetFailure();
+                    if (typeof value === "string") setRegion(value);
+                  }}
+                  value={region}
+                >
+                  <SelectTrigger className="w-full" id="ai-connection-region">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {fixed.regions.map((one) => (
+                        <SelectItem key={one.code} value={one.code}>
+                          {one.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  The AWS Region your Bots' models run in.
+                </FieldDescription>
               </Field>
             ) : null}
 
@@ -1162,8 +1564,10 @@ export function ChooseConnection({
                 busy={busy}
                 keyLink={login === "endpoint" ? preset : undefined}
                 label={
-                  login === "endpoint" && !preset
-                    ? "API key, if it needs one"
+                  login === "endpoint" && !fixed
+                    ? preset
+                      ? `${provider.name} API key, if it needs one`
+                      : "API key, if it needs one"
                     : `${provider.name} API key`
                 }
                 onApiKey={(value) => {
@@ -1189,40 +1593,141 @@ export function ChooseConnection({
           </FieldGroup>
         ) : null}
 
-        {connect.error ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(connect.error)}
-          </p>
-        ) : null}
+        {connect.error ? <ConnectFailure error={connect.error} /> : null}
       </ChooserBody>
       {back || provider ? (
         <ChooserFooter>
           {back ? (
             <Button
+              className={onboarding ? "mr-auto" : undefined}
               disabled={busy}
               onClick={() => {
                 stopSignIn();
                 back();
               }}
-              size="sm"
+              size={footerButtonSize}
               type="button"
               variant="ghost"
             >
               {provider ? "Back" : connectedHere ? "Done" : "Cancel"}
             </Button>
           ) : null}
-          {provider ? (
-            <Button disabled={!ready || busy} size="sm" type="submit">
+          {onboarding &&
+          provider &&
+          isSignIn(login) &&
+          !signedIn &&
+          !waiting ? (
+            <SignInButton
+              busy={busy || signingIn}
+              chatGptPlan={chatGptPlan}
+              disabled={previewOnly}
+              onClick={startSignIn}
+              primary
+              provider={provider}
+              retryCode={chatGptCode && Boolean(signInFailure)}
+            />
+          ) : null}
+          {provider &&
+          (!onboarding || (login && (!isSignIn(login) || signedIn))) ? (
+            <Button
+              disabled={!ready || busy}
+              size={footerButtonSize}
+              type="submit"
+            >
               {busy
                 ? pendingLabel
-                : share && login && isSignIn(login)
-                  ? `Use my ${signInWords(provider.id, login)} for everyone`
-                  : "Connect"}
+                : confirmingShare
+                  ? "Connect for everyone"
+                  : share && login && isSignIn(login)
+                    ? `Use my ${signInWords(provider.id, login)} for everyone`
+                    : "Connect"}
             </Button>
           ) : null}
         </ChooserFooter>
       ) : null}
+    </>
+  );
+  /*
+   * One height for a provider's ways in during onboarding: the plan sign-in (its three steps, the
+   * workspace line and the code) is the tallest, so the API key's form keeps that height and the
+   * card doesn't jump between them. Raise it with the sign-in's words.
+   */
+  const panelContent =
+    onboarding && provider ? (
+      <div
+        className={login ? "flex min-h-148 flex-col" : "flex min-h-80 flex-col"}
+      >
+        {panel}
+      </div>
+    ) : (
+      panel
+    );
+
+  return (
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <ChooserHeader
+        description={
+          provider
+            ? adding
+              ? "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
+              : "OpenBot checks the connection before it switches. Nothing changes if the check fails."
+            : adding
+              ? "Choose another AI your Bots can use. The ones already connected keep working."
+              : personal
+                ? "Choose the AI your Bots use when they work for you. It's yours alone."
+                : organizationWide
+                  ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
+                  : "Choose the AI your Bots use. OpenBot keeps running while it switches."
+        }
+        title={
+          adding
+            ? adding.reconnecting
+              ? `Reconnect ${adding.reconnecting}`
+              : "Connect another AI"
+            : personal
+              ? "Connect your AI"
+              : organizationWide
+                ? connection && describeConnection(connection)
+                  ? "Change your organization's AI"
+                  : "Set up your organization's AI"
+                : "Change AI connection"
+        }
+      />
+      {onboarding && !reduce ? (
+        <AnimatePresence initial={false} mode="wait">
+          <ProviderPanel key={panelKey}>{panelContent}</ProviderPanel>
+        </AnimatePresence>
+      ) : (
+        panelContent
+      )}
     </form>
+  );
+}
+
+/**
+ * Connect refused: the sentence for the person, and Desktop's technical output behind a disclosure
+ * when prepare kept it (`Problem.detail`). Same two registers as Desktop's `InlineFailure`.
+ */
+function ConnectFailure({ error }: { error: { readonly message: string } }) {
+  const detail = desktopDetail(error);
+  return (
+    <div className="flex flex-col gap-1 text-sm" role="alert">
+      <p className="text-destructive">{failureSaid(error)}</p>
+      {detail ? (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer">Technical details</summary>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+            {detail}
+          </pre>
+        </details>
+      ) : null}
+    </div>
   );
 }
 
@@ -1291,7 +1796,9 @@ const SIGN_IN_SAYS: Record<string, string> = {
     "Anthropic opens in your browser. Approve the request there, then paste the code it shows you.",
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: "Authorize OpenBot to use models available to your Grok account.",
+  cloudflare:
+    "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };
 
 /**
@@ -1311,9 +1818,52 @@ const CODE_SIGN_IN_SAYS =
 
 const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
 
-/** ChatGPT gave no code for its code sign-in: most often, device code sign-in is off. */
-const CHATGPT_NO_CODE =
-  "ChatGPT didn't give OpenBot a code. Device code sign-in is probably turned off. Turn it on in ChatGPT's security settings, then try again.";
+/**
+ * ChatGPT gave no code for its code sign-in: most often, device code sign-in is off, for the person
+ * or, on a work or school account, for their workspace. Both, and a key, which needs neither.
+ */
+const CHATGPT_NO_CODE = `ChatGPT didn't give OpenBot a code. ${CHATGPT_DEVICE_CODE_OFF}`;
+
+function SignInButton({
+  busy,
+  chatGptPlan,
+  disabled = false,
+  onClick,
+  primary = false,
+  provider,
+  retryCode,
+}: {
+  busy: boolean;
+  chatGptPlan: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  primary?: boolean;
+  provider: AiProvider;
+  retryCode: boolean;
+}) {
+  return (
+    <Button
+      disabled={busy || disabled}
+      onClick={onClick}
+      size={primary ? "default" : "sm"}
+      type="button"
+      variant={primary ? "default" : "outline"}
+    >
+      {provider.mark && markFor(provider.mark) ? (
+        <HarnessMark
+          className={primary ? "size-5" : "size-4"}
+          id={provider.mark}
+          name={provider.name}
+        />
+      ) : null}
+      {busy
+        ? "Starting…"
+        : retryCode
+          ? "Get a new code"
+          : `Sign in with ${chatGptPlan ? "ChatGPT" : provider.name}`}
+    </Button>
+  );
+}
 
 function SignInFields({
   busy,
@@ -1329,6 +1879,7 @@ function SignInFields({
   onCode,
   onFinishCode,
   onSignIn,
+  onboarding,
   serverRun,
   provider,
   signedIn,
@@ -1353,6 +1904,7 @@ function SignInFields({
   onFinishCode: (text?: string) => void;
   /** Start the sign-in, or start it again: for ChatGPT, in the way chosen. */
   onSignIn: () => void;
+  onboarding: boolean;
   /** The server runs the sign-in (a person's own AI, or an admin's shared one), not Desktop. */
   serverRun: boolean;
   provider: AiProvider;
@@ -1374,7 +1926,6 @@ function SignInFields({
     chatGptServer &&
     (waiting ? waiting.method !== "device" : chatGptWay === "browser");
   const chatGptCode = chatGptServer && !chatGptInBrowser;
-  const signInName = chatGptServer ? "ChatGPT" : provider.name;
   if (kept)
     return (
       <p className="flex items-center gap-2 text-sm">
@@ -1383,7 +1934,7 @@ function SignInFields({
       </p>
     );
   return (
-    <div className="flex flex-col gap-3">
+    <div className={onboarding ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
       {chatGptInBrowser ? (
         signedIn ? null : noPaste ? (
           <p className="text-muted-foreground text-sm">
@@ -1422,18 +1973,41 @@ function SignInFields({
       ) : waiting ? (
         <div className="flex flex-col gap-3">
           {/* The code to enter on the provider's page, with a button that copies it to paste there. */}
+          {/*
+           * Big, so it reads at a glance beside OpenAI's page, which asks for it in Codex's words.
+           * FOUND IN USE (12 Dec 2026): the code sat in a line of small text, and a person on
+           * OpenAI's "grant access to Codex CLI" page didn't know what to type.
+           */}
           {waiting.code ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="text-sm">
-                Verification code:{" "}
-                <strong className="font-mono">{waiting.code}</strong>
+            <fieldset
+              aria-labelledby="ai-sign-in-code-label"
+              className="flex min-w-0 flex-col gap-1.5"
+            >
+              <p
+                className="text-muted-foreground text-xs"
+                id="ai-sign-in-code-label"
+              >
+                Your code
               </p>
-              <CopyButton
-                key={waiting.code}
-                label="Copy the code"
-                text={waiting.code}
-              />
-            </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span
+                  className="select-all rounded-md bg-muted px-3 py-1.5 font-mono font-semibold text-2xl tracking-wider"
+                  data-sign-in-code
+                >
+                  {waiting.code}
+                </span>
+                <CopyButton
+                  key={waiting.code}
+                  label="Copy the code"
+                  text={waiting.code}
+                />
+              </div>
+              {waiting.method === "device" && provider.id === "openai" ? (
+                <p className="text-sm">
+                  {OUTSIDE_STEPS.chatgptDeviceCodePage.says}
+                </p>
+              ) : null}
+            </fieldset>
           ) : null}
           <p className="text-muted-foreground text-sm">
             Didn't open?{" "}
@@ -1485,32 +2059,14 @@ function SignInFields({
             </p>
           )}
           {/*
-           * With the setting off, OpenAI takes the code and says so only on its own page, and the
-           * code can't be used after. Turned on, a new code is one press away.
+           * With the setting off, OpenAI takes the code and says so only on its own page, in Codex's
+           * words, and the code can't be used after. Said here first, with a new code one press away.
            */}
-          {chatGptCode ? (
-            <p className="text-muted-foreground text-sm">
-              Does OpenAI say device code sign-in is off? Turn it on in{" "}
-              <ChatGptSettingsLink>
-                ChatGPT's security settings
-              </ChatGptSettingsLink>
-              , then get a new code.
-            </p>
-          ) : null}
+          {chatGptCode ? <ChatGptCodeRefused onNewCode={onSignIn} /> : null}
           <div className="flex flex-wrap items-center gap-2">
-            {chatGptCode ? (
-              <Button
-                onClick={onSignIn}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                Get a new code
-              </Button>
-            ) : null}
             {/* Its words line up with the lines above; the ghost button's padding hangs outside. */}
             <Button
-              className={chatGptCode ? undefined : "-ml-2.5"}
+              className="-ml-2.5"
               onClick={onCancel}
               size="sm"
               type="button"
@@ -1535,30 +2091,21 @@ function SignInFields({
           ) : null}
         </div>
       ) : null}
-      {signedIn || waiting ? null : (
+      {signedIn || waiting || onboarding ? null : (
         <div>
-          <Button
-            disabled={busy}
+          <SignInButton
+            busy={busy}
+            chatGptPlan={chatGptServer}
             onClick={onSignIn}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {provider.mark && markFor(provider.mark) ? (
-              <HarnessMark
-                className="size-4"
-                id={provider.mark}
-                name={provider.name}
-              />
-            ) : null}
-            {busy ? "Starting…" : `Sign in with ${signInName}`}
-          </Button>
+            provider={provider}
+            retryCode={chatGptCode && Boolean(failure)}
+          />
         </div>
       )}
       {/* ChatGPT's other way in, below the one chosen, before a sign-in starts. */}
       {signedIn || waiting || !chatGptServer ? null : (
-        <div className="flex flex-col items-start gap-1 border-border border-t pt-3">
-          <p className="text-muted-foreground text-xs">
+        <div className="flex flex-col items-start gap-1.5 border-border border-t pt-4">
+          <p className="text-pretty text-muted-foreground text-sm leading-relaxed">
             {desktopListens
               ? chatGptWay === "code"
                 ? "Your browser can sign in instead. It finishes on its own once you approve."
@@ -1658,6 +2205,7 @@ export function ConnectedRow({
         <IconCircleCheckFilled
           aria-label="Connected"
           className="size-5 text-success"
+          role="img"
         />
       </ItemActions>
     </Item>

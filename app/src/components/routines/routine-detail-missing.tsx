@@ -1,6 +1,6 @@
-import type { Icon } from "@tabler/icons-react";
 import { type MutationKey, useMutationState } from "@tanstack/react-query";
 import { type LinkProps, Navigate } from "@tanstack/react-router";
+import type { Icon } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { loadFailure } from "@/lib/load-failure";
 const WORDS = {
   goal: { title: "Goal", noun: "goal" },
   routine: { title: "Routine", noun: "routine" },
-  "check-in": { title: "Check-in", noun: "check-in" },
+  "check-in": { title: "Proactive check", noun: "proactive check" },
 } as const;
 
 /**
@@ -50,12 +50,15 @@ export function useDeletedHere<TVariables>(
  */
 export function RoutineDetailMissing({
   back,
+  backLabel = "Routines",
   deleted = false,
   icon,
   kind,
   read,
 }: {
   back: LinkProps;
+  /** What the back button says: the page `back` goes to. */
+  backLabel?: string;
   /** It was deleted from this browser ({@link useDeletedHere}). */
   deleted?: boolean;
   icon: Icon;
@@ -72,7 +75,7 @@ export function RoutineDetailMissing({
   if (deleted) return <Navigate {...back} replace />;
   return (
     <PageShell
-      backButton={{ label: "Routines", linkProps: back }}
+      backButton={{ label: backLabel, linkProps: back }}
       title={words.title}
     >
       {read.isPending ? (

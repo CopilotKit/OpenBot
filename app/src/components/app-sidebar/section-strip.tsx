@@ -1,8 +1,14 @@
-import { type Icon, IconLogout, IconMessages } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BrandName } from "@/components/edition/brand-name";
+import {
+  type Icon,
+  IconArrowsExchange,
+  IconLogout,
+  IconMessages,
+} from "@/components/icons";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
@@ -11,10 +17,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
+import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
 import {
   isNavigationLink,
   type NavigationLink,
@@ -30,8 +40,10 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
+import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
+import { ChiefOfStaffNavBadge } from "../chief-of-staff/needs-you-count";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
   AccountMenu,
@@ -40,8 +52,7 @@ import {
   accountMenuItemClassName,
   StripVersion,
 } from "./account-label";
-import { DesktopAppMenuItem } from "./desktop-app-item";
-import { TroubleshootingLogsMenuItem } from "./troubleshooting-logs-item";
+import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -50,7 +61,6 @@ import { useSignOut } from "./use-sign-out";
  */
 const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
-  connections: "Apps",
 };
 
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
@@ -69,39 +79,59 @@ function HomeOrb() {
 }
 
 /**
- * A section with a panel (Conversations, Bots): its icon opens the panel without leaving the page; on
- * the section that is already open with its panel showing, it hides the panel, and shows it again.
+ * A section with a panel (Conversations, Bots). Conversations' icon opens its panel without leaving
+ * the page. A section with a page of its own (Bots, `to`) opens that page with its panel beside it,
+ * as Claude's Projects and ChatGPT's GPTs open their full page while the sidebar keeps the short
+ * list: the Bots page is the one place that says which Bots are yours, shared with you or included
+ * with OpenBot, and the strip was the main menu's only way there that was missing. On the section
+ * that is already open, on its own page, with its panel showing, the icon hides the panel, and
+ * shows it again.
+ *
+ * In a narrow window the sheet holds the strip and the panel together: Conversations switches the
+ * panel and the sheet stays; Bots is a link, so the sheet closes on the page it opens, as it does for
+ * every page, and opens again on the Bots panel.
  */
 function PanelItem({
   id,
   label,
   icon,
   end,
+  to,
 }: {
   id: SectionId;
   label: string;
   icon: Icon;
   end?: ReactNode;
+  to?: string;
 }) {
-  const { section, show } = useOpenSection();
+  const { section, page, show } = useOpenSection();
   const { open, setOpen, isMobile } = useSidebar();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const current = section === id;
+  // Away from its page, the press goes there, and the panel opens beside it however it was left.
+  const away = to !== undefined && pathname !== to;
   return (
     <StripItem
       active={current}
+      // Kept open over a page no section owns, or opened over another's, it is not that page.
+      aria-current={to !== undefined && page === id ? "page" : undefined}
       end={end}
       icon={icon}
       label={label}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
-        if (!isMobile) setOpen(current ? !open : true);
+        if (!isMobile) setOpen(current && !away ? !open : true);
         /*
          * After opening the panel, not before: on a page whose section has none (Routines), opening
          * it asks the frame for a section that has one, which is Conversations. The last section
-         * asked for is the one that opens, and it is this one.
+         * asked for is the one that opens, and it is this one. Going to the section's page opens it
+         * too, as arriving on any page does.
          */
         show(id);
       }}
+      render={to === undefined ? undefined : <Link to={to} />}
     />
   );
 }
@@ -120,7 +150,14 @@ function PageItem({ item }: { item: NavigationLink }) {
       active={section === item.id}
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
-      end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
+      end={
+        // The Chief of Staff carries the count of what is under its Needs you, as Bots does.
+        item.id === "chief-of-staff" ? (
+          <ChiefOfStaffNavBadge onIcon />
+        ) : recordingHere ? (
+          <RecordingDot {...recordingHere} />
+        ) : null
+      }
       icon={item.icon}
       label={STRIP_NAMES[item.id] ?? item.label}
       /*
@@ -138,8 +175,48 @@ function PageItem({ item }: { item: NavigationLink }) {
 }
 
 /**
- * The account at the strip's foot, and the menu it opens: organizations, the account's pages, Get
- * the desktop app on OpenBot Cloud, Get troubleshooting logs, Sign out.
+ * OpenBot Desktop with OpenBot on this computer, in a desktop app that can connect elsewhere: the
+ * way to an OpenBot that runs somewhere else, OpenBot Cloud or a company's own, where Sign out sits
+ * when there is a sign-in. Nobody signed in here, so there is no Sign out to look for. It opens
+ * Settings → Computer at Connection, whose rows say what each choice does before anything happens.
+ */
+function ConnectInsteadItem() {
+  const connection = useQuery({
+    ...desktopConnectionQueryOptions(),
+    enabled: desktopShell() !== null,
+  }).data;
+  if (connection?.mode !== "local" || !connection.canConnect) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className={accountMenuItemClassName}
+        render={
+          <Link hash={COMPUTER_SECTION.connection} to="/settings/computer" />
+        }
+      >
+        <IconArrowsExchange />
+        Connect to an OpenBot
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/**
+ * The account at the strip's foot, and the menu it opens. Whose account it is (name and email),
+ * then a short list: the organization being worked in, which opens the switcher; Settings; Help,
+ * which holds Get the desktop app, Get troubleshooting logs and the version; and Sign out. With
+ * OpenBot on this computer, there is no sign-in to end: the row says where OpenBot runs, and
+ * Connect to an OpenBot takes Sign out's place.
+ *
+ * Settings is the one entry for an admin too, and Admin is not listed beside it: Settings opens on
+ * Personal, and the switch at the top of its sidebar goes to Admin in one press
+ * (`SettingsAreaSwitch`), as Notion and Linear put a workspace's admin pages inside their one
+ * Settings (Atai, #openbot-dogfooding, 2026-12-09). Admin stays in the shared list, so the switch,
+ * the command menu and its own addresses still find it.
+ *
+ * OpenBot for Business is offered only outside a shared organization: somebody working in one
+ * already has what it describes.
  */
 function StripAccount() {
   const navigation = useNavigationItems();
@@ -150,6 +227,20 @@ function StripAccount() {
   const invitationsWaiting = useWaitingInvitationCount();
   const switchOrganization = useSwitchOrganization();
   const { setOpenMobile } = useSidebar();
+  const settingsHotkey = getHotkey("settings");
+  const settingsCombo = hotkeyCombos(settingsHotkey)[0];
+  const settingsKeys = settingsCombo ? formatHotkey(settingsCombo) : null;
+  const macShortcut = settingsKeys?.[0] === "⌘";
+  const settingsShortcut = settingsKeys?.join(macShortcut ? "" : "+");
+  const settingsAriaShortcut = settingsKeys
+    ? `${macShortcut ? "Meta" : "Control"}+${settingsKeys.at(-1)}`
+    : undefined;
+  const inSharedOrganization =
+    organizationChoices?.organizations.some(
+      (organization) =>
+        organization.id === organizationChoices.currentId &&
+        !organization.personal,
+    ) ?? false;
   return (
     <AccountMenu>
       <DropdownMenuContent
@@ -175,8 +266,13 @@ function StripAccount() {
         ) : null}
         {navigation
           .filter((item) => item.section === "account")
+          .filter((item) => item.id !== "admin")
+          .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem
+              aria-keyshortcuts={
+                item.id === "settings" ? settingsAriaShortcut : undefined
+              }
               className={accountMenuItemClassName}
               key={item.id}
               nativeButton={item.kind === "dialog"}
@@ -191,20 +287,30 @@ function StripAccount() {
             >
               <item.icon />
               <BrandName>{item.label}</BrandName>
+              {item.id === "settings" && settingsShortcut ? (
+                <DropdownMenuShortcut
+                  aria-hidden="true"
+                  className="whitespace-nowrap tracking-normal"
+                >
+                  {settingsShortcut}
+                </DropdownMenuShortcut>
+              ) : null}
             </DropdownMenuItem>
           ))}
-        <DesktopAppMenuItem className={accountMenuItemClassName} />
-        <TroubleshootingLogsMenuItem className={accountMenuItemClassName} />
+        <HelpMenu itemClassName={accountMenuItemClassName} />
+        {signOutOffered ? null : <ConnectInsteadItem />}
         {signOutOffered ? (
-          <DropdownMenuItem
-            className={accountMenuItemClassName}
-            disabled={signOut.pending}
-            onClick={signOut.run}
-            variant="destructive"
-          >
-            <IconLogout />
-            Sign out
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className={accountMenuItemClassName}
+              disabled={signOut.pending}
+              onClick={signOut.run}
+            >
+              <IconLogout />
+              Sign out
+            </DropdownMenuItem>
+          </>
         ) : null}
       </DropdownMenuContent>
     </AccountMenu>
@@ -214,8 +320,8 @@ function StripAccount() {
 /**
  * The app's strip: the orb, Conversations, the main menu's destinations in the shared list's order
  * (`lib/navigation.ts`), and the account at the foot, with the release the server runs under it on
- * OpenBot Cloud. A section with a panel switches the panel and leaves the page alone; any other
- * opens its page.
+ * OpenBot Cloud. Conversations switches the panel and leaves the page alone; Bots opens its page with
+ * its panel beside it; any other opens its page.
  */
 export function SectionStrip() {
   const navigation = useNavigationItems();
@@ -246,6 +352,7 @@ export function SectionStrip() {
               id={item.id}
               key={item.id}
               label={STRIP_NAMES[item.id] ?? item.label}
+              to={item.to}
             />
           ) : (
             <PageItem item={item} key={item.id} />

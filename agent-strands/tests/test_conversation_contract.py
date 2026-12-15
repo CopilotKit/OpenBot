@@ -14,12 +14,14 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     BOT,
     EARLIER_QUESTION,
     GRANTED_TOOLS,
     LATEST_QUESTION,
     STANDING_ROLE,
     anthropic_environment,
+    check_pass_refresh,
     check_run_keys,
     conversation,
     fake_provider,
@@ -176,7 +178,7 @@ def test_every_other_system_row_reaches_the_model_as_conversation_data(monkeypat
 def test_a_row_the_run_also_sends_as_context_is_said_once(monkeypatch):
     """The server sends the person's memory twice: as a system row and as AG-UI context.
 
-    `PersonalMemoryMiddleware` in `server/src/memory/tools.ts` does both, for Bots that read only
+    `PersonalMemoryMiddleware` in the server does both, for Bots that read only
     one of them, and the library already gives the model the context. Said again as a row, every
     run would carry every record twice.
     """
@@ -207,6 +209,21 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
         ran_with_token = len(keys)
         _post(client, conversation(run_id="contract-run-2"))
     check_run_keys(keys, ran_with_token, bodies)
+
+
+@pytest.mark.parametrize("wire", ["openai", "anthropic"])
+def test_a_pass_that_runs_out_part_way_is_renewed_once(monkeypatch, wire):
+    """See `check_pass_refresh` in shared/harness_contract.py."""
+    check_pass_refresh(
+        lambda environment: _app(monkeypatch, lambda _base: environment, None), wire, token=TOKEN
+    )
+
+
+def test_every_openai_call_is_keyed_by_its_thread(monkeypatch):
+    """See `check_prompt_cache_key` in shared/harness_contract.py."""
+    check_prompt_cache_key(
+        lambda environment: _app(monkeypatch, lambda _base: environment, None), token=TOKEN
+    )
 
 
 def test_a_warm_process_takes_the_role_from_this_run_not_the_first(monkeypatch):

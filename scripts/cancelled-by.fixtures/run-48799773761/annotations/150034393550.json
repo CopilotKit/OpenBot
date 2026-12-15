@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 8,
+    "start_column": null,
+    "end_line": 8,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 7,
+    "start_column": null,
+    "end_line": 7,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Public text",
+    "message": "The pull request's title or description names something that is not public (lines 3, 23). A squash merge makes it the commit message on main: say what the change does instead, and edit the description.",
+    "raw_details": ""
+  }
+]

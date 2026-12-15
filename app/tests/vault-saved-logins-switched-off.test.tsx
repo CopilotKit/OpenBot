@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SavedLogins } from "@/components/vault/saved-logins";
 import { queryClient } from "@/query-client";
@@ -124,6 +124,10 @@ test("with saving turned off, a delete button deletes that login", async () => {
       name: "Delete login for https://portal.example",
     }),
   );
+  // Delete asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(server.asked).not.toContain(`DELETE ${SAVED_LOGINS_PATH}/l1`);
+  await user.click(within(asked).getByRole("button", { name: "Delete" }));
   expect(server.asked).toContain(`DELETE ${SAVED_LOGINS_PATH}/l1`);
   await waitFor(() =>
     expect(view.queryByText("https://portal.example")).toBeNull(),

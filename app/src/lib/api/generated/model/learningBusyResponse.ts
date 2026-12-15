@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The backend is busy. Asking again in a minute may work.
+ * The backend is busy. Asking again in a minute may work. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with Retry-After.
  */
 export type LearningBusyResponse = Problem;

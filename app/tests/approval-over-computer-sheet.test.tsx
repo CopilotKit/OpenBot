@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -18,8 +19,8 @@ import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A Bot's screen opens itself while the Bot works. On a narrow window it opens as a sheet over the
- * whole conversation, and when the Bot then stopped to ask (clicking Delete always asks), the
+ * A person watching a Bot's screen on a narrow window has it as a sheet over the whole
+ * conversation, and when the Bot then stopped to ask (clicking Delete always asks), the
  * "Waiting on you" card sat in the conversation under the sheet, blurred, until the person thought
  * to close the Computer. A waiting approval is never hidden: the sheet draws it too.
  */
@@ -172,7 +173,7 @@ test("on a narrow window the Computer sheet shows the approval it covers, and an
   ).toEqual([
     "Allow once",
     "Allow for this conversation",
-    "Always allow here",
+    APPROVAL_CHOICES.allow_always.label,
     "Deny",
   ]);
   // Only this conversation's: an approval waiting in another one is not drawn here.

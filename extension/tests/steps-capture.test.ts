@@ -13,6 +13,7 @@ import {
 } from "../src/background/steps";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { CARD_AND_PIN_CLOCK, leakedSecrets } from "./support/recorded-text";
+import { until } from "./support/until";
 
 const OPENBOT = "https://openbot.example.test";
 /** When each test begins, in seconds since the epoch: the pinned clock, from which the steps' own clock runs on. */
@@ -45,14 +46,6 @@ const pageFallback: PageFallback = {
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check: () => boolean, label: string) {
-  const deadline = performance.now() + 3_000;
-  while (!check()) {
-    if (performance.now() > deadline)
-      throw new Error(`Timed out waiting: ${label}`);
-    await sleep(2);
-  }
-}
 
 beforeEach(() => {
   clock = spyOn(Date, "now").mockReturnValue(CARD_AND_PIN_CLOCK);

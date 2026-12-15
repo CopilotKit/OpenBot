@@ -1,4 +1,3 @@
-import { IconBell } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
@@ -10,7 +9,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -87,9 +85,6 @@ export function BrowserNotifications() {
     <PageSection title="This browser">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBell />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>{TITLE}</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -103,9 +98,15 @@ export function BrowserNotifications() {
           </ItemContent>
           {support === "supported" ? (
             <ItemActions>
+              {/*
+               * The pressed value at once, dimmed while the browser and the server answer. The row's
+               * words say what holds now, so it never says on before this browser is subscribed.
+               */}
               <Switch
                 aria-label={TITLE}
-                checked={on}
+                checked={
+                  turnOn.isPending ? true : turnOff.isPending ? false : on
+                }
                 disabled={
                   blocked ||
                   browser.isPending ||

@@ -58,4 +58,37 @@ describe("extraHandlers", () => {
     );
     expect(response).toBeUndefined();
   });
+
+  test("a Bot's computer status says what the computer list says", async () => {
+    const handlers = extraHandlers({
+      agents: () => [],
+      computers: () => [
+        { botId: "research-assistant", running: true },
+        { botId: "general-assistant", running: false },
+      ],
+    });
+    const state = async (botId: string) => {
+      const response = await getResponse(
+        handlers,
+        new Request(
+          `${ORIGIN}/api/v2/organizations/default/computers/${botId}`,
+        ),
+      );
+      const body = (await response?.json()) as { state: string } | undefined;
+      return body?.state;
+    };
+    expect(await state("research-assistant")).toBe("ready");
+    expect(await state("general-assistant")).toBe("absent");
+    // No computer listed for it at all: asleep, never awake.
+    expect(await state("someone-else")).toBe("absent");
+  });
+
+  test("without a computer list, the status is left to the spec's handlers", async () => {
+    const handlers = extraHandlers({ agents: () => [] });
+    const response = await getResponse(
+      handlers,
+      new Request(`${ORIGIN}/api/v2/organizations/default/computers/any-bot`),
+    );
+    expect(response).toBeUndefined();
+  });
 });

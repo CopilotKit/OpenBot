@@ -50,7 +50,7 @@ describe("where the pages a person manages live", () => {
     expect(href(paths.brokerDirectory("arcade"))).toBe(
       "/connections/browse/arcade",
     );
-    expect(paths.pluginsLabel).toBe("Connections");
+    expect(paths.pluginsLabel).toBe("Apps");
     expect(managePaths("team").pluginsLabel).toBe("Apps");
     expect(href(paths.skills())).toBe("/skills");
     expect(href(paths.newSkill())).toBe("/skills/new");

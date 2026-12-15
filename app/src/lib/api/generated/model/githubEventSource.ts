@@ -15,4 +15,9 @@ export interface GithubEventSource {
   createdAt: string;
   /** The path on this server to give the repository's webhook, with the source's secret. A client shows it on this server's own address and never builds it. */
   webhookPath: string;
+  /**
+   * The whole address to give the repository's webhook, the one to show and copy. It is `webhookPath` on the address this server gives programs, which can differ from the one the app is open at. Null where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `webhookPath` on the address it reached this server at.
+   * @nullable
+   */
+  webhookUrl?: string | null;
 }

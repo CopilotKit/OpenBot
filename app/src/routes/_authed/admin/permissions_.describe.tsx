@@ -20,7 +20,7 @@ import {
 } from "@/lib/capability-changes/translate";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { loadFailure, failureSaid } from "@/lib/load-failure";
-import { teamListQueryOptions } from "@/lib/teams/queries";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
@@ -50,8 +50,6 @@ function DescribePermissionsPage() {
   const navigate = Route.useNavigate();
   const save = useMutation(saveCapabilityChangesMutationOptions(queryClient));
   const overview = useQuery(enterpriseOverviewQueryOptions());
-  /* A change for a team carries its id; the rows and the preview say its name. */
-  const teams = useQuery(teamListQueryOptions());
   const [written, setWritten] = useState<WrittenChanges | null>(null);
   const [changes, setChanges] = useState<CapabilityChange[]>([]);
 
@@ -61,6 +59,22 @@ function DescribePermissionsPage() {
     // The last answer stays up while the next loads, so the list does not blink after a removal.
     placeholderData: keepPreviousData,
   });
+  /*
+   * A change for a team carries its id; the rows and the preview say its name. Only the teams they
+   * name are read, each on its own, never the whole organization.
+   */
+  const teams = useTeamsNamed([
+    ...changes
+      .filter((change) => change.scopeKind === "team")
+      .map((change) => change.scopeId),
+    ...(preview.data?.people ?? []).flatMap((person) =>
+      person.capabilities.flatMap((capability) =>
+        [capability.before, capability.after]
+          .filter((answer) => answer.decidedBy === "team" && answer.scopeId)
+          .map((answer) => answer.scopeId as string),
+      ),
+    ),
+  ]);
   /* The check of the changes on screen now, and not of the ones before a removal still loading. */
   const current =
     preview.data && !preview.isPlaceholderData ? preview.data : null;
@@ -157,7 +171,7 @@ function DescribePermissionsPage() {
                 )}
               </p>
             ) : null}
-            {changes.length > 0 && teams.data ? (
+            {changes.length > 0 && teams.teams ? (
               <ChangeRows
                 changes={changes}
                 onRemove={(index) =>
@@ -166,7 +180,7 @@ function DescribePermissionsPage() {
                 problems={
                   current && !current.check.ok ? current.check.problems : []
                 }
-                teams={teams.data.teams}
+                teams={teams.teams}
                 titles={titles}
               />
             ) : null}
@@ -175,8 +189,8 @@ function DescribePermissionsPage() {
             current.check.problems.length === 0 ? (
               <p className="text-destructive text-sm">{current.check.error}</p>
             ) : null}
-            {changes.length > 0 && teams.data ? (
-              <PermissionsPreview preview={preview} teams={teams.data.teams} />
+            {changes.length > 0 && teams.teams ? (
+              <PermissionsPreview preview={preview} teams={teams.teams} />
             ) : null}
           </FieldGroup>
           {save.error ? (

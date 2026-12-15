@@ -48,12 +48,15 @@ _refuse_both_credentials()
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_proxy.py.
-app.add_middleware(RunModelKey)
+# Not on the model calls Claude Code sends back through here: they are no run, carry no props of
+# the server's, and are the largest bodies this harness takes, the whole conversation every step,
+# which the middleware would read whole and parse for nothing.
+app.add_middleware(RunModelKey, skip_paths=(PROXY_PATH,))
 
 
 @app.middleware("http")
 async def refuse_without_the_server_token(request: Request, call_next):
-    # Claude Code's own model calls come back here on a secret path of their query's, from this
+    # Claude Code's own model calls come back here with a secret of their query's, from this
     # container's loopback, and carry no server token. See run_model_proxy.py.
     if request.url.path != "/health" and not request.url.path.startswith(PROXY_PATH):
         expected = (os.environ.get("MANAGED_AGENT_TOKEN") or "").strip()
@@ -68,9 +71,9 @@ async def health():
     return {"ok": True, "harness": "claude-agent-sdk"}
 
 
-@app.api_route(PROXY_PATH + "{secret}/{path:path}", methods=["GET", "POST"])
-async def run_model(request: Request, secret: str, path: str):
-    return await forward(request, secret, path)
+@app.api_route(PROXY_PATH + "{path:path}", methods=["GET", "POST"])
+async def run_model(request: Request, path: str):
+    return await forward(request, path)
 
 
 add_claude_fastapi_endpoint(

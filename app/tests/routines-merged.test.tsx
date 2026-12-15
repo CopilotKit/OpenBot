@@ -20,6 +20,7 @@ import { NewRoutineButton } from "@/components/routines/new-routine-button";
 import {
   RoutineRoutePage,
   scheduleWords,
+  viewerTimeZone,
 } from "@/components/routines/routine-page";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { mergeRoutines } from "@/lib/routines/merged";
@@ -216,6 +217,11 @@ function draw(scope: string | null = "expenses") {
         path: "/bots/$agentId/routines",
         component: () => <RoutinesList agentId={agentId} />,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/bots/$agentId/proactivity",
+        component: () => null,
+      }),
     ]),
   });
   return render(
@@ -237,7 +243,7 @@ test("only this Bot's goals are listed, each as a goal with its outcome", async 
   expect(view.queryByText("Keep the wiki fresh")).toBeNull();
 });
 
-test("a routine, a goal and a check-in are one list, each in four parts", async () => {
+test("a routine and a goal are one list, and the Bot's proactive checks are one row to its Proactivity tab", async () => {
   serving({
     routines: [routine("r1", "expenses")],
     checkIns: [checkIn("c1", "expenses", "The launch brief")],
@@ -252,12 +258,13 @@ test("a routine, a goal and a check-in are one list, each in four parts", async 
   ).toBeTruthy();
   // A goal, as above.
   expect(view.getByText("Reconcile receipts")).toBeTruthy();
-  // A check-in: what it watches, how often, and that it only tells you.
-  const checkInRow = view
-    .getByText("The launch brief")
-    .closest("a, button") as HTMLElement;
-  expect(within(checkInRow).getByText("Check-in")).toBeTruthy();
-  expect(checkInRow.textContent).toContain("Once a day · Tells you");
+  // A proactive check is not a routine: it lives on the Bot's Proactivity tab, one row away.
+  expect(view.queryByText("The launch brief")).toBeNull();
+  const pointer = (await view.findByText("Proactivity")).closest(
+    "a",
+  ) as HTMLElement;
+  expect(pointer.getAttribute("href")).toBe("/bots/expenses/proactivity");
+  expect(pointer.textContent).toContain("Proactive. Once a day.");
   // One list: no heading names a kind.
   expect(view.queryByRole("heading", { name: /Goals|Check-ins/ })).toBeNull();
 });
@@ -528,15 +535,16 @@ test("every kind of row is one link or button with a chevron, with no control in
   });
   const view = draw();
   await view.findByText("Post the standup summary.");
+  await view.findByText("Proactivity");
   for (const text of [
     "Post the standup summary.",
     "Reconcile receipts",
-    "The launch brief",
+    "Proactivity",
   ]) {
     const row = view.getByText(text).closest("a, button") as HTMLElement;
     expect(row).not.toBeNull();
     expect(row.querySelector("button, a, input, [role=switch]")).toBeNull();
-    expect(row.querySelector(".tabler-icon-chevron-right")).not.toBeNull();
+    expect(row.querySelector(".icon-chevron-right")).not.toBeNull();
   }
   expect(view.queryByRole("switch")).toBeNull();
   expect(view.queryByRole("button", { name: /^Delete/ })).toBeNull();
@@ -546,11 +554,14 @@ test("a schedule's page pauses it, runs it, shows its runs and deletes it", asyn
   serving({ routines: [routine("r1", "expenses")] });
   const view = draw();
   const details = within(await openSchedule(view));
-  expect(details.getByText("UTC")).toBeTruthy();
+  // The zone is said only where it isn't the reader's own.
+  if (viewerTimeZone() === "UTC")
+    expect(details.queryByText("Time zone")).toBeNull();
+  else expect(details.getByText("UTC")).toBeTruthy();
 
   fireEvent.click(
     details.getByRole("switch", {
-      name: "Enable the routine scheduled Weekdays at 09:00",
+      name: "Turn on the routine scheduled Weekdays at 09:00",
     }),
   );
   await waitFor(() =>

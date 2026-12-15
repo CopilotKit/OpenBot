@@ -1,0 +1,12 @@
+{
+  "base": { "ref": "main" },
+  "draft": false,
+  "head": {
+    "ref": "speed/open-conversation-signal-apps",
+    "repo": { "full_name": "CopilotKit/OpenBot" },
+    "sha": "75ed5d54df9fbf012f8fde83e7b9a686250d1948"
+  },
+  "labels": [],
+  "number": 3911,
+  "state": "closed"
+}

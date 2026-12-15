@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { embedConfig } from "@/lib/embed/config";
+import { onOrganizationChange } from "@/lib/organizations/current";
 import { createOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
@@ -39,6 +41,16 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/*
+ * Closed by any move to another organization: the one it made (in OpenBot Desktop's window a create
+ * refused for a sign-in renewal is sent again on Try again, and switched to from there, while the
+ * dialog still shows the refusal), or any other. A dialog left open over the organization it was not
+ * opened in would make another.
+ */
+onOrganizationChange((next, previous) => {
+  if (next !== undefined && previous !== undefined && isOpen) setOpen(false);
+});
+
 /** Open the New organization dialog, from the account menu's entry. */
 export function openNewOrganization() {
   setOpen(true);
@@ -49,10 +61,12 @@ export function openNewOrganization() {
  *
  * A dialog, as renaming a conversation is: one field, Enter creates, Escape or Cancel changes
  * nothing. A refusal stays in the dialog in the server's own sentence, with the name still typed.
- * Somebody who may not create one has no dialog at all.
+ * Somebody who may not create one has no dialog at all, and neither has anybody embedded: an
+ * embedded sign-in is pinned to the host app's organization, and OpenBot refuses to create another.
  */
 export function NewOrganizationDialog() {
-  const mayCreate = useOrganizationChoices()?.canCreate === true;
+  const mayCreate =
+    useOrganizationChoices()?.canCreate === true && embedConfig() === undefined;
   // Closed when the layout holding it goes (signing out), so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   return mayCreate ? <NewOrganizationForm /> : null;

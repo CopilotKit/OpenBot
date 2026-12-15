@@ -8,13 +8,28 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  deprecationsIn,
+  missingFromChangelog,
+} from "../shared/api-deprecations";
+import {
+  type Collected,
+  collectNotes,
+  liveCollectDeps,
+} from "./release-collect-notes";
+import { combineNotes, parseGroups, renderGroups } from "./release-notes";
+import {
   type Bump,
   type Kind,
   nextVersion,
   releaseBranch,
 } from "./release-version";
 
-export type Prepared = { version: string; base: string; notes: string };
+export type Prepared = {
+  version: string;
+  base: string;
+  notes: string;
+  collected: Collected;
+};
 
 // The lines of a "## " section, from the line after its heading to the next
 // "## " heading.
@@ -33,7 +48,40 @@ function sectionBody(changelog: string, heading: string): string {
   return body.join("\n").trim();
 }
 
-export type PrepareOptions = { npmView?: (spec: string) => string };
+/**
+ * CHANGELOG.md with what sits under `## Unreleased` replaced by `replacement`, which is a section
+ * body or a whole `## X.Y.Z` section of its own, and the sections after it kept as they are.
+ */
+function replaceUnreleased(changelog: string, replacement: string): string {
+  const lines = changelog.split("\n");
+  const start = lines.indexOf("## Unreleased");
+  let end = lines.findIndex(
+    (line, index) => index > start && line.startsWith("## "),
+  );
+  if (end === -1) end = lines.length;
+  const before = lines.slice(0, start + 1).join("\n");
+  const after = lines.slice(end).join("\n");
+  return after === ""
+    ? `${before}\n\n${replacement}\n`
+    : `${before}\n\n${replacement}\n\n${after}`;
+}
+
+export type PrepareOptions = {
+  npmView?: (spec: string) => string;
+  /**
+   * The notes of the pull requests this release ships (scripts/release-collect-notes.ts). By default
+   * read from this checkout's history and the GitHub API.
+   */
+  collect?: (version: string) => Collected;
+};
+
+/** The repository the release's pull requests are read from. */
+const repositoryOf = (env: NodeJS.ProcessEnv) =>
+  env.GITHUB_REPOSITORY || "CopilotKit/OpenBot";
+
+function describePull(pull: Collected["notes"][number]["pull"]): string {
+  return `#${pull.number} ${pull.title} (${pull.html_url})`;
+}
 
 // Asks npm for the version a spec resolves to.
 function npmViewVersion(spec: string): string {
@@ -57,19 +105,90 @@ export function prepareRelease(
   const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
   const version = nextVersion(pkg.version, bump, kind);
 
-  // CHANGELOG.md is written by hand, for the person deciding whether to upgrade. This
-  // promotes what is already there; it never generates notes from commit subjects, because a
-  // commit subject is written for the person reading the diff.
+  // CHANGELOG.md is written by the release and by nothing else, for the person deciding whether to
+  // upgrade. Each pull request carries its note in its own description, written by hand under
+  // `## Changelog` (scripts/release-notes.ts); this gathers the notes of every pull request the
+  // release ships. It never generates notes from commit subjects, because a commit subject is
+  // written for the person reading the diff. Whatever still sits under `## Unreleased`, written
+  // there before notes moved into descriptions, comes first, so no note is lost on the way.
   const changelogPath = join(root, "CHANGELOG.md");
   const changelog = readFileSync(changelogPath, "utf8");
   if (!/^## Unreleased$/m.test(changelog)) {
     throw new Error("CHANGELOG.md has no '## Unreleased' section.");
   }
-  const unreleased = sectionBody(changelog, "## Unreleased");
-  if (unreleased === "") {
+  const collect =
+    options.collect ??
+    ((v: string) =>
+      collectNotes(
+        v,
+        "HEAD",
+        repositoryOf(process.env),
+        liveCollectDeps(root, repositoryOf(process.env)),
+      ));
+  const collected = collect(version);
+
+  // What was under Unreleased before this release line began: here, or, once a candidate of this
+  // version has written its own notes there, on the commit the first candidate was cut from.
+  const before = collected.startedFrom
+    ? (collected.startedFrom.changelog ?? "")
+    : changelog;
+  const legacy = parseGroups(sectionBody(before, "## Unreleased"));
+  if (legacy.problems.length > 0) {
     throw new Error(
-      "Nothing under '## Unreleased'. A release nobody can describe is not a release.",
+      `The lines under '## Unreleased' in CHANGELOG.md${collected.startedFrom ? ` before ${collected.startedFrom.tag}` : ""} can't be read:\n${legacy.problems.join("\n")}`,
     );
+  }
+  if (collected.problems.length > 0) {
+    throw new Error(
+      [
+        `These pull requests ship in ${version} without a release note it can read:`,
+        ...collected.problems.map(
+          ({ pull, problems }) =>
+            `- ${describePull(pull)}: ${problems.join(" ")}`,
+        ),
+        "Edit each one's description: under '## Changelog', write its note under a bold heading, or 'none'. Then run Create release PR again. A merged pull request's description can still be edited.",
+      ].join("\n"),
+    );
+  }
+  const groups = combineNotes([
+    legacy.groups,
+    ...collected.notes.map((note) => note.groups),
+  ]);
+  if (groups.length === 0) {
+    throw new Error(
+      `Nothing to release: no pull request since ${collected.previousTag ?? "the start"} has a release note, and nothing is under '## Unreleased'. A release nobody can describe is not a release.`,
+    );
+  }
+  const notes = renderGroups(groups);
+
+  // Unreleased becomes the version, and stays as an empty heading above it. A candidate or beta is
+  // not the release itself: its notes go under Unreleased, where publishing a prerelease reads
+  // them, and the final writes them again, with whatever shipped since, under its own heading.
+  const promotes = kind === "stable" || kind === "final";
+  const written = replaceUnreleased(
+    changelog,
+    promotes ? `## ${version}\n\n${notes}` : notes,
+  );
+
+  // A deprecation reaches the people it affects through the changelog, which the Deprecation and
+  // Sunset headers link to. No release ships one the changelog doesn't list with its sunset.
+  const specPath = join(root, "api/openapi.yaml");
+  if (existsSync(specPath)) {
+    const missing = missingFromChangelog(
+      deprecationsIn(Bun.YAML.parse(readFileSync(specPath, "utf8"))),
+      written,
+    );
+    if (missing.length > 0) {
+      throw new Error(
+        [
+          `CHANGELOG.md for ${version} would not list these deprecations with their sunset:`,
+          ...missing.map(
+            (element) => `- \`${element.key}\`: Sunset ${element.sunset}`,
+          ),
+          "Add each, in backticks with its sunset, to the note of the pull request that deprecated it, under **Before upgrading.**, then run Create release PR again.",
+        ].join("\n"),
+      );
+    }
   }
 
   pkg.version = version;
@@ -126,24 +245,13 @@ export function prepareRelease(
     }
   }
 
-  // Unreleased becomes the version, and a fresh empty Unreleased takes its place so the next
-  // change has somewhere to go without anyone hand-editing a heading. A candidate or beta is
-  // not the release itself, so it leaves the changelog for the final to promote.
-  const promotes = kind === "stable" || kind === "final";
-  let notes = unreleased;
-  if (promotes) {
-    const promoted = changelog.replace(
-      /^## Unreleased$/m,
-      `## Unreleased\n\n## ${version}`,
-    );
-    writeFileSync(changelogPath, promoted);
-    notes = sectionBody(promoted, `## ${version}`);
-  }
+  writeFileSync(changelogPath, written);
 
   return {
     version,
     base: kind === "stable" ? "main" : releaseBranch(version),
     notes,
+    collected,
   };
 }
 
@@ -205,38 +313,74 @@ const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const bumps: Bump[] = ["patch", "minor", "major"];
 const kinds: Kind[] = ["stable", "rc", "beta", "final"];
 
+/** Which pull requests the notes came from, for the run's log and step summary. */
+function sources(collected: Collected): string {
+  const list = (pulls: { number: number }[]) =>
+    pulls.length > 0
+      ? pulls.map((pull) => `#${pull.number}`).join(", ")
+      : "none";
+  return [
+    `Notes since ${collected.previousTag ?? "the start"}:`,
+    `- with a note: ${list(collected.notes.map((note) => note.pull))}`,
+    `- no note needed: ${list(collected.none)}`,
+    `- the release's own: ${list(collected.skipped)}`,
+    `- merged before notes moved into descriptions: ${list(collected.before)}`,
+    ...(collected.withoutPull.length > 0
+      ? [`- commits with no pull request: ${collected.withoutPull.join(", ")}`]
+      : []),
+  ].join("\n");
+}
+
 // Runs from the release workflow: `bun scripts/release-prepare.ts <bump> <kind>`.
 // The result goes to $GITHUB_OUTPUT so later steps can read it, or to stdout when
 // run by hand. The notes go to a file and only its path is an output: a step that took them
 // through an environment variable would fail once they pass 128 KB, the most Linux allows for
-// one string.
-if (import.meta.main) {
-  const [bump, kind] = process.argv.slice(2);
+// one string. Returns the exit code.
+export function main(
+  args: string[],
+  root: string,
+  env: NodeJS.ProcessEnv,
+  options: PrepareOptions = {},
+): number {
+  const [bump, kind] = args;
   if (!bumps.includes(bump as Bump) || !kinds.includes(kind as Kind)) {
     console.error(
       `Usage: bun scripts/release-prepare.ts <${bumps.join("|")}> <${kinds.join("|")}>`,
     );
-    process.exit(1);
+    return 1;
   }
   try {
-    const { version, base, notes } = prepareRelease(
-      resolve(import.meta.dir, ".."),
+    const { version, base, notes, collected } = prepareRelease(
+      root,
       bump as Bump,
       kind as Kind,
+      options,
     );
     const notesFile = join(
-      process.env.RUNNER_TEMP || mkdtempSync(join(tmpdir(), "release-")),
+      env.RUNNER_TEMP || mkdtempSync(join(tmpdir(), "release-")),
       "release-notes.md",
     );
     writeFileSync(notesFile, notes);
     const text = `version=${version}\nbase=${base}\nnotes_file=${notesFile}\n`;
-    if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, text);
+    if (env.GITHUB_OUTPUT) {
+      appendFileSync(env.GITHUB_OUTPUT, text);
     } else {
       process.stdout.write(text);
     }
+    const summary = sources(collected);
+    console.error(summary);
+    if (env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+    }
+    return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
+    return 1;
   }
+}
+
+if (import.meta.main) {
+  process.exit(
+    main(process.argv.slice(2), resolve(import.meta.dir, ".."), process.env),
+  );
 }

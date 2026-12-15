@@ -167,7 +167,7 @@ const PAIRS: {
         preferences: { skin: "openduet", proactive: "on" },
       },
       summary:
-        'Change your name from "Dave" to "David McKay". Rewrite your standing instructions. Switch your skin to OpenDuet. Turn check-ins from all your Bots on.',
+        'Change your name from "Dave" to "David McKay". Rewrite your standing instructions. Switch your skin to OpenDuet. Turn proactivity from all your Bots on.',
       changes: [
         { label: "Name", before: "Dave", after: "David McKay" },
         {
@@ -176,7 +176,7 @@ const PAIRS: {
           after: INSTRUCTIONS,
         },
         { label: "Skin", before: "OpenBot", after: "OpenDuet" },
-        { label: "Check-ins from all your Bots", before: "Off", after: "On" },
+        { label: "Proactivity from all your Bots", before: "Off", after: "On" },
       ],
     },
     screen: (

@@ -19,13 +19,17 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  CheckInBotNotFoundResponse,
   CheckInConflictResponse,
+  CheckInItemFeedbackRequest,
   CheckInItemNotFoundResponse,
   CheckInItemPage,
   CheckInItemResponse,
   CheckInItemWork,
   CheckInNotFoundResponse,
+  CheckInNoteResponse,
   CheckInPage,
+  CheckInPauseAnswer,
   CheckInResponse,
   CheckInRunAnswer,
   CheckInUsage,
@@ -33,9 +37,11 @@ import type {
   CreateCheckInParams,
   CreateCheckInRequest,
   DeleteCheckInHeaders,
+  DeleteCheckInPauseHeaders,
   DismissCheckInItemHeaders,
   ForbiddenResponse,
   GetCheckInUsageParams,
+  GiveCheckInItemFeedbackHeaders,
   IdempotencyConflictResponse,
   InvalidCheckInResponse,
   InvalidRequestResponse,
@@ -47,11 +53,15 @@ import type {
   ServerErrorResponse,
   StartCheckInItemHeaders,
   StartedCheckInItem,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateCheckInHeaders,
+  UpdateCheckInNoteHeaders,
+  UpdateCheckInNoteRequest,
   UpdateCheckInRequest,
   WorkOnCheckInItemHeaders,
+  WorkOnCheckInItemRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -131,6 +141,7 @@ export const getListCheckInsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -172,6 +183,7 @@ export type ListCheckInsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -182,6 +194,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,6 +225,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,6 +256,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -268,6 +283,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -372,6 +388,7 @@ export const getCreateCheckInMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | CheckInConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -420,6 +437,7 @@ export type CreateCheckInMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | CheckInConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateCheckInMutationVariables = {
@@ -439,6 +457,7 @@ export const useCreateCheckIn = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | CheckInConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -524,6 +543,7 @@ export const getUpdateCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -578,6 +598,7 @@ export type UpdateCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateCheckInMutationVariables = {
@@ -597,6 +618,7 @@ export const useUpdateCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -673,6 +695,7 @@ export const getDeleteCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -721,6 +744,7 @@ export type DeleteCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteCheckInMutationVariables = {
@@ -739,6 +763,7 @@ export const useDeleteCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -766,7 +791,7 @@ export const getRunCheckInUrl = (organizationId: string, checkInId: string) => {
 };
 
 /**
- * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. Refused when one is running already, or one ran in the last ten minutes.
+ * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
  * @summary Run a check-in now
  */
 export const runCheckIn = async (
@@ -816,6 +841,7 @@ export const getRunCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -865,6 +891,7 @@ export type RunCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunCheckInMutationVariables = {
@@ -884,6 +911,7 @@ export const useRunCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -926,7 +954,7 @@ export const getListCheckInItemsUrl = (
 };
 
 /**
- * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what check-ins found
  */
 export const listCheckInItems = async (
@@ -960,6 +988,7 @@ export const getListCheckInItemsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1007,6 +1036,7 @@ export type ListCheckInItemsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1017,6 +1047,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1051,6 +1082,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1085,6 +1117,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1115,6 +1148,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1137,6 +1171,228 @@ export function useListCheckInItems<
   const queryOptions = getListCheckInItemsQueryOptions(
     organizationId,
     params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetCheckInItemUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}`;
+};
+
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+export const getCheckInItem = async (
+  organizationId: string,
+  checkInItemId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  return apiRequest<CheckInItemResponse>(
+    getGetCheckInItemUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCheckInItemQueryKey = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/check-in-items/${checkInItemId}`,
+  ] as const;
+};
+
+export const getGetCheckInItemQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetCheckInItemQueryKey(organizationId, checkInItemId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCheckInItem>>> = ({
+    signal,
+  }) =>
+    getCheckInItem(organizationId, checkInItemId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      checkInItemId !== null &&
+      checkInItemId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetCheckInItemQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCheckInItem>>
+>;
+export type GetCheckInItemQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInItemNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInItem>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInItem>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInItem>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInItem>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get one item
+ */
+
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetCheckInItemQueryOptions(
+    organizationId,
+    checkInItemId,
     options,
   );
 
@@ -1207,6 +1463,7 @@ export const getStartCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1261,6 +1518,7 @@ export type StartCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartCheckInItemMutationVariables = {
@@ -1280,6 +1538,7 @@ export const useStartCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1310,13 +1569,14 @@ export const getWorkOnCheckInItemUrl = (
 };
 
 /**
- * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. One that is no longer open, or is somebody else's, is refused.
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so. One that is no longer open, or is somebody else's, is refused.
  * @summary Work on an item
  */
 export const workOnCheckInItem = async (
   organizationId: string,
   checkInItemId: string,
   headers: WorkOnCheckInItemHeaders,
+  workOnCheckInItemRequest?: WorkOnCheckInItemRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemWork> => {
   const getHeaders = (
@@ -1345,7 +1605,12 @@ export const workOnCheckInItem = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(workOnCheckInItemRequest),
     },
   );
 };
@@ -1361,6 +1626,7 @@ export const getWorkOnCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1391,12 +1657,13 @@ export const getWorkOnCheckInItemMutationOptions = <
     Awaited<ReturnType<typeof workOnCheckInItem>>,
     WorkOnCheckInItemMutationVariables
   > = (props) => {
-    const { organizationId, checkInItemId, headers } = props ?? {};
+    const { organizationId, checkInItemId, headers, data } = props ?? {};
 
     return workOnCheckInItem(
       organizationId,
       checkInItemId,
       headers,
+      data,
       requestOptions,
     );
   };
@@ -1407,7 +1674,9 @@ export const getWorkOnCheckInItemMutationOptions = <
 export type WorkOnCheckInItemMutationResult = NonNullable<
   Awaited<ReturnType<typeof workOnCheckInItem>>
 >;
-
+export type WorkOnCheckInItemMutationBody =
+  | WorkOnCheckInItemRequest
+  | undefined;
 export type WorkOnCheckInItemMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -1415,12 +1684,14 @@ export type WorkOnCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type WorkOnCheckInItemMutationVariables = {
   organizationId: string;
   checkInItemId: string;
   headers: WorkOnCheckInItemHeaders;
+  data?: WorkOnCheckInItemRequest;
 };
 
 /**
@@ -1434,6 +1705,7 @@ export const useWorkOnCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1514,6 +1786,7 @@ export const getDismissCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1567,6 +1840,7 @@ export type DismissCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissCheckInItemMutationVariables = {
@@ -1585,6 +1859,7 @@ export const useDismissCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1607,6 +1882,933 @@ export const useDismissCheckInItem = <
 > => {
   return useMutation(
     getDismissCheckInItemMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGiveCheckInItemFeedbackUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}/feedback`;
+};
+
+/**
+ * Say whether an item was useful, and for Not useful, optionally why. What was said becomes a line of the item's Bot's note for the caller (getCheckInNote), which every later check-in of that Bot reads. Useful leaves the item open. Not useful also hides it, as dismissCheckInItem does. Saying it again replaces what was said before. An item that is somebody else's is refused.
+ * @summary Say whether an item was useful
+ */
+export const giveCheckInItemFeedback = async (
+  organizationId: string,
+  checkInItemId: string,
+  checkInItemFeedbackRequest: CheckInItemFeedbackRequest,
+  headers: GiveCheckInItemFeedbackHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CheckInItemResponse>(
+    getGiveCheckInItemFeedbackUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(checkInItemFeedbackRequest),
+    },
+  );
+};
+
+export const getGiveCheckInItemFeedbackMutationKey = () =>
+  ["giveCheckInItemFeedback"] as const;
+
+export const getGiveCheckInItemFeedbackMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof giveCheckInItemFeedback>>,
+    TError,
+    GiveCheckInItemFeedbackMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof giveCheckInItemFeedback>>,
+  TError,
+  GiveCheckInItemFeedbackMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGiveCheckInItemFeedbackMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof giveCheckInItemFeedback>>,
+    GiveCheckInItemFeedbackMutationVariables
+  > = (props) => {
+    const { organizationId, checkInItemId, data, headers } = props ?? {};
+
+    return giveCheckInItemFeedback(
+      organizationId,
+      checkInItemId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GiveCheckInItemFeedbackMutationResult = NonNullable<
+  Awaited<ReturnType<typeof giveCheckInItemFeedback>>
+>;
+export type GiveCheckInItemFeedbackMutationBody = CheckInItemFeedbackRequest;
+export type GiveCheckInItemFeedbackMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInItemNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type GiveCheckInItemFeedbackMutationVariables = {
+  organizationId: string;
+  checkInItemId: string;
+  data: CheckInItemFeedbackRequest;
+  headers: GiveCheckInItemFeedbackHeaders;
+};
+
+/**
+ * @summary Say whether an item was useful
+ */
+export const useGiveCheckInItemFeedback = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof giveCheckInItemFeedback>>,
+      TError,
+      GiveCheckInItemFeedbackMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof giveCheckInItemFeedback>>,
+  TError,
+  GiveCheckInItemFeedbackMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getGiveCheckInItemFeedbackMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetCheckInNoteUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-note`;
+};
+
+/**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
+ * @summary Read what a Bot has learned
+ */
+export const getCheckInNote = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInNoteResponse> => {
+  return apiRequest<CheckInNoteResponse>(
+    getGetCheckInNoteUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCheckInNoteQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/check-in-note`,
+  ] as const;
+};
+
+export const getGetCheckInNoteQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCheckInNoteQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCheckInNote>>> = ({
+    signal,
+  }) => getCheckInNote(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetCheckInNoteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCheckInNote>>
+>;
+export type GetCheckInNoteQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInBotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetCheckInNote<
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInNote>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInNote>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInNote<
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInNote>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInNote>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInNote<
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read what a Bot has learned
+ */
+
+export function useGetCheckInNote<
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetCheckInNoteQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateCheckInNoteUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-note`;
+};
+
+/**
+ * Replace the caller's note for one Bot with their own words. The next check-in of that Bot reads it as written. Later Useful, Not useful, hide and start answers add lines after it. Empty clears it.
+ * @summary Rewrite what a Bot has learned
+ */
+export const updateCheckInNote = async (
+  organizationId: string,
+  botId: string,
+  updateCheckInNoteRequest: UpdateCheckInNoteRequest,
+  headers: UpdateCheckInNoteHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInNoteResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CheckInNoteResponse>(
+    getUpdateCheckInNoteUrl(organizationId, botId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateCheckInNoteRequest),
+    },
+  );
+};
+
+export const getUpdateCheckInNoteMutationKey = () =>
+  ["updateCheckInNote"] as const;
+
+export const getUpdateCheckInNoteMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCheckInNote>>,
+    TError,
+    UpdateCheckInNoteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCheckInNote>>,
+  TError,
+  UpdateCheckInNoteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateCheckInNoteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCheckInNote>>,
+    UpdateCheckInNoteMutationVariables
+  > = (props) => {
+    const { organizationId, botId, data, headers } = props ?? {};
+
+    return updateCheckInNote(
+      organizationId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateCheckInNoteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateCheckInNote>>
+>;
+export type UpdateCheckInNoteMutationBody = UpdateCheckInNoteRequest;
+export type UpdateCheckInNoteMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInBotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateCheckInNoteMutationVariables = {
+  organizationId: string;
+  botId: string;
+  data: UpdateCheckInNoteRequest;
+  headers: UpdateCheckInNoteHeaders;
+};
+
+/**
+ * @summary Rewrite what a Bot has learned
+ */
+export const useUpdateCheckInNote = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateCheckInNote>>,
+      TError,
+      UpdateCheckInNoteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateCheckInNote>>,
+  TError,
+  UpdateCheckInNoteMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateCheckInNoteMutationOptions(options), queryClient);
+};
+export const getGetCheckInPauseUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-pause`;
+};
+
+/**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
+ * @summary Read whether a Bot's check-ins are paused
+ */
+export const getCheckInPause = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInPauseAnswer> => {
+  return apiRequest<CheckInPauseAnswer>(
+    getGetCheckInPauseUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCheckInPauseQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/check-in-pause`,
+  ] as const;
+};
+
+export const getGetCheckInPauseQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCheckInPauseQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCheckInPause>>> = ({
+    signal,
+  }) => getCheckInPause(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetCheckInPauseQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCheckInPause>>
+>;
+export type GetCheckInPauseQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInBotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetCheckInPause<
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInPause>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInPause>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInPause<
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCheckInPause>>,
+          TError,
+          Awaited<ReturnType<typeof getCheckInPause>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCheckInPause<
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read whether a Bot's check-ins are paused
+ */
+
+export function useGetCheckInPause<
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetCheckInPauseQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDeleteCheckInPauseUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-pause`;
+};
+
+/**
+ * Turn back on a Bot's check-ins that were paused for the caller because nothing it raised got an answer. They run on their own schedules again, and the 14 days count from now. Nothing to turn back on answers the same.
+ * @summary Turn a paused Bot's check-ins back on
+ */
+export const deleteCheckInPause = async (
+  organizationId: string,
+  botId: string,
+  headers: DeleteCheckInPauseHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getDeleteCheckInPauseUrl(organizationId, botId), {
+    ...options,
+    method: "DELETE",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getDeleteCheckInPauseMutationKey = () =>
+  ["deleteCheckInPause"] as const;
+
+export const getDeleteCheckInPauseMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteCheckInPause>>,
+    TError,
+    DeleteCheckInPauseMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteCheckInPause>>,
+  TError,
+  DeleteCheckInPauseMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteCheckInPauseMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteCheckInPause>>,
+    DeleteCheckInPauseMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return deleteCheckInPause(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteCheckInPauseMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteCheckInPause>>
+>;
+
+export type DeleteCheckInPauseMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInBotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type DeleteCheckInPauseMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: DeleteCheckInPauseHeaders;
+};
+
+/**
+ * @summary Turn a paused Bot's check-ins back on
+ */
+export const useDeleteCheckInPause = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteCheckInPause>>,
+      TError,
+      DeleteCheckInPauseMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteCheckInPause>>,
+  TError,
+  DeleteCheckInPauseMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDeleteCheckInPauseMutationOptions(options),
     queryClient,
   );
 };
@@ -1664,6 +2866,7 @@ export const getGetCheckInUsageQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1710,6 +2913,7 @@ export type GetCheckInUsageQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1720,6 +2924,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1754,6 +2959,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1788,6 +2994,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1818,6 +3025,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

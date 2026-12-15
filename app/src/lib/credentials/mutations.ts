@@ -4,7 +4,8 @@ import {
   revokeCredential,
 } from "@/lib/api/generated/credentials/credentials";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { credentialKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import { type CredentialStatus, credentialKeys } from "./queries";
 
 const FALLBACK = "Credential operation failed";
 
@@ -18,6 +19,21 @@ export type CredentialInput = {
   secret: string;
 };
 
+/**
+ * One credential as the server just answered it, on the vault's list (oldest first, so a new one
+ * last), so the list a save or a revoke leads to draws it at once. The refetch that follows
+ * (`inBackground`) brings in whatever else the server changed, such as a model key it filed anew.
+ */
+function putCredential(queryClient: QueryClient, credential: CredentialStatus) {
+  queryClient.setQueryData<CredentialStatus[]>(credentialKeys.list(), (list) =>
+    !list
+      ? list
+      : list.some((each) => each.id === credential.id)
+        ? list.map((each) => (each.id === credential.id ? credential : each))
+        : [...list, credential],
+  );
+}
+
 export function createCredentialMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (input: CredentialInput) =>
@@ -27,8 +43,12 @@ export function createCredentialMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
+    onSuccess: (credential) => {
+      putCredential(queryClient, credential);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
+      );
+    },
   });
 }
 
@@ -41,8 +61,12 @@ export function revokeCredentialMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
+    onSuccess: (credential) => {
+      putCredential(queryClient, credential);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
+      );
+    },
   });
 }
 

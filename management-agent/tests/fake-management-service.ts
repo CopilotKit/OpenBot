@@ -5,20 +5,33 @@
  * so the agent under test cannot tell.
  */
 import { execFileSync } from "node:child_process";
-import { X509Certificate } from "node:crypto";
+import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type Command,
+  AGENT_CHART_HEADER,
+  agentChartVersion,
+  BOUND_COMMANDS_HEADER,
+  CERTIFICATE_RENEWAL_PATH,
+  CertificateRenewal,
+  COMMAND_KEYS_HEADER,
+  type CommandKey,
   CommandResult,
+  commandKeyId,
   DESIRED_STATE_KIND,
   DESIRED_STATE_TTL_SECONDS,
   type DesiredState,
+  forAgent,
   HEARTBEAT_PATH,
+  HELD_MANIFEST_HEADER,
   Heartbeat,
   HeartbeatReply,
+  heldManifestDigest,
   type MaintenanceWindow,
+  readsBoundCommands,
+  readsCommandKeys,
+  replyFor,
   type SignedDesiredState,
   signCommand,
   signDesiredState,
@@ -26,6 +39,9 @@ import {
   type UnsignedCommand,
   type UnsignedDesiredState,
 } from "../../shared/management-contract";
+
+/** Where the metrics collector sends, under the management URL (the agent chart's exporter). */
+const OTLP_PATH_PREFIX = "/v1/otlp/";
 
 export interface TestPki {
   directory: string;
@@ -157,6 +173,34 @@ export function makePki(installId: string, hosts: string[]): TestPki {
 
 export class FakeManagementService {
   readonly heartbeats: Heartbeat[] = [];
+  /** The held manifest each heartbeat named (`HELD_MANIFEST_HEADER`), null where it named none. */
+  readonly held: (string | null)[] = [];
+  /** The agent chart each heartbeat named (`AGENT_CHART_HEADER`), null where it named none. */
+  readonly agentCharts: (string | null)[] = [];
+  /** Whether each heartbeat said its agent reads bound commands (`BOUND_COMMANDS_HEADER`). */
+  readonly bound: boolean[] = [];
+  /** Whether each heartbeat said its agent trusts command keys by id (`COMMAND_KEYS_HEADER`). */
+  readonly keyed: boolean[] = [];
+  /** The certificates renewed (CertificateRenewal), as issued. */
+  readonly renewed: string[] = [];
+  /** How many days a renewed certificate lasts. */
+  renewalDays = 2;
+  /** The command key it signs with: its id, as the real service names it to an agent that asks. */
+  keyId = "";
+  /** The key it publishes for agents to stage before it signs with it (`stageKey`). */
+  next: (CommandKey & { privateKey: CryptoKey }) | null = null;
+  /** The key ids it revoked, published in every signed desired state to an agent that asks. */
+  revoked: string[] = [];
+  /** The private keys it signed with before `switchKey`, by id, for a test to sign with a retired key. */
+  readonly retired = new Map<string, CryptoKey>();
+  /** Every OTLP metrics export the collector sent, as it sent it. */
+  readonly metrics: {
+    path: string;
+    encoding: string | null;
+    body: Uint8Array<ArrayBuffer>;
+  }[] = [];
+  /** The size of each heartbeat reply's body, in bytes. */
+  readonly replyBytes: number[] = [];
   readonly results: CommandResult[] = [];
   readonly refused: string[] = [];
   desired: DesiredState | null = null;
@@ -178,7 +222,7 @@ export class FakeManagementService {
     | null = null;
   /** The counter of the last desired state signed, which only goes up. */
   counter = 0;
-  private pending: Command[] = [];
+  private pending: UnsignedCommand[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
   publicKey = "";
   private privateKey: CryptoKey | null = null;
@@ -198,6 +242,7 @@ export class FakeManagementService {
     this.publicKey = toBase64(
       new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
     );
+    this.keyId = await commandKeyId(this.publicKey);
     const service = this;
     this.server = Bun.serve({
       port,
@@ -220,23 +265,85 @@ export class FakeManagementService {
     this.server?.stop(true);
   }
 
-  /** Queues a command, signed with the service's key. */
+  /** Makes the next command key and publishes it, still signing with the current one. */
+  async stageKey() {
+    const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const publicKey = toBase64(
+      new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
+    );
+    this.next = {
+      keyId: await commandKeyId(publicKey),
+      publicKey,
+      privateKey: pair.privateKey,
+    };
+    return this.next.keyId;
+  }
+
+  /** Signs with the staged key from now on; returns the id of the key it signed with before. */
+  switchKey() {
+    if (!this.next) throw new Error("stage a key first");
+    const previous = this.keyId;
+    if (this.privateKey) this.retired.set(previous, this.privateKey);
+    this.privateKey = this.next.privateKey;
+    this.publicKey = this.next.publicKey;
+    this.keyId = this.next.keyId;
+    this.next = null;
+    return previous;
+  }
+
+  /** The keys and revocations a signed desired state carries to an agent that trusts keys by id. */
+  private keyFields() {
+    return {
+      keyId: this.keyId,
+      commandKeys: {
+        trust: [
+          { keyId: this.keyId, publicKey: this.publicKey },
+          ...(this.next
+            ? [{ keyId: this.next.keyId, publicKey: this.next.publicKey }]
+            : []),
+        ],
+        revoke: [...this.revoked],
+      },
+    };
+  }
+
+  /**
+   * Queues a command, signed with the service's key when it goes out: as the service does, for this
+   * service's install when the agent says it reads bound commands (`BOUND_COMMANDS_HEADER`), and
+   * naming no install for one that does not. `installId` names another install instead.
+   */
   async command(
     command: Omit<UnsignedCommand, "issuedAt" | "expiresAt"> &
       Partial<UnsignedCommand>,
   ) {
     if (!this.privateKey) throw new Error("start the service first");
     const now = Date.now();
-    const signed = await signCommand(
+    const unsigned: UnsignedCommand = {
+      issuedAt: new Date(now - 1000).toISOString(),
+      expiresAt: new Date(now + 15 * 60_000).toISOString(),
+      ...command,
+    };
+    this.pending.push(unsigned);
+    return unsigned;
+  }
+
+  private async deliver(
+    unsigned: UnsignedCommand,
+    bound: boolean,
+    keyed: boolean,
+  ) {
+    if (!this.privateKey) throw new Error("start the service first");
+    const { installId, ...rest } = unsigned;
+    return signCommand(
       {
-        issuedAt: new Date(now - 1000).toISOString(),
-        expiresAt: new Date(now + 15 * 60_000).toISOString(),
-        ...command,
+        ...(bound ? { ...rest, installId: installId ?? this.installId } : rest),
+        ...(keyed ? { keyId: this.keyId } : {}),
       },
       this.privateKey,
     );
-    this.pending.push(signed);
-    return signed;
   }
 
   /** Signs this service's desired state for its install with the next counter; `overrides` changes
@@ -265,9 +372,27 @@ export class FakeManagementService {
     );
   }
 
+  private signRequest(csrPem: string) {
+    return signWithTestCa(this.pki, csrPem, this.renewalDays);
+  }
+
   /** Bun has verified the client certificate chains to the test CA before a request gets here. */
   private async handle(request: Request) {
     const url = new URL(request.url);
+    // The metrics collector's OTLP export (protobuf, gzip): kept as sent, for a test to read.
+    if (
+      request.method === "POST" &&
+      url.pathname.startsWith(OTLP_PATH_PREFIX)
+    ) {
+      this.metrics.push({
+        path: url.pathname,
+        encoding: request.headers.get("content-encoding"),
+        body: new Uint8Array(await request.arrayBuffer()),
+      });
+      return new Response(new Uint8Array(), {
+        headers: { "content-type": "application/x-protobuf" },
+      });
+    }
     let body: unknown;
     try {
       body = await request.json();
@@ -283,26 +408,91 @@ export class FakeManagementService {
         return new Response("refused", { status: 400 });
       }
       this.heartbeats.push(parsed.data);
+      const held = heldManifestDigest(
+        request.headers.get(HELD_MANIFEST_HEADER),
+      );
+      this.held.push(held);
+      const agentChart = agentChartVersion(
+        request.headers.get(AGENT_CHART_HEADER),
+      );
+      this.agentCharts.push(agentChart);
+      const bound = readsBoundCommands(
+        request.headers.get(BOUND_COMMANDS_HEADER),
+      );
+      this.bound.push(bound);
+      const keyed = readsCommandKeys(request.headers.get(COMMAND_KEYS_HEADER));
+      this.keyed.push(keyed);
+      // As the service signs it: the release's agent chart only for an agent that named its own,
+      // and the cut-over to bound commands only for an agent that reads them.
       const signed =
         this.signedDesired === undefined
-          ? await this.signDesired()
+          ? await this.signDesired({
+              desired: forAgent(this.desired, agentChart),
+              ...(bound ? { boundCommands: true as const } : {}),
+              ...(keyed ? this.keyFields() : {}),
+            })
           : this.signedDesired;
-      // As the service sends it: what it signs, and the unsigned fields older agents read.
+      const commands = await Promise.all(
+        this.pending
+          .splice(0)
+          .map((entry) => this.deliver(entry, bound, keyed)),
+      );
+      // As the service sends it: what it signs, and the unsigned fields older agents read, never
+      // with the agent chart.
       const reply: HeartbeatReply = {
-        desired:
+        desired: forAgent(
           this.unsignedDesired === undefined
             ? this.desired
             : this.unsignedDesired,
+          null,
+        ),
         window: this.window,
         paused: this.paused,
-        commands: this.pending.splice(0),
+        commands,
       };
+      const full = HeartbeatReply.parse(reply);
+      // The signed desired state is one the service would sign (`signedDesired` is any value a
+      // test sends in its place), so `replyFor` sees it only when it parses as one.
+      const parsedSigned =
+        HeartbeatReply.shape.commands.element.safeParse(signed);
+      const lean = replyFor(
+        {
+          ...full,
+          commands: parsedSigned.success
+            ? [...full.commands, parsedSigned.data]
+            : full.commands,
+        },
+        held,
+      );
       const sent: { [key: string]: unknown; commands: unknown[] } = {
-        ...HeartbeatReply.parse(reply),
-        commands: [...reply.commands, ...(signed === null ? [] : [signed])],
+        ...lean,
+        commands:
+          parsedSigned.success || signed === null
+            ? lean.commands
+            : [...lean.commands, signed],
       };
       this.tamper?.(sent);
-      return Response.json(sent);
+      const text = JSON.stringify(sent);
+      this.replyBytes.push(new TextEncoder().encode(text).byteLength);
+      return new Response(text, {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (
+      request.method === "POST" &&
+      url.pathname === CERTIFICATE_RENEWAL_PATH
+    ) {
+      const parsed = CertificateRenewal.safeParse(body);
+      if (!parsed.success) {
+        this.refused.push("bad renewal");
+        return new Response("refused", { status: 400 });
+      }
+      const certificatePem = this.signRequest(parsed.data.csrPem);
+      this.renewed.push(certificatePem);
+      return Response.json(
+        { installId: this.installId, certificatePem, caChainPem: this.pki.ca },
+        { status: 201 },
+      );
     }
     const result = url.pathname.match(/^\/v1\/commands\/([^/]+)\/result$/);
     if (request.method === "POST" && result) {
@@ -319,6 +509,35 @@ export class FakeManagementService {
     }
     return new Response("not found", { status: 404 });
   }
+}
+
+/** Signs a certificate request as is with the test CA, for `days`: its key stays the agent's. */
+function signWithTestCa(pki: TestPki, csrPem: string, days: number) {
+  const name = `renewed-${randomUUID()}`;
+  const cwd = pki.directory;
+  writeFileSync(join(cwd, `${name}.csr`), csrPem);
+  writeFileSync(join(cwd, `${name}.ext`), "extendedKeyUsage=clientAuth\n");
+  openssl(
+    [
+      "x509",
+      "-req",
+      "-in",
+      `${name}.csr`,
+      "-CA",
+      "test-ca.crt",
+      "-CAkey",
+      "test-ca.key",
+      "-CAcreateserial",
+      "-days",
+      String(days),
+      "-extfile",
+      `${name}.ext`,
+      "-out",
+      `${name}.crt`,
+    ],
+    cwd,
+  );
+  return readFileSync(join(cwd, `${name}.crt`), "utf8");
 }
 
 /** The CN of a PEM certificate, for checks that a client certificate names its install. */

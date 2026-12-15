@@ -13,8 +13,15 @@ import { Failure, type Problem } from "./Problem";
  * with nothing to catch them.
  */
 
-/** Where an error came from, as the log says it. */
-type Kind = "screen failed to draw" | "uncaught error" | "unhandled rejection";
+/**
+ * Where an error came from, as the log says it. A failed command is one a window asked the desktop
+ * for, and that it refused or answered with something unreadable; the window caught it itself.
+ */
+type Kind =
+  | "screen failed to draw"
+  | "uncaught error"
+  | "unhandled rejection"
+  | "failed command";
 
 /** The most errors a page sends the log, and the most of each. */
 const MOST_REPORTS = 20;

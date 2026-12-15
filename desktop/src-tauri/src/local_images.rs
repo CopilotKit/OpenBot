@@ -546,6 +546,7 @@ done"#;
             if self.image_names(limits).is_some() {
                 return true;
             }
+            // exact-wait: polls this machine's own node's containerd.
             std::thread::sleep(Duration::from_secs(1));
         }
         false
@@ -767,6 +768,7 @@ impl Pull {
         let _ = node.exec(&["kill", "-TERM", &pid], limits.call, 4096);
         let until = Instant::now() + Duration::from_secs(5);
         while Instant::now() < until && self.finished().is_none() {
+            // exact-wait: polls its own ctr pull child exiting.
             std::thread::sleep(Duration::from_millis(50));
         }
         if self.finished().is_none() {
@@ -1225,6 +1227,7 @@ pub fn follow_new_stack(
     let wait = |for_how_long: Duration| {
         let until = Instant::now() + for_how_long;
         while Instant::now() < until && !cancelled() {
+            // exact-wait: follows this machine's own new k3d node.
             std::thread::sleep(Duration::from_millis(50));
         }
     };
@@ -1404,12 +1407,17 @@ fn pull_one(
                 }
                 return Err(stop);
             }
+            // exact-wait: polls its own ctr pull child and containerd.
             std::thread::sleep(Duration::from_millis(50).min(limits.poll));
         }
         // The pull failed: the connection dropped, or the registry did not answer. Wait a little
-        // and pull again from what it fetched, until the stall rule says the line has gone.
+        // and pull again from what it fetched, until the stall rule says the line has gone. The
+        // wait is drawn from the upper half of its doubling step, so the computers a registry
+        // dropped together do not all ask it again at the same moment.
         failures += 1;
-        let pause = Duration::from_secs(1u64 << failures.min(5)).min(limits.stall);
+        let pause = crate::backoff::jittered(
+            Duration::from_secs(1u64 << failures.min(5)).min(limits.stall),
+        );
         let until = Instant::now() + pause;
         while Instant::now() < until {
             if cancelled() {

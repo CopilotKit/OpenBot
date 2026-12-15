@@ -1,0 +1,62 @@
+name: Over
+
+# A workflow over every limit in ../budgets.json: more jobs than a pull request may start, a job
+# that may run longer than the time limit, and a matrix known only at run time with no cap. Read by
+# scripts/ci-budget.test.ts only.
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - id: plan
+        run: echo 'plan={}' >> "$GITHUB_OUTPUT"
+
+  shards:
+    name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - run: "true"
+
+  slow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - run: "true"
+
+  agents:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: fromJSON(needs.plan.outputs.plan).run.agents
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.plan).include.agents }}
+    steps:
+      - run: "true"
+
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - run: "true"
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/build.yml

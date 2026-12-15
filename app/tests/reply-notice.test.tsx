@@ -58,7 +58,7 @@ class ServerSocket extends EventTarget implements WebSocket {
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
-  readyState = 1;
+  readyState: WebSocket["readyState"] = 1;
   onclose: WebSocket["onclose"] = null;
   onerror: WebSocket["onerror"] = null;
   onmessage: WebSocket["onmessage"] = null;
@@ -275,7 +275,7 @@ test("a Bot's reply while OpenBot is out of sight shows one notice, naming the B
       body: "Categorized three expenses.",
       // The conversation's tag, which its "needs you" notice shares: one notice per conversation.
       tag: "openbot-march-receipts",
-      extra: { path: "/channel/march-receipts" },
+      extra: { path: "/channel/march-receipts?organization=default" },
     },
   ]);
 
@@ -385,7 +385,7 @@ const DESKTOP_REPLY = {
   title: "Expenses replied",
   body: "Categorized three expenses.",
   // The page a click opens, from the notification centre too.
-  path: "/channel/march-receipts",
+  path: "/channel/march-receipts?organization=default",
   // The conversation's: Windows replaces a toast of the same tag rather than stacking another.
   tag: "openbot-march-receipts",
 };

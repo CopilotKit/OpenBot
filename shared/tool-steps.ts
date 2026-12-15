@@ -86,6 +86,8 @@ export function stepOf(
 
 /** An answer that is a real one, not a stand-in the transport put there while the call waits. */
 function settled(result: string | undefined): boolean {
+  // A connected Bot's result can arrive as a list of parts; one that is not text is an answer.
+  if (result !== undefined && typeof result !== "string") return true;
   const text = result?.trim();
   return (
     !!text &&

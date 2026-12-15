@@ -40,10 +40,26 @@ conditional update, `LISTEN`/`NOTIFY` for fan-out.
       [docs/api-and-migrations.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/api-and-migrations.md): nothing a released app uses is
       removed, renamed or tightened in place, and no migration breaks a running server.
 
+## A Bot can explain it
+
+- [ ] This adds or changes nothing a person sees or does. Or its passage in `docs/` is in this pull
+      request, and a new route is in `app/src/routes/-screen-guide.json` with its guide topic. Name
+      the server's change that adds the guide entry: it lands with the pin move that brings this in.
+
 ## Changelog
 
-- [ ] A line in `CHANGELOG.md` under `Unreleased`, or a sentence on why a deployment behaves no
-      differently afterwards.
+<!--
+The release note. The release copies it into CHANGELOG.md; never edit CHANGELOG.md yourself, CI
+refuses a pull request that does. Write it for the person running OpenBot, deciding whether to
+upgrade: what a deployment does differently afterwards. Put each line under a bold heading on a line
+of its own, the way CHANGELOG.md does (**Before upgrading.**, **API.**, **OpenBot Desktop.**, or a
+heading of your own), and name anything you deprecate in backticks with its sunset under
+**Before upgrading.** Write none instead when nobody running OpenBot would notice.
+
+**API.**
+
+- **Added: what it is.** What a deployment does differently, and what to do about it.
+-->
 
 ## Proof
 

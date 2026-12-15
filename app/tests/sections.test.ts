@@ -7,6 +7,7 @@ import { sectionForPath, sectionHasPanel } from "@/lib/sections";
  */
 
 const routes = [
+  { id: "artifacts", to: "/artifacts" },
   { id: "bots", to: "/bots" },
   { id: "routines", to: "/routines" },
   { id: "connections", to: "/connections" },
@@ -19,6 +20,9 @@ test.each([
   ["/bots", "bots"],
   ["/bots/x/activity", "bots"],
   ["/routines/r1", "routines"],
+  // What Bots made is a section of its own, on the strip, not a page in the Conversations panel.
+  ["/artifacts", "artifacts"],
+  ["/artifacts/a1", "artifacts"],
   // The apps to reconnect after the move are Connections', loaded fresh or reloaded.
   ["/reconnect", "connections"],
   ["/reconnect/gmail", "connections"],
@@ -37,4 +41,5 @@ test("Conversations and Bots have a panel, and the other sections none", () => {
   expect(sectionHasPanel("conversations")).toBe(true);
   expect(sectionHasPanel("bots")).toBe(true);
   expect(sectionHasPanel("routines")).toBe(false);
+  expect(sectionHasPanel("artifacts")).toBe(false);
 });

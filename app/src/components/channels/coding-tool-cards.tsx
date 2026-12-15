@@ -8,12 +8,13 @@ import {
   IconPencil,
   IconSearch,
   IconTerminal2,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { structuredPatch } from "diff";
 import { type ReactNode, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import type { Look } from "@/lib/copilot/coding-calls";
 import { asText, cutOffStep, flaggedFailure } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
@@ -161,7 +162,7 @@ function OutcomeStatus({
  * The first few rows, and a control for the rest. A row or two past the limit is shown rather than
  * hidden behind a button that would reveal less than it takes up.
  */
-function Folded({
+export function Folded({
   total,
   limit,
   children,
@@ -253,14 +254,14 @@ function diffRows(before: string, after: string): DiffRow[] {
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-red-500/10 dark:bg-red-500/15",
+  del: statusFill.destructive,
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;
 
 const MARK_TONES = {
   add: "text-success",
-  del: "text-red-700 dark:text-red-400",
+  del: "text-destructive",
 } as const;
 
 const DIFF_ROWS = 12;
@@ -532,7 +533,7 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
                 className={cn(
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px]",
                   status === "completed"
-                    ? "border-transparent bg-success text-white"
+                    ? "border-transparent bg-success text-background"
                     : status === "in_progress"
                       ? "border-foreground/60"
                       : "border-border",

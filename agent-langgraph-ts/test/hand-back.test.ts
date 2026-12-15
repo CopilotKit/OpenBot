@@ -12,6 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { previewNote } from "../../shared/context-room.ts";
 import { always, fakeProvider, type Recorded } from "./fake-provider.ts";
 import {
   conversation,
@@ -19,6 +20,7 @@ import {
   oldCallbackEnv,
   pendingOf,
   run,
+  threadAfter,
   tripwire,
   types,
   withEngine,
@@ -325,12 +327,12 @@ test("Parallel calls hand back together, in one run end, in the order the model 
         .sort(),
       ["call_a", "call_b", "call_c"],
     );
-    // The snapshot holds the step's one assistant message, its three calls unanswered.
-    const snapshot = result.events.find(
-      (event) => event.type === "MESSAGES_SNAPSHOT",
-    )!;
+    // The caller's thread holds the step's one assistant message, its three calls unanswered.
     const last = (
-      snapshot.messages as { role: string; toolCalls?: { id: string }[] }[]
+      (await threadAfter(conversation(), result.events)) as {
+        role: string;
+        toolCalls?: { id: string }[];
+      }[]
     ).at(-1)!;
     assert.equal(last.role, "assistant");
     assert.deepEqual(
@@ -404,6 +406,75 @@ test("recall_earlier_results is answered here; in a mixed step the recall is ans
     );
     assert.deepEqual(pendingOf(result.events), ["call_send"]);
     assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+    assert.deepEqual(wire.hits, []);
+  } finally {
+    await provider.close();
+    await wire.close();
+  }
+});
+
+/*
+ * A STEP WITH TOOLS OFF KEEPS ITS TOOL LIST. Candidate 2 on staging (12 Dec 2026): the last step of
+ * every turn the run guard wound up was sent with no tools, which rewrote the whole prompt: 15% of
+ * all uncached input, and 131 of the 167 follow-on calls that read nothing from cache. Now the step
+ * goes with the tools the step before had (OpenAI's caching guide: keep tool definitions, set
+ * tool_choice "none"; Anthropic: a tool change invalidates the whole cache), turned off the way its
+ * route says (shared/model-call-policy.json `tools.off_step`), and every call it makes anyway, the
+ * recall included, goes back to the caller, which refuses it.
+ */
+test("A step with its tools off keeps the tool list as the step before, and answers no call here, not even a recall", async () => {
+  // The step before answers; the step with tools off calls the recall anyway.
+  const provider = await fakeProvider((_request, index) =>
+    index === 0
+      ? { text: "Read it." }
+      : {
+          calls: [
+            {
+              id: "recall_off",
+              name: "recall_earlier_results",
+              args: { call_id: "call_old" },
+            },
+          ],
+        },
+  );
+  const wire = await tripwire();
+  try {
+    const env = { ...openAI(provider.base), ...oldCallbackEnv(wire) };
+    const messages = answered(
+      conversation().messages as unknown[],
+      [{ id: "call_old", name: "lookup", args: { q: "old" } }],
+      { call_old: "OLD_RESULT_MARKER" },
+    );
+    await withEngine({ env }, async (base) => {
+      const before = await run(
+        base,
+        conversation({ runId: "run-before", messages, tools: [LOOKUP, SEND] }),
+      );
+      assert.equal(before.events.at(-1)!.type, "RUN_FINISHED");
+      const off = await run(
+        base,
+        conversation({
+          runId: "run-off",
+          messages,
+          tools: [LOOKUP, SEND],
+          forwardedProps: { openbotToolsOff: true },
+        }),
+      );
+      // The recall goes back to the caller, unanswered here.
+      assert.deepEqual(
+        off.events
+          .filter((event) => event.type === "TOOL_CALL_RESULT")
+          .map((event) => event.toolCallId),
+        [],
+      );
+      assert.deepEqual(pendingOf(off.events), ["recall_off"]);
+    });
+    const [beforeRequest, offRequest] = provider.requests;
+    // The same tools, byte for byte, as the step before.
+    assert.deepEqual(offRequest!.body.tools, beforeRequest!.body.tools);
+    assert.ok(((offRequest!.body.tools ?? []) as unknown[]).length > 0);
+    // At an address no row names (this test's), the route keeps the tool choice too: refused, not run.
+    assert.equal(offRequest!.body.tool_choice, beforeRequest!.body.tool_choice);
     assert.deepEqual(wire.hits, []);
   } finally {
     await provider.close();
@@ -506,8 +577,12 @@ test("A recall_earlier_results the caller offers is handed back like any other c
       conversation().messages as unknown[],
       [{ id: "call_old", name: "lookup", args: { q: "old" } }],
       {
-        call_old:
-          '[This result was cleared to make room in the conversation. Call recall_earlier_results with call_id "call_old" to read it again.]',
+        // The server's note for a result it cleared (shared/context-room.ts).
+        call_old: previewNote({
+          callId: "call_old",
+          tool: "lookup",
+          text: `The old page. ${"row ".repeat(500)}`,
+        }),
       },
     );
     const result = await withEngine({ env }, (base) =>
@@ -600,17 +675,19 @@ for (const [gemini, id] of [
             encryptedValue: "SIGNATURE_MARKER",
           },
         );
-        const snapshot = first.events.find(
-          (event) => event.type === "MESSAGES_SNAPSHOT",
-        )!;
+        // The caller applies the event to the call in its own thread, with no snapshot.
+        const held = await threadAfter(
+          conversation({ tools: [weather], forwardedProps: props }),
+          first.events,
+        );
         const call = (
-          snapshot.messages as {
+          held as {
             toolCalls?: { id: string; encryptedValue?: string }[];
           }[]
         ).at(-1)!.toolCalls![0]!;
         assert.equal(call.encryptedValue, "SIGNATURE_MARKER");
 
-        // OpenBot answers it and sends the thread back, the call as the snapshot held it.
+        // OpenBot answers it and sends the thread back, the call as its thread holds it.
         const second = await run(
           base,
           conversation({
@@ -618,7 +695,7 @@ for (const [gemini, id] of [
             tools: [weather],
             forwardedProps: props,
             messages: [
-              ...(snapshot.messages as unknown[]),
+              ...(held as unknown[]),
               {
                 id: "t-weather",
                 role: "tool",

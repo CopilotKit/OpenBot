@@ -50,6 +50,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -94,6 +96,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -173,6 +177,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -230,6 +236,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -287,6 +295,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -310,7 +320,11 @@ paths:
         OpenBot forgets the connection. Other apps that share the same sign-in
         at the app end with it, as getConnectionDisconnectPreview names them.
         Safe to repeat. revocationRequested is false where the app had nothing
-        to end. Only the person themselves may disconnect their apps.
+        to end. For an app OpenBot signs the person in to itself, OpenBot
+        forgets the sign-in even where the app can't be asked to end it (it
+        offers no way to, or doesn't answer). revocationRequested is then
+        false, and the access is ended in the app's own settings. Only the
+        person themselves may disconnect their apps.
       security:
         - webSession: []
         - appOAuth: [connections:write]
@@ -342,6 +356,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -394,6 +410,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -450,6 +468,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -515,6 +535,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -572,6 +594,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -615,6 +639,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -667,6 +693,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -718,6 +746,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/SharedConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -784,6 +814,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -837,6 +869,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -890,6 +924,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -943,6 +979,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -994,6 +1032,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1056,6 +1096,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1173,21 +1215,28 @@ components:
             URL-safe base64, the only form the cursor parameter accepts.
     ConnectionReturnTo:
       type: string
-      enum: [connections, apps, desktop]
+      enum: [connections, apps, desktop, mobile, window]
       default: connections
       description: >-
         Which of OpenBot's own pages the app sends the person back to:
         connections, the person's own page for the app; apps, the app's page
-        for administrators; desktop, back to OpenBot Desktop. Never an
-        address.
+        for administrators; desktop, back to OpenBot Desktop; mobile, back to
+        OpenBot Mobile, which then calls confirmConnection; window, a page that
+        needs no sign-in and closes the window the sign-in ran in, for OpenBot
+        embedded in another app's page, which opened that window and reads the
+        connection again once the person is back. Never an address. A client
+        sends mobile only where getDeployment says mobileConnections, and
+        window only where it says windowConnections.
     SharedConnectionReturnTo:
       type: string
-      enum: [apps, desktop]
+      enum: [apps, desktop, window]
       default: apps
       description: >-
         Which of OpenBot's own pages the app sends the administrator back to:
         apps, the app's page for administrators; desktop, back to OpenBot
-        Desktop. Never an address.
+        Desktop; window, a page that needs no sign-in and closes the window the
+        sign-in ran in (see ConnectionReturnTo). Never an address. A client
+        sends window only where getDeployment says windowConnections.
     ConnectionValues:
       type: object
       description: >-
@@ -1330,7 +1379,8 @@ components:
           description: >-
             Whether the app was asked to end the access. False where the app
             had nothing to end, such as a connection already gone or a key the
-            app never kept a sign-in for.
+            app never kept a sign-in for, and where the app couldn't be asked:
+            it offers no way to end a sign-in, or didn't answer.
     DisconnectPreview:
       type: object
       required: [alsoEnds, uncheckedCount]
@@ -1474,7 +1524,7 @@ components:
           description: Who the account is at the app, such as an email address. Null where the app didn't say.
         label:
           type: string
-          description: What the person and their Bots call it, the identity or "account 2" where there is none.
+          description: What the person and their Bots call it, never a number or an id. The identity, such as "jordan (Acme)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person's accounts at the app.
         isDefault:
           type: boolean
           description: Whether this is the account their Bots use when they name none.

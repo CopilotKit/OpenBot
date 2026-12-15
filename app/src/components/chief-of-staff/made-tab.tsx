@@ -1,0 +1,152 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { KindIcon } from "@/components/artifacts/kind-icon";
+import { IconChevronRight, IconFiles } from "@/components/icons";
+import {
+  PageEmpty,
+  PageRows,
+  PageSection,
+} from "@/components/layout/page-shell";
+import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
+import {
+  chiefOfStaffMadeQueryOptions,
+  type MadeEntry,
+} from "@/lib/chief-of-staff/queries";
+import { ClientError } from "@/lib/client";
+import { loadFailure } from "@/lib/load-failure";
+import { relativeTime } from "@/lib/relative-time";
+import { useBotNames, useBotSeeds } from "./coverage-rows";
+import { ChiefOfStaffFrame } from "./page-frame";
+
+/** What the Made tab says while there is nothing on it. */
+export const MADE_EMPTY = "Finished work shows up here.";
+
+/**
+ * The Made tab: what the Chief of Staff and the Bots it covers finished for the person, newest first,
+ * each opening where it lives, as Claude Duet's Make tab lists the briefs, decks and documents it
+ * finished. Read from the server's own list (`listChiefOfStaffMade`), one page at a time.
+ */
+export function ChiefOfStaffMadeTab() {
+  return <ChiefOfStaffFrame tab="made">{() => <Made />}</ChiefOfStaffFrame>;
+}
+
+function Made() {
+  const made = useInfiniteQuery(chiefOfStaffMadeQueryOptions());
+  const names = useBotNames();
+  const seeds = useBotSeeds();
+  const entries = made.data?.pages.flatMap((page) => page.made) ?? [];
+  // A server from before Made has no list to read: the tab is empty, not broken.
+  const older = made.error instanceof ClientError && made.error.status === 404;
+  return (
+    <PageSection
+      count={made.data ? entries.length : undefined}
+      description="What your Chief of Staff and its Bots finished for you, newest first."
+      title="Made"
+    >
+      {made.isPending ? null : made.error && !older ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            made.error,
+            "Couldn't load what was made. Try again in a moment.",
+          )}
+        </p>
+      ) : entries.length === 0 ? (
+        <PageEmpty icon={IconFiles} title="Nothing made yet">
+          {MADE_EMPTY}
+        </PageEmpty>
+      ) : (
+        <>
+          <PageRows>
+            {entries.map((entry, index) => (
+              <Fragment key={entry.id}>
+                {index > 0 ? <Separator /> : null}
+                <MadeRow
+                  entry={entry}
+                  name={names?.get(entry.botId) ?? "Your Bot"}
+                  seed={seeds?.get(entry.botId) || entry.botId}
+                />
+              </Fragment>
+            ))}
+          </PageRows>
+          {made.hasNextPage ? (
+            <Button
+              className="mt-4 self-start"
+              disabled={made.isFetchingNextPage}
+              onClick={() => void made.fetchNextPage()}
+              size="sm"
+              variant="outline"
+            >
+              {made.isFetchingNextPage ? "Loading…" : "Show more"}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </PageSection>
+  );
+}
+
+/**
+ * One thing made: what kind it is, its title, which Bot made it and when, opening where it lives (an
+ * artifact at its own address, anything else in the conversation it was made in).
+ */
+function MadeRow({
+  entry,
+  name,
+  seed,
+}: {
+  entry: MadeEntry;
+  name: string;
+  seed: string;
+}) {
+  const where =
+    entry.artifactId !== null ? (
+      <Link
+        params={{ artifactId: entry.artifactId }}
+        to="/artifacts/$artifactId"
+      />
+    ) : entry.conversationId !== null ? (
+      <Link
+        params={{ channelId: entry.conversationId }}
+        to="/channel/$channelId"
+      />
+    ) : undefined;
+  return (
+    <Item
+      data-made-kind={entry.kind}
+      data-row="made-row"
+      render={where}
+      size="sm"
+    >
+      <ItemMedia variant="icon">
+        <KindIcon kind={entry.artifactKind ?? "document"} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>
+          <span className="truncate">{entry.title}</span>
+        </ItemTitle>
+        <ItemDescription className="flex items-center gap-1.5">
+          <AbstractAvatar name={name} seed={seed} size={14} />
+          <span className="truncate">
+            {name} · {relativeTime(entry.madeAt)}
+          </span>
+        </ItemDescription>
+      </ItemContent>
+      {where ? (
+        <ItemActions>
+          <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </ItemActions>
+      ) : null}
+    </Item>
+  );
+}

@@ -18,7 +18,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType, ReactNode } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import { SetupSections } from "@/components/bot-profile/setup";
+import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
@@ -90,7 +90,25 @@ beforeEach(() => {
       if (method !== "GET") writes.push({ request: `${method} ${path}`, body });
       const json = (value: unknown) => Response.json(value);
       if (path === "/api/v2/organizations/default/boundaries") {
-        return json(method === "PUT" ? body : POLICY);
+        return json(POLICY);
+      }
+      // A rule added after the rules in force, as the server answers: the boundaries with it last.
+      if (path === "/api/v2/organizations/default/boundaries/rules") {
+        return json({
+          ...POLICY,
+          rules: [
+            {
+              id: "rule_added",
+              language: "cel",
+              cedar: null,
+              description: null,
+              english: null,
+              englishFrom: null,
+              conversion: null,
+              ...body,
+            },
+          ],
+        });
       }
       if (path === DEPLOYMENT_PATH) {
         return deploymentResponse({ builtInBots: true });
@@ -148,11 +166,12 @@ async function settle() {
 }
 
 test("a coworker's name is not saved by the Enter that confirms a composed character", async () => {
-  const view = draw(<SetupSections agent={PROFILE} />, (client) =>
-    client.setQueryData(agentKeys.detail(PROFILE.id), PROFILE),
+  // The Name row's own screen under the Bot's Setup.
+  const view = draw(
+    <BotSetupFieldPage agentId={PROFILE.id} slug="name" />,
+    (client) => client.setQueryData(agentKeys.detail(PROFILE.id), PROFILE),
   );
 
-  fireEvent.click(await view.findByRole("button", { name: /^Name/ }));
   const field = await view.findByDisplayValue(PROFILE.name);
   await type(field, "経費");
 
@@ -224,12 +243,9 @@ test("a boundary rule is not added by the Enter that confirms a composed charact
   await settle();
   expect(writes).toEqual([
     {
-      request: "PUT /api/v2/organizations/default/boundaries",
-      body: {
-        ...POLICY,
-        deny: [rule],
-        labels: { [rule]: { name: "送信しない", description: "" } },
-      },
+      request: "POST /api/v2/organizations/default/boundaries/rules",
+      // Typed in CEL, sent as CEL for OpenBot to move to Cedar, with its name beside it.
+      body: { effect: "forbid", cel: rule, name: "送信しない" },
     },
   ]);
 });

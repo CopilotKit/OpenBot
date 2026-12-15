@@ -3,7 +3,7 @@ import {
   IconCloud,
   IconDeviceLaptop,
   IconServer2,
-} from "@tabler/icons-react";
+} from "./icons";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
 import { CloudMarks } from "./CloudMarks";
@@ -171,11 +171,13 @@ export function Welcome({
   const connecting = useConnectToOpenBot({
     ...(savedIsCloud ? {} : saved),
     onThisComputer,
+    screen: "connect_openbot",
   });
   const signingIn = useConnectToOpenBot({
     address: cloud,
     ...(savedIsCloud ? { problem: saved?.problem, reopen: saved?.reopen } : {}),
     onThisComputer,
+    screen: "cloud",
   });
   // OpenBot Cloud or OpenBot for Business picked: shown whatever the app holds as the choice. With
   // Cloud on, Cloud is picked to begin with, unless setup on this computer failed and says so.
@@ -479,10 +481,14 @@ function Install({
   const short = downloads?.state === "short";
   const install = async () => {
     setChecking(true);
-    // The person chose this computer: its downloads start now, and look at the disk first.
-    await startDownloads?.();
-    const now = await earlyDownloadsMeasured();
-    setChecking(false);
+    let now: Awaited<ReturnType<typeof earlyDownloadsMeasured>>;
+    try {
+      // The person chose this computer: its downloads start now, and look at the disk first.
+      await startDownloads?.();
+      now = await earlyDownloadsMeasured();
+    } finally {
+      setChecking(false);
+    }
     if (now?.state !== "short") onInstall();
   };
   return (
@@ -496,7 +502,8 @@ function Install({
           disabled={short || checking}
           onClick={() => void install()}
         >
-          Install
+          {/* Looking at the disk can take up to half a minute on a slow one. */}
+          {checking ? "Checking…" : "Install"}
         </button>
       </div>
     </>

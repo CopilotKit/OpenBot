@@ -161,7 +161,7 @@ test("on a company's own OpenBot, Identity providers reads as before", async () 
 
   expect(
     within(section(view, "Registered")).getByText(
-      "Google, Microsoft and Okta are set in the environment. They don't show here.",
+      "Google, Apple, Microsoft and Okta are set in the environment. They don't show here.",
     ),
   ).toBeTruthy();
   const signIn = section(view, "Sign-in");
@@ -172,7 +172,7 @@ test("on a company's own OpenBot, Identity providers reads as before", async () 
   ).toBeTruthy();
   expect(
     within(signIn).getByText(
-      "Members can also sign in with Google, Microsoft or Okta.",
+      "Members can also sign in with Google, Apple, Microsoft or Okta.",
     ),
   ).toBeTruthy();
   expect(

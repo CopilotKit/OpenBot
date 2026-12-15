@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import React from "react";
 import {
   PageRows,
   PageSection,
@@ -7,31 +6,29 @@ import {
 } from "@/components/layout/page-shell";
 import { CompanySignInSection } from "@/components/settings/company-sign-in";
 import { DeleteAccountSection } from "@/components/settings/delete-account";
+import { KeyboardShortcutRows } from "@/components/settings/keyboard-shortcuts";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
 import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
-import { StarOnGitHubSection } from "@/components/settings/star-on-github";
+import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
+import {
+  asksCompanySignIn,
+  companySignInQueryOptions,
+} from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
+import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
   /*
-   * Asks only for what the page would ask for: the company sign-in is skipped where the deployment
-   * signs people in itself, because `ensureQueryData` ignores the `enabled` the section sets and
+   * Asks only for what the page would ask for: the company sign-in is skipped in the personal
+   * edition, which has none, and where the deployment signs people in itself (`asksCompanySignIn`),
+   * because `ensureQueryData` ignores the `enabled` the section sets and
    * would send a read the page leaves out on purpose. Nothing under Settings guarantees the
    * capabilities, so they are read here within the same short wait as the rest, and a failed or late read counts
    * as unknown, as in the section.
@@ -44,8 +41,11 @@ export const Route = createFileRoute("/_authed/settings/")({
       deciding: [deploymentCapabilitiesQueryOptions()],
       always: [instructionsQueryOptions()],
       choose: () =>
-        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
-          ?.hostedSignIn !== true
+        asksCompanySignIn(
+          queryClient.getQueryData(
+            deploymentCapabilitiesQueryOptions().queryKey,
+          ),
+        )
           ? [companySignInQueryOptions()]
           : [],
     });
@@ -65,6 +65,8 @@ function RouteComponent() {
    */
   return (
     <PageShell
+      // OpenBot itself, not one of this person's settings, so beside the title, not in the list.
+      action={<StarOnGitHubButton />}
       description="Set your name, how OpenBot looks, and the instructions every Bot follows."
       title="General"
     >
@@ -91,40 +93,10 @@ function RouteComponent() {
         </PageRows>
         <MessageListPreference />
       </PageSection>
-      {/*
-       * Drawn from the same registry the listeners match against, so this list is what the keys
-       * actually do rather than what somebody remembered they did. Read-only on purpose: these
-       * are not rebindable, and a row with nothing to click says so by having nothing to click.
-       */}
-      <PageSection title="Keyboard shortcuts">
-        <PageRows>
-          {HOTKEYS.map((hotkey, index) => (
-            <React.Fragment key={hotkey.id}>
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{hotkey.label}</ItemTitle>
-                  <ItemDescription>{hotkey.description}</ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <span className="flex gap-1">
-                    {formatHotkey(hotkey.combo).map((part) => (
-                      <kbd
-                        className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
-                        key={part}
-                      >
-                        {part}
-                      </kbd>
-                    ))}
-                  </span>
-                </ItemActions>
-              </Item>
-              {index !== HOTKEYS.length - 1 && <Separator />}
-            </React.Fragment>
-          ))}
-        </PageRows>
+      {/* Every app shortcut, from the registry the listeners match against. */}
+      <PageSection id={KEYBOARD_SHORTCUTS_SECTION} title="Keyboard shortcuts">
+        <KeyboardShortcutRows />
       </PageSection>
-      {/* OpenBot itself rather than this person's OpenBot. Gone when the deployment says so. */}
-      <StarOnGitHubSection />
       {/* Last, as GitHub and every settings page put it: deleting the account. */}
       <DeleteAccountSection />
     </PageShell>

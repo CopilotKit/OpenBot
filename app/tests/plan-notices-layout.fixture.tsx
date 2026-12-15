@@ -13,6 +13,7 @@ import {
   CloudSignIn,
 } from "@/components/auth/cloud-sign-in";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { Trademarked } from "@/components/edition/brand-name";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
@@ -162,9 +163,9 @@ function Scene() {
       <div className="flex w-full justify-center">
         <div className="flex w-full max-w-82 flex-col items-center p-4">
           <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
-            {CLOUD_SIGN_IN_TITLE}
+            <Trademarked>{CLOUD_SIGN_IN_TITLE}</Trademarked>
           </h1>
-          <div className="mt-3 w-full">
+          <div className="mt-8 w-full">
             <CloudSignIn />
           </div>
         </div>

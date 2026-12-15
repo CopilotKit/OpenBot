@@ -31,6 +31,10 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("bot.isolation_refused")).toBe("refused");
   });
 
+  test("names a Bot on its own server shared with everyone by a member as a refusal", () => {
+    expect(outcomeOf("bot.share_refused")).toBe("refused");
+  });
+
   test("names an endpoint this deployment would not dial as a refusal", () => {
     expect(outcomeOf("agent.dial_refused")).toBe("refused");
   });
@@ -141,6 +145,20 @@ describe("the saved views ask the same question the rows do", () => {
 
     expect(filtered).toContain("mcp.call_failed");
     expect(filtered).toContain("component.function_failed");
+  });
+
+  test("a change to a person's memory is drawn as it ended: refused, failed or done", () => {
+    const row = (eventType: string, outcome: string) => ({
+      eventType,
+      payload: { outcome },
+    });
+    expect(outcomeOf(row("memory.remembered", "refused"))).toBe("refused");
+    expect(outcomeOf(row("memory.forgotten", "refused"))).toBe("refused");
+    expect(outcomeOf(row("memory.imported", "failed"))).toBe("did-not-happen");
+    expect(outcomeOf(row("memory.remembered", "waiting_for_review"))).toBe(
+      "allowed",
+    );
+    expect(outcomeOf(row("memory.declined", "declined"))).toBe("allowed");
   });
 
   test("no event type is in both families", () => {

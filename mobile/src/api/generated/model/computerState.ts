@@ -3,6 +3,6 @@
  */
 
 /**
- * Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.
+ * Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.
  */
 export type ComputerState = string;

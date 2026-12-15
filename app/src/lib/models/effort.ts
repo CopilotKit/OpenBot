@@ -137,13 +137,23 @@ export function shownPick(
     ? connectionOf(catalogue, saved.connection)
     : undefined;
   // A stopped connection's pick is not moved anywhere: its run is refused and the person told so.
-  if (named && !named.ready && saved?.model)
+  const stoppedModel = saved?.model || named?.default;
+  if (named && !named.ready && stoppedModel)
     return {
-      model: saved.model,
-      effort: saved.effort ?? null,
+      model: stoppedModel,
+      effort: saved?.effort ?? null,
       connection: named.id,
     };
-  if (named && optionFor(catalogueFor(catalogue, named), saved?.model)) {
+  /*
+   * A pick on a connection with no model named is that connection's own default: the server keeps
+   * a picked model that is its connection's default as null (`ModelChoice`), and runs it there. Shown
+   * as the default connection's default instead, a pick of Claude Opus on a Claude plan read back as
+   * a ChatGPT model once the conversation opened, while the run went on Opus.
+   */
+  if (
+    named &&
+    (!saved?.model || optionFor(catalogueFor(catalogue, named), saved.model))
+  ) {
     const pick = shownPickIn(saved, catalogueFor(catalogue, named));
     return pick && { ...pick, connection: named.id };
   }
@@ -251,5 +261,29 @@ function requestIn(
   return {
     model: pick.model === catalogue?.default ? null : pick.model,
     effort,
+  };
+}
+
+/**
+ * A Bot's default as createBot and updateBot save it: the pick's model and effort and, where several
+ * AI connections are connected, the kind of connection it is on (`source`), so the server checks it
+ * against that kind and each person runs it on their own connection of it. The model's own default
+ * effort is saved as null, as `requestFor` saves a conversation's, so the Bot follows the model's.
+ */
+export function botDefaultFor(
+  pick: ModelPick,
+  catalogue: ModelCatalogue | undefined,
+): { model: string; effort: string | null; source?: string } {
+  const connection =
+    pickerGroups(catalogue).length > 0
+      ? connectionOf(catalogue, pick.connection)
+      : undefined;
+  const option = (connection?.models ?? catalogue?.models)?.find(
+    ({ id }) => id === pick.model,
+  );
+  return {
+    model: pick.model,
+    effort: pick.effort === option?.defaultEffort ? null : pick.effort,
+    ...(connection?.source ? { source: connection.source } : {}),
   };
 }

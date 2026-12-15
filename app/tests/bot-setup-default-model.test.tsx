@@ -1,4 +1,13 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -12,6 +21,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,11 +35,16 @@ import {
 } from "@/lib/api/generated/bots/bots.msw";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { offeredBotDefault } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { catalogueBody } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 // After the stub: a static import is hoisted and would load the real marks module first.
@@ -129,6 +144,8 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -140,7 +157,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function SetupOf({ botId }: { botId: string }) {
   const bot = useQuery(agentQueryOptions(botId));
@@ -210,6 +227,41 @@ test("a Bot's default model is set on Setup, read back, and put back on OpenBot'
       "OpenBot's default · GPT-5.5 · Medium",
     ),
   ).toBeTruthy();
+});
+
+/*
+ * Auto is a conversation's: it follows the default, saved as no pick. A Bot's default has its own
+ * way to follow OpenBot's default ("Use OpenBot's default"), and its picker saves what it shows, so
+ * Auto there saved a fixed model under a switch that said OpenBot picks. With Auto on in the
+ * composer, "Choose a model for this Bot" opened collapsed to that switch, with no model to choose.
+ */
+test("choosing a Bot's default offers no Auto, even with Auto on in the composer", async () => {
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "auto");
+  const view = draw(BOT);
+  const row = await (await modelSection(view)).findByRole("button", {
+    name: /Default model/,
+  });
+  fireEvent.click(row);
+  const dialog = within(await view.findByRole("dialog"));
+  fireEvent.click(
+    dialog.getByRole("radio", { name: /^Choose a model for this Bot/ }),
+  );
+  // The way last used with Auto off: Simplified, its trigger naming a size and the model.
+  const trigger = await dialog.findByRole("button", { name: /^Model: / });
+  expect(trigger.getAttribute("aria-label")).not.toBe("Model: Auto");
+  const user = userEvent.setup({ document });
+  await user.click(trigger);
+  // The popup opens on the slider, with no Auto switch over it.
+  await waitFor(() =>
+    expect(
+      document.querySelector(
+        '[data-slot="model-picker-simple"] input[type="range"]',
+      ),
+    ).not.toBeNull(),
+  );
+  expect(view.queryByRole("switch", { name: "Auto" })).toBeNull();
+  // And the composer keeps Auto.
+  expect(window.localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBe("auto");
 });
 
 test("a saved default the catalogue no longer offers says new conversations use OpenBot's default", async () => {
@@ -350,6 +402,89 @@ test("saving from the second group sends its source; with one connection none is
   const one = draw(BOT);
   await chooseAndSave(one, /^Choose a model for this Bot/);
   expect(patches[0]?.defaultModel).toEqual({ model: "gpt-5.5", effort: null });
+});
+
+/*
+ * A connection saved for a provider OpenBot no longer offers: listed under an id this app doesn't
+ * know, never ready, listing nothing, with the problem `provider-retired`. A Bot default on it isn't
+ * offered, the picker doesn't offer it, and the dialog never saves a model it can't run.
+ */
+const RETIRED: CatalogueConnection = {
+  id: "retired-ai",
+  owner: "personal",
+  provider: "retired-ai",
+  login: "endpoint",
+  source: "gateway",
+  isDefault: false,
+  ready: false,
+  problem: {
+    code: "provider-retired",
+    detail:
+      "OpenBot no longer offers this AI provider. Remove it and connect another AI.",
+  },
+  default: "",
+  models: [],
+  listed: false,
+};
+
+async function openPicker(view: ReturnType<typeof draw>) {
+  const row = await (await modelSection(view)).findByRole("button", {
+    name: /Default model/,
+  });
+  fireEvent.click(row);
+  const dialog = within(await view.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("radio", { name: /^Choose a model/ }));
+  return dialog;
+}
+
+test("a Bot default on a retired provider isn't offered, and the picker leaves that provider out", async () => {
+  served = { ...catalogue, connections: [CHATGPT, CLAUDE, RETIRED] };
+  const view = draw({
+    ...BOT,
+    defaultModel: { model: "retired-model", effort: null, source: "gateway" },
+  });
+  expect(
+    await (await modelSection(view)).findByText(
+      "The chosen model isn't available. New conversations use OpenBot's default.",
+    ),
+  ).toBeTruthy();
+  const dialog = await openPicker(view);
+  const user = userEvent.setup({ document });
+  await user.click(await dialog.findByRole("combobox", { name: /Model:/ }));
+  const popups = await view.findAllByRole("dialog");
+  const popup = within(popups[popups.length - 1] as HTMLElement);
+  const rail = within(popup.getByRole("group", { name: "AI providers" }))
+    .getAllByRole("button")
+    .map((button) => button.getAttribute("aria-label"));
+  expect(rail).toEqual(["OpenAI API key", "Claude plan"]);
+});
+
+test("with a retired provider as the default connection, Save waits for a model that runs", async () => {
+  served = {
+    ...catalogue,
+    default: "",
+    models: [],
+    choosable: false,
+    connections: [{ ...RETIRED, isDefault: true }, CLAUDE],
+  };
+  const view = draw(BOT);
+  const dialog = await openPicker(view);
+  // Nothing that runs is picked yet, so nothing is named and nothing can be saved.
+  const field = await dialog.findByRole("combobox", { name: /Choose a model/ });
+  const save = dialog.getByRole("button", { name: "Save" });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  const user = userEvent.setup({ document });
+  await user.click(field);
+  const popups = await view.findAllByRole("dialog");
+  const popup = within(popups[popups.length - 1] as HTMLElement);
+  await user.click(popup.getByRole("option", { name: /Claude Sonnet 5.5/ }));
+  await act(async () => {
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  });
+  await settleReactWork();
+  expect(patches.map((patch) => patch.defaultModel)).toEqual([
+    { model: SONNET.id, effort: null, source: "claude" },
+  ]);
 });
 
 test("someone who can't manage the Bot reads its default model and can't change it", async () => {

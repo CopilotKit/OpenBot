@@ -1,4 +1,3 @@
-import { IconArchive, IconBuilding, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -10,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { IconArchive, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -29,48 +29,57 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { requestAccountDeletionMutationOptions } from "@/lib/account-deletion/mutations";
 import {
+  accountDeletionDeps,
+  confirmingDeletion,
   deletionResumed,
   deletionToResume,
-  pendingPageDeps,
   resumeDeletionAfterSignIn,
-  showPendingDeletion,
-} from "@/lib/account-deletion/pending";
+  showAccountDeleted,
+  showBeingDeleted,
+} from "@/lib/account-deletion/being-deleted";
+import { requestAccountDeletionMutationOptions } from "@/lib/account-deletion/mutations";
 import {
   ACCOUNT_DELETION_BLOCKED,
   type AccountDeletionBlocker,
   accountDeletionKeys,
   accountDeletionQueryOptions,
+  beingDeletedNow,
   blockerWords,
   DELETE_PHRASE,
-  DELETION_WAIT_DAYS,
+  deleteAgainSaid,
   offersAccountDeletion,
   olderOpenBot,
   reauthenticationRequired,
   sameEmail,
   samePhrase,
+  settledByLeaving,
   settledInItsSettings,
+  WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { forgetSignedIn } from "@/lib/auth/was-signed-in";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedConfig } from "@/lib/embed/config";
+import { markEmbeddedSignedOut } from "@/lib/embed/session";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
+import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 const ORGANIZATION_SETTINGS = "/settings/organization";
+const ADMIN_COMPUTERS = "/admin/computers";
 const GENERAL_SETTINGS = "/settings";
 
 /**
- * Back from signing in again to delete the account (lib/account-deletion/pending.ts): sign-in lands
+ * Back from signing in again to delete the account (lib/account-deletion/being-deleted.ts): sign-in lands
  * at home, and this takes the person on to General settings, where the delete dialog opens again.
  * The place is fixed here, never read from an address. Draws nothing.
  */
@@ -90,7 +99,8 @@ export function ResumeAccountDeletion() {
  * that stop it now come first (`blockers`, the server's verdict), each with what to do there: one
  * they are the only owner of opens its settings, where they make someone else an owner or delete
  * it; one with other owners they leave, here. With none left, Delete account opens the dialog that
- * says what goes and what stays, and asks for their email address and the phrase.
+ * says what goes and what stays, and asks for their email address and the phrase. Pressing it
+ * deletes nothing: only the dialog's own Delete account does, at once.
  *
  * Nothing on an OpenBot older than the question, which can't delete an account, and nothing in the
  * personal edition, which has no account to delete and isn't asked.
@@ -105,13 +115,13 @@ export function DeleteAccountSection() {
   });
   const [open, setOpen] = useState(false);
   const blockers = deletion.data?.blockers ?? [];
-  const scheduled =
-    deletion.data?.status === "scheduled" ? deletion.data : undefined;
+  const unfinished = beingDeletedNow(deletion.data);
 
-  // A deletion already scheduled: the app is the pending page from here.
+  // A deletion that stopped partway: the app is the being-deleted page from here (once the dialog,
+  // if it is open, is done with: being-deleted.ts).
   useEffect(() => {
-    if (scheduled) showPendingDeletion({ deleteAfter: scheduled.deleteAfter });
-  }, [scheduled]);
+    if (unfinished) showBeingDeleted();
+  }, [unfinished]);
 
   // Back from signing in again to delete the account: the dialog opens where they left it.
   // Taken once it is answered either way, so a failed read never sends them back here again.
@@ -128,7 +138,7 @@ export function DeleteAccountSection() {
       description={
         blockers.length > 0
           ? "Before you can delete your account, sort out these organizations."
-          : `Delete your account and everything that's only yours. You have ${DELETION_WAIT_DAYS} days to change your mind.`
+          : "Delete your account and everything that's only yours. It's deleted right away, and you can't undo it."
       }
       title="Delete account"
     >
@@ -139,7 +149,7 @@ export function DeleteAccountSection() {
       ) : blockers.length > 0 ? (
         <PageRows>
           {blockers.map((blocker, index) => (
-            <Fragment key={blocker.organizationId}>
+            <Fragment key={`${blocker.organizationId}:${blocker.reason}`}>
               <BlockerRow blocker={blocker} />
               {index !== blockers.length - 1 && <Separator />}
             </Fragment>
@@ -162,15 +172,13 @@ export function DeleteAccountSection() {
 /** One organization that stops the account being deleted, and the one thing to do there. */
 function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   const [leaving, setLeaving] = useState(false);
+  const adminThere = useAdminOf(blocker.organizationId);
   const organization = {
     id: blocker.organizationId,
     name: blocker.organizationName,
   };
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBuilding />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
           <span className="truncate">{blocker.organizationName}</span>
@@ -179,55 +187,86 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
           {blockerWords(blocker)}
         </ItemDescription>
       </ItemContent>
-      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full max-sm:pl-11">
-        {settledInItsSettings(blocker) ? (
-          <OpenOrganizationSettings organizationId={blocker.organizationId} />
-        ) : (
-          <>
-            <Button
-              onClick={() => setLeaving(true)}
-              size="sm"
-              variant="outline"
-            >
-              Leave organization
-            </Button>
-            <LeaveOrganizationDialog
-              onLeft={() =>
-                void queryClient.invalidateQueries({
-                  queryKey: accountDeletionKeys.all,
-                })
-              }
-              onOpenChange={setLeaving}
-              open={leaving}
-              organization={organization}
-              returnTo="/settings"
+      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
+          A blocker with nothing to do here (a Windows computer, for somebody who isn't an admin there)
+          has no actions at all, so its row keeps no empty line under the words. */}
+      {settledInItsSettings(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <OpenInOrganization
+            label="Open its settings"
+            organizationId={blocker.organizationId}
+            to={ORGANIZATION_SETTINGS}
+          />
+        </ItemActions>
+      ) : blocker.reason === "windows_computer" ? (
+        adminThere ? (
+          <ItemActions className="max-sm:basis-full">
+            <OpenInOrganization
+              label="Open Computers"
+              organizationId={blocker.organizationId}
+              to={ADMIN_COMPUTERS}
             />
-          </>
-        )}
-      </ItemActions>
+          </ItemActions>
+        ) : null
+      ) : settledByLeaving(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
+            Leave organization
+          </Button>
+          <LeaveOrganizationDialog
+            onLeft={() =>
+              void queryClient.invalidateQueries({
+                queryKey: accountDeletionKeys.all,
+              })
+            }
+            onOpenChange={setLeaving}
+            open={leaving}
+            organization={organization}
+            returnTo="/settings"
+          />
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
 
 /**
- * An organization's settings, where its owner makes someone else an owner or deletes it. The
- * settings are the one the person works in, so another one is switched to first, as the account
- * menu switches.
+ * Whether the person is an admin (or the owner) of an organization, as the list of their
+ * organizations says: Computers, where a Windows computer is removed or forgotten, is an admin's,
+ * and sends anybody else home. Where OpenBot keeps one organization and lists none, the one they
+ * work in, as they are signed in to it.
  */
-function OpenOrganizationSettings({
+function useAdminOf(organizationId: string): boolean {
+  const mine = useQuery(ownOrganizationsQueryOptions()).data;
+  const user = useQuery(currentUserQueryOptions()).data;
+  const current = useCurrentOrganizationId();
+  const listed = mine?.organizations.find((one) => one.id === organizationId);
+  if (listed) return isOrganizationAdmin(listed.role);
+  return organizationId === current && isOrganizationAdmin(user?.role);
+}
+
+/**
+ * A page of an organization: its settings, where its owner makes someone else an owner or deletes
+ * it, or Computers, where its admin removes or forgets a Windows computer. Both are the one the
+ * person works in, so another one is switched to first, as the account menu switches.
+ *
+ * The page is opened once the switch has finished, never as the switch's `leave`: that runs before
+ * the app changes over, so Admin's gate would read the person as they are in the organization being
+ * left, and send somebody who is only a member there home.
+ */
+function OpenInOrganization({
+  label,
   organizationId,
+  to,
 }: {
+  label: string;
   organizationId: string;
+  to: typeof ORGANIZATION_SETTINGS | typeof ADMIN_COMPUTERS;
 }) {
   const navigate = useNavigate();
   const current = useCurrentOrganizationId();
-  const open = () => navigate({ to: ORGANIZATION_SETTINGS });
-  const switching = useMutation(
-    switchOrganizationMutationOptions(queryClient, async () => {
-      await open();
-    }),
-  );
+  const open = () => navigate({ to });
+  const switching = useMutation(switchOrganizationMutationOptions(queryClient));
   return (
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <Button
@@ -235,12 +274,14 @@ function OpenOrganizationSettings({
         onClick={() =>
           organizationId === current
             ? void open()
-            : switching.mutate(organizationId)
+            : void switching.mutateAsync(organizationId).then(open, () => {
+                // Said under the button, from the mutation's error.
+              })
         }
         size="sm"
         variant="outline"
       >
-        {switching.isPending ? "Opening…" : "Open its settings"}
+        {switching.isPending ? "Opening…" : label}
       </Button>
       {switching.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -252,21 +293,25 @@ function OpenOrganizationSettings({
 }
 
 /**
- * Says what deleting the account does, asks for the person's email address and the phrase, and
- * deletes it: in 14 days, or now. In 14 days, the app becomes the pending page at once. Now, the
- * person is signed out and sent to sign-in. A session too old to delete an account is offered
- * Sign in again, which comes back to this dialog.
+ * Says what deleting the account does, asks for the person's email address and the phrase (as
+ * GitHub asks), and deletes it at once with its one Delete account, which waits for both to match.
+ * Then the app says the account is deleted, and Done there signs out: the account is gone. A session
+ * too old to delete an account is offered Sign in again, which comes back to this dialog. A deletion
+ * that stopped partway, or one another request is making right now, is sent again by itself a few
+ * times (requestAccountDeletionMutationOptions); still refused, it is said in the error line, and
+ * the same Delete account sends it again. A sign-in the request ended (the account may be gone) is
+ * sent to sign-in.
  *
- * `now`: the pending page's, for somebody already waiting out the 14 days. It deletes now and
- * nothing else, with the same confirmation and the same recent sign-in. A sign-in the request
- * ended is sent to sign in again, as the pending page's Cancel deletion is.
+ * Settings' and the being-deleted page's alike. Opened in Settings, being told the account is being
+ * deleted waits until it closes (being-deleted.ts), so a refusal never takes away what was typed.
+ * `onBeingDeletedPage`: opened from that page, which is already in place.
  */
 export function DeleteAccountDialog({
-  now: nowOnly = false,
+  onBeingDeletedPage = false,
   onOpenChange,
   open,
 }: {
-  now?: boolean;
+  onBeingDeletedPage?: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
 }) {
@@ -277,8 +322,8 @@ export function DeleteAccountDialog({
     requestAccountDeletionMutationOptions(queryClient),
   );
   const { reset } = request;
-  const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
+  const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
   // there is no provider to send them to, signed out to sign in again.
   const signInAgain = useMutation({
@@ -293,7 +338,7 @@ export function DeleteAccountDialog({
   const [typedEmail, setTypedEmail] = useState("");
   const [typedPhrase, setTypedPhrase] = useState("");
   const confirmed = sameEmail(typedEmail, email) && samePhrase(typedPhrase);
-  const busy = request.isPending || signOutNow.isPending;
+  const busy = request.isPending;
   const reauthenticate = reauthenticationRequired(request.error);
 
   // Each opening starts empty, and a refusal from the last one is not news about this one.
@@ -305,33 +350,42 @@ export function DeleteAccountDialog({
     }
   }, [open, reset]);
 
-  const remove = (immediate: boolean) => {
+  // Open in Settings: the being-deleted page waits for it to close (being-deleted.ts).
+  useEffect(() => {
+    if (onBeingDeletedPage || !open) return;
+    confirmingDeletion(true);
+    return () => confirmingDeletion(false);
+  }, [onBeingDeletedPage, open]);
+
+  const remove = () => {
     if (!confirmed || busy) return;
     request.mutate(
-      { confirmEmail: typedEmail, confirmPhrase: typedPhrase, immediate },
+      { confirmEmail: typedEmail, confirmPhrase: typedPhrase },
       {
-        onSuccess: async (scheduled) => {
+        onSuccess: () => {
           onOpenChange(false);
-          if (!immediate) {
-            showPendingDeletion({ deleteAfter: scheduled.deleteAfter });
-            return;
-          }
-          // Gone: nothing is left to be signed in to. Whatever the sign-out says, sign-in is next.
-          const out = await signOutNow
-            .mutateAsync()
-            .catch(() => ({ leaving: false }));
-          if (!out.leaving) pendingPageDeps.openSignIn();
+          // Gone: nothing is left to be signed in to, so the next visit draws no app frame, and
+          // embedded, nothing signs them back in from the host's assertion. The page that says it
+          // is deleted takes the app's place, and its Done finishes the sign-out.
+          if (embedConfig()) markEmbeddedSignedOut();
+          forgetSignedIn();
+          showAccountDeleted();
         },
         onError: (error) => {
-          // An organization stops it: the section behind lists it now, with what to do.
+          // An organization, or a Windows computer in one, stops it: the section behind lists it
+          // now, with what to do. A server from before it listed Windows computers sends no
+          // blockers with that refusal, so the dialog stays open on its sentence instead.
           if (
             error instanceof ClientError &&
-            error.code === ACCOUNT_DELETION_BLOCKED
+            (error.code === ACCOUNT_DELETION_BLOCKED ||
+              (error.code === WINDOWS_COMPUTER_STILL_THERE &&
+                Array.isArray(error.body?.blockers) &&
+                error.body.blockers.length > 0))
           )
             onOpenChange(false);
-          // On the pending page, a sign-in the request ended: signing in again comes back here.
-          if (nowOnly && error instanceof ClientError && error.status === 401)
-            pendingPageDeps.openSignIn();
+          // The sign-in ended with the request, as it does once the account is gone: to sign-in.
+          if (error instanceof ClientError && error.status === 401)
+            accountDeletionDeps.openSignIn(navigate);
         },
       },
     );
@@ -341,13 +395,9 @@ export function DeleteAccountDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {nowOnly ? "Delete your account now?" : "Delete your account?"}
-          </DialogTitle>
+          <DialogTitle>Delete your account?</DialogTitle>
           <DialogDescription>
-            {nowOnly
-              ? "Your account is deleted straight away, and you can't undo it."
-              : `Your account is deleted in ${DELETION_WAIT_DAYS} days. Sign in before then to cancel. Delete now deletes it straight away, and you can't undo it.`}
+            Your account is deleted right away. You can't undo this.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -357,16 +407,15 @@ export function DeleteAccountDialog({
                 Your conversations, memory, Bots, skills and routines that are
                 only yours.
               </li>
-              <li>Your saved logins, connections and computer.</li>
+              <li>Your saved logins, connections, files and computer.</li>
             </WhatHappens>
-            <WhatHappens icon={IconArchive} title="Kept">
+            <WhatHappens icon={IconArchive} title="Kept, without your name">
               <li>
-                Messages you sent in organizations you share with others. They
-                show as from Deleted user.
+                Messages you sent in conversations others are in. They show as
+                from Deleted user.
               </li>
-              <li>
-                Security log entries, for 180 days, without your name or email.
-              </li>
+              <li>Bots others use. They pass to the organization's owner.</li>
+              <li>Security log entries, for 180 days.</li>
             </WhatHappens>
           </div>
           <form
@@ -374,7 +423,7 @@ export function DeleteAccountDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              remove(nowOnly);
+              remove();
             }}
           >
             <FieldGroup className="gap-4">
@@ -424,7 +473,8 @@ export function DeleteAccountDialog({
             <p className="text-destructive text-sm" role="alert">
               {signInAgain.error
                 ? failureSaid(signInAgain.error)
-                : failureSaid(request.error)}
+                : (deleteAgainSaid(request.error) ??
+                  failureSaid(request.error))}
             </p>
             {reauthenticate ? (
               <Button
@@ -444,41 +494,16 @@ export function DeleteAccountDialog({
           <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
             Cancel
           </Button>
-          {nowOnly ? (
-            <Button
-              disabled={!confirmed || busy}
-              form={formId}
-              size="sm"
-              type="submit"
-              variant="destructive"
-            >
-              {busy ? "Deleting…" : "Delete now"}
-            </Button>
-          ) : (
-            <>
-              <Button
-                disabled={!confirmed || busy}
-                onClick={() => remove(true)}
-                size="sm"
-                variant="outline"
-              >
-                {request.isPending && request.variables?.immediate
-                  ? "Deleting…"
-                  : "Delete now"}
-              </Button>
-              <Button
-                disabled={!confirmed || busy}
-                form={formId}
-                size="sm"
-                type="submit"
-                variant="destructive"
-              >
-                {request.isPending && !request.variables?.immediate
-                  ? "Deleting…"
-                  : `Delete in ${DELETION_WAIT_DAYS} days`}
-              </Button>
-            </>
-          )}
+          {/* The one button that deletes, and only once both are typed. */}
+          <Button
+            disabled={!confirmed || busy}
+            form={formId}
+            size="sm"
+            type="submit"
+            variant="destructive"
+          >
+            {busy ? "Deleting…" : "Delete account"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

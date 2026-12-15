@@ -58,7 +58,8 @@ const DIRECTORY: TodayDirectoryApp[] = Array.from(
     return {
       slug: `app${number}`,
       name: `App ${number}`,
-      description: `What App ${number} does for your Bots.`,
+      description: index % 2 === 0 ? "Meeting notes." : "File storage.",
+      enabled: index % 7 === 0,
       logo: null,
       categories: [],
       actionCount: 12 + (index % 40),

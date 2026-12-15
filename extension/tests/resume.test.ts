@@ -35,6 +35,7 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const OFFSCREEN_SENDER = {
@@ -104,13 +105,6 @@ const fakeTimers = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(25);
-async function until(check: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 3_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(2);
-  }
-}
 /** Moves the clock, firing every fake timer that falls due on the way, in order. */
 async function advance(ms: number) {
   const end = now + ms;
@@ -671,7 +665,7 @@ test("a discard that cannot finish because the document never reconnects does no
   expect(drains().map((drain) => drain.recordingId)).toEqual(["rec-gone"]);
 });
 
-test("a service-worker restart mid-recording goes on checking the connection with OpenBot every 30 s", async () => {
+test("a service-worker restart mid-recording goes on reporting to OpenBot every 30 s, and asks nothing else", async () => {
   startWorker();
   await startRecording(7);
   await restartWorker();
@@ -679,13 +673,16 @@ test("a service-worker restart mid-recording goes on checking the connection wit
   await recoverInterruptedRecording();
   expect((await state()).phase).toBe("recording");
   expect(asked()).toEqual([]);
+  const reports = () =>
+    openbot.calls.filter(
+      (call) => call === "POST /api/v2/organizations/default/recorder/activity",
+    ).length;
+  await until(() => reports() > 0, "the report after the restart");
+  const before = reports();
   await advance(30_000);
-  await until(
-    () =>
-      openbot.calls.includes("GET /api/v2/organizations/default/recorder/me"),
-    "the check after the restart",
-  );
-  // OpenBot's answer here says nothing about the connection: the recording goes on.
+  await until(() => reports() > before, "the 30 s report after the restart");
+  // The report is how a running recording hears that its connection was revoked: no identity check besides it.
+  expect(asked()).toEqual([]);
   expect((await state()).phase).toBe("recording");
 });
 

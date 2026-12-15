@@ -3,6 +3,6 @@
  */
 
 /**
- * Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.
+ * Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.
  */
 export type TaskStatus = string;

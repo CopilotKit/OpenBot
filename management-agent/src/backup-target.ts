@@ -24,7 +24,7 @@ import { z } from "zod";
 import type { ReleaseIdentity } from "../../shared/kubernetes-promotion";
 import type { AgentConfig } from "./config";
 import { fillJob, runJob } from "./jobs";
-import type { Kube } from "./kube";
+import { type Kube, POD } from "./kube";
 
 export type BackupKind = AgentConfig["backup"]["kind"];
 
@@ -327,7 +327,7 @@ interface Pod {
 async function terminationMessage(kube: Kube, namespace: string, job: string) {
   const pods = await kube.list<Pod>(
     namespace,
-    "pod",
+    POD,
     `batch.kubernetes.io/job-name=${job}`,
   );
   for (const pod of pods)

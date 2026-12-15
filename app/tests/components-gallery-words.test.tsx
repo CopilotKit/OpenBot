@@ -60,11 +60,12 @@ const ALL = [
   ...QUOTE,
   ...TABLE,
 ];
-const compiled = spyOn(gallery, "galleryComponent");
+// Each test's own spy, restored after it (tests/support/each-test-starts-clean.ts).
 beforeEach(() => {
-  compiled.mockImplementation((name) => ALL.find((spec) => spec.name === name));
+  spyOn(gallery, "galleryComponent").mockImplementation((name) =>
+    ALL.find((spec) => spec.name === name),
+  );
 });
-afterAll(() => compiled.mockRestore());
 
 const originalFetch = global.fetch;
 beforeAll(() => {

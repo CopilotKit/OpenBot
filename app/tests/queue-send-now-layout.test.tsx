@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Send now on a queued message, in a real browser.
@@ -126,7 +129,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -288,11 +291,11 @@ describe.skipIf(!asked)("Send now on a queued message", () => {
               })
               .waitFor({ state: "detached" });
             expect(await sent(page)).toEqual([SECOND]);
-            expect(
-              await page.getByText("Weighing crate 4 next.").isVisible(),
+            await expectSettled(() =>
+              page.getByText("Weighing crate 4 next.").isVisible(),
             ).toBe(true);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", {
                   name: `Remove queued message: ${FIRST}`,
                 })

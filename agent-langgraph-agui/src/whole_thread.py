@@ -2,7 +2,7 @@
 
 The server restores the whole thread from Intelligence and sends it on every run, behind the Bot's
 standing role and its granted-tools summary as system messages (`runWith` in
-`server/src/copilot.ts`). `ag-ui-langgraph` 0.0.45 is built for the opposite arrangement, where the
+the server). `ag-ui-langgraph` 0.0.45 is built for the opposite arrangement, where the
 checkpoint is the conversation and a request only adds to it, and two of its choices broke that:
 
 - `langgraph_default_merge_state` drops `messages[0]` when it is a system message. That is always
@@ -26,7 +26,7 @@ a tool turn loops `answer` -> `tools` -> `answer` through it. Nothing in this gr
 next request brings the call and its result back in `messages` like the rest of the thread.
 
 THAT INCLUDES A RUN THAT CARRIES `resume`. OpenBot sends one when a person approves a call the Bot
-stopped on (`turnInput` in `toolkit/src/run-turn.ts`), with the approved result in `messages` as
+stopped on (`turnInput` in the server), with the approved result in `messages` as
 well. The interrupt it answers was OpenBot's, never this graph's, but the integration hands any
 `resume` to LangGraph as `Command(resume=...)` and never reads the request's messages. A warm process
 finished without asking the model, and a fresh one, which every run now is, asked it with no
@@ -39,7 +39,9 @@ AG-UI says which provider that was. ag-ui-langgraph folds each one back onto the
 message as an OpenAI reasoning item, so after the person switched from Claude to an OpenAI model
 the next run sent Anthropic's signature to OpenAI, which refused the whole request
 (`invalid_encrypted_content`). The rows are left out of what the model is sent; the turns, the
-calls and their results stay, in the new provider's own shape.
+calls and their results stay, in the new provider's own shape. The step's reasoning goes back
+another way, on the step's own message in a value that names its provider and model, and only to
+that provider (reasoning.py).
 """
 
 from contextlib import aclosing
@@ -51,11 +53,11 @@ from .parallel_tools import ParallelToolAgent
 
 # The ids of the system messages the server writes for a remote Bot: the constant opener every run
 # starts with (`openerMessage`), `standingRoleMessage` and `holdingsMessageFor` in
-# server/src/copilot.ts. The server drops every incoming message whose id starts with one of these
+# the server. The server drops every incoming message whose id starts with one of these
 # before it adds its own, so in a run only its own carry one.
 SERVER_INSTRUCTION_ID_PREFIXES = ("openbot-opener:", "standing-role:", "granted-tools:")
 # And the Bot's learned Skills catalog (`RemoteLearnedSkillsMiddleware` in
-# server/src/learning/remote.ts), which the server also drops from a request and writes itself.
+# the server), which the server also drops from a request and writes itself.
 SERVER_INSTRUCTION_IDS = frozenset({"openbot:learned-skills"})
 
 

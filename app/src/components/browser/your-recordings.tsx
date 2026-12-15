@@ -1,6 +1,6 @@
 import type { LauncherState } from "@openbot/shared/openbot-browser";
 import type { RecordingRow } from "@openbot/shared/recorder-api";
-import { IconVideo } from "@tabler/icons-react";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import React, { type ReactNode } from "react";
 import {
@@ -14,7 +14,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -102,13 +101,10 @@ export function YourRecordings({
                 <React.Fragment key={row.id}>
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconVideo />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{row.title ?? "Untitled recording"}</ItemTitle>
                       <ItemDescription>
-                        {new Date(row.recordedAt).toLocaleString()}
+                        {formatDateTime(row.recordedAt)}
                       </ItemDescription>
                     </ItemContent>
                     {ended ? (

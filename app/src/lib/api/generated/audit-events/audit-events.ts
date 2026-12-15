@@ -25,16 +25,20 @@ import type {
   AuditQuestion,
   AuditQuestionNotUnderstoodResponse,
   AuditVocabulary,
+  AuditVocabularyBotPage,
   ExportAuditEventsParams,
+  GetAuditEventVocabularyParams,
   IdempotencyConflictResponse,
   InvalidAuditQuestionResponse,
   InvalidRequestResponse,
   ListAuditEventsParams,
+  ListAuditVocabularyBotsParams,
   ListDeploymentAuditEventsParams,
   ModelFailedResponse,
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -85,7 +89,7 @@ export const getListAuditEventsUrl = (
 };
 
 /**
- * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
  * @summary List audit events
  */
 export const listAuditEvents = async (
@@ -119,6 +123,7 @@ export const getListAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -165,6 +170,7 @@ export type ListAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -175,6 +181,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -209,6 +216,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -243,6 +251,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -273,6 +282,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -326,7 +336,7 @@ export const getExportAuditEventsUrl = (
 };
 
 /**
- * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
  * @summary Export audit events as CSV
  */
 export const exportAuditEvents = async (
@@ -357,6 +367,7 @@ export const getExportAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -404,6 +415,7 @@ export type ExportAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -414,6 +426,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -448,6 +461,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -482,6 +496,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -512,6 +527,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -545,20 +561,36 @@ export function useExportAuditEvents<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getGetAuditEventVocabularyUrl = (organizationId: string) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/audit-events/vocabulary`;
+export const getGetAuditEventVocabularyUrl = (
+  organizationId: string,
+  params?: GetAuditEventVocabularyParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/audit-events/vocabulary?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/audit-events/vocabulary`;
 };
 
 /**
- * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it.
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
  * @summary Read what the audit filters can name
  */
 export const getAuditEventVocabulary = async (
   organizationId: string,
+  params?: GetAuditEventVocabularyParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AuditVocabulary> => {
   return apiRequest<AuditVocabulary>(
-    getGetAuditEventVocabularyUrl(organizationId),
+    getGetAuditEventVocabularyUrl(organizationId, params),
     {
       ...options,
       method: "GET",
@@ -566,22 +598,29 @@ export const getAuditEventVocabulary = async (
   );
 };
 
-export const getGetAuditEventVocabularyQueryKey = (organizationId: string) => {
+export const getGetAuditEventVocabularyQueryKey = (
+  organizationId: string,
+  params?: GetAuditEventVocabularyParams,
+) => {
   return [
     `/api/v2/organizations/${organizationId}/audit-events/vocabulary`,
+    ...(params ? [params] : []),
   ] as const;
 };
 
 export const getGetAuditEventVocabularyQueryOptions = <
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetAuditEventVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -597,12 +636,15 @@ export const getGetAuditEventVocabularyQueryOptions = <
 
   const queryKey =
     queryOptions?.queryKey ??
-    getGetAuditEventVocabularyQueryKey(organizationId);
+    getGetAuditEventVocabularyQueryKey(organizationId, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAuditEventVocabulary>>
   > = ({ signal }) =>
-    getAuditEventVocabulary(organizationId, { signal, ...requestOptions });
+    getAuditEventVocabulary(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
 
   return {
     queryKey,
@@ -620,22 +662,27 @@ export type GetAuditEventVocabularyQueryResult = NonNullable<
   Awaited<ReturnType<typeof getAuditEventVocabulary>>
 >;
 export type GetAuditEventVocabularyQueryError =
+  | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params: undefined | GetAuditEventVocabularyParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -661,13 +708,16 @@ export function useGetAuditEventVocabulary<
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetAuditEventVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -693,13 +743,16 @@ export function useGetAuditEventVocabulary<
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetAuditEventVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -721,13 +774,16 @@ export function useGetAuditEventVocabulary<
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
+    | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
+  params?: GetAuditEventVocabularyParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -744,6 +800,258 @@ export function useGetAuditEventVocabulary<
 } {
   const queryOptions = getGetAuditEventVocabularyQueryOptions(
     organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListAuditVocabularyBotsUrl = (
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/audit-events/vocabulary/bots?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/audit-events/vocabulary/bots`;
+};
+
+/**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
+export const listAuditVocabularyBots = async (
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AuditVocabularyBotPage> => {
+  return apiRequest<AuditVocabularyBotPage>(
+    getListAuditVocabularyBotsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListAuditVocabularyBotsQueryKey = (
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/audit-events/vocabulary/bots`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListAuditVocabularyBotsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListAuditVocabularyBotsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>
+  > = ({ signal }) =>
+    listAuditVocabularyBots(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListAuditVocabularyBotsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAuditVocabularyBots>>
+>;
+export type ListAuditVocabularyBotsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListAuditVocabularyBots<
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListAuditVocabularyBotsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+          TError,
+          Awaited<ReturnType<typeof listAuditVocabularyBots>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListAuditVocabularyBots<
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+          TError,
+          Awaited<ReturnType<typeof listAuditVocabularyBots>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListAuditVocabularyBots<
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the Bots an audit filter can name
+ */
+
+export function useListAuditVocabularyBots<
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListAuditVocabularyBotsQueryOptions(
+    organizationId,
+    params,
     options,
   );
 
@@ -812,6 +1120,7 @@ export const getAskAuditEventsMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | AuditQuestionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -863,6 +1172,7 @@ export type AskAuditEventsMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | AuditQuestionNotUnderstoodResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -884,6 +1194,7 @@ export const useAskAuditEvents = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | AuditQuestionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -962,6 +1273,7 @@ export const getListDeploymentAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1012,6 +1324,7 @@ export type ListDeploymentAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1022,6 +1335,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1056,6 +1370,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1090,6 +1405,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1120,6 +1436,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

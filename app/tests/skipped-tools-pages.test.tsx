@@ -43,6 +43,7 @@ const APP = "notion";
 const BOT = "bot-1";
 const SKIPPED = "notion.export";
 const KEPT = "notion-fetch";
+const KEPT_WORDS = "Fetch";
 
 function captureRouteState(route: object): Record<string, unknown> {
   return { ...route, options: { ...(route as { options: object }).options } };
@@ -190,7 +191,8 @@ function renderAt(at: string) {
 
 /** The warning on the page, found by what it says rather than by where it sits. */
 async function warning(view: ReturnType<typeof render>) {
-  await view.findByText(KEPT);
+  // The kept action, in the words every list of tools names it by ("Fetch" on Notion).
+  await view.findByText(KEPT_WORDS);
   const notice = view
     .getAllByRole("status")
     .find((element) => element.textContent?.includes("was left out"));

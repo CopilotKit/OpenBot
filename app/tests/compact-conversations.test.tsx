@@ -16,6 +16,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type BotLook, BotLookProvider } from "@/components/agents/bot-look";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -92,18 +93,21 @@ function client() {
 
 function compactRow(
   props: Partial<Parameters<typeof ChannelItemContent>[0]> = {},
+  look: BotLook = "face",
 ) {
   return render(
     <QueryClientProvider client={client()}>
-      <ChannelItemContent
-        emphasis="thread"
-        lastMessageAt="2m"
-        name="Personal Assistant"
-        participantIds={["bot-1"]}
-        title="Trip budget for Lisbon"
-        view="compact"
-        {...props}
-      />
+      <BotLookProvider value={look}>
+        <ChannelItemContent
+          emphasis="thread"
+          lastMessageAt="2m"
+          name="Personal Assistant"
+          participantIds={["bot-1"]}
+          title="Trip budget for Lisbon"
+          view="compact"
+          {...props}
+        />
+      </BotLookProvider>
     </QueryClientProvider>,
   );
 }
@@ -123,10 +127,17 @@ test("under its Bot in the Bots panel, a compact row does not say the Bot again"
   expect(view.container.querySelector("[data-slot=bot-name]")).toBeNull();
 });
 
-test("while its Bot works, a compact row says Working where its time goes", () => {
+test("while its Bot works, a compact row says so where its time goes, and stays one line", () => {
   const view = compactRow({ busy: true });
-  expect(view.getByText("Working")).toBeTruthy();
-  expect(view.queryByText("2m")).toBeNull();
+  const status = view.container.querySelector("[data-slot=status]");
+  expect(status?.textContent).toBe("Working");
+  expect(status?.className).toContain("text-muted-foreground");
+  // Beside the title on its one line, not under it.
+  const title = view.getByText("Trip budget for Lisbon");
+  expect(status?.parentElement).toBe(title.parentElement);
+  expect(view.getByText("2m").className).toBe("sr-only");
+  const idle = compactRow({ busy: false });
+  expect(idle.container.querySelector("[data-slot=status]")).toBeNull();
 });
 
 test("a compact row keeps the unread dot and the pin", () => {
@@ -136,6 +147,128 @@ test("a compact row keeps the unread dot and the pin", () => {
   const plain = compactRow({ unread: false, pinned: false });
   expect(plain.container.querySelector("[data-slot=unread-dot]")).toBeNull();
   expect(plain.container.querySelector("[data-slot=pinned]")).toBeNull();
+});
+
+/*
+ * Reported with a screenshot: on a pinned row the pin came after the unread dot and pushed it out of
+ * the column the other rows' dots are in. The dot is last, in a place kept on every row; the pin is
+ * before it.
+ */
+test("the unread dot is last in its row, in a place kept when nothing is unread, and the pin is before it", () => {
+  const pinned = compactRow({ unread: true, pinned: true });
+  const dot = pinned.container.querySelector("[data-slot=unread-dot]");
+  expect(dot?.parentElement?.lastElementChild).toBe(dot);
+  expect(dot?.previousElementSibling?.getAttribute("data-slot")).toBe("pinned");
+
+  const read = compactRow({ unread: false, pinned: true });
+  const place = read.container.querySelector("[data-slot=pinned]")
+    ?.nextElementSibling as HTMLElement;
+  expect(place.getAttribute("aria-hidden")).toBe("true");
+  expect(place.className).toContain("size-2");
+  expect(place.parentElement?.lastElementChild).toBe(place);
+});
+
+/*
+ * Where Bots are orbs, an unread conversation's orb wears the waiting arcs, as a Bot waiting on the
+ * person does in the Bots panel, and the row has no dot, nor a place kept for one. Where there is no
+ * lone orb to wear them, the dot stays: a group's avatar, and a row under its Bot, which has none.
+ */
+test("where Bots are orbs, an unread conversation's orb wears the arcs and its row has no dot", () => {
+  for (const view of ["compact", "detailed"] as const) {
+    const unread = compactRow({ unread: true, pinned: true, view }, "orb");
+    const orb = unread.container.querySelector(".bot-orb") as HTMLElement;
+    expect({ view, state: orb.dataset.state }).toEqual({
+      view,
+      state: "waiting",
+    });
+    expect(unread.container.querySelector("[data-slot=unread-dot]")).toBeNull();
+    // The pin ends the line: no place kept for a dot after it.
+    const pin = unread.container.querySelector("[data-slot=pinned]");
+    expect(pin?.parentElement?.lastElementChild).toBe(pin);
+    unread.unmount();
+
+    const read = compactRow({ unread: false, view }, "orb");
+    expect(
+      (read.container.querySelector(".bot-orb") as HTMLElement).dataset.state,
+    ).toBe("idle");
+    expect(
+      read.container.querySelector("[aria-hidden=true].size-2"),
+    ).toBeNull();
+    read.unmount();
+  }
+});
+
+test("where there is no lone orb to bold, an unread row keeps its dot, but under its Bot its bold title alone says it", () => {
+  const group = compactRow(
+    { unread: true, participantIds: ["bot-1", "bot-2"] },
+    "orb",
+  );
+  expect(
+    group.container.querySelector("[data-slot=unread-dot]"),
+  ).not.toBeNull();
+  for (const each of group.container.querySelectorAll(".bot-orb"))
+    expect((each as HTMLElement).dataset.state).toBe("idle");
+  group.unmount();
+
+  // Under its Bot: no dot, nor a place kept for one, and nothing before the title; the title is bold.
+  const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
+  expect(
+    underItsBot.container.querySelector("[data-slot=unread-dot]"),
+  ).toBeNull();
+  expect(
+    underItsBot.container.querySelector("[aria-hidden=true].size-2"),
+  ).toBeNull();
+  const title = underItsBot.getByText("Trip budget for Lisbon");
+  expect(title.className).toContain("font-semibold");
+  expect(title.previousElementSibling).toBeNull();
+  underItsBot.unmount();
+  const readUnderItsBot = compactRow({ unread: false, avatar: false }, "orb");
+  expect(
+    readUnderItsBot.getByText("Trip budget for Lisbon").className,
+  ).not.toContain("font-semibold");
+  readUnderItsBot.unmount();
+
+  const face = compactRow({ unread: true }, "face");
+  expect(face.container.querySelector("[data-slot=unread-dot]")).not.toBeNull();
+});
+
+/*
+ * A conversation a routine spoke in last has a small clock inside its Bot's orb, compact or
+ * detailed, beside the arcs when it is unread too. Like the arcs it needs a lone orb: a group, a face
+ * and a row under its Bot draw no clock.
+ */
+test("where Bots are orbs, a conversation a routine spoke in last has the routine's clock in its orb", () => {
+  for (const view of ["compact", "detailed"] as const) {
+    const both = compactRow({ routine: true, unread: true, view }, "orb");
+    const orb = both.container.querySelector(".bot-orb") as HTMLElement;
+    expect({
+      view,
+      startedBy: orb.dataset.startedBy,
+      state: orb.dataset.state,
+    }).toEqual({ view, startedBy: "routine", state: "waiting" });
+    both.unmount();
+
+    const own = compactRow({ routine: false, view }, "orb");
+    expect(
+      (own.container.querySelector(".bot-orb") as HTMLElement).dataset
+        .startedBy,
+    ).toBeUndefined();
+    own.unmount();
+  }
+});
+
+test("where there is no lone orb, a routine's conversation draws no clock", () => {
+  const group = compactRow(
+    { routine: true, participantIds: ["bot-1", "bot-2"] },
+    "orb",
+  );
+  expect(group.container.querySelector("[data-started-by]")).toBeNull();
+  group.unmount();
+  const face = compactRow({ routine: true }, "face");
+  expect(face.container.querySelector("[data-started-by]")).toBeNull();
+  face.unmount();
+  const underItsBot = compactRow({ routine: true, avatar: false }, "orb");
+  expect(underItsBot.container.querySelector("[data-started-by]")).toBeNull();
 });
 
 test("the view this browser remembers, Compact unless Detailed was chosen", () => {

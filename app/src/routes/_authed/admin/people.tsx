@@ -1,14 +1,14 @@
+import { formatDate } from "@openbot/shared/time-text";
 import {
-  IconLock,
-  IconSearch,
-  IconShieldCheck,
-  IconUser,
-  IconUsers,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
+import { IconSearch, IconUsers } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -25,28 +25,35 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useManagesWindowsComputers } from "@/lib/deployment/queries";
 import { terminateMemberComputersMutationOptions } from "@/lib/enterprise/mutations";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import {
+  setPersonAccessMutationKey,
   setPersonAccessMutationOptions,
+  setPersonRoleMutationKey,
   setPersonRoleMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
+import {
+  createWindowsMachineMutationOptions,
+  windowsMachinesQueryOptions,
+} from "@/lib/windows-computer/machines";
+import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -56,6 +63,7 @@ export const Route = createFileRoute("/_authed/admin/people")({
 /** What each provider is called, since the id it registers under is not a name. */
 const PROVIDER_NAMES: Record<string, string> = {
   google: "Google",
+  apple: "Apple",
   microsoft: "Microsoft",
   okta: "Okta",
 };
@@ -71,7 +79,7 @@ function describe(person: Person, organization: string | undefined): string {
     .map((provider) => PROVIDER_NAMES[provider] ?? provider)
     .join(", ");
   const when = person.lastSignedInAt
-    ? `last signed in ${new Date(person.lastSignedInAt).toLocaleDateString()}`
+    ? `last signed in ${formatDate(person.lastSignedInAt)}`
     : "never signed in";
 
   if (person.revoked)
@@ -128,6 +136,25 @@ function useRemovalOrganization(): string | undefined {
     ?.name;
 }
 
+/**
+ * Who has a write out on their row, by id: their role being changed, or their access removed or
+ * given back (from the row or from Remove's dialog). Each row waits on its own write alone, so
+ * changing one person leaves every other row as it was.
+ */
+function usePersonWrites() {
+  const select = (write: { state: { variables: unknown } }) =>
+    (write.state.variables as { userId: string } | undefined)?.userId;
+  const role = useMutationState({
+    filters: { mutationKey: setPersonRoleMutationKey, status: "pending" },
+    select,
+  });
+  const access = useMutationState({
+    filters: { mutationKey: setPersonAccessMutationKey, status: "pending" },
+    select,
+  });
+  return (id: string) => role.includes(id) || access.includes(id);
+}
+
 function PeoplePage() {
   const [search, setSearch] = useState("");
   /*
@@ -145,11 +172,30 @@ function PeoplePage() {
   const currentUser = useQuery(currentUserQueryOptions());
   const setRole = useMutation(setPersonRoleMutationOptions(queryClient));
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
+  const writing = usePersonWrites();
   // Offboarding: stops this person's Bots' computers, keeping their disks. Access is unchanged.
   const terminate = useMutation(terminateMemberComputersMutationOptions());
+  /*
+   * Windows computers OpenBot makes for people, asked for only where the server says it keeps them
+   * (the deployment's `managedWindowsComputers`). Nothing is added where the list can't be read.
+   * Where OpenBot can't make them here (the server's `creation`), the ones it made still show, and
+   * none is offered to be created.
+   */
+  const managesWindows = useManagesWindowsComputers();
+  const windows = useQuery({
+    ...windowsMachinesQueryOptions(),
+    enabled: managesWindows,
+  });
+  const windowsCreation = windows.data?.creation === "available";
+  const createWindows = useMutation(
+    createWindowsMachineMutationOptions(queryClient),
+  );
   // Kept while its dialog closes, so the question does not lose its name on the way out.
   const [removing, setRemoving] = useState<Person | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
+  // Likewise for a Windows computer's Create.
+  const [creatingFor, setCreatingFor] = useState<Person | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const organization = useRemovalOrganization();
   const current = useCurrentOrganization();
   /*
@@ -194,7 +240,7 @@ function PeoplePage() {
           Server-side search. Filtering what already arrived would only search the first page, which
           is the opposite of what somebody looking for a colleague needs.
         */}
-        <Input
+        <SearchInput
           aria-label="Search people"
           className="mt-4"
           onChange={(event) => setSearch(event.target.value)}
@@ -215,14 +261,15 @@ function PeoplePage() {
             title={query ? "No matches" : "Nobody has signed in yet"}
           >
             {query
-              ? `Nobody matches "${query}".`
+              ? `Nobody matches "${query}". Clear the search to see them all.`
               : "People show here once they do."}
           </PageEmpty>
         ) : (
           <PageRows>
             {rows.map((person, index) => {
               const isSelf = person.id === currentUser.data?.id;
-              const busy = setRole.isPending || setAccess.isPending;
+              // Only this person's own write holds their row; everybody else's stays free.
+              const busy = writing(person.id);
               /*
                * An owner governs the organization as an admin does, so their Admin switch reads on.
                * Their role is not this switch's to change (only an owner gives ownership away, in
@@ -230,25 +277,29 @@ function PeoplePage() {
                * Remove is offered for them.
                */
               const owner = person.role === "owner";
+              const machine = windows.data?.machines.find(
+                (one) => one.personId === person.id,
+              );
+              const refused =
+                createWindows.error && createWindows.variables === person.id
+                  ? createWindows.error
+                  : undefined;
 
               return (
                 <StaggerItem index={index} key={person.id}>
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      {person.revoked ? (
-                        <IconLock />
-                      ) : isOrganizationAdmin(person.role) ? (
-                        <IconShieldCheck />
-                      ) : (
-                        <IconUser />
-                      )}
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{nameOf(person)}</ItemTitle>
-                      <ItemDescription>
+                      <ItemDescription className="[overflow-wrap:anywhere]">
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person, organization)}
                       </ItemDescription>
+                      {/* A reason can be long, and an Azure id has no space to break at. */}
+                      {machine ? (
+                        <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+                          Windows computer: {windowsMachineSaid(machine)}
+                        </ItemDescription>
+                      ) : null}
                       {/* Why the owner's switch and Remove can't be used here. */}
                       {owner && !person.configuredAdmin ? (
                         <ItemDescription>
@@ -256,12 +307,27 @@ function PeoplePage() {
                         </ItemDescription>
                       ) : null}
                     </ItemContent>
-                    <ItemActions>
+                    {/* Up to four actions, with Create Windows computer: they wrap on a phone instead of running off it. */}
+                    <ItemActions className="flex-wrap">
                       {/*
                        * Removing access is the louder decision, so it is a button rather than a
                        * second switch: two switches on one row invites somebody to flip the wrong
                        * one, and these two do very different things.
                        */}
+                      {windowsCreation && !machine ? (
+                        <Button
+                          disabled={createWindows.isPending}
+                          // It makes a VM that is billed, so it is asked about first, as Remove is.
+                          onClick={() => {
+                            setCreatingFor(person);
+                            setCreateOpen(true);
+                          }}
+                          size="sm"
+                          variant="outline"
+                        >
+                          Create Windows computer
+                        </Button>
+                      ) : null}
                       <Button
                         disabled={terminate.isPending}
                         onClick={() => terminate.mutate(person.id)}
@@ -307,6 +373,14 @@ function PeoplePage() {
                       />
                     </ItemActions>
                   </Item>
+                  {refused ? (
+                    <p
+                      className="px-3 pb-2 text-destructive text-sm"
+                      role="alert"
+                    >
+                      {failureSaid(refused)}
+                    </p>
+                  ) : null}
                   {index !== rows.length - 1 && <Separator />}
                 </StaggerItem>
               );
@@ -329,6 +403,17 @@ function PeoplePage() {
             {people.isFetchingNextPage ? "Loading…" : "Show more"}
           </Button>
         ) : null}
+        {creatingFor ? (
+          <CreateWindowsComputerDialog
+            onConfirm={() => {
+              createWindows.mutate(creatingFor.id);
+              setCreateOpen(false);
+            }}
+            onOpenChange={setCreateOpen}
+            open={createOpen}
+            person={creatingFor}
+          />
+        ) : null}
         {removing ? (
           <RemovePersonDialog
             onOpenChange={setRemoveOpen}
@@ -339,6 +424,48 @@ function PeoplePage() {
         ) : null}
       </PageSection>
     </PageShell>
+  );
+}
+
+/**
+ * Asks before OpenBot makes somebody a Windows computer: it is a VM in the organization's own Azure
+ * subscription, billed there from the moment it is made. Confirming starts it; a refusal shows on
+ * the person's row, where the computer's state does.
+ */
+function CreateWindowsComputerDialog({
+  onConfirm,
+  onOpenChange,
+  open,
+  person,
+}: {
+  onConfirm: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  person: Person;
+}) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Create a Windows computer for {nameOf(person)}?
+          </DialogTitle>
+          <DialogDescription>
+            OpenBot makes a Windows VM for them in your Azure subscription,
+            which is billed from now until it's removed. It connects by itself
+            in a few minutes. Remove deletes it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
+            Cancel
+          </Button>
+          <Button onClick={onConfirm} size="sm">
+            Create
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

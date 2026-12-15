@@ -4,7 +4,11 @@ import {
   SECURITY_UPDATE_SENTENCE,
   SERVER_UPDATE_SENTENCE,
 } from "@openbot/shared/client-version";
-import { DOESNT_UPDATE_ITSELF } from "@openbot/shared/desktop-updates";
+import {
+  DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
+  updateUnderWay,
+} from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useSyncExternalStore } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
@@ -198,7 +202,8 @@ function DesktopUpdate({
   const install = useMutation(installAppUpdateMutationOptions(queryClient));
   const updatesItself = offer.data?.updatesItself !== false;
   const progress = offer.data?.installing ?? null;
-  const busy = install.isPending || progress !== null;
+  const movesFirst = offer.data?.movesFirst;
+  const busy = updateUnderWay(install.isPending, progress, movesFirst);
   return (
     <>
       <Heading>
@@ -221,7 +226,7 @@ function DesktopUpdate({
       ) : (
         <Line>{DOESNT_UPDATE_ITSELF}</Line>
       )}
-      {install.error && !busy ? (
+      {install.error && !busy && saysInstallFailure(movesFirst) ? (
         <p className="mt-3 text-balance text-sm text-destructive" role="alert">
           Couldn't install the update: {reason(install.error)}
         </p>

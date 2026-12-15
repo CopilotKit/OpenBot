@@ -50,12 +50,32 @@ source "$(dirname "${BASH_SOURCE[0]}")/download.sh"
 auth=()
 if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
 
+# The file on stdin, never by name: sha256sum and shasum print a `\` before the hash of a file whose
+# name holds a backslash, and a Windows path does (`D:\a\_temp/...` from $RUNNER_TEMP). The
+# runner image smoke run passed one, and every pinned file then "mismatched" its own hash.
 sha256() {
   if command -v sha256sum > /dev/null; then
-    sha256sum "$1" | cut -d' ' -f1
+    sha256sum < "$1" | cut -d' ' -f1
   else
-    shasum -a 256 "$1" | cut -d' ' -f1
+    shasum -a 256 < "$1" | cut -d' ' -f1 # not on Windows: macOS, which has no sha256sum
   fi
+}
+
+# unpack_zip <zip> <directory>
+# On Windows with 7-Zip, which the Windows runner images list among their installed software
+# (actions/runner-images, images/windows/Windows2025-Readme.md, "7zip"). Not unzip: the images
+# never listed it, and on win25-vs2026/20261207.335 bash found none: this step failed with
+# "unzip: command not found". 7z.exe is a Windows program, so it is given Windows
+# paths. Elsewhere unzip, as before.
+unpack_zip() {
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+      7z x -y -bso0 -bsp0 "-o$(cygpath -w "$2")" "$(cygpath -w "$1")"
+      ;;
+    *)
+      unzip -q "$1" -d "$2" # not on Windows: macOS and Linux, whose images list unzip
+      ;;
+  esac
 }
 
 # get <sha256> <output> <source>... where a source is a URL, or `api:<url>` for a release asset or
@@ -147,7 +167,7 @@ windows() {
   release_asset tauri-apps/nsis-tauri-utils nsis_tauri_utils-v0.5.3 nsis_tauri_utils.dll \
     345882097 "$plugin_sha256" "$work/nsis_tauri_utils.dll"
   # The zip unpacks to nsis-3.11/, which Tauri renames to NSIS.
-  unzip -q "$work/nsis-3.11.zip" -d "$work"
+  unpack_zip "$work/nsis-3.11.zip" "$work"
   mkdir -p "$(dirname "$work/nsis-3.11/$plugin_path")"
   mv "$work/nsis_tauri_utils.dll" "$work/nsis-3.11/$plugin_path"
   rm -rf "$nsis"

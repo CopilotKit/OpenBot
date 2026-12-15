@@ -122,9 +122,10 @@ The script:
 1. pushes the branch to origin (never `main`, never forced), because a pinned app downloads its
    deployment from `https://github.com/CopilotKit/OpenBot/archive/<commit>.tar.gz`;
 2. starts a registry container, `openbot-local-registry`, on `127.0.0.1:5050`;
-3. builds `agent-claude-sdk` from the commit for linux/arm64 and pushes it there;
+3. builds `agent-claude-sdk` and `agent-langgraph-ts` (the default Bot) from the commit for
+   linux/arm64 and pushes them there;
 4. writes `container-images.json` with version `local-<first 12 characters of the commit>`: the
-   image it built by its local digest, the OpenBot images at the digest of the tag in
+   images it built by their local digest, the OpenBot images at the digest of the tag in
    `backend-images.env`, every other image at the latest release's digest;
 5. builds `OpenBot.app` pinned to that manifest, with the bundled CLI, ad-hoc signed.
 
@@ -147,7 +148,10 @@ Use a candidate to test what will become a release. The details are in
    upgrades from, its database transition, downtime and recovery. Publishing refuses a policy that
    names another version. Within one release, **Create release PR** moves only its `version`
    (`v0.3.0`, `v0.3.0-rc.1`, …).
-2. Make sure `CHANGELOG.md` has the release notes under `## Unreleased`.
+2. Make sure every pull request since the last release has its note under `## Changelog` in its
+   description, or `none` there: run **Create release PR** with `-f dry_run=true` and read the notes
+   it shows. To change one, edit that pull request's description; nobody edits `CHANGELOG.md`, which
+   the release writes. See [Where the notes come from](releasing.md#where-the-notes-come-from).
 3. Cut the first candidate from `main`:
 
    ```sh

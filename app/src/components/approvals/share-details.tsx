@@ -1,7 +1,8 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { PRIVATE_SHARE_TOOL_REF } from "@openbot/shared/tool-name";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { SentFileCard } from "@/components/channels/sent-file-card";
+import { useOverflows } from "@/hooks/use-overflows";
 import type { SentFile } from "@/lib/computers/sent-file";
 import {
   BotMarkdown,
@@ -100,26 +101,26 @@ function filesOf(value: unknown): SentFile[] {
 export function ShareText({
   text,
   files = [],
+  label = "What it would send",
 }: {
   text: string | undefined;
   files?: readonly SentFile[];
+  /** What the text is, for a screen reader: a preview of the thing an action names is not a send. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const measure = useCallback((element: HTMLQuoteElement | null) => {
-    if (element) setLong(element.scrollHeight > element.clientHeight + 1);
-  }, []);
+  const { ref, long } = useOverflows<HTMLQuoteElement>();
   if (!text) return <SharedFiles files={files} />;
   return (
     <div className="space-y-2">
       <div className="rounded bg-muted p-3 text-xs">
         <blockquote
-          aria-label="What it would send"
+          aria-label={label}
           className={cn(
             "relative break-words text-foreground text-sm",
             open ? "" : "max-h-40 overflow-hidden",
           )}
-          ref={measure}
+          ref={ref}
         >
           <BotMarkdown
             components={markdownComponents}

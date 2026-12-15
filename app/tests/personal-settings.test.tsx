@@ -241,7 +241,11 @@ describe("the Computer page", () => {
       } as never);
       client.setQueryData(enterpriseKeys.computerMode(), computerMode);
     }
-    client.setQueryData(computerKeys.fleet(), computers);
+    // The list's first page, as the server answers it with nothing after it.
+    client.setQueryData(computerKeys.fleetPages({}), {
+      pages: [{ ...computers, nextCursor: null }],
+      pageParams: [""],
+    });
     // No Bot is hidden: a name not on the list is then a Bot that is gone.
     client.setQueryData(agentKeys.list(true), []);
     client.setQueryData(hostAccessKeys.status(), host);

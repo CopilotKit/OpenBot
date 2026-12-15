@@ -1,4 +1,13 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -12,11 +21,15 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { canChoose } from "@/lib/models/connections";
 import { type ModelPick, requestFor, shownPick } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { ModelPicker } = await import(
@@ -91,6 +104,8 @@ function catalogueOf(connections: CatalogueConnection[]): ModelCatalogue {
 const TWO = catalogueOf([CLAUDE, CHATGPT]);
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -349,6 +364,25 @@ test("a model on a connection that isn't the default is saved with its connectio
   ).toEqual({ model: OPUS.id, effort: "high", connection: "anthropic" });
 });
 
+/*
+ * Reported from dogfooding: the read OpenBot Cloud answered for a pick of Claude Opus 5.5 at Extra
+ * high on a Claude plan beside a ChatGPT default. The server keeps a model that is its connection's
+ * own default as null, on that connection, and runs that default there; the picker showed the
+ * ChatGPT default instead.
+ */
+test("a pick on a connection that names no model shows that connection's default, which it runs on", () => {
+  const read = { model: null, effort: "high", connection: "anthropic" };
+  expect(shownPick(read, TWO)).toEqual({
+    model: OPUS.id,
+    effort: "high",
+    connection: "anthropic",
+  });
+  // Saved again as shown, it stays on that connection.
+  expect(
+    requestFor(shownPick(read, TWO) as NonNullable<ModelPick>, TWO),
+  ).toEqual({ model: OPUS.id, effort: "high", connection: "anthropic" });
+});
+
 test("no default connection: the trigger asks to choose, and a pick still saves", async () => {
   const noDefault = catalogueOf([{ ...CHATGPT, isDefault: false }, CLAUDE]);
   const picks: ModelPick[] = [];
@@ -511,50 +545,89 @@ test("a pick on a stopped connection stays on it, even when that connection list
   ).toBeTruthy();
 });
 
-test("a saved Unbiased pick stays visible as the current model but cannot be picked again", async () => {
-  const pareto = { id: "pareto", label: "Pareto" };
-  const catalogue = catalogueOf([
-    CHATGPT,
-    connection({
-      id: "unbiased",
-      provider: "unbiased",
-      login: "endpoint",
-      source: "gateway",
-      default: pareto.id,
-      models: [pareto],
-    }),
-  ]);
-  const selected = { model: pareto.id, effort: null, connection: "unbiased" };
-  expect(shownPick(selected, catalogue)).toEqual(selected);
-  const view = render(
-    <ModelPicker catalogue={catalogue} onChange={() => {}} value={selected} />,
-  );
-  const { popup } = await open(view, "Model: Pareto");
-  expect(within(popup).queryByRole("option", { name: /Pareto/ })).toBeNull();
-  expect(
-    within(popup).getByRole("option", { name: /GPT-6.2 Sol/ }),
-  ).toBeTruthy();
+/*
+ * A connection saved for a provider OpenBot no longer offers: still listed under the id it was saved
+ * with, which this app doesn't know, never ready, with nothing listed and the problem
+ * `provider-retired`. Nothing on it can run and nothing in the picker fixes it, so it isn't offered
+ * at all; it is removed in Settings → AI providers.
+ */
+const RETIRED_SAYS =
+  "OpenBot no longer offers this AI provider. Remove it and connect another AI.";
+const RETIRED = connection({
+  id: "retired-ai",
+  provider: "retired-ai",
+  login: "endpoint",
+  source: "gateway",
+  ready: false,
+  problem: { code: "provider-retired", detail: RETIRED_SAYS },
+  default: "",
+  models: [],
+  listed: false,
 });
 
-test("the sole Unbiased connection has no picker even when single-model picks are allowed", () => {
-  const pareto = { id: "pareto", label: "Pareto" };
-  const catalogue = catalogueOf([
-    connection({
-      id: "unbiased",
-      provider: "unbiased",
-      login: "endpoint",
-      source: "gateway",
-      isDefault: true,
-      default: pareto.id,
-      models: [pareto],
-    }),
+test("a connection for a provider OpenBot no longer offers isn't offered; a pick on it is shown stopped, by its id", async () => {
+  const catalogue = catalogueOf([CHATGPT, CLAUDE, RETIRED]);
+  const selected = {
+    model: "retired-model",
+    effort: null,
+    connection: RETIRED.id,
+  };
+  // The pick isn't moved anywhere: its run is refused, and the conversation says so.
+  expect(shownPick(selected, catalogue)).toEqual(selected);
+  const view = render(
+    <ModelPicker
+      catalogue={catalogue}
+      onChange={() => {}}
+      stopped
+      value={selected}
+    />,
+  );
+  const trigger = view.getByRole("combobox", { name: /Model: retired-model/ });
+  expect(trigger.getAttribute("aria-label")).toContain("can't run now");
+  const { user, popup } = await open(view, /Model: retired-model/);
+  // Only the connections that can be fixed or run are on the rail.
+  expect(rail(popup).map(({ name }) => name)).toEqual([
+    "ChatGPT plan",
+    "Claude plan",
   ]);
+  expect(within(popup).queryByText(/retired-ai/)).toBeNull();
+  expect(within(popup).queryByText(RETIRED_SAYS)).toBeNull();
+  // A search looks through what can run, never the retired one.
+  await user.type(
+    within(popup).getByPlaceholderText("Search models"),
+    "retired",
+  );
+  expect(within(popup).queryAllByRole("option")).toEqual([]);
+});
+
+test("beside one connection that runs, a retired one leaves the picker as that one's own", async () => {
+  const picks: ModelPick[] = [];
+  const view = render(
+    <ModelPicker
+      catalogue={catalogueOf([CHATGPT, RETIRED])}
+      onChange={(pick) => picks.push(pick)}
+      value={{ model: SOL.id, effort: null, connection: CHATGPT.id }}
+    />,
+  );
+  const { user, popup } = await open(view, "Model: GPT-6.2 Sol");
+  expect(
+    within(popup).queryByRole("group", { name: "AI providers" }),
+  ).toBeNull();
+  expect(within(popup).queryByText(/retired-ai/)).toBeNull();
+  await user.click(within(popup).getByRole("option", { name: /GPT-6.2 Sol/ }));
+  expect(picks).toEqual([
+    { model: SOL.id, effort: null, connection: CHATGPT.id },
+  ]);
+});
+
+test("a retired connection on its own draws no picker, even where single-model picks are allowed", () => {
+  const alone = catalogueOf([{ ...RETIRED, isDefault: true }]);
   const view = render(
     <ModelPicker
       allowSingle
-      catalogue={catalogue}
+      catalogue={alone}
       onChange={() => {}}
-      value={{ model: pareto.id, effort: null }}
+      value={shownPick(null, alone)}
     />,
   );
   expect(view.queryByRole("combobox")).toBeNull();

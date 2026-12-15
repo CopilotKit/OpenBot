@@ -61,6 +61,15 @@ function sh(command: string[], input?: string) {
     stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 }
+/**
+ * The registry image both Docker describes run, in Docker before either needs it, pulled through
+ * scripts/pull-image.sh (with its retries) when it is not there yet. Each describe asks for it
+ * itself: the migration tests used to find it only because the registry's `docker run` had pulled
+ * it first, and failed when the shuffled run put them first.
+ */
+function haveRegistryImage() {
+  sh(["bash", join(import.meta.dir, "../scripts/pull-image.sh"), "registry:2"]);
+}
 const cleanup: (() => void)[] = [];
 afterAll(() => {
   for (const step of cleanup.reverse())
@@ -73,9 +82,13 @@ function directory(prefix: string) {
   cleanup.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }
+/** The two tokens docker-compose.yml has no fallback for, as `scripts/start.sh` mints them into
+ * `.env`. */
+const MINTED_TOKENS = `COMPUTER_TOKEN=${"c".repeat(64)}\nSUPERVISOR_TOKEN=${"5".repeat(64)}\n`;
 /** A checkout on its accepted commit, with the candidate one commit ahead, both carrying this
- * repository's real docker-compose.yml. */
-function installation(dotenv: string, compose = composeFile) {
+ * repository's real docker-compose.yml, and the tokens an installation has (unless `tokens` is
+ * false). */
+function installation(dotenv: string, compose = composeFile, tokens = true) {
   const root = directory("openbot-real-update-");
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
@@ -96,7 +109,10 @@ function installation(dotenv: string, compose = composeFile) {
   const candidate = parseReleaseManifest(structuredClone(targetFixture));
   candidate.source.commit = target;
   writeFileSync(join(root, ".openbot-release.json"), JSON.stringify(current));
-  writeFileSync(join(root, ".env"), dotenv);
+  writeFileSync(
+    join(root, ".env"),
+    tokens ? `${dotenv.replace(/\n?$/, "\n")}${MINTED_TOKENS}` : dotenv,
+  );
   const identity = {
     version: candidate.version,
     commit: candidate.source.commit,
@@ -167,7 +183,12 @@ function imageRunner(
       writeFileSync(commandOptions.stdoutFile, "PGDMP fixture backup");
     if (command.includes("exec") && command.includes("bun"))
       return JSON.stringify(f.identity);
-    if (command.includes("ps")) return "fixture-container\n";
+    // The server runs; this installation runs no computer or supervisor of its own.
+    if (command.includes("ps"))
+      return command.includes("agent-computer") ||
+        command.includes("supervisor")
+        ? ""
+        : "fixture-container\n";
     if (command[0] === "docker" && command[1] === "inspect")
       return command.includes("{{.State.Running}}")
         ? "true\n"
@@ -184,6 +205,7 @@ describe.skipIf(!docker)(
     let reference = "";
     // A pinned digest that exists only in a local registry, and not yet in this engine.
     beforeAll(async () => {
+      haveRegistryImage();
       const name = `fix979-registry-${id}`;
       // Chosen here rather than by `-p 127.0.0.1::5000`, because Docker Desktop's engine cannot
       // reach a host port it picked itself for a push.
@@ -267,6 +289,30 @@ describe.skipIf(!docker)(
           readFileSync(join(f.root, ".openbot-update-journal.json"), "utf8"),
         ).phase,
       ).toBe("failed");
+    });
+
+    /** This Compose file has no fallback for the computer and supervisor tokens, and the updater
+     * writes no keys, so an installation that never set them, or set the ones earlier releases
+     * published, is told so before anything stops: Compose, asked for real, gives the server
+     * neither. */
+    test("an installation without its own computer and supervisor tokens is refused before stopping anything", async () => {
+      for (const dotenv of [
+        "COMPOSE_PROFILES=openbot\n",
+        "COMPOSE_PROFILES=openbot\nCOMPUTER_TOKEN=openbot-dev-computer-token\nSUPERVISOR_TOKEN=openbot-dev-supervisor-token\n",
+      ]) {
+        const f = installation(dotenv, composeFile, false);
+        const calls: string[] = [];
+        await expect(
+          applyLocalUpdate(
+            options(f, "image", imageRunner(f, calls, reference)),
+          ),
+        ).rejects.toThrow(
+          "Set COMPUTER_TOKEN and SUPERVISOR_TOKEN in .env to a long random value of its own",
+        );
+        expect(calls.some((call) => call.includes(" stop "))).toBe(false);
+        expect(calls.some((call) => call.includes(" pull "))).toBe(false);
+        expect(f.git("rev-parse", "HEAD")).toBe(f.old);
+      }
     });
   },
 );
@@ -441,6 +487,7 @@ describe.skipIf(!docker || !pgDump)("host backups with real pg_dump", () => {
 });
 
 describe.skipIf(!docker)("image migration with real Docker Compose", () => {
+  beforeAll(haveRegistryImage);
   test.each([0, 7])(
     "executes the image without building and propagates migration exit %s",
     async (exitCode) => {

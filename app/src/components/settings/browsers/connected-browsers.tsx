@@ -1,5 +1,5 @@
 import type { ListedRecorderConnection } from "@openbot/shared/recorder-api";
-import { IconBrowser } from "@tabler/icons-react";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import {
@@ -21,18 +21,17 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
 /** When a browser connected, to the minute: two copies with the same name (two Chrome profiles) stay told apart. */
-const connectedAt = new Intl.DateTimeFormat(undefined, {
+const connectedAt = dateTimeFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });
@@ -57,7 +56,9 @@ export function ConnectedBrowsers({
           )}
         </p>
       ) : connections.data.connections.length === 0 ? (
-        <PageEmpty>No browsers connected yet.</PageEmpty>
+        <PageEmpty>
+          No browsers connected yet. Connect one with Connect this browser.
+        </PageEmpty>
       ) : (
         <PageRows>
           {connections.data.connections.map((connection, index) => (
@@ -106,9 +107,6 @@ function ConnectedBrowserRow({
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconBrowser />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription>

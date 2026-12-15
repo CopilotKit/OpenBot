@@ -46,6 +46,8 @@ export const ORB_GLOW_REACH = GLOW_INSET_RATIO + GLOW_BLUR_RATIO;
 /** `idle` breathes: a slow, shallow scale cycle that never draws attention. */
 const BREATHE_SCALE = [1, 1.035, 1];
 const BREATHE_SECONDS = 5.5;
+const rootTransform = (x: number, scale: number) =>
+  `translateX(${x}px) scale(${scale})`;
 const SPRING_DEFAULT: Transition = {
   bounce: 0.1,
   duration: 0.25,
@@ -136,17 +138,24 @@ const AgentOrb: React.FC<AgentOrbProps> = ({
 
   const driftDuration = agentOrbDriftSeconds(stateMotion.speed);
 
+  // Full transform strings rather than motion's `x` and `scale`: on motion 13 those run on the main
+  // thread, and an idle orb breathes for as long as its page is open. Every string has the same
+  // shape, so moving from one state to another interpolates.
   const getRootAnimate = (): TargetAndTransition => {
     if (shouldReduceMotion) {
-      return { scale: 1, x: 0 };
+      return { transform: rootTransform(0, 1) };
     }
     if (state === "error") {
-      return { scale: 1, x: ERROR_SHAKE_KEYFRAMES };
+      return {
+        transform: ERROR_SHAKE_KEYFRAMES.map((x) => rootTransform(x, 1)),
+      };
     }
     if (stateMotion.motif === "breathe") {
-      return { scale: BREATHE_SCALE, x: 0 };
+      return {
+        transform: BREATHE_SCALE.map((scale) => rootTransform(0, scale)),
+      };
     }
-    return { scale: 1, x: 0 };
+    return { transform: rootTransform(0, 1) };
   };
 
   const getRootTransition = (): Transition => {

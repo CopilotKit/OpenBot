@@ -1,28 +1,32 @@
-import { IconShare } from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { failureSaid } from "@/lib/load-failure";
 import {
-  approvalNamesTeam,
+  approvalTeamIds,
+  decideSharedUseMutationKey,
   decideSharedUseMutationOptions,
   describeApproval,
   type SharedUseRequestReason,
   sharedUseRequestsQueryOptions,
 } from "@/lib/plugins/shared-use";
-import { teamListQueryOptions } from "@/lib/teams/queries";
-import { failureSaid } from "@/lib/load-failure";
 
 const WHY: Record<SharedUseRequestReason, string> = {
   refused_call:
@@ -44,19 +48,30 @@ export function SharedUseRequests() {
   const requests = useQuery(sharedUseRequestsQueryOptions(isAdmin));
   const decide = useMutation(decideSharedUseMutationOptions(queryClient));
   /*
-   * An approval keeps a team's id and a person reads its name, so the organization's teams are read
-   * once for every row, and only when a row names one.
+   * Which requests have a decision out, and which: each row waits on its own alone, saying what it
+   * is doing, and leaves the list only once the server has decided it (the factory's `onSuccess`).
+   * Until then it is not approved, so nothing here says it is.
    */
-  const teams = useQuery({
-    ...teamListQueryOptions(),
-    enabled:
-      isAdmin &&
-      (requests.data ?? []).some(
-        (request) =>
-          approvalNamesTeam(request.current) ||
-          approvalNamesTeam(request.proposed),
-      ),
-  }).data?.teams;
+  const pending = useMutationState({
+    filters: { mutationKey: decideSharedUseMutationKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as
+        | { id: string; decision: "approve" | "decline" }
+        | undefined,
+  });
+  const deciding = (id: string) =>
+    pending.find((write) => write?.id === id)?.decision;
+  /*
+   * An approval keeps a team's id and a person reads its name, so each team the rows name is read
+   * on its own, once for every row, and only when a row names one. Never the whole organization.
+   */
+  const teams = useTeamsNamed(
+    (requests.data ?? []).flatMap((request) => [
+      ...approvalTeamIds(request.current),
+      ...approvalTeamIds(request.proposed),
+    ]),
+    { enabled: isAdmin },
+  ).teams;
   if (!isAdmin || !requests.data?.length) return null;
 
   return (
@@ -71,9 +86,6 @@ export function SharedUseRequests() {
           <Fragment key={request.id}>
             {index > 0 ? <Separator /> : null}
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconShare />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle className="line-clamp-none">
                   {request.botName} wants the shared {request.title} account
@@ -94,23 +106,27 @@ export function SharedUseRequests() {
               </ItemContent>
               <ItemFooter className="justify-start">
                 <Button
-                  disabled={decide.isPending}
+                  disabled={deciding(request.id) !== undefined}
                   onClick={() =>
                     decide.mutate({ id: request.id, decision: "approve" })
                   }
                   size="sm"
                 >
-                  Approve
+                  {deciding(request.id) === "approve"
+                    ? "Approving…"
+                    : "Approve"}
                 </Button>
                 <Button
-                  disabled={decide.isPending}
+                  disabled={deciding(request.id) !== undefined}
                   onClick={() =>
                     decide.mutate({ id: request.id, decision: "decline" })
                   }
                   size="sm"
                   variant="outline"
                 >
-                  Decline
+                  {deciding(request.id) === "decline"
+                    ? "Declining…"
+                    : "Decline"}
                 </Button>
               </ItemFooter>
             </Item>
