@@ -16,6 +16,7 @@ import {
   splitDocument,
   ThemeOverride,
 } from "./kinds";
+import { artifactCreateParameters, artifactRewriteParameters } from "./tools";
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -97,6 +98,62 @@ describe("real-world content parses", () => {
 });
 
 describe("mistakes a Bot makes are refused with a path it can fix", () => {
+  const barChart = (axes: { x: unknown; y?: unknown }) => ({
+    datasets: {
+      monthly: {
+        columns: [
+          { key: "month", label: "Month" },
+          { key: "sales", label: "Sales", type: "currency" },
+        ],
+        rows: [["Jan", 10]],
+      },
+    },
+    widgets: [{ id: "trend", type: "bar", dataset: "monthly", ...axes }],
+  });
+
+  test("the chart axes shown to a Bot for both create and rewrite pass the save check", () => {
+    const axes = { x: "month", y: ["sales"] };
+    for (const tool of [artifactCreateParameters, artifactRewriteParameters]) {
+      expect(tool.shape.content.description).toContain(JSON.stringify(axes));
+    }
+    expect(parseArtifactContent("dashboard", barChart(axes)).ok).toBe(true);
+  });
+
+  test("a bar chart needs a single label key and an array of series keys", () => {
+    const first = issuesOf("dashboard", barChart({ x: "month", y: "sales" }));
+    expect(first.issues).toEqual([
+      {
+        path: "widgets[0].y",
+        pointer: "/widgets/0/y",
+        message: "must be an array (received a string).",
+      },
+    ]);
+    const retry = issuesOf(
+      "dashboard",
+      barChart({ x: ["month"], y: ["sales"] }),
+    );
+    expect(retry.message).toContain(
+      "widgets[0].x: must be a string (received an array)",
+    );
+    expect(retry.issues).toHaveLength(1);
+  });
+
+  test("missing, null and mistyped fields stay distinct without echoing their values", () => {
+    const missing = issuesOf("dashboard", barChart({ x: "month" }));
+    expect(missing.message).toContain("widgets[0].y: is required (array)");
+    const wrong = issuesOf(
+      "dashboard",
+      barChart({ x: null, y: { private: "secret" } }),
+    );
+    expect(wrong.message).toContain(
+      "widgets[0].x: must be a string (received null)",
+    );
+    expect(wrong.message).toContain(
+      "widgets[0].y: must be an array (received an object)",
+    );
+    expect(wrong.message).not.toContain("secret");
+  });
+
   test("a typo in a slide field names the field and where it is", () => {
     const deck = clone(EXAMPLE_DECK) as unknown as {
       slides: Record<string, unknown>[];
@@ -218,6 +275,16 @@ describe("mistakes a Bot makes are refused with a path it can fix", () => {
     });
     expect(result.issues[0]?.message).toContain(
       "chart block on line 1: chart must be one of",
+    );
+  });
+
+  test("a chart in a document also reports the type of a misplaced label", () => {
+    const result = issuesOf("document", {
+      markdown:
+        '```chart\n{"chart":"bar","labels":"Jan","series":[{"name":"Sales","values":[10]}]}\n```',
+    });
+    expect(result.message).toContain(
+      "labels must be an array (received a string)",
     );
   });
 

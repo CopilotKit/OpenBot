@@ -362,6 +362,10 @@ To change it, ask the Bot in the conversation, in your own words: "use our brand
 #1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
 as a new version of the artifact, and from then on that look replaces the default for it, in full.
 
+If a dashboard fails to save, expand the message in the conversation. OpenBot names the field
+that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
+and what it received. Ask the Bot to fix that field and save again.
+
 ## Ask a Bot to delete, copy or comment on an artifact
 
 What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
