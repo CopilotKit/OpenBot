@@ -9,6 +9,7 @@ import {
   IconFilePlus,
   IconFileText,
   IconFolder,
+  IconHandStop,
   IconPlug,
   IconSearch,
   IconSubtask,
@@ -240,6 +241,53 @@ export function RefusalNotice({ said }: { said: string }) {
       <Text accessibilityRole="alert" className="flex-1 text-sm leading-5">
         {said}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * OpenBot's note on a run it stopped (../run-guard-notice.ts): the web app's notice, one outlined row with a raised hand
+ * in muted ink, not a warning in red, since nothing failed and what the Bot got done is above. Never the Bot's words.
+ *
+ * Where it is the conversation's last word and the Bot is free, Continue under it sends the reply the note names, as
+ * the web app's does. Its own line under the sentence, as a phone's column has no room beside it; the conversation
+ * cards' capsule, as the app card's Continue presses.
+ */
+export function RunGuardNotice({
+  text,
+  onContinue,
+}: {
+  text: string;
+  /** Sends the reply that carries the stopped work on. Absent on an older stop, or while the Bot is busy. */
+  onContinue?: () => void;
+}) {
+  return (
+    <View
+      role="note"
+      accessibilityLabel="Note from OpenBot"
+      className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3"
+    >
+      <View className="pt-0.5">
+        <Icon icon={IconHandStop} size={16} color="accent-muted" />
+      </View>
+      <View className="flex-1 gap-2.5">
+        <Text className="text-sm leading-5">{text}</Text>
+        {onContinue ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-8 min-w-[76px] self-start rounded-full px-3.5"
+            hitSlop={8}
+            accessibilityLabel="Continue"
+            accessibilityHint="Asks the Bot to carry on where it stopped"
+            onPress={onContinue}
+          >
+            <Button.Label className="font-semibold text-[13px]">
+              Continue
+            </Button.Label>
+          </Button>
+        ) : null}
+      </View>
     </View>
   );
 }

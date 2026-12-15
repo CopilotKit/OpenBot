@@ -271,6 +271,12 @@ export type DeploymentCapabilities = {
    */
   conversationSearchWords?: boolean;
   /**
+   * Whether this OpenBot lists a conversation's files, artifacts, links and the sites its Bots read
+   * (`conversationFiles`, listConversationFiles), so the conversation's header offers Files and
+   * links. False from a server that doesn't say: there the button isn't drawn.
+   */
+  conversationFiles?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -694,6 +700,7 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        conversationFiles: body.conversationFiles === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -853,6 +860,15 @@ export function useChangesConversationBots(): boolean {
  * has said so. False while the answer is on its way and from a server that doesn't say, where the
  * Bots search finds Bots alone, as before.
  */
+/**
+ * Whether this OpenBot lists a conversation's files and links (`conversationFiles`): true only once
+ * the server has said so, so an older server is never asked for a list it doesn't have.
+ */
+export function useOffersConversationFiles(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationFiles === true;
+}
+
 export function useConversationSearchWords(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationSearchWords === true;

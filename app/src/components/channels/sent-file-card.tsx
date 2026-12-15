@@ -180,6 +180,8 @@ export function SentFileCard({
   return (
     <figure
       aria-label={`File from the Bot: ${file.name}`}
+      // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+      data-attachment-id={file.attachmentId}
       /*
        * A diff takes the column's width, as a code block does: its lines are code, and at a reading
        * width they would scroll sideways sooner than they need to.

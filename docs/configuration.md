@@ -329,7 +329,11 @@ A lock connection is open only while its work runs, and never more than the sett
 
 Three more things to count:
 
-- **A rolling upgrade** starts each new server before the old one stops, so count one more server.
+- **A rolling upgrade** runs the old servers and the new ones side by side. Kubernetes starts each
+  new server as soon as the old one is told to stop, and doesn't count a stopping server against
+  `maxSurge`. Each old server keeps its connections until it has finished what it's running, for up
+  to `SHUTDOWN_DRAIN_SECONDS`, and gives back only its scheduled work's connection straight away. So
+  count every server twice, less one connection for each server that's stopping.
 - **A starting server** opens one short connection at a time while it waits for the database and
   migrates it, and closes each before it takes traffic.
 - **More than one database** (shards): each server also keeps one connection to each other shard
@@ -339,18 +343,18 @@ Three more things to count:
 So give OpenBot at least
 
 ```
-(servers + 1) x (max + systemMax + 2 + lockMax)
+servers x (2 x (max + systemMax + 2 + lockMax) - 1)
 ```
 
 connections on each database, with `servers` the most you run (the autoscaler's maximum, if it's
 on). Then set the database's `max_connections` above that plus everything else that uses it: another
 service on the same server, your own administrator sessions, backups, and PostgreSQL's reserved
-connections (`superuser_reserved_connections`, 3 by default). Two servers at the defaults need 33.
+connections (`superuser_reserved_connections`, 3 by default). Two servers at the defaults need 42.
 
 On a small database, lower the pools. OpenBot Cloud runs every server at 2 and 1 with one lock
-connection, so 6 each; at its autoscaler's ceiling of 8 servers that is 48, and a rolling upgrade's
-extra server at the ceiling takes it to 54, a few over the share Cloud's database gives it, which
-Cloud accepts. To see who holds what, read `application_name` in PostgreSQL's `pg_stat_activity`:
+connection, so 6 each: at its autoscaler's ceiling of 8 servers that is 48 while nothing is being
+upgraded, and up to 88 while it rolls. To see who holds what, read `application_name` in
+PostgreSQL's `pg_stat_activity`:
 `openbot-requests`, `openbot-system`, `openbot-listen`, `openbot-scheduled-work`, `openbot-locks`,
 and while a server starts, `openbot-start`.
 

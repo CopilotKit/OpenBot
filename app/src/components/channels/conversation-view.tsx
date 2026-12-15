@@ -1,9 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { equalJitter } from "@openbot/shared/retry-wait";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -43,6 +45,7 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   canHandToBot,
@@ -359,6 +362,18 @@ export function ConversationView({
   const [running, setRunning] = useState(false);
   const notificationPermission = useNotificationPermission();
   const inFlight = pending || running;
+  /*
+   * A Bot's turn ended: what it made, sent, said and read is read again for the conversation's Files
+   * and links, as the transcript reads its own history again then.
+   */
+  // Read without requiring one: a conversation drawn on its own (a test, a preview) has no cache.
+  const queryClient = useContext(QueryClientContext);
+  const wasInFlight = useRef(inFlight);
+  useEffect(() => {
+    if (wasInFlight.current && !inFlight && channelId !== undefined)
+      refreshConversationFiles(queryClient, channelId);
+    wasInFlight.current = inFlight;
+  }, [inFlight, channelId, queryClient]);
   /**
    * Where a parked message of words goes to the Bot for its next step (`lib/channels/mid-turn.ts`):
    * a conversation that keeps its queue, on a server that takes them.
@@ -541,6 +556,9 @@ export function ConversationView({
     try {
       await onSubmit(draft);
       busyTries.current = 0;
+      // The person's files are in the conversation now: its Files and links list them.
+      if (draft.attachments.length > 0 && channelId !== undefined)
+        refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
     }
@@ -992,6 +1010,7 @@ export function ConversationView({
          */}
         <ChatTranscript
           threadId={threadId}
+          {...(channelId ? { conversationId: channelId } : {})}
           busy={busy}
           commandLabels={skillLabels(commands ?? [])}
           {...(orbs && intro ? { intro } : {})}
