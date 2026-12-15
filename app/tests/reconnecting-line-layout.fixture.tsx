@@ -13,6 +13,7 @@ import { Observable, ReplaySubject } from "rxjs";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useReconnecting } from "@/lib/copilot/reconnecting";
+import { TURN_STOPPED, type TurnEnding } from "@/lib/copilot/stopped-turn";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { WatchedQueryClient } from "./watched-query-client";
 
@@ -33,8 +34,13 @@ type Step =
   | "words"
   | "more"
   | "step"
-  | "finished";
+  | "finished"
+  | "resumes";
 type Page = Window & { __say: (step: Step) => void };
+/** The plan's usage limit, in the provider's words. */
+const LIMITED = "You've hit your usage limit. It resets soon.";
+/** Says how the turn ended, as the conversation screen does: set by the conversation below. */
+let showEnding: (ending: TurnEnding | null) => void = () => {};
 const page = window as unknown as Page;
 setCurrentOrganization("default");
 
@@ -141,6 +147,20 @@ class DroppingBot extends AbstractAgent {
       this.say({ type: EventType.RUN_FINISHED, ...this.ids });
       this.said.complete();
     }
+    /*
+     * The plan's usage limit, which says when it resets: the run ends on it, and the turn goes on by
+     * itself at the reset (`TurnEnding.resumesAt`, as the conversation screen reads it from the
+     * RUN_ERROR's `metadata.resumesAt`).
+     */
+    if (step === "resumes") {
+      this.say({ type: EventType.RUN_ERROR, message: LIMITED });
+      this.said.complete();
+      showEnding({
+        message: LIMITED,
+        ending: "failed",
+        resumesAt: Date.now() + 165 * 60_000,
+      });
+    }
   }
 }
 
@@ -155,6 +175,8 @@ function Conversation() {
   const reconnecting = useReconnecting(bot);
   const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
   const [busy, setBusy] = useState(false);
+  const [ending, setEnding] = useState<TurnEnding | null>(null);
+  showEnding = setEnding;
   useEffect(() => {
     const subscription = bot.subscribe({
       onRunInitialized: () => setBusy(true),
@@ -173,6 +195,10 @@ function Conversation() {
       pending={busy}
       reconnecting={reconnecting}
       stoppable={busy}
+      {...(ending ? { stopped: ending } : {})}
+      onStopResume={() =>
+        setEnding({ message: TURN_STOPPED, ending: "stopped" })
+      }
     />
   );
 }

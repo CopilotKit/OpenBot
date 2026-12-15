@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { ClientError } from "@/lib/client";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
+import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import {
@@ -704,6 +705,8 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let failure: string | null = null;
   let code: string | undefined;
   let kind: EndingKind | null = null;
+  // When the turn goes on by itself, as the RUN_ERROR said (`TurnEnding.resumesAt`).
+  let resumes: number | undefined;
   // The words of the RUN_ERROR that ended the last run, as it came: see `onRunFailed` below.
   let said: string | null = null;
   let broken = false;
@@ -736,6 +739,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = null;
       code = undefined;
       kind = null;
+      resumes = undefined;
       said = null;
       after = null;
       on = null;
@@ -744,6 +748,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = null;
       code = undefined;
       kind = null;
+      resumes = undefined;
       said = null;
       running = true;
       runId = startedRunId(event) ?? runId;
@@ -751,6 +756,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
       code = undefined;
+      resumes = undefined;
       said = null;
       // Stopped on the server, by the person or by anybody else: the runtime ends it so.
       kind = cancelled(event) ? "stopped" : null;
@@ -763,6 +769,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = refused ? null : stoppedReason(event?.message);
       code = refused ? undefined : runErrorCode(event);
       kind = refused ? null : runErrorEnding(event);
+      resumes = refused ? undefined : resumesAtOf(event, Date.now());
       said = typeof event?.message === "string" ? event.message : "";
       after = asked(messages);
       on = lastOf(messages);
@@ -786,7 +793,12 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     if (broken || kind === null) return null;
     if (kind === "stopped") return { message: TURN_STOPPED, ending: "stopped" };
     if (failure === null) return null;
-    return { message: failure, ending: kind, ...(code ? { code } : {}) };
+    return {
+      message: failure,
+      ending: kind,
+      ...(code ? { code } : {}),
+      ...(resumes !== undefined ? { resumesAt: resumes } : {}),
+    };
   };
   return {
     failure: () => (broken ? null : failure),
@@ -810,7 +822,15 @@ export type EndingKind = "failed" | "declined" | "stopped";
  * How a turn ended, as the notice under it says: the sentence, the RUN_ERROR's code where it carried
  * one, and the kind of ending. A failure with no kind is a failure.
  */
-export type TurnEnding = RunFailure & { readonly ending?: EndingKind };
+export type TurnEnding = RunFailure & {
+  readonly ending?: EndingKind;
+  /**
+   * When the turn goes on by itself (`Date.now()` time): a usage limit that said when it resets,
+   * whose turn the server takes up again then (`resumesAtOf`). The notice says when, with Stop, and
+   * no Carry on.
+   */
+  readonly resumesAt?: number;
+};
 
 // Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).
 export { TURN_STOPPED };

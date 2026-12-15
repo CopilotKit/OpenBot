@@ -184,6 +184,42 @@ export function retryingAnnouncement(retrying: Retrying): string {
       : "Retrying";
 }
 
+/**
+ * WHEN A TURN THAT ENDED ON A USAGE LIMIT GOES ON BY ITSELF: the RUN_ERROR's `metadata.resumesAt`
+ * (api/asyncapi.yaml), as a time, or undefined for any other failure. The server ends the run on a
+ * usage limit that says when it resets and goes on with the turn in a new run at the reset, as Claude
+ * Code continues after a usage limit resets (code.claude.com/docs/en/interactive-mode, "Wait for a
+ * usage limit to reset"). Never more than a day and a little away, as the server says it.
+ */
+export function resumesAtOf(event: unknown, now: number): number | undefined {
+  if (!event || typeof event !== "object") return undefined;
+  const metadata = (event as { metadata?: unknown }).metadata;
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const said = (metadata as { resumesAt?: unknown }).resumesAt;
+  if (typeof said !== "string") return undefined;
+  const at = Date.parse(said);
+  return Number.isFinite(at) && at - now <= LONGEST_WAIT_MS ? at : undefined;
+}
+
+/** The line for a turn that goes on at `at`: "Usage limit · continuing at 3:45 PM". */
+export function continuesAtLine(at: number, now: number): string {
+  return (
+    usageLimitLine(
+      {
+        reason: "usage_limit",
+        retryInMs: Math.max(0, at - now),
+        receivedAt: now,
+      },
+      now,
+    ) ?? "Usage limit · continuing now"
+  );
+}
+
+/** What a screen reader is told of it, once: "Usage limit reached. Continuing automatically at 3:45 PM". */
+export function continuesAtAnnouncement(at: number, now: number): string {
+  return `Usage limit reached. Continuing automatically at ${clockAt(at, now)}`;
+}
+
 /** A CUSTOM event's name, when it has one. */
 function customName(event: unknown): string | null {
   if (!event || typeof event !== "object") return null;

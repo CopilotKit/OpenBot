@@ -190,7 +190,8 @@ type Step =
   | "words"
   | "more"
   | "step"
-  | "finished";
+  | "finished"
+  | "resumes";
 const say = (page: Page, step: Step) =>
   page.evaluate(
     (next) =>
@@ -398,6 +399,75 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
               await page.getByText("Thinking", { exact: true }).waitFor();
             }
             await say(page, "finished");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * A USAGE LIMIT THAT SAYS WHEN IT RESETS ENDS THE RUN, AND THE TURN GOES ON BY ITSELF THEN. The
+   * turn's notice says when, in the app's own notice row: a clock in muted ink, the time, and Stop,
+   * with no warning and no Carry on; at a phone's width Stop drops to a line of its own and nothing
+   * runs off the side. Stop says the turn was stopped.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a usage limit that ends the run says when the turn goes on, with Stop, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window);
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            await say(page, "resumes");
+            const row = page.getByRole("group", { name: "How the turn ended" });
+            await row.and(page.locator('[data-ending="resumes"]')).waitFor();
+            await style(page);
+            await shoot(page, "9-resumes", name);
+            const drawn = await row.evaluate((element) => {
+              const status = element.querySelector('[role="status"]');
+              const stop = [...element.querySelectorAll("button")].find(
+                (button) => button.textContent === "Stop",
+              );
+              const box = (node: Element | null | undefined) =>
+                node?.getBoundingClientRect();
+              const said = box(status);
+              const look = status ? getComputedStyle(status) : null;
+              return {
+                text: status?.textContent ?? null,
+                alerts: element.querySelectorAll('[role="alert"]').length,
+                carryOn: [...element.querySelectorAll("button")].some(
+                  (button) => button.textContent === "Carry on",
+                ),
+                stop: Boolean(stop),
+                stopInside:
+                  !!stop &&
+                  (box(stop)?.right ?? Infinity) <=
+                    element.getBoundingClientRect().right + 0.5,
+                oneLine:
+                  !!said &&
+                  !!look &&
+                  said.height < Number.parseFloat(look.lineHeight) * 1.5,
+                sideways: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+            expect(drawn).toMatchObject({
+              alerts: 0,
+              carryOn: false,
+              stop: true,
+              stopInside: true,
+              // One line from a phone's width up; at 320 px it wraps inside its card, as every ended turn's notice does.
+              oneLine: window.width >= 360 ? true : expect.any(Boolean),
+              sideways: false,
+            });
+            expect(drawn.text).toMatch(/^Usage limit · continuing at \d/);
+
+            await row.getByRole("button", { name: "Stop" }).click();
+            await row.and(page.locator('[data-ending="stopped"]')).waitFor();
+            await style(page);
+            await shoot(page, "10-resume-stopped", name);
           } finally {
             await page.close();
           }
