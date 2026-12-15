@@ -221,6 +221,36 @@ An endpoint that declares `openbot.runGuidance` in its AG-UI capabilities is sen
 entries instead, and its receiver gives them full weight only to a caller it trusts:
 [give OpenBot a trusted path](agent-frameworks.md#give-openbot-a-trusted-path).
 
+### Let a connected Bot use this OpenBot's models
+
+A Bot you connect at an address of its own brings its own model key. It can run on this OpenBot's
+models instead, the ones your organization's Bots use, once an admin turns that on for it. It is off
+for every connected Bot until then, and connecting a Bot never turns it on.
+
+To turn it on, an admin opens **Bots** in the sidebar, chooses the Bot, opens **Setup** on its
+**Settings** tab, and under **Connection** turns on **Use this OpenBot's models**. The Bot's owner,
+if they aren't an admin, sees whether it is on but can't change it. A Bot can also do it for an
+admin who asks, in a conversation; it asks on the approval card every time, and never in a routine.
+
+What it does:
+
+- **Its next run gets a model.** The run is sent the model it should use, chosen as for any Bot
+  (the person's pick, or the organization's default), and a short-lived key to this OpenBot's
+  models, good for about ten minutes and renewed only while the run goes on.
+- **Your organization pays.** The Bot's calls are paid from the organization's AI connection and
+  counted in its usage, under the Bot's name, as a Bot made here is.
+- **Only where the Bot asks for it.** The Bot's address has to say it can take OpenBot's model
+  (`openbot.modelGateway`, see [Connect your agent's framework](agent-frameworks.md#run-on-this-openbots-models)).
+  Until it does, the switch is on but nothing is sent, and the row says so.
+- **Only where this OpenBot has an address the Bot can reach.** The Bot calls this OpenBot's own
+  address. Where none is set, the row says it can't be used here.
+
+To stop it, turn the switch off. It stops at once: keys the Bot already holds stop working on their
+next call, and it gets no new ones. Changing the Bot's address turns it off too, so an admin
+approves each address. Every change is on the audit trail, with who made it.
+
+A Bot this OpenBot runs itself always uses OpenBot's models, so it has no switch.
+
 ### Your own LangGraph agent
 
 `ag-ui-langgraph` drops the first system message of every run, which is the standing role, and keeps

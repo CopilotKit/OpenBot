@@ -131,6 +131,39 @@ A tool call the limit cut off is never run. When it was a call to one of OpenBot
 answers it with an error saying its input wasn't whole, and that your agent should call it again,
 in smaller calls if the input was long.
 
+### Run on this OpenBot's models
+
+Your agent can run on the models OpenBot's own Bots use, paid by the organization, with no model
+key of its own. Two things must both hold:
+
+1. Your endpoint declares it in the same capabilities: `custom["openbot.modelGateway"] =
+   { "version": 1 }`. Any other version counts as not declared. A declaration authorizes nothing by
+   itself.
+2. An admin turned on **Use this OpenBot's models** for the Bot, on its **Setup**. It is off for
+   every connected Bot until an admin does, and changing the Bot's address turns it off again
+   ([how an admin turns it on](coworkers.md#let-a-connected-bot-use-this-openbots-models)).
+
+While both hold, each run's `forwardedProps` carry the two an engine OpenBot runs itself is sent:
+
+- `openbotModel`: the run's model, `{ "model": "<id>", "reasoningEffort"?, "label"?,
+  "contextWindow"? }`, chosen as for any Bot (the person's pick, or the organization's default).
+- `openbotModelRoute`: `{ "via", "token", "refresh"?, "policy", "url" }`. `url` is the absolute
+  address of OpenBot's model gateway, for example `https://openbot.example.com/api/model-provider`,
+  and is sent only to a connected Bot. Call `<url>/anthropic/v1/messages` (Anthropic's Messages
+  API) or `<url>/v1/chat/completions` and `<url>/v1/responses` (OpenAI's), with `token` as the API
+  key. `policy` names the provider behind the gateway (a row of `shared/model-call-policy.json`),
+  which says which of the two to call.
+
+`token` is good for about ten minutes. When a call answers 401 with the header
+`x-openbot-pass: expired`, send `POST <url>/pass` with `refresh` as the bearer for a fresh one, and
+send the call again once with it. Renewals work only while the run is going, and never past two
+hours. Any other 401 is the provider's own and is not renewed.
+
+When an admin turns the switch off, deletes the Bot or changes its address, every call on a token
+your agent still holds is refused at once with 403 (`openbot_connected_bot_off`), and so is a
+renewal. Turned off, or never declared, the run carries neither prop, as before: bring your own
+model then. An engine OpenBot runs itself ignores `url`.
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.
