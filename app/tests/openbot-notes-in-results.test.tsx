@@ -39,6 +39,7 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
@@ -890,8 +891,9 @@ async function drawnCard(name: string, result: string | undefined) {
     ),
     alerts: view.container.querySelectorAll('[role="alert"]').length,
     // React's own ids (`useId`, as a chart's style names its container) differ from one render
-    // to the next; nothing a note changes.
-    text: (view.container.textContent ?? "").replace(/_r_[a-z0-9]+_/g, "_r_"),
+    // to the next; nothing a note changes. What a person reads: a provider's letter, hidden from
+    // them, draws on its own clock (perceived-text.ts).
+    text: perceivedText(view.container).replace(/_r_[a-z0-9]+_/g, "_r_"),
   };
   view.unmount();
   queryClient.clear();
