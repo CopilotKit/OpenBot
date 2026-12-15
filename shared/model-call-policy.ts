@@ -410,6 +410,7 @@ export type ModelFamily = {
 export const ROUTE_IDS = [
   "openai-api",
   "chatgpt-plan",
+  "chatgpt-sign-in",
   "anthropic-api",
   "claude-plan",
   "bedrock-claude",

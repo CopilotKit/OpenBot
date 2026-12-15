@@ -26,7 +26,11 @@ import {
  */
 describe("the rule each route keeps a long run's history by", () => {
   test("the OpenAI API and the ChatGPT plan clear nothing below the compaction point, and compact at 90% with OpenAI's own compaction", () => {
-    for (const id of ["openai-api", "chatgpt-plan"] as const) {
+    for (const id of [
+      "openai-api",
+      "chatgpt-plan",
+      "chatgpt-sign-in",
+    ] as const) {
       const route = MODEL_CALL_ROUTES[id];
       const policy = roomRuleOf(route);
       expect(policy.kind).toBe("compact");
@@ -88,7 +92,12 @@ describe("the rule each route keeps a long run's history by", () => {
    * standard on every route, Codex only where the GPT model itself works differently (AGENTS.md).
    */
   test("every route names its rule: Codex's on the GPT routes, Claude Code's on every other", () => {
-    const gpt = new Set(["openai-api", "chatgpt-plan", "azure-openai"]);
+    const gpt = new Set([
+      "openai-api",
+      "chatgpt-plan",
+      "chatgpt-sign-in",
+      "azure-openai",
+    ]);
     for (const id of ROUTE_IDS) {
       const route = MODEL_CALL_ROUTES[id];
       expect(route.context.room_rule).toBeDefined();
