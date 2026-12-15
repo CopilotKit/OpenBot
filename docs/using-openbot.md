@@ -186,8 +186,9 @@ limit within one turn ends without asking. Every Bot gets this, built in or conn
 
 When OpenBot ends a run at a limit, the Bot writes its answer from what it has, and OpenBot adds a
 note under it that says which limit it reached, such as "The Bot reached its limit for one run." In
-the web app and OpenBot Desktop the note has **Continue**, which sends the reply that carries the work
-on from where it stopped. Anywhere else, reply in the conversation and it carries on the same way.
+the web app, OpenBot Desktop and OpenBot Mobile the note has **Continue**, which sends the reply that
+carries the work on from where it stopped. In Slack or Teams, reply in the conversation and it carries
+on the same way.
 
 ## When the model declines to answer
 
