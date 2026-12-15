@@ -1,10 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
-import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  CONNECT_YOUR_AI_PATH,
+  NO_AI_CONNECTION,
+} from "@/components/channels/add-model-key-link";
 import {
   IconAlertTriangle,
   IconChevronRight,
+  IconPlugOff,
   IconSparkles,
 } from "@/components/icons";
 import { ConfirmDialog } from "@/components/layout/confirm-dialog";
@@ -14,7 +18,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -24,7 +28,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import {
+  useCanConnectProviders,
+  useConnectAiFix,
+} from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -129,6 +136,9 @@ export function ProvidersSettingsPage() {
    */
   const canConnect = useCanConnectProviders();
   const nothingHere = settled && !canConnect;
+  // No AI at all (a company's own OpenBot whose configuration has no key): said so, never "set up".
+  const noAi = personal.data?.uses === "none";
+  const fix = useConnectAiFix(nothingHere && noAi);
   return (
     <PageShell
       description={
@@ -139,7 +149,21 @@ export function ProvidersSettingsPage() {
       title={AI_PROVIDERS_TITLE}
     >
       {cloud ? <YourAiSection /> : null}
-      {nothingHere ? (
+      {nothingHere && noAi ? (
+        <PageEmpty
+          action={
+            fix ? (
+              <a className={buttonVariants({ size: "sm" })} href={fix.href}>
+                {fix.label}
+              </a>
+            ) : undefined
+          }
+          icon={IconPlugOff}
+          title="No AI connected yet"
+        >
+          {NO_AI_CONNECTION}
+        </PageEmpty>
+      ) : nothingHere ? (
         <PageEmpty icon={IconSparkles} title="Set by your organization">
           Your Bots run on the AI your organization's admin set up.
         </PageEmpty>
