@@ -103,6 +103,35 @@ function finding(
   };
 }
 
+/**
+ * A loop that asks again: its own head counts tries (`for (let attempt = 0; ...)`, `while (tries <
+ * 3)`, `for (const attempt of [...])`), or it runs until told to stop (`for (;;)`, `while (true)`)
+ * and its body speaks of trying again. A loop over a queue's claimed items, whose items carry an
+ * attempt count, is not one.
+ */
+function asksAgain(
+  node:
+    | ts.ForStatement
+    | ts.ForOfStatement
+    | ts.ForInStatement
+    | ts.WhileStatement
+    | ts.DoStatement,
+  source: ts.SourceFile,
+): boolean {
+  const head = ts.isForStatement(node)
+    ? [node.initializer, node.condition, node.incrementor]
+    : ts.isForOfStatement(node) || ts.isForInStatement(node)
+      ? [node.initializer]
+      : [node.expression];
+  const headText = head.map((part) => part?.getText(source) ?? "").join(" ");
+  if (RETRY_WORDS.test(headText)) return true;
+  const endless = ts.isForStatement(node)
+    ? !node.condition
+    : (ts.isWhileStatement(node) || ts.isDoStatement(node)) &&
+      node.expression.kind === ts.SyntaxKind.TrueKeyword;
+  return endless && RETRY_WORDS.test(node.statement.getText(source));
+}
+
 export function scanTypeScript(file: string, text: string): Finding[] {
   const source = ts.createSourceFile(
     file,
@@ -143,7 +172,11 @@ export function scanTypeScript(file: string, text: string): Finding[] {
       ts.isDoStatement(node)
     ) {
       const said = node.getText(source);
-      if (RETRY_WORDS.test(said) && !POLICY_NAMES.test(said) && catches(node)) {
+      if (
+        asksAgain(node, source) &&
+        !POLICY_NAMES.test(said) &&
+        catches(node)
+      ) {
         const flagged = finding(
           file,
           lines,
@@ -195,11 +228,13 @@ export function scanPython(file: string, text: string): Finding[] {
         body.push(each);
       }
       const said = body.join("\n");
-      if (
-        /^\s*except\b/m.test(said) &&
-        RETRY_WORDS.test(said) &&
-        !POLICY_NAMES.test(said)
-      ) {
+      // As asksAgain: the head counts tries, or an endless loop's body speaks of trying again.
+      const asks =
+        RETRY_WORDS.test(head.replace(/#.*$/, "")) ||
+        (/^while\s+True\s*:/.test(head) && RETRY_WORDS.test(said)) ||
+        // `for _ in range(3):` around a call: tries, counted without a name.
+        /^(?:async\s+)?for\s+_\s+in\s+range\(/.test(head);
+      if (asks && /^\s*except\b/m.test(said) && !POLICY_NAMES.test(said)) {
         const flagged = finding(file, lines, at, "retry-loop", MARKER_PY);
         if (flagged) found.push(flagged);
       }
