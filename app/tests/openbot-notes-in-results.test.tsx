@@ -39,22 +39,23 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
-import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
-import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
-import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
+import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
 import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-ups.calls";
+import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
+import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -887,8 +888,9 @@ async function drawnCard(name: string, result: string | undefined) {
     ),
     alerts: view.container.querySelectorAll('[role="alert"]').length,
     // React's own ids (`useId`, as a chart's style names its container) differ from one render
-    // to the next; nothing a note changes.
-    text: (view.container.textContent ?? "").replace(/_r_[a-z0-9]+_/g, "_r_"),
+    // to the next; nothing a note changes. What a person reads: a provider's letter, hidden from
+    // them, draws on its own clock (perceived-text.ts).
+    text: perceivedText(view.container).replace(/_r_[a-z0-9]+_/g, "_r_"),
   };
   view.unmount();
   queryClient.clear();
