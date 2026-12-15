@@ -13,6 +13,7 @@ import { LiveScreen } from "@/components/computer/live-screen";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { useState } from "react";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
+import { useTypeToFocus } from "@/lib/hotkeys/type-to-focus";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 
 /**
@@ -63,12 +64,25 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   SocketDouble.latest = undefined;
+  boxTyped = [];
 });
 
 afterAll(() => {
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
 });
+
+/** What reached the conversation's message box from typing elsewhere on the page (type-to-focus.ts). */
+let boxTyped: string[] = [];
+
+/** The conversation's message box, as far as the page's typing goes: it takes every character. */
+function MessageBox() {
+  useTypeToFocus(true, (character) => {
+    boxTyped.push(character);
+    return true;
+  });
+  return null;
+}
 
 /** Counts what reaches the command palette's shortcut, as the command menu listens for it. */
 function MenuShortcut() {
@@ -87,6 +101,7 @@ async function renderDriving(driving: boolean) {
     component: () => (
       <SidebarProvider>
         <AppHotkeys />
+        <MessageBox />
         <MenuShortcut />
         <SidebarState />
         <Outlet />
@@ -141,13 +156,14 @@ async function renderDriving(driving: boolean) {
   };
 }
 
-test("a capital N typed into the Bot's browser goes to it, and does not start a new chat", async () => {
+test("a capital N typed into the Bot's browser goes to it, not to a new chat nor the message box", async () => {
   const screen = await renderDriving(true);
 
   screen.press({ key: "N", code: "KeyN", keyCode: 78, shiftKey: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
 
   expect(screen.router.state.location.pathname).toBe("/");
+  expect(boxTyped).toEqual([]);
   expect(SocketDouble.latest?.sent).toEqual([
     {
       type: "key",
@@ -180,16 +196,19 @@ test("Ctrl+B typed into the Bot's browser goes to it, and leaves the sidebar alo
   ]);
 });
 
-test("the same shortcuts still work while nobody is driving", async () => {
+/*
+ * While nobody drives, Ctrl+B is the sidebar's again, and a capital N is typing: it goes to the
+ * conversation's message box (type-to-focus.ts). Shift+N started a new chat until December 2026.
+ */
+test("the same shortcuts still work while nobody is driving, and typing goes to the message box", async () => {
   const screen = await renderDriving(false);
 
   screen.press({ key: "b", code: "KeyB", keyCode: 66, ctrlKey: true });
   expect(screen.sidebar()).toBe("closed");
 
   screen.press({ key: "N", code: "KeyN", keyCode: 78, shiftKey: true });
-  await waitFor(() =>
-    expect(screen.router.state.location.pathname).toBe("/channel/new"),
-  );
+  await waitFor(() => expect(boxTyped).toEqual(["N"]));
+  expect(screen.router.state.location.pathname).toBe("/");
 });
 
 test("Ctrl+K and Cmd+K typed into the Bot's browser go to it, and open no command palette", async () => {

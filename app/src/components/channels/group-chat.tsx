@@ -462,6 +462,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
           disabled={bots.length === 0}
           pending={send.isPending || answer.isPending || working}
           autoFocus
+          // Typing anywhere in the conversation writes here, as ChatGPT's does.
+          takesPageTyping
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
           {...(question ? ANSWER_PROMPT : {})}

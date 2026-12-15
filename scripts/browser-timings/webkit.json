@@ -249,6 +249,7 @@
     "app/tests/transcript-table-end.test.tsx": 9918,
     "app/tests/trusted-types-build.test.ts": 143,
     "app/tests/trusted-types.test.ts": 45084,
+    "app/tests/type-to-focus.test.tsx": 17500,
     "app/tests/upload-in-parts-browser.test.tsx": 5387,
     "app/tests/vault-delete-at-once-browser.test.tsx": 7174,
     "app/tests/voice-long-call-browser.test.ts": 1192,
