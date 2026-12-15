@@ -139,14 +139,14 @@ async function openDialog(shared: boolean) {
 test("the person who started it can take a Bot out, but not the last one", async () => {
   group = withBots(["ada", "grace"]);
   let view = await openDialog(true);
-  expect(await view.findByText("In this conversation")).not.toBeNull();
+  expect(await view.findByText("People in this conversation")).not.toBeNull();
   expect(
     view.getAllByRole("button", { name: /^Remove (Ada|Grace)$/ }),
   ).toHaveLength(2);
   cleanup();
   group = withBots(["ada"]);
   view = await openDialog(true);
-  await view.findByText("In this conversation");
+  await view.findByText("People in this conversation");
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
@@ -163,7 +163,7 @@ async function pick(
 test("everyone in it is one list, people and then Bots, with one box to invite more", async () => {
   group = withBots(["ada", "grace"]);
   const view = await openDialog(true);
-  await view.findByText("In this conversation");
+  await view.findByText("People in this conversation");
   const titles = [...document.querySelectorAll('[data-slot="item-title"]')].map(
     (title) => title.textContent,
   );
@@ -239,49 +239,20 @@ test("a Bot's owner who did not start the conversation can take their Bot out", 
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
-test("a group that is not shared takes a person directly, and says it becomes a shared conversation", async () => {
+/*
+ * A PLAIN GROUP STAYS AS IT IS. Its People dialog is today's for everyone; a person offered shared
+ * conversations also gets Start a shared conversation, which opens New conversation with this
+ * group's people and Bots, as ChatGPT and Microsoft Teams start a new group chat from one.
+ */
+test("a plain group keeps today's dialog, and offers to start a shared conversation from it", async () => {
   group = withBots(["ada", "grace"]);
   const view = await openDialog(false);
-  expect(await view.findByRole("combobox")).not.toBeNull();
-  expect(
-    view.getByText(
-      "Adding a person makes this a shared conversation. Its Bots will work for everyone here, without your own accounts or memory.",
-    ),
-  ).not.toBeNull();
-  expect(view.queryByText("Start shared conversation")).toBeNull();
-});
-
-test("a group that is not shared takes a Bot too, without saying everyone here can ask it", async () => {
-  group = withBots(["ada", "grace"]);
-  const view = await openDialog(false);
-  await pick(view, "ho", /Hopper/);
-  expect(
-    view.queryByText(
-      "Everyone in this conversation will be able to ask Hopper here.",
-    ),
-  ).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Invite" }));
-  await waitFor(() =>
-    expect(writes).toContainEqual([
-      "POST",
-      `/api/v2/organizations/default/conversations/${CHANNEL}/bots`,
-    ]),
-  );
-  expect(await view.findByText("Hopper was added.")).not.toBeNull();
-});
-
-test("the person who started a group takes a Bot out, as long as two stay", async () => {
-  group = withBots(["ada", "grace", "hopper"]);
-  const three = await openDialog(false);
-  expect(
-    await three.findByRole("button", { name: "Remove Hopper" }),
-  ).not.toBeNull();
-  cleanup();
-  queryClient.clear();
-  group = withBots(["ada", "grace"]);
-  const two = await openDialog(false);
-  await two.findByText("Grace");
-  expect(two.queryByRole("button", { name: "Remove Grace" })).toBeNull();
+  expect(await view.findByText("People in this group")).not.toBeNull();
+  expect(view.getByText(/This group stays as it is\./)).not.toBeNull();
+  const start = view.getByRole("button", { name: "Start" });
+  expect(start.getAttribute("href")).toBe(`/channel/new?from=${CHANNEL}`);
+  // Nothing about Bots changes in a plain group's dialog.
+  expect(view.queryByRole("button", { name: /^Remove (Ada|Grace)$/ })).toBeNull();
 });
 
 test("without shared conversations the dialog is unchanged", async () => {
@@ -289,5 +260,7 @@ test("without shared conversations the dialog is unchanged", async () => {
   group = withBots(["ada", "grace"]);
   const view = await openDialog(false);
   expect(await view.findByText("People in this group")).not.toBeNull();
-  expect(view.queryByText("Start shared conversation")).toBeNull();
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Start" })).toBeNull();
+  expect(view.queryByText(/shared conversation/i)).toBeNull();
 });

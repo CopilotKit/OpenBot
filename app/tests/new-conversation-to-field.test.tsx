@@ -344,7 +344,7 @@ test("a person in To: says what a shared conversation is, and comes out again", 
   await addToTo(view, "Marcus");
   expect(
     view.getByText(
-      "Bots here work for the conversation. They can't use anyone's personal accounts, and everyone here can ask them.",
+      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
     ),
   ).not.toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Remove Marcus" }));
@@ -353,7 +353,7 @@ test("a person in To: says what a shared conversation is, and comes out again", 
   );
   expect(
     view.queryByText(
-      "Bots here work for the conversation. They can't use anyone's personal accounts, and everyone here can ask them.",
+      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
     ),
   ).toBeNull();
 });
@@ -407,7 +407,7 @@ test("a person and a Bot in To:: the first message goes to that Bot", async () =
     { botIds: ["grace"], shared: true, people: ["marcus@example.test"] },
   ]);
   expect(sent[0]?.text).toBe("Plan the offsite");
-  expect(sent[0]?.agentIds).toEqual(["grace"]);
+  expect(sent[0]?.botIds).toEqual(["grace"]);
 });
 
 test("without shared conversations, To: offers Bots only", async () => {

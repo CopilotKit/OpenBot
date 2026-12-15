@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -76,13 +76,18 @@ test("a shared conversation the person lost access to says so plainly, with the 
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  const lost = await view.findByRole("status", undefined, { timeout: 3000 });
-  expect(lost.dataset.slot).toBe("access-lost");
+  await waitFor(
+    () =>
+      expect(
+        view.container.querySelector("[data-slot=access-lost]"),
+      ).toBeTruthy(),
+    { timeout: 3000 },
+  );
   expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(view.queryByRole("alert")).toBeNull();
   expect(
     view
-      .getByRole("link", { name: "Go to your conversations" })
+      .getByRole("button", { name: "Go to your conversations" })
       .getAttribute("href"),
   ).toBe("/");
 });

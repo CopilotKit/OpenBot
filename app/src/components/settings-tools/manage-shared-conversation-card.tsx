@@ -186,7 +186,7 @@ export function askedTitle(args: Record<string, unknown>): string {
     case "start": {
       const names = [...strings(args.bots), ...strings(args.people)]
         .map(spokenName)
-        .filter(Boolean);
+        .filter((name): name is string => Boolean(name));
       return names.length > 0
         ? `Start a shared conversation with ${listSaid(names)}`
         : "Start a shared conversation";

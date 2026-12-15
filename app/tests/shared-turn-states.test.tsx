@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
 import { groupKeys } from "@/lib/groups";
@@ -110,9 +116,15 @@ afterAll(async () => {
 });
 
 async function open({ shared }: { shared: boolean }) {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => <GroupChat channelId={CHANNEL} shared={shared} />,
+    }),
+  });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <GroupChat channelId={CHANNEL} shared={shared} />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(view.queryByText("go")).not.toBeNull());
@@ -127,8 +139,20 @@ test("a turn waiting for its Bot says so, and only its asker can cancel it", asy
   expect(view.queryByRole("button", { name: "Cancel" })).toBeNull();
 });
 
-test("every member can stop a running turn", async () => {
+/*
+ * ONLY THE PERSON WHO ASKED STOPS IT, as in Claude in Slack and Microsoft Teams. The reader here is
+ * Marcus: Priya's turn gives him nothing to press; his own has Stop.
+ */
+test("only the person who asked can stop a running turn", async () => {
   group = withMessages([botLine({ status: "running", text: "So far" })]);
+  const others = await open({ shared: true });
+  await others.findByText("So far");
+  expect(others.queryByRole("button", { name: "Stop" })).toBeNull();
+  cleanup();
+  queryClient.clear();
+  group = withMessages([
+    botLine({ status: "running", text: "So far", ownerUserId: MARCUS.userId }),
+  ]);
   const view = await open({ shared: true });
   fireEvent.click(await view.findByRole("button", { name: "Stop" }));
   await waitFor(() =>
@@ -170,7 +194,9 @@ test("a status this app does not know still draws as a reply", async () => {
 });
 
 test("pressing Stop on a turn that has just ended shows no error", async () => {
-  group = withMessages([botLine({ status: "running", text: "So far" })]);
+  group = withMessages([
+    botLine({ status: "running", text: "So far", ownerUserId: MARCUS.userId }),
+  ]);
   stopAnswer = () =>
     problem(409, "That reply has already finished.", "CONVERSATION_TURN_OVER");
   const view = await open({ shared: true });
@@ -181,7 +207,7 @@ test("pressing Stop on a turn that has just ended shows no error", async () => {
   expect(view.queryByRole("alert")).toBeNull();
 });
 
-test("a person taken out while reading is told the conversation can't be read", async () => {
+test("a person taken out while reading is told they no longer have access", async () => {
   group = withMessages([botLine({ status: "running", text: "So far" })]);
   const view = await open({ shared: true });
   readAnswer = () =>
@@ -189,15 +215,18 @@ test("a person taken out while reading is told the conversation can't be read", 
   await queryClient.refetchQueries();
   await waitFor(
     () =>
-      expect(view.getByText(/couldn't find this conversation/i)).not.toBeNull(),
+      expect(
+        view.container.querySelector("[data-slot=access-lost]"),
+      ).toBeTruthy(),
     { timeout: 3000 },
   );
+  expect(view.queryByText("So far")).toBeNull();
 });
 
 test("while a Bot works in a shared conversation, the others can still send", async () => {
   group = withMessages([botLine({ status: "running", text: "So far" })]);
   const view = await open({ shared: true });
-  await view.findByRole("button", { name: "Stop" });
+  await view.findByText("So far");
   const composer = view.container.querySelector('[data-slot="composer"]');
   expect(composer?.getAttribute("aria-busy")).toBe("false");
 });
@@ -230,9 +259,35 @@ test("while a Bot waits for an answer, what it waits for is read again until it 
 });
 
 test("a Stop the server refuses says so", async () => {
-  group = withMessages([botLine({ status: "running", text: "So far" })]);
+  group = withMessages([
+    botLine({ status: "running", text: "So far", ownerUserId: MARCUS.userId }),
+  ]);
   stopAnswer = () => problem(500, "Something went wrong.", "INTERNAL");
   const view = await open({ shared: true });
   fireEvent.click(await view.findByRole("button", { name: "Stop" }));
   expect(await view.findByRole("alert")).not.toBeNull();
+});
+
+test("a Stop refused because someone else asked says only they can, in plain words", async () => {
+  group = withMessages([
+    botLine({ status: "running", text: "So far", ownerUserId: MARCUS.userId }),
+  ]);
+  stopAnswer = () =>
+    problem(
+      403,
+      "Only the person who asked can stop this.",
+      "CONVERSATION_ONLY_ASKER",
+    );
+  const view = await open({ shared: true });
+  fireEvent.click(await view.findByRole("button", { name: "Stop" }));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Only the person who asked that Bot can do this.",
+  );
+});
+
+test("a turn waiting on someone else's answer says whom it is waiting on", async () => {
+  group = withMessages([botLine({ status: "waiting", text: "" })]);
+  const view = await open({ shared: true });
+  expect(await view.findByText("Waiting on Priya.")).not.toBeNull();
+  expect(view.queryByRole("button", { name: "Stop" })).toBeNull();
 });
