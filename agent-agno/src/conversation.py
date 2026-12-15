@@ -93,9 +93,9 @@ _this_run: ContextVar = ContextVar("this_run")
 
 def replay_budget(model_id: str) -> int:
     """How much of the thread a run on this litellm model replays: half its window, at most
-    `REPLAY_BUDGET_TOKENS`, and where the model has a price cliff on the route its calls take
-    (Claude Haiku 5.5 from 100,000 prompt tokens), no more than where every engine clears below it,
-    a step under the cliff. Grok 4's cliff, 200,000, is past the 100,000 this replays anyway."""
+    `REPLAY_BUDGET_TOKENS`; on Claude Code's rule (every route but the GPT ones) up to half its
+    compaction point, past any price cliff, as Claude Code compacts; and on Codex's, where the model
+    has a price cliff on the route its calls take, no more than a step under it."""
     # `openai/responses/<model>` is LiteLLM's name for the model on the Responses API; its window is
     # the model's own.
     model_id = model_id.replace("/responses/", "/", 1)
@@ -106,7 +106,7 @@ def replay_budget(model_id: str) -> int:
     # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
     # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
     window = context_window_for(model_id, listed)
-    # On a Claude route, Claude Code's rule (`room_rules.claude_code`): nothing cut mid-run, the
+    # On every route but the GPT ones, Claude Code's rule (`room_rules.claude_code`): nothing cut, the
     # gateway compacting near the auto-compact window, 367,000 on a native-1M model
     # (code.claude.com/docs/en/model-config, read 12 Dec 2026). The thread replays up to half of
     # that, the other half left for the run's own steps until the gateway compacts; no price cliff
@@ -114,9 +114,11 @@ def replay_budget(model_id: str) -> int:
     # Only Claude Code's rule: on the OpenAI routes (Codex's rule) the provider compacts server-side
     # near the window, so the replay stays half the window at most, as before.
     rule = room_rule_for(litellm_route(model_id), model_id.split("/")[-1], window)
-    if rule.kind == "compact" and rule.compact_at and rule.name == "claude_code":
-        return max(REPLAY_BUDGET_TOKENS, int(rule.compact_at // 2))
     budget = min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
+    if rule.kind == "compact" and rule.compact_at and rule.name == "claude_code":
+        # Never more than half the window on a small one: Claude Code's rule is on every route that
+        # serves no GPT model, 128,000 windows among them, where half the compaction point is less.
+        return max(budget, int(rule.compact_at // 2))
     cliff = litellm_price_cliff(model_id)
     return min(budget, clear_trigger_for(window, cliff)) if cliff else budget
 

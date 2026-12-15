@@ -2,13 +2,14 @@
 
 This is the row where a plan can stand in for a key. `claude setup-token` mints a
 `CLAUDE_CODE_OAUTH_TOKEN` against a Pro or Max subscription and the SDK accepts it, which is why
-this harness is the one the model screen offers a subscription on.
+this harness is the one the model screen offers a subscription on. A plan is one person's, so only
+the deployment-started harness takes it; a connected Bot runs on an API key (`_check_credential`).
 
 The precedence trap is the thing to get right: `ANTHROPIC_API_KEY` wins over the OAuth token, so a
 deployment that sets both silently bills the key and the plan goes unused. OpenBot sets one.
 
 It runs two ways (`authorised`): started by an OpenBot deployment, on `MANAGED_AGENT_TOKEN`; or run
-by anybody and connected to an OpenBot as a Bot, on `BOT_KEY`, with their own Claude credential
+by anybody and connected to an OpenBot as a Bot, on `BOT_KEY`, with their own Anthropic API key
 (docs/agent-frameworks.md, "Reference connected harness").
 """
 
@@ -28,27 +29,47 @@ from run_model_key import RunModelKey  # On the path run_model_proxy puts shared
 TOKEN_HEADER = "x-openbot-agent-token"
 
 
-def _refuse_both_credentials() -> None:
-    """One credential or the other, never both.
+PLAN_IS_PERSONAL = (
+    "A Claude plan sign-in (CLAUDE_CODE_OAUTH_TOKEN) is personal, and a Bot connected to OpenBot "
+    "(BOT_KEY) can be shared with everyone in it, so it needs an Anthropic API key. "
+    "Set ANTHROPIC_API_KEY in its place."
+)
 
-    Anthropic resolves `ANTHROPIC_API_KEY` ahead of `CLAUDE_CODE_OAUTH_TOKEN`, so a container given
-    both uses the key and quietly ignores the subscription somebody chose. Failing here is the only
-    way that becomes visible: the alternative is a correct-looking Bot on the wrong credential.
+
+def _check_credential() -> None:
+    """The one Claude credential this harness may run on, checked before it starts.
+
+    - Never both. Anthropic resolves `ANTHROPIC_API_KEY` ahead of `CLAUDE_CODE_OAUTH_TOKEN`, so a
+      container given both uses the key and quietly ignores the subscription somebody chose.
+    - Never a plan as a connected Bot. A Claude plan is one person's, and Anthropic does not allow
+      it to power somebody else's product or agent (code.claude.com/docs/en/agent-sdk/overview:
+      "Unless previously approved, Anthropic does not allow third party developers to offer
+      claude.ai login or rate limits for their products, including agents built on the Claude
+      Agent SDK"). A Bot connected over `BOT_KEY` can be shared with everyone in an OpenBot, so it
+      runs on an API key. Started by a deployment (`MANAGED_AGENT_TOKEN` alone), the harness keeps
+      the plan: that is OpenBot Desktop's own Claude plan, used by the person who signed in.
+    Failing here is the only way either becomes visible: the alternative is a correct-looking Bot
+    on the wrong credential.
     """
     key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
     plan = (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
+    connected = bool((os.environ.get("BOT_KEY") or "").strip())
     if key and plan:
         raise SystemExit(
             "Both ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN are set. Anthropic prefers the key, "
             "so the subscription would be ignored. Set one."
         )
+    if connected and plan:
+        raise SystemExit(PLAN_IS_PERSONAL)
     if not key and not plan:
         raise SystemExit(
-            "Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`."
+            "Set ANTHROPIC_API_KEY."
+            if connected
+            else "Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`."
         )
 
 
-_refuse_both_credentials()
+_check_credential()
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_proxy.py.

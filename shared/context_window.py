@@ -69,8 +69,8 @@ def context_window_for(model: str | None, listed: Any = None) -> int | None:
         _SAID_UNKNOWN.add(named.lower())
         logger.warning(
             "No context window is known for the model %s: its listing names none and "
-            "shared/model-call-policy.json has no verified window for it, so its long runs clear from %s "
-            "input tokens.",
+            "shared/model-call-policy.json has no verified window for it, so its long runs are counted "
+            "in its route's fallback window (%s input tokens where no route is known).",
             named,
             UNKNOWN_WINDOW_TRIGGER_TOKENS,
         )

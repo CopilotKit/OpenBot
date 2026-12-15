@@ -9,14 +9,13 @@
  *
  * Now the shared table (`windows` in shared/model-call-policy.json) answers where the listing is
  * silent, on every route this engine's calls take, and on the wire Anthropic is told to clear from
- * it too. A model the table doesn't name stays at 100,000.
+ * it too. Since the harness round of 14 Dec 2026 every route compacts (Codex's rule on GPT, Claude
+ * Code's on every other), so no route clears mid-run; a model the table doesn't name is counted in
+ * its rule's fallback window.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  MOST_TRIGGER_TOKENS,
-  UNKNOWN_WINDOW_TRIGGER_TOKENS,
-} from "../../shared/context-window.ts";
+import { UNKNOWN_WINDOW_TRIGGER_TOKENS } from "../../shared/context-window.ts";
 import {
   type Env,
   type RunModel,
@@ -36,7 +35,7 @@ const runOf = (model: string, route?: RunModel["route"]): RunModel => ({
   ...(route ? { route } : {}),
 });
 
-test("a model the listing gives no window for clears at 150,000, by the shared table, on every route", () => {
+test("a model the listing gives no window for compacts at its rule's point for the shared table's window, on every route", () => {
   const routed = { OPENBOT_MODEL_GATEWAY_URL: GATEWAY };
   const runs: { name: string; run: RunModel; env: Env }[] = [
     {
@@ -88,25 +87,20 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
     "gpt-6.1-sol on an OpenAI key",
   ]);
   /*
-   * On a Claude route Claude keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared
-   * below its compaction point, 400,000 less 33,000 on a native-1M Claude.
+   * On every other route Claude Code's rule (`room_rules.claude_code`), Claude or not: nothing
+   * cleared below its compaction point, 400,000 less 33,000 on a model with a window of 1M.
    */
-  const claude = new Set([
-    "Claude Sonnet 5.5 routed through OpenBot's gateway",
-    "Claude Opus 5.5 through a Bedrock profile",
-  ]);
-  const compactAt = (name: string) =>
-    openai.has(name) ? 450_000 : claude.has(name) ? 367_000 : undefined;
+  const compactAt = (name: string) => (openai.has(name) ? 450_000 : 367_000);
   for (const each of runs) {
     const point = compactAt(each.name);
     assert.equal(
       runClearTrigger(each.run, each.env, undefined),
-      point ?? MOST_TRIGGER_TOKENS,
+      point,
       each.name,
     );
     const rule = runRoomRule(each.run, each.env, undefined);
-    assert.equal(rule.kind ?? "clear", point ? "compact" : "clear", each.name);
-    if (point) assert.equal(rule.compactAt, point, each.name);
+    assert.equal(rule.kind, "compact", each.name);
+    assert.equal(rule.compactAt, point, each.name);
   }
 
   // The window the listing gave still wins: a 128K model compacts at 90% of it.
@@ -118,7 +112,8 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
     ),
     115_200,
   );
-  // And a model nobody names stays where it was.
+  // And a model nobody names is counted in Claude Code's fallback window, 200,000: compacted at
+  // 167,000, past where it was cleared before (100,000), with nothing cleared mid-run.
   assert.equal(
     runClearTrigger(
       runOf("qwen/qwen3-8b"),
@@ -128,8 +123,9 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
       },
       undefined,
     ),
-    UNKNOWN_WINDOW_TRIGGER_TOKENS,
+    167_000,
   );
+  assert.ok(167_000 > UNKNOWN_WINDOW_TRIGGER_TOKENS);
 });
 
 test("Anthropic is never told to clear a Claude Sonnet 5.5 run, which compacts at Claude Code's point, when the server names no window", async () => {
