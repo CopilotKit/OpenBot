@@ -172,6 +172,39 @@ def _run_mode() -> str:
     return "unattended" if current_tools().unattended else "attended"
 
 
+_RETRIED = "_openbot_retried"
+
+
+def _note_retried(error: BaseException, count: int, asked_ms: int | None) -> None:
+    """Notes on an error this step gave up on what it retried first, for its RUN_ERROR."""
+    details = {"retryCount": count}
+    if asked_ms is not None:
+        details["retryAfterMs"] = asked_ms
+    try:
+        setattr(error, _RETRIED, details)
+    except (AttributeError, TypeError):
+        pass  # An exception that takes no attributes keeps its own.
+
+
+def retry_metadata(error: BaseException | None) -> dict:
+    """What a failed step retried, as the RUN_ERROR's metadata says it to OpenBot.
+
+    The fields any AG-UI Bot may send (docs/agent-frameworks.md, "Errors and retries"), named after
+    the providers' headers: `retryCount` (the SDKs' `X-Stainless-Retry-Count`) and `retryAfterMs`
+    (`retry-after-ms`). OpenBot then never retries on top of this engine's own tries while a person
+    watches. Read from the error or anything it wraps; empty when nothing was noted.
+    """
+    seen = set()
+    link = error
+    while link is not None and id(link) not in seen and len(seen) < 16:
+        seen.add(id(link))
+        details = getattr(link, _RETRIED, None)
+        if isinstance(details, dict):
+            return dict(details)
+        link = link.__cause__ or link.__context__
+    return {}
+
+
 async def ask(model, messages, *, retries: bool = True, mode: str | None = None):
     """One step's model call, asked again for a passing failure, by the shared policy.
 
@@ -202,6 +235,8 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
             passing = passing_failure(error) if retries and not heard.calling else None
             following = tries.next(passing) if passing else None
             if following is None:
+                if passing:
+                    _note_retried(error, tries.count, passing.asked_ms)
                 if passing and tries.count:
                     logger.warning(
                         json.dumps(
