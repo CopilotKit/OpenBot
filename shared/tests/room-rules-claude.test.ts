@@ -131,6 +131,7 @@ describe("Claude Code's rule on every Claude route", () => {
     expect(ROUTE_IDS.filter((id) => !named.includes(id)).sort()).toEqual([
       "azure-openai",
       "chatgpt-plan",
+      "chatgpt-sign-in",
       "openai-api",
     ]);
     for (const id of named)

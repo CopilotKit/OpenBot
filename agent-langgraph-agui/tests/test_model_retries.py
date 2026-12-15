@@ -663,6 +663,10 @@ async def test_a_wait_longer_than_a_minute_is_told_not_waited_out(provider, monk
     assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
     # The provider's own words reach the person.
     assert "Rate limit reached" in events[-1]["message"]
+    # And the wait it asked for, and that nothing was retried, as any Bot says them
+    # (docs/agent-frameworks.md, "Errors and retries"), so OpenBot says it rather than guess.
+    assert events[-1]["metadata"]["retryAfterMs"] == 120_000
+    assert events[-1]["metadata"]["retryCount"] == 0
 
 
 @pytest.mark.asyncio
@@ -675,6 +679,8 @@ async def test_a_provider_that_keeps_failing_is_asked_ten_times_more_at_most(pro
     assert len(provider.requests) == 11, "the first call and ten more"
     assert [wait["attempt"] for wait in custom(events, "openbot.reconnecting")] == list(range(1, 11))
     assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
+    # Its ten retries said on the RUN_ERROR: OpenBot never retries on top while a person watches.
+    assert events[-1]["metadata"]["retryCount"] == 10
 
 
 @pytest.mark.asyncio

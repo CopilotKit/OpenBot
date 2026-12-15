@@ -1,0 +1,97 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Write a numbered list of 20 short facts about the ocean, one sentence each. No introduction.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "1. The ocean covers about 71% of the Earth's surface.  \n2. The Pacific Ocean is the largest ocean, spanning over 63 million square miles.  \n3. The Mariana Trench is the deepest part of the ocean, reaching about 36,000 feet.  \n4. Ocean water is salty due to dissolved minerals and rocks, primarily sodium and chloride.  \n5. The Atlantic Ocean is the second-largest ocean and is known for its rich biodiversity.  \n6. More than 80% of the ocean is unexplored and unmapped.  \n7. The ocean is home to an estimated 230,000 known species, with millions more potentially undiscovered.  \n8. Ocean currents play a crucial role in regulating the Earth's climate and weather patterns.  \n9. The Great Barrier Reef is the largest coral reef system in the world, located off the coast of Australia.  \n10. Ocean fisheries provide approximately 16% of the world's population with their primary source of protein.  \n11. Whales are the largest animals on Earth, with the blue whale reaching lengths of up to 100 feet.  \n12. The ocean produces over 50% of the planet's oxygen through phytoplankton.  \n13. The Indian Ocean is the warmest ocean, with an average temperature of about 77°F (25°C).  \n14. Bioluminescence is common in some ocean organisms, allowing them to produce their own light.  \n15. The ocean is home",
+        "finishReason": "length",
+        "usage": {
+          "prompt_tokens": 36,
+          "completion_tokens": 300,
+          "total_tokens": 336,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 3461,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+          0, 0, 0, 0
+        ],
+        "totalDurationMs": 3462
+      },
+      "metadata": {
+        "systemHash": "cd5993c9",
+        "requestHash": "d0fb1f91565ce89d"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Your last reply was cut off because it reached the output token limit. Everything you wrote is already on the person's screen. Carry on from the exact point where it stopped, mid-sentence or mid-word if that is where the cut fell, so your next words join straight onto it. Don't apologise, and don't ",
+        "model": "gpt-4o-mini",
+        "turnIndex": 1,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "15. The ocean is home to various ecosystems, including coral reefs, deep-sea vents, and open ocean habitats.  \n16. The Gulf Stream is a powerful ocean current that affects the climate of the eastern United States and Western Europe.  \n17. The ocean contains approximately 97% of Earth's water, making it a vital resource for life.  \n18. Sea turtles can hold their breath for several hours while swimming underwater.  \n19. The average depth of the ocean is about 12,080 feet (3,682 meters).  \n20. The tides in the ocean are caused by the gravitational pull of the moon and the sun.  ",
+        "usage": {
+          "prompt_tokens": 437,
+          "completion_tokens": 130,
+          "total_tokens": 567,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2480,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 2480
+      },
+      "metadata": {
+        "systemHash": "cd5993c9",
+        "requestHash": "e32bbfbf2d835ec4"
+      }
+    }
+  ]
+}

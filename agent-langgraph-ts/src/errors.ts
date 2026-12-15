@@ -19,6 +19,7 @@ import {
 } from "../../shared/model-call-log.ts";
 import { refusalInError } from "../../shared/model-call-policy.ts";
 import { isUnreachedStatus, quotaOf } from "../../shared/model-retry.ts";
+import { OutputLimitError } from "../../shared/output-limit.ts";
 
 import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 
@@ -625,6 +626,9 @@ export function runFailure(
       };
     }
     if (link instanceof ModelDeclinedError) return declinedFailure(link);
+    // Every recovery from the output limit used up (output-limit.ts): said in its own words, which
+    // the server shows as they are, in the run's usual failure notice. No provider refused anything.
+    if (link instanceof OutputLimitError) return { message: link.message };
   }
   // The gateway's refusal, where nothing read it on the way (a call that didn't stream).
   const gateway = declinedByGateway(error);

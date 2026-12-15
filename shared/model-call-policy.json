@@ -318,6 +318,12 @@
         "sources": [
           "OpenAI, 'Sign in with ChatGPT' preview limitations: the plan's Codex Responses route does not accept temperature or top_p, whatever the model (the list OpenBot's backend kept by hand, CODEX_UNSUPPORTED, read 2026-12-12)"
         ]
+      },
+      "chatgpt-sign-in": {
+        "takes_none": true,
+        "sources": [
+          "developers.openai.com/siwc/token-sharing-open-source/preview-limitations: 'Omit these fields: ... temperature, top_logprobs, top_p ...' on the Responses API a Sign in with ChatGPT token calls, whatever the model (read 2026-12-15)"
+        ]
       }
     }
   },
@@ -540,6 +546,26 @@
         "tools: the OpenAI API row's, hosted tool_search included. Checked by hand on 2026-12-12 through OpenBot staging's gateway on a ChatGPT plan (gpt-6.1-sol, effort high): the Codex backend took {\"type\": \"tool_search\"} with top-level functions marked defer_loading, one response searched and called, the next step read 95.3% from cache. Recorded on 11 Dec 2026 as refusing hosted tool_search; not borne out on 12 Dec",
         "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false, one response at a time with no stream_id (one probe, 11 Dec 2026)",
         "max_in_flight 1, no named lanes: Codex's own client runs one response at a time per connection and sends no stream_id (openai/codex codex-rs/codex-api/src/endpoint/responses_websocket.rs @ 640a5d9e, 'the guard serializes exclusive use of the websocket stream for the lifetime of the response stream', read 2026-12-12). Sent with lanes on OpenBot staging, 12 Dec 2026, 2,448 of 3,226 plan calls lost the socket before the answer began and went again over HTTP; none continued"
+      ]
+    },
+    "chatgpt-sign-in": {
+      "extends": "openai-api",
+      "label": "Sign in with ChatGPT",
+      "provider": "openai",
+      "hosts": [],
+      "sign_in": "chatgpt-sign-in",
+      "tools": {
+        "on_demand": "additional_tools_item"
+      },
+      "continuation": null,
+      "speed_tier": null,
+      "sources": [
+        "developers.openai.com/siwc/token-sharing-open-source/models-and-inference: a Sign in with ChatGPT token calls OpenAI's own Responses API, POST https://api.openai.com/v1/responses, as a bearer token, with store false and stream true; the models it may use are listed at GET https://api.openai.com/v1/models (read 2026-12-15)",
+        "hosts empty: the address is OpenAI's API, whose row (openai-api) answers a key there; this row is reached only by its sign-in",
+        "tools.on_demand: 'Unsupported: ... Responses tool_search' and 'client-side execution does not make tool_search supported'; 'Supported: Function and custom tools, either grouped in namespaces or supplied through additional_tools input items' (developers.openai.com/siwc/token-sharing-open-source/preview-limitations, read 2026-12-15). So a search's finds load as an additional_tools item, the client-run search Codex uses (openai/codex #14274)",
+        "continuation null: 'WebSocket continuation can reference only responses from the same authenticated connection' and 'Omit previous_response_id over HTTP and send the required history in input' (preview-limitations, read 2026-12-15); OpenBot has not checked WebSocket mode on this route, so every call sends its whole history over HTTP",
+        "speed_tier null: a plan's own allowance, not priced per call; as the ChatGPT plan row",
+        "Everything else as OpenAI's API row: the page names only the fields to omit (background, conversation, max_output_tokens, max_tool_calls, metadata, moderation, multi_agent, prompt, prompt_cache_retention, safety_identifier, temperature, top_logprobs, top_p, truncation, user), system-role message items, and programmatic_tool_calling (preview-limitations, read 2026-12-15)"
       ]
     },
     "anthropic-api": {

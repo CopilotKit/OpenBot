@@ -51,6 +51,7 @@ OFF_STEPS: tuple[str, ...] = ("tool_choice_none", "keep_and_refuse")
 ROUTE_IDS: tuple[str, ...] = (
     "openai-api",
     "chatgpt-plan",
+    "chatgpt-sign-in",
     "anthropic-api",
     "claude-plan",
     "bedrock-claude",

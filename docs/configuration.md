@@ -117,10 +117,12 @@ deployment that does not run the engine.
 
 That engine speaks plain AG-UI, as a Bot somebody connects does. Its instructions are the run's
 system messages, and every OpenBot tool it calls ends its run with the call unanswered, for the
-server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The one
-OpenBot extension it reads is the model for the run, in `forwardedProps` (`openbotModel`,
-`openbotModelRoute`, `openbotOrganization`, `openbotSendOnce`), which an agent that brings its own
-model ignores. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
+server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The
+OpenBot extensions it reads and declares are the ones any connected Bot can use, listed in
+[Everything OpenBot sends and reads](agent-frameworks.md#everything-openbot-sends-and-reads). Only
+the model for the run is its own, in `forwardedProps` (`openbotModel`, `openbotModelRoute`,
+`openbotOrganization`, `openbotUnattended`), which an agent that brings its own model ignores and a
+Bot somebody else runs is never sent. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
 the gateway sends the run's calls on, since the gateway's address doesn't say which provider is
 behind it: on xAI's row the engine calls the Responses API, stateless, as xAI asks.
 

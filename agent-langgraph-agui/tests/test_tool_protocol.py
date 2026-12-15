@@ -440,21 +440,25 @@ GEMINI_SIGN_IN_RETIRED = (
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "refusal,category",
+    "refusal,category,retried",
     [
-        (GEMINI_SIGN_IN_QUOTA, "rate_limit"),
-        (GEMINI_SIGN_IN_BUSY, "server_error"),
-        (GEMINI_SIGN_IN_RETIRED, "model_not_found"),
+        # A wait of hours is never retried here: the run says so, and passes the wait on.
+        (GEMINI_SIGN_IN_QUOTA, "rate_limit", {"retryAfterMs": 33018214, "retryCount": 0}),
+        # Busy is retried in the step first, and the run says how many times.
+        (GEMINI_SIGN_IN_BUSY, "server_error", {"retryCount": 10}),
+        (GEMINI_SIGN_IN_RETIRED, "model_not_found", {}),
     ],
 )
 async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
-    boundary, refusal, category
+    boundary, refusal, category, retried
 ):
     """Found on OpenBot Desktop signed in with Gemini: "ping" got no answer anybody could read.
 
     The run ends with Google's own words and the kind the sign-in proxy named, as `errorCategory`,
     for the server to say. Google's free-tier quota is a limit that resets, never out of credit,
-    however much its words mention billing.
+    however much its words mention billing. What the step already retried, and the wait Google
+    asked for, ride along as `retryCount` and `retryAfterMs` (docs/agent-frameworks.md, "Errors
+    and retries"), so the server never retries on top.
     """
     boundary["model_refusal"] = refusal
     events = await run_protocol(run_input([]), allow_error=True)
@@ -462,7 +466,7 @@ async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
     status, body = refusal
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert events[-1]["message"] == f"Error code: {status} - {body['error']['message']}"
-    assert events[-1]["metadata"] == {"errorCategory": category}
+    assert events[-1]["metadata"] == {"errorCategory": category, **retried}
 
 
 @pytest.mark.asyncio

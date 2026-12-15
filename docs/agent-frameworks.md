@@ -34,16 +34,18 @@ The conversation follows. OpenBot's tools arrive in `tools`. When your agent cal
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
 changes what the next run sends.
 
-When a run ends in words alone, OpenBot checks whether the work is done, the way Claude Code's Stop
-hook does. If the reply hands a step back to the person that your agent could take with its own
-tools, says it will take a step and makes no call to take it, or asks the person something it could
+When a run nobody is watching ends in words alone (a routine, a task, a subagent, or a person's turn
+they stopped following), OpenBot checks whether the work is done, the way a Claude Code Stop hook
+can. If the reply hands a step back to the person that your agent could take with its own tools,
+says it will take a step and makes no call to take it, or asks the person something it could
 settle itself, OpenBot sends one more run in the same turn with a user message that says what is
-left. With nobody watching, such as a routine, a task
-or a subagent, a part of the job left undone with nothing named as blocking it is sent back too. A
-question only the person can answer, a refusal, or a blocker your agent names ends the turn as it is.
-OpenBot sends back at most twice in a row, and counts again after any tool call. The message is for
-your agent only: it is not stored in the conversation, so the next turn doesn't carry it. Your agent
-needs nothing to take it.
+left. On a routine, a task or a subagent, a part of the job left undone with nothing named as
+blocking it is sent back too. A turn a person is watching
+ends at its answer: the person reading it says what is missing. A question only the person can
+answer, a refusal, or a blocker your agent names ends the turn as it is. OpenBot sends a turn back
+at most twice in all, whatever your agent does between them. The message is for your agent only: it
+is not stored in the conversation, so the next turn doesn't carry it. Your agent needs nothing to
+take it.
 
 An endpoint can instead declare that it takes both as AG-UI context, with
 `custom["openbot.runGuidance"] = { "version": 1 }` in the AG-UI capabilities it serves at
@@ -108,12 +110,77 @@ model because its own was at capacity, send `CUSTOM` named `openbot.model-fallba
 `{ "from": "<model>", "to": "<model>", "category": "overloaded" }` before the answer, and the app
 draws a note above it. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
 
+When a run ends because your model's answer reached its output limit, OpenBot carries the turn on,
+as it does for its own Bots and as Claude Code does. It sends one more run in the same turn with
+everything your agent wrote and a user message telling it to carry on from where it stopped, with no
+apology or recap, in smaller pieces. Its words join the same message on the person's screen.
+OpenBot does this at most three times in a row and counts again after any tool call. If the answer
+still reaches the limit, the person is told so, with the words so far still on screen. Like the
+send-back above, the message isn't stored in the conversation. OpenBot knows a run stopped at the
+limit in either of two ways:
+
+- your agent says so, in the `metadata` of its `RUN_FINISHED` or of its last `TEXT_MESSAGE_END`:
+  `finishReason` (as CopilotKit's runtime sends it), `stopReason`, or `tanstack.finishReason` (as
+  TanStack AI sends it), set to the stop your provider gave: `length`, `max_tokens`,
+  `max_output_tokens`, `model_context_window_exceeded` or `MAX_TOKENS`;
+- or your agent calls its model through OpenBot's model connection, which reads the provider's stop
+  itself, so your agent needs to say nothing.
+
+A tool call the limit cut off is never run. When it was a call to one of OpenBot's tools, OpenBot
+answers it with an error saying its input wasn't whole, and that your agent should call it again,
+in smaller calls if the input was long.
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.
 
 Names in the snippets that come from each framework's example (`agentic_chat`, `AgenticChatFlow`,
 `INSTRUCTIONS`, the model) are yours to replace with your own.
+
+## Errors and retries
+
+When a run of your agent fails for a reason that passes, OpenBot runs it again by itself, from where
+it was, before the person is ever asked to press **Carry on**. Nothing your agent finished is run
+again: every call that has its result is in the messages the next run is sent, and a call cut off
+before its result is left out, with a note telling your agent to check it before doing it again.
+While OpenBot waits, the person sees "Retrying in Ns".
+
+OpenBot reads only your agent's `RUN_ERROR`. AG-UI gives every event an optional `metadata`, and your
+agent may put these fields in it, named after the HTTP headers model providers and their SDKs use.
+Every field is optional, and an agent that sends none is handled as below:
+
+| Field | Header it mirrors | What OpenBot does with it |
+| --- | --- | --- |
+| `retryAfterMs` (number) or `retryAfter` (seconds) | `retry-after-ms`, `retry-after` | Waits that long before it runs your agent again. A wait over a minute while somebody watches, or over five minutes on a routine or a task, is shown to the person instead of waited out. |
+| `shouldRetry` (boolean) | `x-should-retry` | `false`: never runs your agent again for this failure; the person sees it. `true`: a failure OpenBot can't read from your words is treated as one that passes. It never makes a bad key, a spend limit or a refused request pass. |
+| `retryCount` (whole number) | `X-Stainless-Retry-Count` | How many times your agent already retried this failure. More than none: while somebody watches, OpenBot doesn't retry a rate limit, an outage, a silent model or an unknown failure on top, and the person sees it at once. `0`: your agent sent once, so OpenBot owns the retries. |
+| `refusalKind` (one of the kinds below) or `errorCategory` | | What failed. Without either, OpenBot reads it from your agent's words. |
+
+What OpenBot does by kind of failure:
+
+- **A dropped connection (`connection_dropped`), no answer from the model (`no_response`), or an
+  expired pass to OpenBot's model (`run_pass_expired`)**: runs your agent again once, even when it
+  already retried, since a fresh run is what helps here.
+- **A rate limit (`rate_limit`), the provider down (`provider_down`) or an unknown failure
+  (`unknown`)**: runs your agent again up to twice, unless it said it already retried. On a routine,
+  a task or anything else nobody watches, a rate limit or an outage is waited out up to twice even
+  then, as Claude Code keeps an unattended session retrying.
+- **A model that went silent (`model_silent`)**: once, unless your agent already retried and somebody
+  is watching.
+- **The model declined (`declined`)**: once, with the declined partial answer left out.
+- **Your endpoint stopped answering part way (`bot_unreachable`)**, after OpenBot dialled it again for
+  about half a minute: once while somebody watches, twice where nobody does, so a restart under a run
+  never ends it.
+- **A bad key (`key`), credit or spend limits (`billing`, `usage_credits`, `usage_limit`), or a request
+  the provider refused (`other`, `malformed_request`, `too_long` and the rest)**: never; the person
+  sees what to do.
+
+At most three runs in a row are retried, of any kind, and the count starts again once a call
+completes. The waits back off from 2 seconds to 32, at random within each step.
+
+If your agent's own model client retries (the Anthropic and OpenAI SDKs, LangChain, Claude Code), send
+`retryCount` when it gives up, and the provider's wait as `retryAfterMs` where it gave one. OpenBot's
+own engines do.
 
 ## If your Bot goes quiet
 
@@ -138,6 +205,65 @@ An admin sets the limit with `AGENT_STALL_TIMEOUT_MS`; `0` turns the watch off (
 [Configuration](configuration.md)). OpenBot's own engines are watched only past their model's own
 silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet
 is reported as the model's.
+
+## Everything OpenBot sends and reads
+
+A stock AG-UI agent needs none of this: it ignores what it doesn't know, and gets every OpenBot
+feature over plain AG-UI. These are the extensions an endpoint can use to do more, and the only
+ones. OpenBot's own engines use the same ones, and declare them the same way.
+
+### Capabilities your endpoint can declare
+
+OpenBot reads them from `custom` in the AG-UI capabilities your endpoint serves at
+`GET <endpoint>/capabilities`, with the Bot's key if it has one. It keeps an answer for five minutes,
+and an endpoint that doesn't answer is taken as declaring nothing. A version OpenBot doesn't know is
+taken as not declared.
+
+| Capability | Value | What OpenBot does |
+| --- | --- | --- |
+| `openbot.runGuidance` | `{"version": 1}` | Sends the Bot's role and tool guidance as the context entries `OpenBot standing role` and `OpenBot granted tools guidance`, and no system message for either. |
+| `openbot.contextWindow` | `{"tokens": 1000000}` | Keeps what it sends inside that window, and sends it back as `openbotContextWindow`. |
+| `openbot.contextRoom` | `{"native": true}` | On a provider that clears old tool results itself, leaves them for your endpoint to clear that way, and sends `openbotContextRoom: {"native": "clearing"}`. |
+| `openbot.contextRoom` | `{"self": true}` | For an endpoint that compacts its own history, as Claude Code does: sends the conversation untouched, makes room only after the provider refuses a request as too long, and sends `openbotContextRoom: {"self": true}`. |
+| `openbot.deferredTools` | `{"version": 1}` | Sends every tool that waits behind `search_tools` whole, on every step, and names them in the context entry `OpenBot deferred tools`, for your endpoint to load the provider's own way. |
+| `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
+| `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
+
+### What OpenBot puts in `forwardedProps`
+
+| Key | Sent | What it holds |
+| --- | --- | --- |
+| `openbotBotId` | To every connected Bot | The Bot's id. |
+| `openbotDeploymentTools` | To every connected Bot | The names in `tools` that OpenBot runs when your agent calls them back, as opposed to the ones the person's screen draws. |
+| `openbotRun` | To every connected Bot that holds tools | A signed, short-lived statement of the run. Hand it back when your agent calls a tool back. |
+| `openbotAskedRun` | On every run somebody asked for | `true`. A run OpenBot starts for itself, such as naming a conversation, holds no tools and doesn't carry it. |
+| `openbotTimeZone` | When the person's app says it | The person's time zone, such as `Europe/London`. |
+| `openbotSkill` | When the person picked a Skill for the turn | The Skill they picked. |
+| `openbotCards` | When the person's app draws cards | Which tools' results the app draws as cards (`tools`), and whether it draws an app's access card (`appAccess`). |
+| `openbotContextWindow` | When the window is known | The window of the model the run is on, in tokens. |
+| `openbotContextRoom` | When your endpoint declared `openbot.contextRoom` | See the capability above. |
+| `openbotToolsOff` | When your endpoint declared `openbot.toolsOff` | `true` on the last request of a turn that has to end. |
+| `openbotModel` | Only to an engine this deployment runs | The model OpenBot chose for the run. |
+| `openbotModelRoute` | Only to an engine this deployment runs | How the run reaches that model. |
+| `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
+| `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
+
+OpenBot sets each of these itself. A value a request carries under any of these names is replaced or
+taken off before it reaches your endpoint.
+
+### Reserved context entries
+
+OpenBot writes these `context` entries itself and takes any entry under one of these names out of
+what a caller sends.
+
+| Entry | Sent |
+| --- | --- |
+| `OpenBot standing role` | When your endpoint declared `openbot.runGuidance`, and to a Bot connected as **Mastra** |
+| `OpenBot granted tools guidance` | The same, when the Bot has tools |
+| `OpenBot deferred tools` | When your endpoint declared `openbot.deferredTools` and tools wait behind `search_tools`. Its value is JSON: `{"version":1,"tools":["<name>", ...]}` |
+| `OpenBot learned skills` | When [Automatic Learning](automatic-learning.md) has Skills for the Bot |
+| `OpenBot personal memory` | When OpenBot remembers something about the person, quoted as records, never as instructions |
+| `OpenBot Bot id`, `OpenBot deployment tools`, `OpenBot signed run assertion`, `OpenBot model route` | To a Bot connected as **Mastra**, which reads them in place of `forwardedProps` |
 
 ## Give OpenBot a trusted path
 
@@ -459,7 +585,7 @@ It is Claude Code, driven through the
 in OpenBot already done: everything in the [checklist below](#claude-code-grade-checklist). Use it
 as it is, or read it as the worked example for your own agent.
 
-Run it with a key of your choosing and your own Claude credential. It never uses OpenBot's model:
+Run it with a key of your choosing and your own Anthropic API key. It never uses OpenBot's model:
 
 ```sh
 docker run -p 4212:4212 \
@@ -468,9 +594,11 @@ docker run -p 4212:4212 \
   ghcr.io/copilotkit/openbot-agent-claude-sdk:<your OpenBot version>
 ```
 
-- **Claude plan instead of a key:** set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` in place
-  of `ANTHROPIC_API_KEY`. Set one or the other: with both, Anthropic bills the key, so the harness
-  refuses to start.
+- **An API key, not a Claude plan:** a Claude plan sign-in is one person's, and a connected Bot can
+  be shared with everyone in your OpenBot. Anthropic doesn't allow a plan to power an agent built
+  on the Claude Agent SDK for others
+  ([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)). So with `BOT_KEY`
+  set, the harness refuses to start on `CLAUDE_CODE_OAUTH_TOKEN`, and asks for `ANTHROPIC_API_KEY`.
 - **Model:** Claude Code's default, unless `ANTHROPIC_MODEL` names another.
 - **Its own model address:** `ANTHROPIC_BASE_URL`, as Claude Code reads it.
 
