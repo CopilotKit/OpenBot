@@ -206,6 +206,108 @@ test("providers appear in one flat scrolling list without descriptions", async (
   ).toBeGreaterThan(6);
 });
 
+/*
+ * The "Connect your AI" funnel's first two steps, as the page reports them to the server
+ * (recordOnboardingEvent): the providers shown, once a visit, and each provider chosen, with its way
+ * in once one is chosen. The last step, connected, is the server's alone and never sent from here.
+ */
+const reports = (server: ReturnType<typeof serveOnboarding>) =>
+  server.onboardingEvents.map((event) => event.body);
+
+test("the funnel: the providers shown is reported once, and each provider chosen with whose AI it connects", async () => {
+  const server = serveOnboarding("cloud-member", {
+    personalAi: { uses: "none", required: true, available: true },
+    organizationAi: { ready: false, editable: false, source: "none" },
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await chooser(view);
+  await waitFor(() =>
+    expect(reports(server)).toEqual([
+      { step: "ai", action: "viewed", connects: "personal" },
+    ]),
+  );
+  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  await view.findByRole("heading", { level: 2, name: "Anthropic" });
+  await waitFor(() => expect(reports(server)).toHaveLength(2));
+  expect(reports(server)[1]).toMatchObject({
+    step: "ai",
+    action: "provider_clicked",
+    connects: "personal",
+    provider: "anthropic",
+  });
+  // Back to the list and a second provider: a second report, and still one viewed.
+  fireEvent.click(await button(view, "Back"));
+  fireEvent.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  await waitFor(() => expect(reports(server)).toHaveLength(3));
+  expect(reports(server)[2]).toMatchObject({
+    action: "provider_clicked",
+    provider: "openai",
+  });
+  expect(
+    reports(server).filter((report) => report.action === "viewed"),
+  ).toHaveLength(1);
+  // Each report is its own, under a key of its own, so a retry of one is never another.
+  const keys = server.onboardingEvents.map((event) => event.key);
+  expect(keys.every(Boolean)).toBe(true);
+  expect(new Set(keys).size).toBe(keys.length);
+  // Nothing the page sends says it connected: that is the server's to count.
+  expect(
+    server.requests.filter((request) => request.includes("onboarding-events")),
+  ).toHaveLength(3);
+});
+
+test("an owner's choice is reported for the organization's AI, and for their own after Only for me", async () => {
+  const server = serveOnboarding("cloud-owner");
+  const view = openOnboarding("/onboarding?step=ai");
+  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  await waitFor(() => expect(reports(server)).toHaveLength(2));
+  expect(reports(server)).toMatchObject([
+    { action: "viewed", connects: "organization" },
+    {
+      action: "provider_clicked",
+      connects: "organization",
+      provider: "anthropic",
+    },
+  ]);
+  fireEvent.click(await button(view, "Back"));
+  fireEvent.click(await button(view, "Only for me"));
+  fireEvent.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  await waitFor(() => expect(reports(server)).toHaveLength(3));
+  expect(reports(server)[2]).toMatchObject({
+    action: "provider_clicked",
+    connects: "personal",
+    provider: "openai",
+  });
+});
+
+test("inside OpenBot Desktop nothing is reported unless Share usage data is on", async () => {
+  const usage = { shared: false };
+  (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+    invoke: async (command: string) =>
+      command.endsWith("usage_data") ? usage : null,
+    transformCallback: () => 0,
+  };
+  const off = serveOnboarding("desktop");
+  const view = openOnboarding("/onboarding?step=ai");
+  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  await view.findByRole("heading", { level: 2, name: "Anthropic" });
+  await settleReactWork();
+  expect(off.onboardingEvents).toEqual([]);
+  cleanup();
+  globalThis.fetch = originalFetch;
+  queryClient.clear();
+
+  usage.shared = true;
+  const on = serveOnboarding("desktop");
+  const again = openOnboarding("/onboarding?step=ai");
+  fireEvent.click(await again.findByRole("button", { name: /^Anthropic/ }));
+  await waitFor(() => expect(reports(on)).toHaveLength(2));
+  expect(reports(on)).toMatchObject([
+    { action: "viewed", connects: "desktop" },
+    { action: "provider_clicked", connects: "desktop", provider: "anthropic" },
+  ]);
+});
+
 test("a chosen provider is a heading and Back returns to the list", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
