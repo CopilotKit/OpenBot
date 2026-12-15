@@ -362,8 +362,8 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
         }, 90_000);
 
   /*
-   * A WAIT BOUNDED BY TIME: an outage waited out in minutes, and a plan's usage limit waited for
-   * until it resets, which says when the Bot continues. The same line, drawn the same as Thinking,
+   * A WAIT BOUNDED BY TIME, as any Bot may send one over `openbot.reconnecting`: minutes for an
+   * outage, and a plan's usage limit until it resets, which says when the Bot continues. The same line, drawn the same as Thinking,
    * on one line at the narrowest width.
    */
   for (const engine of engines)

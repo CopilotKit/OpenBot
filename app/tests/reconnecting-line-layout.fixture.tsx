@@ -82,7 +82,7 @@ class DroppingBot extends AbstractAgent {
         name: "openbot.reconnecting",
         value: { attempt: 2, attempts: 10, retryInMs: 8000 },
       });
-    // A wait bounded by time: an outage waited out, and a plan's usage limit waited for.
+    // A wait bounded by time, as any Bot may send one: minutes for an outage, and a usage limit's reset.
     if (step === "outage")
       this.say({
         type: EventType.CUSTOM,
