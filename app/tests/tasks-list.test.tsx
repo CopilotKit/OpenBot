@@ -513,6 +513,73 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
   });
 });
 
+/** Every line of words a card shows, as a person reads them, in order. */
+function linesOf(card: HTMLElement): string[] {
+  return [...card.querySelectorAll("p, h3, li")]
+    .map((line) => (line.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/*
+ * ONE STATEMENT, NO ECHO. Found in dogfooding (11 Dec 2026, Sam's and Alex's briefs): the Chief of
+ * Staff's read said nothing needed them, and the card said "Nothing needs you this morning." again
+ * under it. A quiet brief is its read alone; the empty Needs you part is left out.
+ */
+test("a quiet brief says it once: its read, with no empty Needs you part under it", async () => {
+  serving({
+    brief: {
+      ...BRIEF,
+      id: "brief_quiet",
+      summary:
+        "Nothing new needs you this morning. Your Personal Assistant has no open items.",
+      counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+      needsYou: [],
+      beingHandled: [],
+    },
+  });
+  const view = await draw(<MorningBriefCard briefId="brief_quiet" />);
+  const card = await waitFor(() => {
+    const drawn = view.container.querySelector(
+      "[data-slot=morning-brief-card][data-state=posted]",
+    ) as HTMLElement | null;
+    if (!drawn) throw new Error("not drawn yet");
+    return drawn;
+  });
+  expect(within(card).queryByRole("region", { name: "Needs you" })).toBeNull();
+  const lines = linesOf(card);
+  // No line is said twice, and no line restates another.
+  expect(new Set(lines).size).toBe(lines.length);
+  expect(
+    lines.filter((line) => /needs you/i.test(line) && !/more need/i.test(line)),
+  ).toHaveLength(1);
+  // Open Tasks is still there to go to.
+  expect(within(card).getByRole("button", { name: /Open Tasks/ })).toBeTruthy();
+});
+
+test("a brief with no read of its own still says nothing needs you, once", async () => {
+  serving({
+    brief: {
+      ...BRIEF,
+      id: "brief_unsaid",
+      summary: "",
+      counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+      needsYou: [],
+      beingHandled: [],
+    },
+  });
+  const view = await draw(<MorningBriefCard briefId="brief_unsaid" />);
+  const card = await waitFor(() => {
+    const drawn = view.container.querySelector(
+      "[data-slot=morning-brief-card][data-state=posted]",
+    ) as HTMLElement | null;
+    if (!drawn) throw new Error("not drawn yet");
+    return drawn;
+  });
+  const lines = linesOf(card);
+  expect(new Set(lines).size).toBe(lines.length);
+  expect(lines.filter((line) => /needs you/i.test(line))).toHaveLength(1);
+});
+
 test("a brief this OpenBot doesn't have draws nothing, and is asked for once", async () => {
   const sent = serving({ brief: null });
   const view = await draw(<MorningBriefCard briefId="brief_elsewhere" />);

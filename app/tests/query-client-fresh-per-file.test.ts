@@ -3,28 +3,31 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 
 /**
- * Every test file starts with the app's one query client empty (tests/preload.ts), whatever the file
- * before it left there. bot-change-only-what-changed.test.tsx failed after host-token-admin.test.tsx
- * in one process, reading the deployment answer that file had left as this server's.
+ * Every test starts with the app's one query client empty (tests/preload.ts), whatever the test or
+ * file before it left there. bot-change-only-what-changed.test.tsx failed after host-token-admin.test.tsx
+ * in one process, reading the deployment answer that file had left as this server's; and the nightly
+ * shuffled run (shuffled-tests.yml) runs a file's tests in any order.
  *
- * Run after a file that leaves something read (this file leaves a deployment answer itself, for
- * whichever file runs next):
+ * Each test here finds the client empty and leaves a deployment answer in it, so whichever runs
+ * second, in this file or after another file, proves the one before it was not kept:
  *
  *   bun test app/tests/host-token-admin.test.tsx app/tests/query-client-fresh-per-file.test.ts
+ *   bun test --seed=1 app/tests/query-client-fresh-per-file.test.ts
  */
 
-test("a test file starts with nothing read, whatever ran before it", () => {
+function startsEmptyAndLeavesAnAnswer() {
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
-});
-
-test("a test reads the deployment answer", () => {
   queryClient.setQueryData(deploymentKeys.capabilities(), { edition: "team" });
-});
-
-test("and the next test in the same file still holds it: a file is one page", () => {
+  // Within the test, what it read is held: a test is one page.
   expect(
     queryClient.getQueryData<unknown>(deploymentKeys.capabilities()),
-  ).toEqual({
-    edition: "team",
-  });
+  ).toEqual({ edition: "team" });
+}
+
+test("a test starts with nothing read, whatever ran before it", () => {
+  startsEmptyAndLeavesAnAnswer();
+});
+
+test("and so does the next, whatever the one before it read", () => {
+  startsEmptyAndLeavesAnAnswer();
 });

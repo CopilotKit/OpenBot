@@ -404,6 +404,7 @@ function github() {
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: repository,
           RELEASE_FREEZE_MARKER_REPOSITORY: repository === REPO ? "" : REPO,
+          // Timed on purpose: a budget the script counts from the waits it plans, not one it reads off a clock.
           RELEASE_FREEZE_RATE_LIMIT_WAIT: "3",
           // A blip is tried again at once here; the 5 s of a real run are scripts/gh.sh's.
           GH_FIRST_DELAY: "0",
@@ -730,6 +731,19 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
+  // The schedule runs the sweep all day, so what it costs with nothing to change is held to
+  // .github/api-budgets.json, as every sweep's is.
+  test("a sweep with nothing to change stays within its request budget", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    const gh = github();
+    expect(gh.here("sweep").status).toBe(0);
+    const budget = budgets["release-freeze sweep, nothing to change"]?.rest;
+    expect(gh.rest().length).toBeLessThanOrEqual(budget ?? -1);
+    gh.done();
+  });
+
   test("a secondary rate limit is waited out as its Retry-After says, then the call is made again", () => {
     const gh = github();
     freeze(gh);
@@ -788,17 +802,20 @@ describe("GitHub's rate limit is never a held pull request", () => {
         now,
       ),
     ).toBe(90);
-    // Secondary: Retry-After when given, otherwise a minute, doubling.
-    expect(rateLimitWait(429, { "retry-after": "30" }, "", 0, now)).toBe(30);
-    expect(
+    // Secondary: Retry-After when given, as it is, otherwise a minute, doubling, and up to a tenth
+    // more at random, so jobs a limit hit together don't call again together.
+    expect(rateLimitWait(429, { "retry-after": "30" }, "", 0, now, 1)).toBe(30);
+    const secondary = (random: number) =>
       rateLimitWait(
         403,
         { "x-ratelimit-remaining": "4000" },
         '{"message":"You have exceeded a secondary rate limit."}',
         1,
         now,
-      ),
-    ).toBe(120);
+        random,
+      );
+    expect(secondary(0)).toBe(120);
+    expect(secondary(0.5)).toBe(126);
     // A 403 that is not a rate limit (no permission) is not waited on.
     expect(
       rateLimitWait(

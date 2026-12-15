@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -217,28 +217,6 @@ function vendorName(slug) {
     return slug;
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
-
-var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
-var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
-var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
-var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
-  [ARTIFACT_COMMENTS_READ_TOOL]: [
-    "Read the comment threads people left on an artifact: each thread's comments, the version it was",
-    "left on, the text or element it points at, whether it is resolved, and whether it was sent to you.",
-    "Pass thread_id to read one thread. Open threads only unless status says otherwise."
-  ].join(" "),
-  [ARTIFACT_COMMENT_REPLY_TOOL]: [
-    "Reply in a comment thread on an artifact that a person sent to you. Your reply shows as yours, on",
-    "behalf of the person who sent it. Make the change they asked for first (artifact_edit and the other",
-    "artifact tools), then reply saying what you changed, in a sentence or two. Only threads sent to you",
-    "accept a reply."
-  ].join(" "),
-  [ARTIFACT_COMMENT_RESOLVE_TOOL]: [
-    "Resolve a comment thread on an artifact that a person sent to you, once what it asked for is done",
-    "or needs nothing. Reply first, so they see what you did. Never resolve a thread to tidy up feedback",
-    "you did not act on."
-  ].join(" ")
-};
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -6045,6 +6023,47 @@ function time2(params) {
 function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
+var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
+var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
+var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
+var ARTIFACT_COMMENT_TOOL = "openbot_artifact_comment";
+var ARTIFACT_COMMENT_TOOL_REF = `artifacts/${ARTIFACT_COMMENT_TOOL}`;
+var ARTIFACT_COMMENT_ACTIONS = ["start", "delete", "reopen"];
+var commentArtifactId = string2().trim().min(1).max(200).describe("The artifact's id.");
+var artifactCommentParameters = object({
+  action: _enum(ARTIFACT_COMMENT_ACTIONS).describe("start: leave a new comment on the artifact, shown as yours for the person. delete: delete one of the person's own comments (deleting a thread's only comment deletes the thread). reopen: open a resolved thread again."),
+  artifact_id: commentArtifactId,
+  body: string2().trim().min(1).max(4000).optional().describe("start only: the comment, as Markdown, in the person's words."),
+  quote: string2().trim().min(1).max(1000).optional().describe("start only: the exact words in the artifact the comment is about, copied character for character. Leave it out for a comment on the whole artifact."),
+  thread_id: string2().trim().min(1).max(200).optional().describe("delete and reopen: the thread's id, from artifact_comments_read."),
+  comment_id: string2().trim().min(1).max(200).optional().describe("delete only: the comment's id, from artifact_comments_read. Only a comment marked canDelete can be.")
+}).strict();
+var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
+  [ARTIFACT_COMMENTS_READ_TOOL]: [
+    "Read the comment threads people left on an artifact: each thread's comments, the version it was",
+    "left on, the text or element it points at, whether it is resolved, and whether it was sent to you.",
+    "Pass thread_id to read one thread. Open threads only unless status says otherwise."
+  ].join(" "),
+  [ARTIFACT_COMMENT_REPLY_TOOL]: [
+    "Reply in a comment thread on an artifact that a person sent to you. Your reply shows as yours, on",
+    "behalf of the person who sent it. Make the change they asked for first (artifact_edit and the other",
+    "artifact tools), then reply saying what you changed, in a sentence or two. Only threads sent to you",
+    "accept a reply."
+  ].join(" "),
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: [
+    "Resolve a comment thread on an artifact that a person sent to you, once what it asked for is done",
+    "or needs nothing. Reply first, so they see what you did. Never resolve a thread to tidy up feedback",
+    "you did not act on."
+  ].join(" "),
+  [ARTIFACT_COMMENT_TOOL]: [
+    "Comment on an artifact for the person you work for, as its comments panel does: start a new thread",
+    "(it shows as yours, for them), delete one of their own comments, or reopen a resolved thread. Use it",
+    "only when the person asks. Read the threads with artifact_comments_read first for a thread's or a",
+    "comment's id. OpenBot asks the person before anything changes, and a delete asks every time, so don't",
+    "ask them first. To answer a thread somebody sent you, use artifact_comment_reply."
+  ].join(" ")
+};
+
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
   "docx",
@@ -6069,6 +6088,7 @@ var ARTIFACT_RESTORE_TOOL = "artifact_restore";
 var ARTIFACT_EXPORT_TOOL = "artifact_export";
 var ARTIFACT_SHARE_TOOL = "artifact_share";
 var ARTIFACT_PIN_TOOL = "openbot_artifact_pin";
+var ARTIFACT_MANAGE_TOOL = "openbot_artifact_manage";
 var ARTIFACT_TOOLS = [
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
@@ -6081,7 +6101,8 @@ var ARTIFACT_TOOLS = [
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_SHARE_TOOL,
-  ARTIFACT_PIN_TOOL
+  ARTIFACT_PIN_TOOL,
+  ARTIFACT_MANAGE_TOOL
 ];
 var ARTIFACT_TOOL_NAMES = new Set(ARTIFACT_TOOLS);
 var ARTIFACT_WRITE_TOOLS = new Set([
@@ -6189,8 +6210,25 @@ var artifactShareParameters = object({
   })).max(50).optional().describe("People and teams to share it with."),
   remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses, team names or people's names to take off it. Their access ends at once.")
 });
+var ARTIFACT_MANAGE_ACTIONS = [
+  "delete",
+  "duplicate",
+  "request_access",
+  "requests",
+  "decline_request"
+];
+var artifactManageParameters = object({
+  action: _enum(ARTIFACT_MANAGE_ACTIONS).describe("delete: delete the artifact, every version of it and its comments, for everyone it is shared with (only its owner can). duplicate: make a private copy for the person. request_access: ask the artifact's owner for access, when the person can't open it or can only view it. requests: list who asked for access (owners and editors only). decline_request: turn down one of those requests without telling the person who asked."),
+  id: artifactId,
+  title: string2().min(1).max(200).optional().describe(`duplicate only: the copy's name. "<its name> (copy)" when absent.`),
+  version: number2().int().min(1).optional().describe("duplicate only: an earlier version to copy. The current one when absent."),
+  role: shareRole.optional().describe("request_access only: viewer to open it, editor to change it too. viewer when absent."),
+  message: string2().max(1000).optional().describe("request_access only: a short note for the owner, in the person's words."),
+  request_id: string2().min(1).max(200).optional().describe("decline_request only: the request's id, from action requests.")
+});
+var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
 var ARTIFACT_TOOL_DESCRIPTIONS = {
-  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it only when the person asks to keep, save or share something, asks for a document or a website, or asks you to write or make something significant and self-contained that they are likely to edit, reuse or come back to. Not for an answer to what they wanted found out or worked out, research and analysis included, however long: give that in the conversation, once, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
   [ARTIFACT_REWRITE_TOOL]: "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
@@ -6201,7 +6239,8 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
   [ARTIFACT_SHARE_TOOL]: "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
-  [ARTIFACT_PIN_TOOL]: "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now."
+  [ARTIFACT_PIN_TOOL]: "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now.",
+  [ARTIFACT_MANAGE_TOOL]: "Do to a whole artifact what the Artifacts page does, as the person you work for: delete it (its owner only; it goes for everyone it is shared with, with every version and comment), duplicate it as a private copy of theirs, ask its owner for access, list the requests for access to one they can share, or turn one down (the person who asked isn't told; to say yes, share it with them with artifact_share). Use it only when the person asks for that, never on your own. OpenBot asks the person before anything changes, and a delete asks every time, so don't ask them first. Answers with what was done."
 };
 var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_CREATE_TOOL]: artifactCreateParameters,
@@ -6215,7 +6254,8 @@ var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
   [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
   [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
-  [ARTIFACT_PIN_TOOL]: artifactPinParameters
+  [ARTIFACT_PIN_TOOL]: artifactPinParameters,
+  [ARTIFACT_MANAGE_TOOL]: artifactManageParameters
 };
 
 var READ_BOT_FINDINGS_TOOL = "openbot_read_bot_findings";
@@ -6225,8 +6265,8 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
   "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
-  "So call this, rather than running a command, before any answer that depends on the time now: what is due, late or new, how long until or since something, a window such as 'the last hour' or 'this morning', or an 'as of' time. On a long job call it again, since time has passed."
+  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6264,7 +6304,17 @@ function readConnectPrompt(text) {
     const parsed = JSON.parse(rest.slice(0, end + 1));
     if (!parsed || typeof parsed !== "object")
       return null;
-    const { serverId, title, agentId, reason, at, blocked, actions, need } = parsed;
+    const {
+      serverId,
+      title,
+      agentId,
+      reason,
+      at,
+      blocked,
+      actions,
+      need,
+      carriedOn
+    } = parsed;
     const keptActions = cleanActions(actions);
     const keptNeed = cleanNeed(need);
     if (typeof serverId !== "string" || typeof title !== "string")
@@ -6280,7 +6330,8 @@ function readConnectPrompt(text) {
       ...typeof at === "string" && !Number.isNaN(Date.parse(at)) ? { at } : {},
       ...typeof blocked === "boolean" ? { blocked } : {},
       ...keptActions ? { actions: keptActions } : {},
-      ...keptNeed ? { need: keptNeed } : {}
+      ...keptNeed ? { need: keptNeed } : {},
+      ...carriedOn === true ? { carriedOn: true } : {}
     };
   } catch {
     return null;
@@ -6589,25 +6640,37 @@ var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
+  "cancelled"
+];
+var PLAN_STEP_STATUSES_DRAWN = [
+  ...PLAN_STEP_STATUSES,
   "failed"
 ];
 var MAX_PLAN_STEPS = 8;
-var planParameters = object({
-  steps: array(object({
-    step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
-    status: _enum(PLAN_STEP_STATUSES).describe("pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.")
-  }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
-}).strict();
+function planOf(statuses, said) {
+  const status = _enum(statuses);
+  return object({
+    steps: array(object({
+      step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
+      status: said ? status.describe(said) : status
+    }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
+  }).strict();
+}
+var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progress: the one you are on. completed: done. cancelled: not done at all; say why in your answer.");
+var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
+  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
 var READ_ATTACHMENT_TOOL = "read_attachment";
+
+var READ_GUIDE_TOOL = "read_guide";
 
 var READ_RESULT_PART = "read_result_part";
 
@@ -6621,6 +6684,89 @@ var SEND_FILE_CONTENTS_TOOL = "send_file";
 var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
 
 var SUBAGENT_TOOL = "run_subagent";
+
+var NO_BREAK = " ";
+var DATE_FIELDS = [
+  "dateStyle",
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day"
+];
+var TIME_FIELDS = [
+  "timeStyle",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits"
+];
+var TIME_PARTS = new Set([
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecond",
+  "dayPeriod",
+  "timeZoneName"
+]);
+function unbreakable(text) {
+  return text.replace(/\s+/gu, NO_BREAK);
+}
+function glueParts(parts) {
+  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
+  let text = "";
+  parts.forEach((part, index) => {
+    if (part.type !== "literal") {
+      text += unbreakable(part.value);
+      return;
+    }
+    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
+    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
+    const between = before && after && before !== after;
+    text += between ? part.value : unbreakable(part.value);
+  });
+  return text;
+}
+var formatters = new Map;
+function formatterFor(locale, options) {
+  const key = JSON.stringify([locale ?? null, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+function has(options, fields) {
+  return fields.some((field) => (field in options));
+}
+function write(at, options, locale) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(date.getTime()))
+    return "";
+  return glueParts(formatterFor(locale, options).formatToParts(date));
+}
+var NUMERIC_DATE = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric"
+};
+var NUMERIC_TIME = {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit"
+};
+function formatDateTime(at, options = {}, locale) {
+  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
+  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
+}
+function formatDate(at, options = {}, locale) {
+  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
+}
+function formatTime(at, options = {}, locale) {
+  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
+}
 
 function nameInWords(label) {
   let words = label.toLowerCase().replace(/\bgraph ql\b/g, "graphql").replace(/\bab test/g, "a/b test").replace(/\bsend as\b/g, "send-as").split(/\s+/).filter(Boolean);
@@ -6872,9 +7018,10 @@ function readToolName(given, running = false) {
   if (own)
     return { label: own };
   const parts = name.split("__");
+  const bare = name.startsWith(OWN_NAMESPACE) ? name.slice(OWN_NAMESPACE.length) : name;
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
-      label: wordsOf2(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
+      label: wordsOf2(bare).length > 0 ? humanise(bare) : running ? "Using a tool" : "Used a tool"
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
@@ -6917,7 +7064,16 @@ var ROUTINES_SCREEN_TOOLS = {
     running: "Removing a check-in",
     done: "Removed a check-in"
   },
-  run_check_in: { running: "Starting a look", done: "Started a look" }
+  run_check_in: { running: "Starting a look", done: "Started a look" },
+  update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  list_github_event_sources: {
+    running: "Checking GitHub repositories",
+    done: "Checked GitHub repositories"
+  },
+  disconnect_github_events: {
+    running: "Disconnecting a repository",
+    done: "Disconnected a repository"
+  }
 };
 function appToolName(server, tool) {
   const broker = brokeredApp(server);
@@ -7040,9 +7196,19 @@ var OWN_TOOLS = {
     done: "Checked the time",
     answersTheModel: true
   },
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
+    answersTheModel: true
+  },
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true
+  },
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
     answersTheModel: true
   },
   [CALL_FOUND_TOOL]: {
@@ -7160,6 +7326,12 @@ var OWN_TOOLS = {
     attempted: "Pin an artifact",
     failed: "Didn't pin the artifact"
   },
+  [ARTIFACT_MANAGE_TOOL]: {
+    running: "Working on an artifact",
+    done: "Worked on an artifact",
+    attempted: "Change an artifact",
+    failed: "Didn't change the artifact"
+  },
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
     done: "Read comments"
@@ -7175,6 +7347,12 @@ var OWN_TOOLS = {
     done: "Resolved a comment",
     attempted: "Resolve a comment",
     failed: "Didn't resolve the comment"
+  },
+  [ARTIFACT_COMMENT_TOOL]: {
+    running: "Commenting on an artifact",
+    done: "Commented on an artifact",
+    attempted: "Comment on an artifact",
+    failed: "Didn't change the comments"
   },
   copilotkit_load_skill: { running: "Using a skill", done: "Used a skill" },
   copilotkit_read_skill_file: {
@@ -7310,6 +7488,18 @@ var OWN_TOOLS = {
     running: "Taking a screenshot",
     done: "Took a screenshot"
   },
+  openbot_browser_console_messages: {
+    running: "Reading the page's console",
+    done: "Read the page's console"
+  },
+  openbot_browser_network_requests: {
+    running: "Checking the page's requests",
+    done: "Checked the page's requests"
+  },
+  openbot_browser_network_request: {
+    running: "Reading a request",
+    done: "Read a request"
+  },
   openbot_own_browser_open: {
     running: "Opening a page in your browser",
     done: "Opened a page in your browser",
@@ -7334,21 +7524,60 @@ var OWN_TOOLS = {
     attempted: "Type in your browser",
     failed: "Didn't type in your browser"
   },
-  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
-  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_list_windows: {
+    running: "Listing windows",
+    done: "Listed windows",
+    attempted: "List windows",
+    failed: "Didn't list windows"
+  },
+  desktop_snapshot: {
+    running: "Inspecting window",
+    done: "Inspected window",
+    attempted: "Inspect window",
+    failed: "Didn't inspect window"
+  },
   desktop_screenshot: {
     running: "Taking a screenshot",
-    done: "Took a screenshot"
+    done: "Took a screenshot",
+    attempted: "Take a screenshot",
+    failed: "Didn't take a screenshot"
   },
-  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_launch_app: {
+    running: "Opening program",
+    done: "Opened program",
+    attempted: "Open program",
+    failed: "Didn't open program"
+  },
   desktop_focus_window: {
     running: "Switching window",
-    done: "Switched window"
+    done: "Switched window",
+    attempted: "Switch window",
+    failed: "Didn't switch window"
   },
-  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
-  desktop_type: { running: "Filling in field", done: "Filled in field" },
-  desktop_key: { running: "Pressing key", done: "Pressed key" },
-  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+  desktop_click: {
+    running: "Clicking in window",
+    done: "Clicked in window",
+    attempted: "Click in window",
+    failed: "Didn't click in window"
+  },
+  desktop_type: {
+    running: "Filling in field",
+    done: "Filled in field",
+    attempted: "Fill in field",
+    failed: "Didn't fill in field"
+  },
+  desktop_key: {
+    running: "Pressing key",
+    done: "Pressed key",
+    attempted: "Press key",
+    failed: "Didn't press key"
+  },
+  desktop_scroll: {
+    running: "Scrolling window",
+    done: "Scrolled window",
+    attempted: "Scroll window",
+    failed: "Didn't scroll window"
+  },
   computer_list_files: {
     running: "Listing files",
     done: "Listed files",
@@ -7439,11 +7668,20 @@ var OWN_TOOLS = {
   }
 };
 var OWN_TOOL_NAMES = Object.keys(OWN_TOOLS);
+var OWN_NAMESPACE = "openbot_";
 function ownToolLabel(name, running = false) {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own)
     return null;
   return running ? own.running : own.done;
+}
+function ownToolAttempt(name) {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.attempted ?? null;
+}
+function ownToolFailedLabel(name) {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.failed ?? null;
 }
 function singular(word) {
   return word.endsWith("s") ? word.slice(0, -1) : word;
@@ -7465,6 +7703,84 @@ function containsPhrase(haystack, needle) {
       return true;
   }
   return false;
+}
+var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
+var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
+var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
+var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
+var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
+function withoutNotes(text, card = true) {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
+}
+function encodedString(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('"'))
+    return;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed : undefined;
+  } catch {
+    return;
+  }
+}
+function withoutOpenBotNotes(text) {
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
+    return text;
+  const whole = encodedString(text);
+  if (whole !== undefined) {
+    const inner = withoutNotes(whole);
+    return inner === whole ? text : JSON.stringify(inner);
+  }
+  const outer = withoutNotes(text, false);
+  const after = encodedString(outer);
+  if (after === undefined)
+    return withoutNotes(outer);
+  const inner = withoutNotes(after);
+  return inner === after ? outer : JSON.stringify(inner);
+}
+
+function desktopStepEnding(name, answer) {
+  if (!name.startsWith("desktop_") || answer === undefined)
+    return null;
+  const said = withoutOpenBotNotes(answer).trim();
+  if (said.startsWith("Error: "))
+    return "failed";
+  let parsed;
+  try {
+    parsed = JSON.parse(said);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object")
+    return null;
+  const outcome = parsed;
+  if (outcome.ok !== false)
+    return null;
+  if (outcome.outcome === "unknown")
+    return "unknown";
+  return outcome.starting === true ? "starting" : "failed";
 }
 var SOURCES = {
   github: "GitHub",
@@ -9786,6 +10102,13 @@ var CURRENT_ZONE_NAMES = (() => {
     for (const name of all)
       names.set(name, current);
   }
+  for (const [old, current] of [
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"]
+  ])
+    names.set(old, current);
   return names;
 })();
 function currentZoneName(zone) {
@@ -9801,7 +10124,10 @@ function personTimeZone(value) {
   if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_TIME_ZONE_NAME.test(zone))
     return;
   const known = intlZone(zone);
-  return known === undefined ? undefined : currentZoneName(known);
+  if (known !== undefined)
+    return currentZoneName(known);
+  const current = CURRENT_ZONE_NAMES.get(zone);
+  return current !== undefined && intlZone(current) !== undefined ? currentZoneName(current) : undefined;
 }
 function offsetAt(zone, at) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -9853,89 +10179,6 @@ function deviceTimeZone() {
     return;
   }
 }
-var NO_BREAK = " ";
-var DATE_FIELDS = [
-  "dateStyle",
-  "weekday",
-  "era",
-  "year",
-  "month",
-  "day"
-];
-var TIME_FIELDS = [
-  "timeStyle",
-  "dayPeriod",
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecondDigits"
-];
-var TIME_PARTS = new Set([
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecond",
-  "dayPeriod",
-  "timeZoneName"
-]);
-function unbreakable(text) {
-  return text.replace(/\s+/gu, NO_BREAK);
-}
-function glueParts(parts) {
-  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
-  let text = "";
-  parts.forEach((part, index) => {
-    if (part.type !== "literal") {
-      text += unbreakable(part.value);
-      return;
-    }
-    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
-    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
-    const between = before && after && before !== after;
-    text += between ? part.value : unbreakable(part.value);
-  });
-  return text;
-}
-var formatters = new Map;
-function formatterFor(locale, options) {
-  const key = JSON.stringify([locale ?? null, options]);
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, options);
-    formatters.set(key, formatter);
-  }
-  return formatter;
-}
-function has(options, fields) {
-  return fields.some((field) => (field in options));
-}
-function write(at, options, locale) {
-  const date = at instanceof Date ? at : new Date(at);
-  if (!Number.isFinite(date.getTime()))
-    return "";
-  return glueParts(formatterFor(locale, options).formatToParts(date));
-}
-var NUMERIC_DATE = {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric"
-};
-var NUMERIC_TIME = {
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit"
-};
-function formatDateTime(at, options = {}, locale) {
-  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
-  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
-}
-function formatDate(at, options = {}, locale) {
-  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
-}
-function formatTime(at, options = {}, locale) {
-  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
-}
-
 function resolve(clock = {}) {
   const now = clock.now ?? new Date;
   const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
@@ -10045,42 +10288,6 @@ function sayScheduleIn(schedule, clock = {}) {
   const named = scheduleZoneNamed(clock);
   return named ? `${schedule} · ${named}` : schedule;
 }
-var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
-var STEER_MARK = "[OpenBot: you are repeating yourself]";
-var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
-var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
-var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
-function withoutNotes(text, card = true) {
-  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
-}
-function encodedString(text) {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"'))
-    return;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : undefined;
-  } catch {
-    return;
-  }
-}
-function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
-    return text;
-  const whole = encodedString(text);
-  if (whole !== undefined) {
-    const inner = withoutNotes(whole);
-    return inner === whole ? text : JSON.stringify(inner);
-  }
-  const outer = withoutNotes(text, false);
-  const after = encodedString(outer);
-  if (after === undefined)
-    return withoutNotes(outer);
-  const inner = withoutNotes(after);
-  return inner === after ? outer : JSON.stringify(inner);
-}
 function botLookingState({
   on,
   offForAll,
@@ -10106,15 +10313,29 @@ function botLookingBadge(state) {
       return null;
   }
 }
+function lookWaitsOnYou(run) {
+  return run?.outcome === "running" && Boolean(run.pausedRunId);
+}
+function lookRunning(run) {
+  return run?.outcome === "running" && !run.pausedRunId;
+}
+function activityLookRun(look) {
+  return {
+    outcome: look.outcome.state,
+    pausedRunId: look.outcome.pausedRunId ?? null
+  };
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  activityLookRun,
   appName,
   botLookingBadge,
   botLookingState,
+  desktopStepEnding,
   deviceTimeZone,
   deviceZoneDiffers,
   eventName,
@@ -10122,8 +10343,12 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  lookRunning,
   lookSentences,
+  lookWaitsOnYou,
   lookWakeSentence,
+  ownToolAttempt,
+  ownToolFailedLabel,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,

@@ -9,6 +9,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * OpenBot Cloud's Connections, in a real browser: find an app from Connections, add and connect it,
@@ -255,8 +256,10 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await browse.waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "admin-connections", name);
-          expect(await browse.innerText()).toContain("Browse apps");
-          expect(await browse.getAttribute("href")).toBe(
+          await expectSettled(() => browse.innerText()).toContain(
+            "Browse apps",
+          );
+          await expectSettled(() => browse.getAttribute("href")).toBe(
             "/connections/browse/composio",
           );
 
@@ -265,7 +268,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await slack.waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "admin-search", name);
-          expect(await slack.innerText()).toContain("Connect");
+          await expectSettled(() => slack.innerText()).toContain("Connect");
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
           await slack.getByRole("button", { name: "Connect Slack" }).click();
@@ -297,8 +300,10 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await row.waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "admin-app-page", name);
-          expect(await row.innerText()).toContain("On for everyone");
-          expect(await row.innerText()).toContain(
+          await expectSettled(() => row.innerText()).toContain(
+            "On for everyone",
+          );
+          await expectSettled(() => row.innerText()).toContain(
             "Turning this off removes it for everyone, along with every Bot's access to its tools.",
           );
           await row.getByRole("switch").click();
@@ -318,8 +323,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             (await events(page)).filter((event) => !event.endsWith("/confirm")),
           ).toEqual([`DELETE ${APPS_PATH}/composio-rootly`]);
           await page.getByTestId("account-browse").waitFor({ timeout: 15_000 });
-          expect(
-            await page.getByTestId("account-composio-rootly").count(),
+          await expectSettled(() =>
+            page.getByTestId("account-composio-rootly").count(),
           ).toBe(0);
           await shoot(page, "admin-removed", name);
         } finally {
@@ -347,19 +352,21 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const revops = page.getByTestId("account-sample-revops-data");
           await style(page);
           await shoot(page, "added-your-apps", name);
-          expect(await clay.innerText()).toContain("api.clay.com");
-          expect(await clay.getByTestId("tile-not-connected").count()).toBe(1);
-          expect(await clay.innerText()).toContain("Connect");
-          expect(await revops.innerText()).toContain("On");
+          await expectSettled(() => clay.innerText()).toContain("api.clay.com");
+          await expectSettled(() =>
+            clay.getByTestId("tile-not-connected").count(),
+          ).toBe(1);
+          await expectSettled(() => clay.innerText()).toContain("Connect");
+          await expectSettled(() => revops.innerText()).toContain("On");
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
           await revops.click();
           await page
             .getByTestId("added-server-audience")
             .waitFor({ timeout: 15_000 });
-          expect(await page.getByRole("switch").count()).toBe(0);
-          expect(
-            await page.getByTestId("organization-app-switch").count(),
+          await expectSettled(() => page.getByRole("switch").count()).toBe(0);
+          await expectSettled(() =>
+            page.getByTestId("organization-app-switch").count(),
           ).toBe(0);
         } finally {
           await page.close();
@@ -380,13 +387,13 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await style(page);
           await shoot(page, "member-your-apps", name);
           const rootly = page.getByTestId("account-composio-rootly");
-          expect(await rootly.count()).toBe(1);
-          expect(await rootly.getByTestId("tile-not-connected").count()).toBe(
-            1,
-          );
-          expect(await rootly.innerText()).toContain("Connect");
-          expect(
-            await page
+          await expectSettled(() => rootly.count()).toBe(1);
+          await expectSettled(() =>
+            rootly.getByTestId("tile-not-connected").count(),
+          ).toBe(1);
+          await expectSettled(() => rootly.innerText()).toContain("Connect");
+          await expectSettled(() =>
+            page
               .getByTestId("account-composio-notion")
               .getByTestId("tile-not-connected")
               .count(),
@@ -421,9 +428,11 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             await justMe.waitFor({ state: "attached", timeout: 15_000 });
             await style(page);
             await shoot(page, "add-custom-mcp", at);
-            expect(await justMe.getAttribute("aria-checked")).toBe("true");
-            expect(
-              await page
+            await expectSettled(() => justMe.getAttribute("aria-checked")).toBe(
+              "true",
+            );
+            await expectSettled(() =>
+              page
                 .getByRole("radio", { name: /^Everyone in Northwind/ })
                 .getAttribute("aria-checked"),
             ).toBe("false");
@@ -455,8 +464,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
                 visibility: "private",
               },
             ]);
-            expect(
-              await audience
+            await expectSettled(() =>
+              audience
                 .getByRole("combobox", { name: "Who Figma is for" })
                 .innerText(),
             ).toContain("Just me");
@@ -471,7 +480,9 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
               .getByTestId("added-server-audience")
               .getByRole("combobox", { name: "Who Sample RevOps data is for" });
             await choice.waitFor({ timeout: 15_000 });
-            expect(await choice.innerText()).toContain("Everyone in Northwind");
+            await expectSettled(() => choice.innerText()).toContain(
+              "Everyone in Northwind",
+            );
             await style(page);
             await shoot(page, "server-page-everyone", at);
             expect(
@@ -503,8 +514,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
                 name: "Delete Sample RevOps data for everyone?",
               })
               .waitFor({ timeout: 15_000 });
-            expect(
-              await deleting.getByTestId("added-server-delete-who").innerText(),
+            await expectSettled(() =>
+              deleting.getByTestId("added-server-delete-who").innerText(),
             ).toContain("everyone in Northwind");
             await style(page);
             await shoot(page, "delete-asked", at);
@@ -536,7 +547,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           try {
             const line = page.getByTestId("add-server-just-you");
             await line.waitFor({ timeout: 15_000 });
-            expect(await page.getByRole("radio").count()).toBe(0);
+            await expectSettled(() => page.getByRole("radio").count()).toBe(0);
             await style(page);
             await shoot(page, "member-add-custom-mcp", `${name}-${width}`);
             expect(
@@ -563,14 +574,14 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await page
             .getByRole("button", { name: "Add custom MCP", exact: true })
             .waitFor({ timeout: 15_000 });
-          expect(await browse.innerText()).not.toContain("admin");
+          await expectSettled(() => browse.innerText()).not.toContain("admin");
           await style(page);
           await shoot(page, "member-open-connections", name);
           await search(page, "slack");
           const slack = page.getByTestId("directory-slack");
           await slack.waitFor({ timeout: 15_000 });
-          expect(await slack.innerText()).toContain("Connect");
-          expect(await slack.innerText()).not.toContain("Request");
+          await expectSettled(() => slack.innerText()).toContain("Connect");
+          await expectSettled(() => slack.innerText()).not.toContain("Request");
           await style(page);
           await shoot(page, "member-open-search", name);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
@@ -606,7 +617,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await tile
             .getByText(SENT_TO, { exact: true })
             .waitFor({ timeout: 15_000 });
-          expect(await tile.innerText()).toContain("Requested");
+          await expectSettled(() => tile.innerText()).toContain("Requested");
           await shoot(page, "member-requested-named", name);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
@@ -618,7 +629,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await row
             .getByText(SENT_TO, { exact: true })
             .waitFor({ timeout: 15_000 });
-          expect(await row.innerText()).toContain("Requested");
+          await expectSettled(() => row.innerText()).toContain("Requested");
           await shoot(page, "member-browse-requested-named", name);
           expect(
             await page.evaluate(
@@ -644,8 +655,10 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await search(page, "linear");
           const tile = page.getByTestId("directory-linear");
           await tile.waitFor({ timeout: 15_000 });
-          expect(await tile.innerText()).toContain("Connect");
-          expect(await tile.innerText()).not.toContain("Requested");
+          await expectSettled(() => tile.innerText()).toContain("Connect");
+          await expectSettled(() => tile.innerText()).not.toContain(
+            "Requested",
+          );
 
           await page.goto(
             `${ORIGIN}/connections/browse/composio?theme=${theme}&role=member&apps=open&asked=linear`,
@@ -655,11 +668,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             .getByTestId("directory-linear")
             .getByRole("button", { name: "Connect Linear" })
             .waitFor({ timeout: 15_000 });
-          expect(
-            await page
-              .getByTestId("directory-linear")
-              .getByText("Requested")
-              .count(),
+          await expectSettled(() =>
+            page.getByTestId("directory-linear").getByText("Requested").count(),
           ).toBe(0);
           await shoot(page, "member-open-browse-asked", name);
         } finally {
@@ -672,11 +682,13 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         try {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
-          expect(await browse.innerText()).toContain("Browse apps");
+          await expectSettled(() => browse.innerText()).toContain(
+            "Browse apps",
+          );
           await search(page, "linear");
           const linear = page.getByTestId("directory-linear");
           await linear.waitFor({ timeout: 15_000 });
-          expect(await linear.innerText()).toContain("Request");
+          await expectSettled(() => linear.innerText()).toContain("Request");
           await linear.getByRole("button", { name: "Request Linear" }).click();
           await page
             .getByTestId("directory-linear")
@@ -698,8 +710,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             `${ORIGIN}/connections/composio-rootly?theme=${theme}&role=member&apps=locked`,
           );
           await page.getByText("Your account").waitFor({ timeout: 15_000 });
-          expect(
-            await page.getByTestId("organization-app-switch").count(),
+          await expectSettled(() =>
+            page.getByTestId("organization-app-switch").count(),
           ).toBe(0);
         } finally {
           await page.close();

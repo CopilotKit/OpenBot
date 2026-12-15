@@ -1,5 +1,6 @@
 import { EventType, type Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import { type ChannelWork, conversationWorkNow } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import {
@@ -282,7 +283,8 @@ export async function awaitHeldTurn({
         onHeld?.(turn);
       }
     }
-    await wait(waitMs);
+    // Spread at random under the doubling wait: every tab the dead server cut off asks, not at once.
+    await wait(equalJitter(waitMs));
     waitMs = Math.min(waitMs * 2, HELD_LOOK_CAP_MS);
   }
 }
@@ -340,6 +342,8 @@ export async function followCarriedRun({
             silentAfter: SILENT_AFTER_ASKS,
             // Its socket gone, which can't come back on its spent token: joined again at once.
             realtime: realtimeTrouble(agent),
+            // What the server says of the run elsewhere reaches this watch too (`run-truth.ts`).
+            conversationId,
           });
           const hearing = agent.subscribe({
             onEvent: ({ event }) => {

@@ -43,6 +43,7 @@ const ALLOWED = new Set([
   "generated-image-browser.test.tsx",
   "member-rows-long-names.test.tsx",
   "plan-notices-layout.test.tsx",
+  "plan-notices-trial-layout.test.tsx",
   "proactivity-page-layout.test.tsx",
   "routine-run-now-layout.test.tsx",
   "routines-welcome-layout.test.tsx",

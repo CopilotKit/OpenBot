@@ -15,7 +15,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import httpx
-from ag_ui.core import Context, EventType, RunAgentInput, RunErrorEvent, Tool
+from ag_ui.core import (
+    Context,
+    EventType,
+    ReasoningEncryptedValueEvent,
+    RunAgentInput,
+    RunErrorEvent,
+    Tool,
+)
 from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
@@ -27,8 +34,13 @@ from langgraph.graph import END
 from .model_retries import sort_model_failure
 from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
+from . import reasoning as carried_reasoning
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
+
+# `shared/` is on the path from `model_retries`, as it is for the retry policy.
+from model_call_log import error_fields_of, model_call_failure_line, request_id_of  # noqa: E402
+from model_call_policy import refusal_in_error  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +62,11 @@ class RunTools:
     # Nobody watches this run (`openbotUnattended`: a routine, a task, a check-in), so a model call
     # waits out a longer wait the provider asks for (shared/model-retry.json, longestAskedWaitMs).
     unattended: bool = False
+    # The caller turned this step's tools off and its route turns them off with tool_choice "none"
+    # (`openbotToolChoice`, shared/model-call-policy.json `tools.off_step`): the tools still go, as
+    # the step before sent them, so the provider's cache holds, with tool_choice "none". A step whose
+    # tools are off on another route keeps them as they are, and its caller refuses any call.
+    tool_choice_none: bool = False
     # Gemini's thought signature for each call this run knows of, by call id: those the thread
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
@@ -57,6 +74,10 @@ class RunTools:
     # Whether this run asked its Claude model for progress updates, and what it said in them
     # (progress_updates.py).
     progress: ProgressLines = field(default_factory=ProgressLines, compare=False, repr=False)
+    # Each step's reasoning, carried on its message from one run to the next (reasoning.py).
+    reasoning: carried_reasoning.ReasoningCarry = field(
+        default_factory=carried_reasoning.ReasoningCarry, compare=False, repr=False
+    )
 
 
 # The reasoning efforts the server sends, in its own spelling. Anything else is not an effort.
@@ -283,6 +304,60 @@ def _links(error: BaseException):
         error = error.__cause__
 
 
+def _body_text(link: BaseException) -> str:
+    body = getattr(link, "body", None)
+    if isinstance(body, (dict, list)):
+        return json.dumps(body)
+    return body if isinstance(body, str) else ""
+
+
+def _status_of(link: BaseException) -> int | None:
+    status = getattr(link, "status_code", None)
+    return status if isinstance(status, int) and 400 <= status <= 599 else None
+
+
+def provider_declined(error: BaseException) -> str | None:
+    """The refusal's category where the provider declined, by the provider table's shapes.
+
+    An HTTP status or an error event inside a stream, in the shapes `model_call_policy` reads:
+    OpenAI's 400 "your prompt was flagged as potentially violating our usage policy", Anthropic's
+    "Output blocked by content filtering policy". Found on staging (PX-51): read as a malformed
+    request, never tried again, and told as an interruption. "declined" where it names no category.
+    """
+    for link in _links(error):
+        status = _status_of(link)
+        found = refusal_in_error(status, _body_text(link)) or refusal_in_error(
+            status, f"{_provider_detail(link) or ''} {link}"
+        )
+        if found:
+            return found.get("category") or "declined"
+    return None
+
+
+def model_call_failure(error: BaseException) -> dict:
+    """What a failed model call says, in the one log shape the gateway and every engine write."""
+    link = next((one for one in _links(error) if _status_of(one) is not None), None) or next(
+        (one for one in _links(error) if getattr(one, "body", None) is not None), error
+    )
+    status = _status_of(link)
+    fields = error_fields_of(getattr(link, "body", None) or str(link))
+    response = getattr(link, "response", None)
+    request_id = getattr(link, "request_id", None) or request_id_of(
+        getattr(response, "headers", None)
+    )
+    refused = provider_declined(error)
+    return {
+        "at": "status" if status is not None else (
+            "stream" if getattr(link, "body", None) is not None else "no_answer"
+        ),
+        "status": status,
+        **fields,
+        "requestId": request_id,
+        "refusal": refused,
+        "provider": provider_name(),
+    }
+
+
 def model_unreachable(error: BaseException) -> bool:
     """Whether the run failed because nothing answered at the model's address.
 
@@ -425,7 +500,9 @@ class ToolAwareAgent(WholeThreadAgent):
             effort=effort,
             send_once=props.get("openbotSendOnce") is True,
             unattended=props.get("openbotUnattended") is True,
+            tool_choice_none=props.get("openbotToolChoice") == "none",
             signatures=from_thread(input.messages or []),
+            reasoning=carried_reasoning.ReasoningCarry(thread=carried_reasoning.from_thread(input.messages or [])),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
         # also isolates graph tasks across concurrent requests and resets on
@@ -451,10 +528,18 @@ class ToolAwareAgent(WholeThreadAgent):
                     if event.type == EventType.MESSAGES_SNAPSHOT:
                         event = with_sealed_calls(event, context.signatures)
                         event = context.progress.in_snapshot(event)
+                        event = carried_reasoning.in_snapshot(event, context.reasoning)
+                    if event.type == EventType.REASONING_ENCRYPTED_VALUE and not (
+                        carried_reasoning.own_value(event, context.reasoning)
+                    ):
+                        continue
                     if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
                         ended = True
                     yield event
         except Exception as error:
+            if provider_refusal(error):
+                # The failed call in the one shape the gateway and every engine log.
+                logger.warning(model_call_failure_line(model_call_failure(error)))
             billing = billing_refusal(error)
             if billing:
                 # Out of credit is not a sign-in problem: signing in again changes nothing, and the
@@ -503,12 +588,22 @@ class ToolAwareAgent(WholeThreadAgent):
                 # The kind, when the error names it, goes with them as `errorCategory`.
                 message = provider_message(error)
                 category = provider_category(error)
+                # A provider that declined is told as a refusal, which the server tries once more
+                # and then says in words, never as a request it couldn't read.
+                declined = provider_declined(error)
+                metadata = None
+                if declined:
+                    metadata = {"errorCategory": "refusal"}
+                    if declined != "declined":
+                        metadata["refusalCategory"] = declined
+                elif category:
+                    metadata = {"errorCategory": category}
                 logger.warning("The model provider refused the run: %s", message)
                 yield RunErrorEvent(
                     type=EventType.RUN_ERROR,
                     message=message,
                     code="OPENBOT_MODEL_REFUSED",
-                    **({"metadata": {"errorCategory": category}} if category else {}),
+                    **({"metadata": metadata} if metadata else {}),
                 )
             elif ended:
                 raise
@@ -547,6 +642,27 @@ class ToolAwareAgent(WholeThreadAgent):
         for sealed in sealed_events(message, self._resolve_public_tool_call_id):
             current_tools().signatures[sealed.entity_id] = sealed.encrypted_value
             dispatched = self._dispatch_event(sealed)
+            if dispatched is not None:
+                yield dispatched
+        # And the step's reasoning, on its message, now that the message exists: only on one the
+        # caller holds, with words (a progress update's included) or a call (reasoning.py).
+        carry = current_tools().reasoning
+        value = carried_reasoning.value_of(message, carry)
+        message_id = getattr(message, "id", None)
+        holds = bool(getattr(message, "tool_calls", None)) or bool(
+            carried_reasoning.said_of(message).strip()
+        ) or message_id in current_tools().progress.lines
+        if value and isinstance(message_id, str) and holds:
+            public = self._resolve_public_message_id(message_id)
+            carry.issued[public] = value
+            dispatched = self._dispatch_event(
+                ReasoningEncryptedValueEvent(
+                    type=EventType.REASONING_ENCRYPTED_VALUE,
+                    subtype="message",
+                    entity_id=public,
+                    encrypted_value=value,
+                )
+            )
             if dispatched is not None:
                 yield dispatched
 
@@ -709,13 +825,18 @@ def bind_tools(model, cache: bool = False):
     Marked, the tools go in Anthropic's own shape with the last one ending the cached tools, and the
     request carries the top-level mark for the conversation (prompt_cache.py).
     """
-    tools = current_tools().tools
+    run = current_tools()
+    tools = run.tools
+    # Tools off, the route's way: the same tools, and tool_choice "none" (RunTools.tool_choice_none).
+    choice = {"tool_choice": "none"} if run.tool_choice_none and tools else {}
     if cache:
         from .prompt_cache import EPHEMERAL, cached_tools
 
         if not tools:
             return model.bind(cache_control=dict(EPHEMERAL))
-        return model.bind_tools(cached_tools(tools), cache_control=dict(EPHEMERAL))
+        return model.bind_tools(
+            cached_tools(tools), cache_control=dict(EPHEMERAL), **choice
+        )
     if not tools:
         return model
     return model.bind_tools(
@@ -729,7 +850,8 @@ def bind_tools(model, cache: bool = False):
                 },
             }
             for tool in tools
-        ]
+        ],
+        **choice,
     )
 
 

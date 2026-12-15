@@ -1,5 +1,6 @@
-import { IconBell } from "@/components/icons";
+import { localStore } from "@openbot/shared/browser-storage";
 import { useState } from "react";
+import { IconBell } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -21,16 +22,17 @@ export const NOTIFY_PROMPT_KEY = "openbot-notify-prompt-answered";
 /** Whether this browser has answered the offer, either way. The star prompt waits until it has. */
 export function notifyPromptAnswered(): boolean {
   try {
-    return localStorage.getItem(NOTIFY_PROMPT_KEY) !== null;
+    return localStore().getItem(NOTIFY_PROMPT_KEY) !== null;
   } catch {
     // Storage refused: offer it, and the browser's own answer still hides it once given.
     return false;
   }
 }
 
-function remember() {
+/** Keep this browser's answer, so the offer isn't made again (Your preferences makes it too). */
+export function markNotifyPromptAnswered() {
   try {
-    localStorage.setItem(NOTIFY_PROMPT_KEY, new Date().toISOString());
+    localStore().setItem(NOTIFY_PROMPT_KEY, new Date().toISOString());
   } catch {
     // Nothing to keep it in. The browser's answer hides it from now on anyway.
   }
@@ -59,7 +61,7 @@ export function NotifyPrompt() {
   const notNow = (
     <Button
       onClick={() => {
-        remember();
+        markNotifyPromptAnswered();
         setDismissed(true);
       }}
       size="sm"
@@ -109,7 +111,7 @@ export function NotifyPrompt() {
           <Button
             disabled={pending}
             onClick={() => {
-              remember();
+              markNotifyPromptAnswered();
               turnOn(({ failed }) => {
                 // A prompt closed without an answer leaves the browser at "default": hide it anyway.
                 if (!failed || failed.message === NOT_ALLOWED)

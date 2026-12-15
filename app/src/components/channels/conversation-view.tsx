@@ -1,8 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { equalJitter } from "@openbot/shared/retry-wait";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -11,6 +14,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type NewerMessages,
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
@@ -41,7 +45,8 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { useOpenedUnread } from "@/lib/channels/mark-read";
+import { refreshConversationFiles } from "@/lib/channels/conversation-files";
+import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   canHandToBot,
   handToBot,
@@ -65,6 +70,21 @@ export const STILL_WORKING_RETRY_MS = 500;
 /** The longest a waiting message goes between tries, however long the Bot stays busy. */
 export const STILL_WORKING_RETRY_MAX_MS = 4_000;
 
+/**
+ * How long a waiting message waits after its `tries`th refusal in a row: under a ceiling that doubles
+ * from {@link STILL_WORKING_RETRY_MS} up to {@link STILL_WORKING_RETRY_MAX_MS}, at least half of it and
+ * the rest at random (`equalJitter`), so every tab a busy Bot turned away doesn't ask again at once.
+ */
+export function stillWorkingWaitMs(
+  tries: number,
+  random: number = Math.random(),
+): number {
+  return equalJitter(
+    Math.min(STILL_WORKING_RETRY_MS * 2 ** tries, STILL_WORKING_RETRY_MAX_MS),
+    random,
+  );
+}
+
 export function ConversationView({
   messages,
   threadId,
@@ -86,6 +106,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
@@ -100,6 +121,7 @@ export function ConversationView({
   readOnly = false,
   kept = false,
   older,
+  newer,
   intro,
   starterSuggestions,
   onSubmit,
@@ -172,6 +194,11 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /**
+   * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
+   * transcript's `onContinueStopped`). Sent as Carry on is.
+   */
+  continueStopped?: string;
   /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
   stoppedDismissed?: boolean;
   /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
@@ -235,6 +262,8 @@ export function ConversationView({
   kept?: boolean;
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
+  /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
+  newer?: NewerMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -246,8 +275,11 @@ export function ConversationView({
    */
   starterSuggestions?: ReactNode;
   onSubmit: (draft: ComposerDraft) => void | Promise<void>;
-  /** Stop the Bot mid-answer; forwarded to turn the send button into a stop button. */
-  onStop?: () => void;
+  /**
+   * Stop the Bot mid-answer; forwarded to turn the send button into a stop button. `forNext` is
+   * Send now's stop: the turn makes way for a queued message, so it is not said to have stopped.
+   */
+  onStop?: (stop?: { forNext?: boolean }) => void;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
@@ -330,6 +362,18 @@ export function ConversationView({
   const [running, setRunning] = useState(false);
   const notificationPermission = useNotificationPermission();
   const inFlight = pending || running;
+  /*
+   * A Bot's turn ended: what it made, sent, said and read is read again for the conversation's Files
+   * and links, as the transcript reads its own history again then.
+   */
+  // Read without requiring one: a conversation drawn on its own (a test, a preview) has no cache.
+  const queryClient = useContext(QueryClientContext);
+  const wasInFlight = useRef(inFlight);
+  useEffect(() => {
+    if (wasInFlight.current && !inFlight && channelId !== undefined)
+      refreshConversationFiles(queryClient, channelId);
+    wasInFlight.current = inFlight;
+  }, [inFlight, channelId, queryClient]);
   /**
    * Where a parked message of words goes to the Bot for its next step (`lib/channels/mid-turn.ts`):
    * a conversation that keeps its queue, on a server that takes them.
@@ -476,10 +520,7 @@ export function ConversationView({
    */
   const tryNotBefore = useRef(0);
   const tryAgainSoon = useCallback(() => {
-    const wait = Math.min(
-      STILL_WORKING_RETRY_MS * 2 ** busyTries.current,
-      STILL_WORKING_RETRY_MAX_MS,
-    );
+    const wait = stillWorkingWaitMs(busyTries.current);
     busyTries.current += 1;
     // A few milliseconds short, so the timer that brings the drain back is never turned away.
     tryNotBefore.current = Date.now() + wait - 10;
@@ -515,6 +556,9 @@ export function ConversationView({
     try {
       await onSubmit(draft);
       busyTries.current = 0;
+      // The person's files are in the conversation now: its Files and links list them.
+      if (draft.attachments.length > 0 && channelId !== undefined)
+        refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
     }
@@ -662,7 +706,7 @@ export function ConversationView({
       return;
     }
     if (!next.queue.some((message) => message.next)) return;
-    if (canStop) onStop?.();
+    if (canStop) onStop?.({ forNext: true });
     else stopWhenStoppable.current = true;
   };
   /** The latest, for a Send now that goes once its message is taken back. */
@@ -689,7 +733,7 @@ export function ConversationView({
     }
     if (canStop && stopWhenStoppable.current) {
       stopWhenStoppable.current = false;
-      onStop?.();
+      onStop?.({ forNext: true });
     }
   }, [canStop, inFlight, onStop]);
 
@@ -709,41 +753,53 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const carryOnWaits =
-    carryOn !== undefined && queued.some((message) => message.text === carryOn);
-  const pressCarryOn =
-    carryOn === undefined || carryOnWaits || carryOnSending
-      ? undefined
-      : () => {
-          if (stopIfNeedsCard()) return;
-          const started = submit(
+  const sendCarryOn = (text: string) => {
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setCarryOnSending(true);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [
             {
-              agentId: null,
               attachments: [],
               commandIds: [],
-              isEmpty: false,
-              text: carryOn,
+              id: newId(),
+              text,
             },
-            inFlight,
-          );
-          if (!started) return;
-          setCarryOnSending(true);
-          void started
-            .catch((error: unknown) => {
-              restoreFailedRun(
-                [
-                  {
-                    attachments: [],
-                    commandIds: [],
-                    id: newId(),
-                    text: carryOn,
-                  },
-                ],
-                error,
-              );
-            })
-            .finally(() => setCarryOnSending(false));
-        };
+          ],
+          error,
+        );
+      })
+      .finally(() => setCarryOnSending(false));
+  };
+  /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
+  const carryOnHeld = (text: string | undefined) =>
+    text === undefined ||
+    carryOnSending ||
+    queued.some((message) => message.text === text);
+  const pressCarryOn =
+    carryOn === undefined || carryOnHeld(carryOn)
+      ? undefined
+      : () => sendCarryOn(carryOn);
+  /**
+   * CONTINUE ON A STOP AT A LIMIT IS THE SAME REPLY, SENT THE SAME WAY (`RunGuardNotice`): OpenBot's
+   * note under the work says a reply carries it on, and Continue is that reply in one press.
+   */
+  const pressContinueStopped =
+    continueStopped === undefined || carryOnHeld(continueStopped)
+      ? undefined
+      : () => sendCarryOn(continueStopped);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -923,6 +979,18 @@ export function ConversationView({
   // Whether it opens where the Bot's newest answer starts (`opening-place.ts`).
   const openedUnread = useOpenedUnread(channelId);
   const unreadOnOpen = useCallback(() => openedUnread().unseen, [openedUnread]);
+  // Where the person left off, which several unread answers open after (`firstUnreadAfter`).
+  const readThroughOnOpen = useCallback(
+    () => openedUnread().readThrough,
+    [openedUnread],
+  );
+  // What the conversation is marked read through: the newest message on screen.
+  const onReadThrough = useCallback(
+    (messageId: string) => {
+      if (channelId !== undefined) readThrough(channelId, messageId);
+    },
+    [channelId],
+  );
 
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
@@ -942,6 +1010,7 @@ export function ConversationView({
          */}
         <ChatTranscript
           threadId={threadId}
+          {...(channelId ? { conversationId: channelId } : {})}
           busy={busy}
           commandLabels={skillLabels(commands ?? [])}
           {...(orbs && intro ? { intro } : {})}
@@ -951,14 +1020,20 @@ export function ConversationView({
           queued={queued}
           restoring={restoring}
           unreadOnOpen={unreadOnOpen}
+          readThroughOnOpen={readThroughOnOpen}
+          onReadThrough={onReadThrough}
           readOnly={readOnly}
           kept={kept}
           older={older}
+          {...(newer ? { newer } : {})}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && pressCarryOn && !disabled
             ? { onCarryOn: pressCarryOn }
+            : {})}
+          {...(pressContinueStopped && !disabled && !readOnly
+            ? { onContinueStopped: pressContinueStopped }
             : {})}
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
@@ -1031,6 +1106,8 @@ export function ConversationView({
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}
+          // Typing anywhere in the conversation writes here, as ChatGPT's does.
+          takesPageTyping
           {...(channelId ? { channelId } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
@@ -1192,10 +1269,7 @@ function sendQueuedWhenTurnEndsAway({
     if (awayDrains.get(key) === stop) awayDrains.delete(key);
   };
   const again = () => {
-    const wait = Math.min(
-      STILL_WORKING_RETRY_MS * 2 ** tries,
-      STILL_WORKING_RETRY_MAX_MS,
-    );
+    const wait = stillWorkingWaitMs(tries);
     tries += 1;
     timer = setTimeout(drain, wait);
   };

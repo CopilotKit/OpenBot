@@ -256,7 +256,7 @@ async function open(engine: string, query: string): Promise<Opened> {
 /** The turn's line opened, so its rows are drawn. */
 async function openTurn(page: Page) {
   await page.locator("details:not([open]) > summary").first().click();
-  await page.locator("details[open]").first().waitFor({ timeout: 10_000 });
+  await page.locator("details[open]").first().waitFor();
   await style(page);
 }
 
@@ -334,12 +334,12 @@ describe.skipIf(!asked)("a tool call whose card throws", () => {
       const { page, thrown } = await open(engine, "break=both&live=1");
       try {
         await openTurn(page);
-        await page.getByText(NAMED).waitFor({ timeout: 10_000 });
+        await page.getByText(NAMED).waitFor();
         await shoot(page, `tool-card-running-${engine}`);
         await page.evaluate(() =>
           (window as unknown as { answer: () => void }).answer(),
         );
-        await page.getByText(CORRECTION).first().waitFor({ timeout: 10_000 });
+        await page.getByText(CORRECTION).first().waitFor();
         await shoot(page, `tool-card-answered-${engine}`);
         const text = await words(page);
         expect(text).not.toContain("Couldn't show");

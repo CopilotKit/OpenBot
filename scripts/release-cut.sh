@@ -45,7 +45,9 @@ run=""
 for _ in $(seq 1 20); do
   run="$("${gh[@]}" run list -R "$repo" --workflow release.yml --event workflow_dispatch --limit 5 --json databaseId --jq "[.[] | select(.databaseId > $before)] | last | .databaseId // empty")"
   [ -n "$run" ] && break
+  # A poll of GitHub's API, and up to half a poll more at random, so no two polls keep one beat.
   sleep "$poll"
+  sleep "$((RANDOM % (poll / 2 + 1)))"
 done
 [ -n "$run" ] || fail "Create release PR did not start. See https://github.com/$repo/actions/workflows/release.yml"
 echo "Create release PR: https://github.com/$repo/actions/runs/$run"
@@ -53,6 +55,7 @@ while :; do
   state="$("${gh[@]}" run view "$run" -R "$repo" --json status,conclusion --jq '.status + " " + .conclusion')"
   [ "${state%% *}" = completed ] && break
   sleep "$poll"
+  sleep "$((RANDOM % (poll / 2 + 1)))"
 done
 [ "${state#* }" = success ] || fail "Create release PR ended ${state#* }: https://github.com/$repo/actions/runs/$run"
 
@@ -89,5 +92,6 @@ while :; do
     "${gh[@]}" pr merge "$pr" -R "$repo" --squash --admin
   fi
   sleep "$poll"
+  sleep "$((RANDOM % (poll / 2 + 1)))"
 done
 echo "Merged: https://github.com/$repo/pull/$pr. Publish release: https://github.com/$repo/actions/workflows/publish-release.yml"

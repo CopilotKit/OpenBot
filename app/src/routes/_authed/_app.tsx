@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
@@ -11,6 +12,8 @@ import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
+import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
+import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
 import {
@@ -23,7 +26,17 @@ import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
 export const Route = createFileRoute("/_authed/_app")({
-  component: RouteComponent,
+  /*
+   * While onboarding is open the gate lets one page of the app through, the tab an app's sign-in
+   * came back to, and it is drawn without the frame (`UnlessOnboarding`).
+   */
+  component: () => (
+    <UnlessOnboarding>
+      <RouteComponent />
+      {/* Onboarding's first task just sent: the app fades in through its placeholder. */}
+      <FirstTaskArrival />
+    </UnlessOnboarding>
+  ),
 });
 
 function RouteComponent() {
@@ -80,6 +93,7 @@ function AppFrame() {
         <MovedAppsBanner />
         <MovedBotKeysBanner />
         <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <PageArrival>

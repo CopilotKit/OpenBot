@@ -48,6 +48,7 @@ import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
+import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
@@ -82,6 +83,7 @@ import {
   toDraft,
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
+import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
   isPastedText,
@@ -426,6 +428,11 @@ export type ComposerProps = {
    * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
    */
   oneLine?: boolean;
+  /**
+   * True makes this the box a key typed anywhere on the page writes in, when the caret is in nothing
+   * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
+   */
+  takesPageTyping?: boolean;
 };
 
 /**
@@ -549,6 +556,7 @@ export function Composer({
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
   draftKey,
+  takesPageTyping = false,
 }: ComposerProps) {
   const startsConversation =
     !channelId && (holdsFilesUntilSent || startsConversationAsked);
@@ -1570,6 +1578,28 @@ export function Composer({
     return () => document.removeEventListener("paste", handlePaste, true);
   }, [canAttach, stageFiles, takeFiles, queuedAttachmentCount]);
 
+  /*
+   * A LINE THE BROWSER MADE KEEPS ITS LINE BREAK (see `line-breaks.ts`). Text set in the box in one
+   * go with a line break in it arrives as a block, which PromptArea reads as no break at all, so the
+   * lines ran together in the box, in what was sent and in the transcript. Turned into line breaks
+   * in the CAPTURE phase on the document, before PromptArea's own `onInput` reads the box.
+   */
+  useEffect(() => {
+    const handleInput = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.isContentEditable ||
+        !containerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      keepLinesAsTyped(target);
+    };
+    document.addEventListener("input", handleInput, true);
+    return () => document.removeEventListener("input", handleInput, true);
+  }, []);
+
   /** A paste was just put back in the box, and the caret is owed after it (the effect below). */
   const pasteCaretOwed = useRef(false);
 
@@ -2432,6 +2462,24 @@ export function Composer({
     if (at === null) editor.setCursorToEnd();
     else editor.setCursorPosition(at);
   }, []);
+  /*
+   * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
+   * The caret goes where the person left it in the box, or after the words when it was never there,
+   * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
+   * written in: turned off, or hidden behind a recording.
+   */
+  useTypeToFocus(
+    takesPageTyping && !disabled && !dictation.busy,
+    (character) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      const placed = editor.getSelection() !== null;
+      editor.focus();
+      if (!placed) editor.setCursorToEnd();
+      if (!writeAtCaret(character)) editor.appendText(character);
+      return true;
+    },
+  );
   const placeholder =
     dictation.live.state.phase === "listening"
       ? "Listening…"

@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A search box clears with one press of its ×, and with Escape, in a real browser: the × shows only
@@ -213,7 +214,7 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
             .getByRole("region", { name: "Bots" })
             .getByRole("button", { name: "Clear search" });
           // Nothing typed: no ×.
-          expect(await clear.count()).toBe(0);
+          await expectSettled(() => clear.count()).toBe(0);
           if (shots) {
             mkdirSync(shots, { recursive: true });
             await page.getByRole("region", { name: "Bots" }).screenshot({
@@ -242,7 +243,7 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
               path: join(shots, `search-clear-${engine}-${theme}-typed.png`),
             });
           await clear.click();
-          expect(await box.inputValue()).toBe("");
+          await expectSettled(() => box.inputValue()).toBe("");
           expect(await listed(page)).toEqual([
             "Ada",
             "Atlas",
@@ -252,7 +253,7 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
             "Echo",
           ]);
           expect(await focused(page)).toBe("Search Bots");
-          expect(await clear.isVisible()).toBe(false);
+          await expectSettled(() => clear.isVisible()).toBe(false);
           // Typing again goes on from the empty box, the cursor still in it.
           await page.keyboard.type("cl");
           expect(await listed(page)).toEqual(["Clio"]);
@@ -269,20 +270,20 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
         await box.fill("dot");
         expect(await listed(page)).toEqual(["Dot"]);
         await page.keyboard.press("Escape");
-        expect(await box.inputValue()).toBe("");
+        await expectSettled(() => box.inputValue()).toBe("");
         expect(await listed(page)).toHaveLength(6);
         expect(await focused(page)).toBe("Search Bots");
 
         const notes = page.getByRole("searchbox", { name: "Search notes" });
         await notes.pressSequentially("ferry");
-        expect(await notes.inputValue()).toBe("ferry");
+        await expectSettled(() => notes.inputValue()).toBe("ferry");
         const clearNotes = notes
           .locator("xpath=ancestor::*[@data-slot='input-group'][1]")
           .getByRole("button", { name: "Clear search" });
         await clearNotes.waitFor();
         await page.keyboard.press("Escape");
-        expect(await notes.inputValue()).toBe("");
-        expect(await clearNotes.isVisible()).toBe(false);
+        await expectSettled(() => notes.inputValue()).toBe("");
+        await expectSettled(() => clearNotes.isVisible()).toBe(false);
       } finally {
         await page.close();
       }
@@ -301,8 +302,8 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
         await box.fill("echo");
         await dialog.getByRole("button", { name: "Clear search" }).waitFor();
         await page.keyboard.press("Escape");
-        expect(await box.inputValue()).toBe("");
-        expect(await dialog.isVisible()).toBe(true);
+        await expectSettled(() => box.inputValue()).toBe("");
+        await expectSettled(() => dialog.isVisible()).toBe(true);
         expect(await focused(page)).toBe("Search the Bots to choose");
         // The box empty, the next Escape closes the dialog, as it did before.
         await page.keyboard.press("Escape");
@@ -326,7 +327,7 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
           .locator("xpath=ancestor::*[@data-slot='input-group'][1]")
           .getByRole("button", { name: "Clear search" });
         await clear.click();
-        expect(await box.inputValue()).toBe("");
+        await expectSettled(() => box.inputValue()).toBe("");
         expect(await focused(page)).toBe("Search the picker");
         const every = ["Ada", "Atlas", "Bramble", "Clio", "Dot", "Echo"];
         expect(await settled(options, every)).toEqual(every);
@@ -334,7 +335,7 @@ describe.skipIf(!asked)("a search box's clear, in a real browser", () => {
         await page.keyboard.type("cl");
         expect(await settled(options, ["Clio"])).toEqual(["Clio"]);
         await page.keyboard.press("Escape");
-        expect(await box.inputValue()).toBe("");
+        await expectSettled(() => box.inputValue()).toBe("");
         expect(await settled(options, every)).toEqual(every);
         // The box empty, the next Escape closes the picker, as it did before.
         await page.keyboard.press("Escape");

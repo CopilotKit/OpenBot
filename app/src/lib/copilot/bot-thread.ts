@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createConversationThread,
@@ -35,7 +36,7 @@ export function botThreadKey(agentId: string): string {
 
 function remembered(agentId: string): string | null {
   try {
-    return window.localStorage.getItem(botThreadKey(agentId));
+    return localStore().getItem(botThreadKey(agentId));
   } catch {
     // Storage can be unavailable or full. A thread for this visit is better than no chat at all.
     return null;
@@ -44,7 +45,7 @@ function remembered(agentId: string): string | null {
 
 function remember(agentId: string, threadId: string): void {
   try {
-    window.localStorage.setItem(botThreadKey(agentId), threadId);
+    localStore().setItem(botThreadKey(agentId), threadId);
   } catch {
     // As above: the conversation still works, it just will not be here next time.
   }

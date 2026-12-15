@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { windowButtonsSpacing } from "./window-buttons-spacing";
 
 /**
  * Every skin's top-left corner stays clear of the window's buttons in OpenBot Desktop on macOS.
@@ -440,6 +441,18 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
       const page = await open(shown, true);
       try {
         expect(await covered(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  }
+
+  // No card's edge or line near the buttons either, and a rail under them holds them over its middle.
+  for (const shown of CASES) {
+    test(`${shown.name} at ${shown.width}px: in the macOS desktop, the window's buttons sit clear of every card and line`, async () => {
+      const page = await open(shown, true);
+      try {
+        expect(await windowButtonsSpacing(page)).toEqual([]);
       } finally {
         await page.close();
       }

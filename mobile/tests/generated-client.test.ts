@@ -494,12 +494,27 @@ const { createOrganizationInvitation } = await import(
 const { checkVersion } = await import("../src/version-check");
 const { onUpdateRequired } = await import("../src/client-version");
 
-beforeEach(() => {
+/**
+ * Each test is a phone signed in afresh: nothing kept on it from another test, and the person's organizations read once
+ * for this sign-in, as the app reads them (src/organization.ts) before its first request. The person is one of their
+ * own for each test, so a pick one test made is never where the next one's requests go, and every test sees only the
+ * requests it made itself. A test about the first read of a sign-in signs in again (`signInAfresh`).
+ */
+let signIns = 0;
+function signInAfresh(): void {
+  signIns += 1;
+  setSignedInPerson(`ada-${signIns}`);
+}
+function forgetRequests(): void {
   seen.length = 0;
   named.length = 0;
   organizationNamed.length = 0;
   deploymentAsked.length = 0;
   deploymentSentWith.length = 0;
+}
+beforeEach(async () => {
+  secure.clear();
+  signInAfresh();
   outsideDefault = false;
   removedFromWork = false;
   inNone = false;
@@ -510,16 +525,19 @@ beforeEach(() => {
   hosted.answered = new Map();
   hosted.posts = [];
   renewed.length = 0;
-  setSignedInPerson("ada");
   token = TOKEN;
   replacement = null;
   deploymentAnswer = { status: 200, body: fixture.deployments.current };
+  await organizationChoices();
+  forgetRequests();
 });
 afterAll(() => {
   server.stop(true);
 });
 
 test("a read goes to the deployment at the API's address, in the organization the person works in, with the person's access token and no key", async () => {
+  // The first request of a sign-in.
+  signInAfresh();
   const original = globalThis.fetch;
   const inits: RequestInit[] = [];
   globalThis.fetch = ((
@@ -956,7 +974,6 @@ test("a request refused for an access token that ended is sent again with a new 
   }
 });
 
-// Last: the pick it makes is the phone's from here on.
 test("picking another organization sends every request after it there, and the phone keeps the pick for the next sign-in", async () => {
   expect((await organizationChoices()).currentId).toBe("org_work");
   const picked = await chooseOrganization("default");

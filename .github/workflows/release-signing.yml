@@ -69,6 +69,22 @@ jobs:
       actions: write
     with:
       signing-mode: developer-id
+    # Each by name, and only these: a called workflow gets only the secrets its call passes, the
+    # macos-signing environment's included, and gets an empty string with no error for the rest
+    # (1.2.19's signing here failed its preflight with all of them empty). Passing a name works
+    # though the secret lives only in the environment the called job runs in
+    # (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). By name
+    # rather than `secrets: inherit`, so the call hands over these and nothing else of the
+    # repository's or the organization's.
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   windows:
     name: windows
@@ -83,3 +99,7 @@ jobs:
       id-token: write
     with:
       signing-mode: keyvault
+    # As for `mac`: the updater signature's key, by name. Azure Key Vault needs no secret.
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

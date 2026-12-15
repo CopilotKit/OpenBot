@@ -154,6 +154,7 @@ fn listen(preferred: Option<u16>, patience: Duration) -> std::io::Result<std::ne
                     );
                     break;
                 }
+                // exact-wait: retries binding a port on this machine's loopback.
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
         }

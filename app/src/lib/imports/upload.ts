@@ -1,3 +1,4 @@
+import { fullJitter } from "@openbot/shared/retry-wait";
 import {
   createAssistantImport,
   getAssistantImport,
@@ -272,7 +273,12 @@ async function sendExport({
           throw error;
         const asked =
           error instanceof ClientError ? error.retryAfterMs : undefined;
-        await pause(asked ?? 1000 * 2 ** (attempt - 1), stop.signal);
+        // The server's Retry-After as it is, else a random time up to 1, 2, 4 s: parts a drop
+        // failed together don't all go again in the same second.
+        await pause(
+          asked ?? fullJitter(1000 * 2 ** (attempt - 1)),
+          stop.signal,
+        );
       }
     }
   };

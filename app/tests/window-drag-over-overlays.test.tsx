@@ -7,6 +7,7 @@ import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * In OpenBot Desktop on macOS, the window's top row moves the window whatever the app has laid over
@@ -379,7 +380,9 @@ describe.skipIf(!asked)("the window's top row over a view", () => {
           });
           // The view is still open: nothing in its top row closed it.
           const { role, name } = OPEN_VIEW[view];
-          expect(await page.getByRole(role, { name }).count()).toBe(1);
+          await expectSettled(() =>
+            page.getByRole(role, { name }).count(),
+          ).toBe(1);
           if (view === "table")
             expect({ engine, controls: found.controls }).toEqual({
               engine,
@@ -400,10 +403,10 @@ describe.skipIf(!asked)("the window's top row over a view", () => {
         await page
           .getByRole("dialog", { name: "View fullscreen" })
           .waitFor({ state: "detached" });
-        expect({
+        await expectSettled(async () => ({
           engine,
           open: await page.getByRole("dialog").count(),
-        }).toEqual({ engine, open: 0 });
+        })).toEqual({ engine, open: 0 });
       } finally {
         await page.close();
       }

@@ -169,10 +169,6 @@ const REQUIRED: Record<string, string> = {
     "a built image's digest, which the manifest is assembled from",
   ".github/workflows/images.yml | manifest | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the built images' digests, which the manifest is assembled from",
-  ".github/workflows/model-compat.yml | report | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
-    "the results the report is written from",
-  ".github/workflows/model-compat.yml | lock | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
-    "the results the lock is written from",
   ".github/workflows/publish-release.yml | github-release | actions/download-artifact ${{ needs.images.outputs.manifest-artifact }}":
     "the image manifest the release publishes",
   ".github/workflows/publish-release.yml | github-release | actions/download-artifact desktop-images-${{ github.run_id }}":
@@ -193,6 +189,8 @@ const REQUIRED: Record<string, string> = {
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
   ".github/workflows/date-bomb.yml | issue | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the legs' results the date-bomb issue is written from",
+  ".github/workflows/timings-refresh.yml | refresh | Take the records from main's newest run that ran every shard":
+    "the timing records the refresh pull request is made of",
 };
 
 const steps = allSteps();
@@ -262,6 +260,16 @@ describe("scripts/ci-diagnostic.sh", () => {
       rmSync(dir, { recursive: true, force: true });
   });
 
+  /** Each wait between half its doubling ceiling and all of it (equal jitter). */
+  function expectJittered(waits: number[], ceilings: number[]) {
+    expect(waits).toHaveLength(ceilings.length);
+    waits.forEach((wait, index) => {
+      const ceiling = ceilings[index] as number;
+      expect(wait).toBeGreaterThanOrEqual(Math.floor(ceiling / 2));
+      expect(wait).toBeLessThanOrEqual(ceiling);
+    });
+  }
+
   /** A fake artifact read that answers 404 `fails` times, then 200 (fails < 0: 404 for ever). */
   async function run(fails: number, args: string[]) {
     const dir = mkdtempSync(join(tmpdir(), "ci-diagnostic-"));
@@ -319,7 +327,7 @@ echo "::notice::read back, 200"`,
     ]);
     expect(result.code).toBe(0);
     expect(result.calls).toBe(3);
-    expect(result.waits).toEqual([2, 4]);
+    expectJittered(result.waits, [2, 4]);
     expect(result.output).toContain("::notice::read back, 200");
     // The failed tries' errors are shown as warnings, so a passing run carries no error annotation.
     expect(result.output).not.toMatch(/^::error/m);
@@ -340,12 +348,21 @@ echo "::notice::read back, 200"`,
     ]);
     expect(result.code).toBe(0);
     expect(result.calls).toBe(5);
-    expect(result.waits).toEqual([2, 4, 8, 16]);
+    expectJittered(result.waits, [2, 4, 8, 16]);
     expect(result.output).not.toMatch(/^::error/m);
     expect(result.output).toMatch(
       /^::warning title=Runner samples \(diagnostic\)::/m,
     );
     expect(result.summary).toContain("Diagnostic warning, Runner samples");
+  });
+
+  test("the waits are drawn at random, so jobs that failed together do not ask again together", async () => {
+    const args = ["--tries", "5", "--within", "120", "Runner samples", "--"];
+    const runs = await Promise.all([1, 2, 3, 4].map(() => run(-1, args)));
+    // Four runs of four waits each, all the same, is about one in 270 cubed when drawn at random.
+    expect(
+      new Set(runs.map((each) => each.waits.join(","))).size,
+    ).toBeGreaterThan(1);
   });
 
   test("a single try that fails warns and exits 0", async () => {

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A CODE CHANGE IN A CONVERSATION IS DRAWN AS A DIFF, IN A REAL BROWSER, AT A PHONE'S WIDTH AND A
@@ -299,11 +300,11 @@ describe.skipIf(!asked)("a code change in a conversation", () => {
               removed: 1,
               hunks: 1,
             });
-            expect(
-              await shown.getByRole("button", { name: "Copy diff" }).count(),
+            await expectSettled(() =>
+              shown.getByRole("button", { name: "Copy diff" }).count(),
             ).toBe(1);
-            expect(
-              await shown
+            await expectSettled(() =>
+              shown
                 .getByRole("button", {
                   name: "Download pricing-table.tsx.diff",
                 })
@@ -319,17 +320,19 @@ describe.skipIf(!asked)("a code change in a conversation", () => {
             await card.scrollIntoViewIfNeeded();
             await shoot(card, `${name}-card`);
             expect(await fits(card)).toBe(true);
-            expect(await card.locator('[data-diff-row="file"]').count()).toBe(
-              2,
-            );
+            await expectSettled(() =>
+              card.locator('[data-diff-row="file"]').count(),
+            ).toBe(2);
             const more = card.getByRole("button", {
               name: /^Show \d+ more lines$/,
             });
-            expect(await more.getAttribute("aria-expanded")).toBe("false");
+            await expectSettled(() => more.getAttribute("aria-expanded")).toBe(
+              "false",
+            );
             const folded = await rows(card);
             await more.click();
-            expect(
-              await card
+            await expectSettled(() =>
+              card
                 .getByRole("button", { name: "Show less" })
                 .getAttribute("aria-expanded"),
             ).toBe("true");
@@ -340,11 +343,11 @@ describe.skipIf(!asked)("a code change in a conversation", () => {
               hunks: 2,
             });
             expect(folded.added).toBeLessThan(27);
-            expect(
-              await card.getByRole("button", { name: "Copy diff" }).count(),
+            await expectSettled(() =>
+              card.getByRole("button", { name: "Copy diff" }).count(),
             ).toBe(1);
-            expect(
-              await card
+            await expectSettled(() =>
+              card
                 .getByRole("button", {
                   name: "Download pr22-codex-website.diff",
                 })

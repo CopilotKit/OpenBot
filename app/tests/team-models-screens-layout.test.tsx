@@ -23,6 +23,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A team's models, set by an admin and read by anybody, in a real browser.
@@ -693,7 +694,9 @@ describe.skipIf(!asked)("a team's models", () => {
               await edge(dialog.getByRole("button", { name: "Cancel" })),
             );
             // Model names only: the id a run sends is nobody's to read in the dialog.
-            expect(await dialog.textContent()).not.toContain("openai/");
+            await expectSettled(() => dialog.textContent()).not.toContain(
+              "openai/",
+            );
             await dialog
               .getByRole("button", {
                 name: "Use everything the organization allows",
@@ -756,8 +759,8 @@ describe.skipIf(!asked)("a team's models", () => {
             expect(
               await modelsRow(page).evaluate((row) => row.tagName),
             ).not.toBe("BUTTON");
-            expect(
-              await modelsRow(page).locator("svg.icon-chevron-right").count(),
+            await expectSettled(() =>
+              modelsRow(page).locator("svg.icon-chevron-right").count(),
             ).toBe(0);
             await look(page, `team-page-member-${tag}`);
           } finally {
@@ -781,11 +784,13 @@ describe.skipIf(!asked)("a team's models", () => {
               .filter({ hasText: "Change a team's models" });
             await row.getByText("Now: GPT-6 Sol, GPT-5.6 Terra").waitFor();
             await restyle(page);
-            expect(await row.textContent()).toContain("Sales");
-            expect(await row.textContent()).toContain("Before: GPT-6 Sol");
+            await expectSettled(() => row.textContent()).toContain("Sales");
+            await expectSettled(() => row.textContent()).toContain(
+              "Before: GPT-6 Sol",
+            );
             // The other team events name their team too.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("row")
                 .filter({ hasText: "Change a person's role in a team" })
                 .textContent(),
@@ -794,8 +799,10 @@ describe.skipIf(!asked)("a team's models", () => {
             const refused = page
               .getByRole("row")
               .filter({ hasText: "Use a model" });
-            expect(await refused.textContent()).toContain("Blocked");
-            expect(await refused.textContent()).toContain(
+            await expectSettled(() => refused.textContent()).toContain(
+              "Blocked",
+            );
+            await expectSettled(() => refused.textContent()).toContain(
               "GPT-5.6 Terra isn't on Sales' or Customer Success and Renewals, North America's list.",
             );
             // The decision and its lines are on screen at every width, never past the edge.
@@ -945,9 +952,9 @@ describe.skipIf(!asked)("a team's models", () => {
                 .locator("[data-slot=item-title]")
                 .evaluateAll((titles) => titles.map((one) => one.textContent)),
             ).toEqual(["GPT-6 Sol", "GPT-5.6 Terra"]);
-            expect(await page.locator("body").innerText()).not.toContain(
-              "openai/",
-            );
+            await expectSettled(() =>
+              page.locator("body").innerText(),
+            ).not.toContain("openai/");
             await look(page, `providers-usage-${tag}`);
             await line.getByRole("link", { name: "Sales" }).click();
             await page.getByText("GPT-6 Sol").waitFor();

@@ -26,6 +26,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "run-state-follows-server-browser.test.tsx": {
+    most: 1,
+    why: "proves a run going quietly on a socket that answers is never said as reconnecting through three of the client's quiet periods",
+  },
   "sign-in-steps-layout.test.tsx": {
     most: 1,
     why: "proves the approval step stops looking at the Bot's page once the sign-in has moved on",
@@ -45,6 +49,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "back-navigation.test.tsx": {
     most: 1,
     why: "proves Back on the window's first page stays in OpenBot and does not go to the page before it",
+  },
+  "type-to-focus.test.tsx": {
+    most: 1,
+    why: "proves a key that isn't typing (Enter, Escape, Space, ⌘A, a key in a dialog or menu, a key an input method composes) does not go to the message box, and Shift+N does not start a new conversation",
   },
   "bots-panel-start-conversation.test.tsx": {
     most: 1,
@@ -75,8 +83,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "proves the Computer does not open itself, and stays open, over a stretch of time",
   },
   "connect-your-ai.test.tsx": {
-    most: 3,
-    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again",
+    most: 8,
+    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again; samples onboarding's steps and words as they fade, frame by frame; proves the Business card's light moves over time, and that the first task's pieces stay put once they arrive",
   },
   "consent-handoff.test.tsx": {
     most: 14,
@@ -117,6 +125,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "people-lists.test.tsx": {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
+  },
+  "picker-at-once-browser.test.tsx": {
+    most: 2,
+    why: "proves the model picker is NOT drawn from another person's kept list, or after Sign out, while the catalogue is held",
   },
   "queued-send-busy-browser.test.tsx": {
     most: 4,

@@ -28,6 +28,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists, pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Tasks list's screens outside the Chief of Staff's own Tasks tab, read whole at a phone's width,
@@ -408,10 +409,12 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           const strip = page.getByRole("link", {
             name: "3 things need you. Open Tasks",
           });
-          expect(await strip.getAttribute("href")).toBe(
+          await expectSettled(() => strip.getAttribute("href")).toBe(
             "/chief-of-staff/tasks",
           );
-          expect(await strip.getByText("1 now").isVisible()).toBe(true);
+          await expectSettled(() => strip.getByText("1 now").isVisible()).toBe(
+            true,
+          );
           expect(await measured(page)).toEqual({
             sideways: false,
             cut: [],
@@ -433,7 +436,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             .count();
           expect(names).toBe(1);
           const rest = strip.getByText("· and 2 more");
-          expect(await rest.isVisible()).toBe(true);
+          await expectSettled(() => rest.isVisible()).toBe(true);
           expect(
             await rest.evaluate((element) => {
               const rect = element.getBoundingClientRect();
@@ -471,13 +474,13 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .waitFor({ state: "attached" }),
         );
         try {
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("switch", { name: "Morning brief" })
               .getAttribute("aria-checked"),
           ).toBe("true");
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("combobox", { name: "Morning brief time" })
               .isVisible(),
           ).toBe(true);
@@ -517,7 +520,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
            * the window, its words whole (people's zones never move on their own any more).
            */
           const notice = page.locator("[data-slot=time-zone-notice]");
-          expect(await notice.isVisible()).toBe(true);
+          await expectSettled(() => notice.isVisible()).toBe(true);
           expect(
             await outsideOf(
               page,
@@ -549,22 +552,20 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
         );
         try {
           const card = page.locator("[data-slot=morning-brief-card]");
-          expect(
-            await card.getByRole("region", { name: "Needs you" }).isVisible(),
+          await expectSettled(() =>
+            card.getByRole("region", { name: "Needs you" }).isVisible(),
           ).toBe(true);
-          expect(
-            await card
-              .getByRole("region", { name: "Being handled" })
-              .isVisible(),
+          await expectSettled(() =>
+            card.getByRole("region", { name: "Being handled" }).isVisible(),
           ).toBe(true);
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
           // How many more need them than it names, read whole on the line with Open Tasks.
           const more = card.locator("[data-slot=morning-brief-more]");
-          expect(await more.textContent()).toBe("8 more need you");
+          await expectSettled(() => more.textContent()).toBe("8 more need you");
           expect(
             await cut(
               page,
@@ -572,8 +573,8 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             ),
           ).toEqual([]);
           // Done since the brief: under Done, out of the Needs you count, saying so, offering nothing.
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("region", { name: "Needs you" })
               .locator("h3 span")
               .textContent(),
@@ -583,17 +584,19 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           const asked = card
             .getByRole("region", { name: "Needs you" })
             .locator("[data-entry='task:5']");
-          expect(await asked.getAttribute("data-current")).toBe("question:6");
-          expect(
-            await asked
-              .getByRole("button", { name: "Open" })
-              .getAttribute("href"),
+          await expectSettled(() => asked.getAttribute("data-current")).toBe(
+            "question:6",
+          );
+          await expectSettled(() =>
+            asked.getByRole("button", { name: "Open" }).getAttribute("href"),
           ).toBe("/channel/conv_forecast");
           const done = card
             .getByRole("region", { name: "Done" })
             .locator("[data-entry='item:3']");
-          expect(await done.getAttribute("data-state")).toBe("done");
-          expect(await done.getByRole("button").count()).toBe(0);
+          await expectSettled(() => done.getAttribute("data-state")).toBe(
+            "done",
+          );
+          await expectSettled(() => done.getByRole("button").count()).toBe(0);
           expect(await measured(page)).toEqual({
             sideways: false,
             cut: [],
@@ -634,15 +637,17 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           const card = page.locator("[data-slot=look-card]");
           // What it raised, each as it stands on the list now: one a Bot took on is Being handled.
           const needsYou = card.getByRole("region", { name: "Needs you" });
-          expect(await needsYou.locator("[data-entry]").count()).toBe(2);
-          expect(
-            await card
+          await expectSettled(() =>
+            needsYou.locator("[data-entry]").count(),
+          ).toBe(2);
+          await expectSettled(() =>
+            card
               .getByRole("region", { name: "Being handled" })
               .locator("[data-entry='task:4']")
               .count(),
           ).toBe(1);
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");

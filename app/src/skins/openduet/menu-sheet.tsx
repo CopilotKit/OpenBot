@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -71,7 +72,7 @@ export const MANAGE_STORAGE_KEY = "openduet.menu-manage";
 
 function rememberedOpen(key: string): boolean {
   try {
-    return window.localStorage.getItem(key) === "open";
+    return localStore().getItem(key) === "open";
   } catch {
     return false;
   }
@@ -79,7 +80,7 @@ function rememberedOpen(key: string): boolean {
 
 function rememberOpen(key: string, open: boolean) {
   try {
-    window.localStorage.setItem(key, open ? "open" : "closed");
+    localStore().setItem(key, open ? "open" : "closed");
   } catch {
     // Storage can be refused. The group still opens; it just starts closed next time.
   }

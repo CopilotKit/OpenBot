@@ -20,6 +20,7 @@ import {
   Card,
   ChoiceList,
   Composer,
+  ConversationGone,
   ConversationRow,
   DecisionCard,
   EmptyState,
@@ -34,6 +35,7 @@ import {
   Notice,
   PersonAvatar,
   RefusalNotice,
+  RunGuardNotice,
   Row,
   RowGlyph,
   Rows,
@@ -613,6 +615,12 @@ export default function Gallery() {
             />
             <Message from="person" text="And the meeting notes too." />
             <RefusalNotice said="You've used this month's AI. Add a card to keep going." />
+            {/* OpenBot's note on a run it stopped: Continue on the last word, nothing on an older one. */}
+            <RunGuardNotice
+              text="The Bot reached its limit for one run. What it got done is above. To finish the rest, reply here and it carries on where it stopped."
+              onContinue={() => {}}
+            />
+            <RunGuardNotice text="OpenBot stopped this run after 100 steps, the most a run takes when nobody is watching. What the Bot got done is above. To finish the rest, reply here and it carries on where it stopped." />
             <StepsLine
               steps={[
                 {
@@ -799,6 +807,10 @@ export default function Gallery() {
             description="Start one with the + button."
             action={<Button size="sm">New chat</Button>}
           />
+        </Part>
+
+        <Part only={params.only} title="Deleted conversation">
+          <ConversationGone onBack={() => {}} />
         </Part>
       </ScrollScreen>
       <SearchBar

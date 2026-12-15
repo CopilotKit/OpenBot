@@ -34,6 +34,28 @@
 /// Injected into OpenBot's pages in the desktop window. See the module documentation.
 pub const PAGE: &str = include_str!("outside-links.js");
 
+/// The event that tells OpenBot's page a link didn't open: the shim sends it for what it opens
+/// itself, the window's guard for a site the browser refused. The page shows it
+/// (app/src/lib/desktop/link-not-opened.ts).
+pub const NOT_OPENED: &str = "openbot:link-not-opened";
+
+/**
+The script that tells the page `url` didn't open, and what the system said: `openbot:link-not-opened`
+on its window, as the shim sends it. Before, a site the browser refused was only written to the log,
+and the person's click did nothing they could see.
+*/
+pub fn not_opened_script(url: &str, said: &str) -> String {
+    #[derive(serde::Serialize)]
+    struct Detail<'a> {
+        url: &'a str,
+        said: &'a str,
+    }
+    let detail = serde_json::to_string(&Detail { url, said }).expect("strings serialise");
+    format!(
+        "window.dispatchEvent(new CustomEvent({NOT_OPENED:?}, {{ detail: {detail}, cancelable: true }}));"
+    )
+}
+
 /**
 The shim as a page gets it: `connected` when the page is the relay's, an OpenBot that runs elsewhere
 (`desktop_connected::is_relay_page`). Then only the page's own origin is OpenBot, and a link meant
@@ -328,6 +350,28 @@ mod tests {
         ));
         assert!(PAGE.contains("window.__openbotFrameSources"));
         assert!(PAGE.contains("frame-src "));
+    }
+
+    /// A link that didn't open is said to the page, from the shim and from the window's guard
+    /// alike, under one event name, and the guard's word is a script the page runs as is.
+    #[test]
+    fn a_link_that_did_not_open_is_said_to_the_page() {
+        assert!(PAGE.contains(&format!("new CustomEvent(\"{NOT_OPENED}\"")));
+        let script = not_opened_script(
+            "https://docs.open.bot/\"quoted\"</script>",
+            "Failed to open URL",
+        );
+        assert_eq!(
+            script,
+            "window.dispatchEvent(new CustomEvent(\"openbot:link-not-opened\", { detail: {\"url\":\"https://docs.open.bot/\\\"quoted\\\"</script>\",\"said\":\"Failed to open URL\"}, cancelable: true }));"
+        );
+        let main = include_str!("main.rs");
+        let open = &main[main.find("fn open_in_browser<").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        assert!(
+            open.contains("outside_links::not_opened_script(destination.as_str(), &said)"),
+            "{open}"
+        );
     }
 
     /**

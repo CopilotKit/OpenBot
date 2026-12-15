@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A part of the app that couldn't be fetched is fetched again, and a release that replaced the
@@ -542,72 +544,70 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
         const part = chunkHolding(build, "The part");
         state.refuse = (file) => file === part;
         const page = await open(engine, theme, state);
-        try {
-          await page.locator("[data-home]").waitFor();
-          await go(page, "Part");
-          const heading = page.getByRole("heading", {
-            name: "This page didn't load",
-          });
-          await heading.waitFor({ timeout: 15_000 });
-          await expectNoRouterError(page, false);
-          expect(
+        // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+        atTestEnd(() => page.close());
+        await page.locator("[data-home]").waitFor();
+        await go(page, "Part");
+        const heading = page.getByRole("heading", {
+          name: "This page didn't load",
+        });
+        await heading.waitFor({ timeout: 15_000 });
+        await expectNoRouterError(page, false);
+        await expectSettled(
+          async () =>
             await page
               .getByText(
                 "OpenBot couldn't download part of this page. Reload to try again.",
               )
               .isVisible(),
-          ).toBe(true);
-          // The details for a bug report: what failed, where, and on which build.
-          const details =
-            (await page.getByLabel("Error details").textContent()) ?? "";
-          expect(details.startsWith(ENGINE_WORDS[engine as "chromium"])).toBe(
-            true,
-          );
-          expect(details).toContain("Page: /part");
-          expect(details).toContain(`(${build.entry})`);
-          expect(details).toContain("Browser: ");
-          // Loaded again once, failed the same way, and stayed: no loop.
-          expect(state.loads).toBe(2);
-          expect(state.refused.get(part)).toBe(2);
-          // The screen a person saw is told, once.
-          for (
-            const by = Date.now() + 5_000;
-            state.reports.length === 0 && Date.now() < by;
-          )
-            await Bun.sleep(100);
-          expect(state.reports.map((report) => report.source)).toEqual([
-            "error_boundary",
-          ]);
-          // In the pane, beside the sidebar, which stays.
-          expect(
+        ).toBe(true);
+        // The details for a bug report: what failed, where, and on which build.
+        const details =
+          (await page.getByLabel("Error details").textContent()) ?? "";
+        expect(details.startsWith(ENGINE_WORDS[engine as "chromium"])).toBe(
+          true,
+        );
+        expect(details).toContain("Page: /part");
+        expect(details).toContain(`(${build.entry})`);
+        expect(details).toContain("Browser: ");
+        // Loaded again once, failed the same way, and stayed: no loop.
+        expect(state.loads).toBe(2);
+        expect(state.refused.get(part)).toBe(2);
+        // The screen a person saw is told, once.
+        await waitUntil(
+          () => state.reports.length > 0,
+          "the error screen to be reported",
+          { every: 100 },
+        );
+        expect(state.reports.map((report) => report.source)).toEqual([
+          "error_boundary",
+        ]);
+        // In the pane, beside the sidebar, which stays.
+        await expectSettled(
+          async () =>
             await page
               .getByRole("navigation", { name: "Conversations" })
               .isVisible(),
-          ).toBe(true);
-          if (shots) {
-            await style(page);
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(shots, `chunk-recovery-${engine}-${theme}.png`),
-            });
-          }
-          // Copy details puts the same words on the clipboard.
-          await page.getByRole("button", { name: "Copy details" }).click();
-          await page.getByRole("button", { name: "Copied" }).waitFor();
-          if (engine === "chromium")
-            expect(
-              await page.evaluate(() => navigator.clipboard.readText()),
-            ).toBe(details);
-          // Reload loads the page again, and with the file back it draws.
-          state.refuse = () => false;
-          await page.getByRole("button", { name: "Reload" }).click();
-          await page
-            .locator('[data-loaded="part"]')
-            .waitFor({ timeout: 15_000 });
-          expect(state.loads).toBe(3);
-        } finally {
-          await page.close();
+        ).toBe(true);
+        if (shots) {
+          await style(page);
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `chunk-recovery-${engine}-${theme}.png`),
+          });
         }
+        // Copy details puts the same words on the clipboard.
+        await page.getByRole("button", { name: "Copy details" }).click();
+        await page.getByRole("button", { name: "Copied" }).waitFor();
+        if (engine === "chromium")
+          expect(
+            await page.evaluate(() => navigator.clipboard.readText()),
+          ).toBe(details);
+        // Reload loads the page again, and with the file back it draws.
+        state.refuse = () => false;
+        await page.getByRole("button", { name: "Reload" }).click();
+        await page.locator('[data-loaded="part"]').waitFor({ timeout: 15_000 });
+        expect(state.loads).toBe(3);
       }, 60_000);
 
     for (const theme of THEMES)

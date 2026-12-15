@@ -9,7 +9,7 @@
 A modular, self-hostable workspace for AI coworkers.<br>
 Choose your models. Bring your agents. Own your infrastructure.
 
-[open.bot](https://open.bot) · [Docs](docs/README.md) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
+Official website: [open.bot](https://open.bot) · [Docs](docs/README.md) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
 
 [![GitHub Trending: #3 Repository Of The Day](https://trendshift.io/api/badge/repositories/175080)](https://trendshift.io/repositories/175080)
 [![Trendshift: #3 Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/175080/daily)](https://trendshift.io/repositories/175080)
@@ -535,6 +535,7 @@ Settings worth knowing:
 | `DEPLOYMENT_ID`                      | Names this deployment when two share one Intelligence project.            |
 | `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on a paid Intelligence plan. |
 | `OPENBOT_BUG_REPORTS`                | From 1.2.14, Report a bug sends the report to CopilotKit, not to your admins. Set `off` to turn bug reporting off for the whole install. |
+| `OPENBOT_UPDATE_CHECK`               | A released OpenBot your company runs checks GitHub once a day for a newer release, sending nothing about the install, and Admin tells its admins. Set `off` to stop it, as on an install with no internet. |
 
 Full reference: [docs/configuration.md](docs/configuration.md).
 

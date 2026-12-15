@@ -43,6 +43,10 @@ const ALLOWED: Record<string, string> = {
     "the Responses-API rule by model name, every OpenAI family it has seen",
   "agent-langroid/tests/test_responses_api.py":
     "the Responses-API rule by model name, the -pro and o-series families included",
+  "app/tests/model-fallback-layout.fixture.tsx":
+    "draws the note for a run moved off a model OpenAI retired, as the server sends it",
+  "app/tests/model-fallback-notice.test.tsx":
+    "the note for a retired model, and the naming rule against the retired ids it names",
   "app/tests/model-sizes.test.ts":
     "the size rule reads a model's name; retired names are real inputs it has met",
   "scripts/model-compat-langgraph-ts.test.ts":

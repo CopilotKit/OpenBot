@@ -171,6 +171,57 @@ secure context, which removes a set of browser APIs that are present on `http://
 never missing on a laptop. The app does not depend on any of them, but sign-in cookies still want
 `Secure`, and every platform below terminates TLS for you.
 
+## Updating OpenBot
+
+An OpenBot your company runs tells its admins when a newer release is out. Admin's overview and
+Admin → Managed updates name the release it runs and the newest one, link that release's notes and
+these steps, and the Admin tab in Settings carries a small mark. When CopilotKit has said the release
+it runs has a security problem, the notice says so in the warning color. Only admins see it, and only
+on a release build. Where [managed upgrades](managed-upgrades.md) are set up, the notice says the
+release is installed in the maintenance window, and there is nothing to do here.
+`OPENBOT_UPDATE_CHECK=off` turns the check off; [Checking for a newer
+OpenBot](configuration.md#checking-for-a-newer-openbot) says what it reads and sends.
+
+A release upgrades from any release of the last 12 months. The server migrates its own database as
+it starts (below), and the release before keeps working on what the new one leaves, so a rolling
+update needs no downtime. Back the database up first all the same: a migration can't be undone by
+going back to an older image.
+
+**With Helm.** Upgrade the release to the new chart, keeping the values you installed with. For the
+`openbot-bundle` chart:
+
+```sh
+version=1.2.18   # the release the notice names
+helm upgrade openbot "https://github.com/CopilotKit/OpenBot/releases/download/v$version/openbot-bundle-$version.tgz" \
+  --namespace openbot --reuse-values --timeout 15m
+```
+
+For the `openbot` chart, the archive is `openbot-$version.tgz`. Read the chart's guide for the
+release first (`helm show readme` on the new chart), which says what an upgrade from an older chart
+needs. [Kubernetes release promotion](kubernetes-upgrades.md) does the same through
+`bun scripts/update.ts kubernetes`, with the release's digests pinned and a backup step.
+
+**With Docker Compose**, from a checkout of this repository as [the README](../README.md#run-from-source)
+runs it: check out the release, then start again. `scripts/start.sh` pulls the images at the tag the
+release's `backend-images.env` names and recreates what changed. The database, the files and the
+browser profiles are volumes, and stay.
+
+```sh
+git fetch --tags
+git checkout v1.2.18
+scripts/start.sh
+```
+
+**One container**, as at the top of this page: pull the release's image, then start the container
+again with the same `.env` and volume.
+
+```sh
+docker pull ghcr.io/copilotkit/openbot:v1.2.18
+docker rm -f openbot
+docker run -d --name openbot -p 3001:3001 --env-file .env \
+  -e EMBEDDED_POSTGRES=on -v openbot-data:/var/lib/postgresql ghcr.io/copilotkit/openbot:v1.2.18
+```
+
 ## Migrations
 
 The server applies its own migrations when it starts, every run, and a database that is already

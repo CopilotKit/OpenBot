@@ -18,9 +18,9 @@
  * again only when the model says a line or the person speaks, so a job that stays quiet hears it
  * once, and a short job never.
  *
- * THE PLAN KEPT CURRENT. A Bot that wrote a plan (update_plan) and then leaves it untouched for five
- * tool steps while a step is still open is reminded to tick it, by the same rule and in the same
- * form (shared/plan-reminder.ts). Where both reminders fall on the same results they are one note.
+ * NO PLAN REMINDER. This also reminded a Bot to tick a plan left untouched for five tool steps.
+ * Claude Code, the standard for this harness, sends no such reminder on current models, so it was
+ * dropped on every engine (agent-langgraph-ts/src/progress-reminder.ts says why).
  *
  * WHERE. Mastra's `processLLMRequest`, which sees the prompt one model call is about to send and
  * changes only that call: nothing is written to the message list, so the run's events, the thread
@@ -38,13 +38,7 @@ import type {
   ProcessLLMRequestArgs,
   Processor,
 } from "@mastra/core/processors";
-import {
-  PLAN_REMINDER,
-  type PlanReminderEntry,
-  planReminderPlaces,
-  remindersAt,
-  UPDATE_PLAN_TOOL,
-} from "../../../shared/plan-reminder";
+import { remindersAt } from "../../../shared/plan-reminder";
 
 /** Silent tool steps in a row before the reminder, as Anthropic's example gives it. */
 export const SILENT_STEPS = 5;
@@ -178,32 +172,10 @@ function reminder(form: ReminderForm, text: string): PromptMessage {
     : { role: "user", content: [{ type: "text", text: `${IN_TURN}${text}` }] };
 }
 
-/** The prompt as the plan reminder reads it (shared/plan-reminder.ts). */
-function planEntryOf(message: PromptMessage): PlanReminderEntry {
-  if (message.role === "user") return { kind: "person" };
-  if (message.role === "tool") return { kind: "result" };
-  if (message.role !== "assistant") return { kind: "other" };
-  const calls = message.content.filter((part) => part.type === "tool-call");
-  return {
-    kind: "model",
-    calls: calls.length > 0,
-    plans: calls
-      .filter((call) => call.toolName === UPDATE_PLAN_TOOL)
-      .map((call) => (call as { input?: unknown }).input),
-  };
-}
-
-/**
- * The prompt one model call sends, with each reminder after its place: a line now and then, and the
- * plan kept current (shared/plan-reminder.ts), one note where both fall on the same results.
- */
+/** The prompt one model call sends, with each reminder after its place: a line now and then. */
 export function withReminders(prompt: Prompt, form: ReminderForm): Prompt {
   const at = remindersAt([
     { places: reminderPlaces(prompt.map(kindOf)), text: REMINDER },
-    {
-      places: planReminderPlaces(prompt.map(planEntryOf)),
-      text: PLAN_REMINDER,
-    },
   ]);
   if (at.size === 0) return prompt;
   return prompt.flatMap((message, index) => {

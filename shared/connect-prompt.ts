@@ -98,6 +98,17 @@ export type ConnectPrompt = {
    * event's colour"). The card says it; the actions' own names are an admin's words, not a person's.
    */
   need?: string;
+  /**
+   * The run that met this app had nobody to answer it (a routine, a task, a helper, or a turn its
+   * person stopped following), so it carried on without the app and asked nobody. The card is a
+   * notice: it says what happened and what would let the next run use the app, never waits, and
+   * never carries the conversation on (`carry-on.ts`). A task is not left needing the person for it.
+   * As Claude Code's unattended runs: "Anything that would prompt is denied ... Claude is told that
+   * nobody can approve the request and not to retry it, and the run continues", and a server that
+   * needs signing in is said in a notice (code.claude.com/docs/en/headless; /mcp, read 12 Dec 2026).
+   * Absent on every card a person was there to answer.
+   */
+  carriedOn?: true;
 };
 
 /**
@@ -116,7 +127,8 @@ export const SHOW_APP_ACCESS_TOOL = "show_app_access";
  * the MODEL is told, and because a transcript that cannot parse the marker still reads correctly.
  */
 export function connectAppRefusal(prompt: ConnectPrompt): string {
-  const { serverId, title, message, agentId, reason, at, blocked } = prompt;
+  const { serverId, title, message, agentId, reason, at, blocked, carriedOn } =
+    prompt;
   const actions = cleanActions(prompt.actions);
   const need = cleanNeed(prompt.need);
   return `${CONNECT_APP_MARKER}${JSON.stringify({
@@ -128,6 +140,7 @@ export function connectAppRefusal(prompt: ConnectPrompt): string {
     ...(blocked !== undefined ? { blocked } : {}),
     ...(actions ? { actions } : {}),
     ...(need ? { need } : {}),
+    ...(carriedOn ? { carriedOn: true } : {}),
   })} ${message}`;
 }
 
@@ -193,17 +206,27 @@ export function readConnectPrompt(
   try {
     const parsed: unknown = JSON.parse(rest.slice(0, end + 1));
     if (!parsed || typeof parsed !== "object") return null;
-    const { serverId, title, agentId, reason, at, blocked, actions, need } =
-      parsed as {
-        serverId?: unknown;
-        title?: unknown;
-        agentId?: unknown;
-        reason?: unknown;
-        at?: unknown;
-        blocked?: unknown;
-        actions?: unknown;
-        need?: unknown;
-      };
+    const {
+      serverId,
+      title,
+      agentId,
+      reason,
+      at,
+      blocked,
+      actions,
+      need,
+      carriedOn,
+    } = parsed as {
+      serverId?: unknown;
+      title?: unknown;
+      agentId?: unknown;
+      reason?: unknown;
+      at?: unknown;
+      blocked?: unknown;
+      actions?: unknown;
+      need?: unknown;
+      carriedOn?: unknown;
+    };
     const keptActions = cleanActions(actions);
     const keptNeed = cleanNeed(need);
     if (typeof serverId !== "string" || typeof title !== "string") return null;
@@ -227,6 +250,7 @@ export function readConnectPrompt(
       ...(typeof blocked === "boolean" ? { blocked } : {}),
       ...(keptActions ? { actions: keptActions } : {}),
       ...(keptNeed ? { need: keptNeed } : {}),
+      ...(carriedOn === true ? { carriedOn: true as const } : {}),
     };
   } catch {
     return null;

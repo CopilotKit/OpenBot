@@ -21,6 +21,16 @@ import {
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import {
+  FILES_AND_LINKS,
+  FilesAndLinksButton,
+  FilesAndLinksPanel,
+} from "@/components/channels/conversation-files";
+import {
+  ConversationGone,
+  type ConversationNotHere,
+  useConversationElsewhere,
+} from "@/components/channels/conversation-gone";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -36,6 +46,7 @@ import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import {
   type AgentChannel,
   channelQueryOptions,
@@ -59,6 +70,8 @@ const chatSearchSchema = z.object({
   details: z.boolean().optional(),
   /** Opens the canvas: the Bot's newest answer drawn beside the conversation (canvas.tsx). */
   canvas: z.boolean().optional(),
+  /** Opens the conversation's Files and links beside it (conversation-files.tsx). */
+  files: z.boolean().optional(),
   ...artifactPanelSearch,
 });
 
@@ -85,7 +98,7 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { settings, watch, details, canvas, artifact, artifactVersion } =
+  const { settings, watch, details, canvas, files, artifact, artifactVersion } =
     Route.useSearch();
   const channel = useQuery(channelQueryOptions(channelId));
   /*
@@ -104,6 +117,12 @@ function RouteComponent() {
           (one) => one.id === organizations.currentId,
         )?.name
       : undefined;
+  /*
+   * Not where the person works: looked for in their other organizations, and opened in the one that
+   * has it (a notification or a link from before addresses named their organization), or said plainly
+   * to be gone.
+   */
+  const notHere = useConversationElsewhere(channelId, channel.error);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -167,9 +186,16 @@ function RouteComponent() {
   const threadId = channel.data?.threadId;
   const isShowingCanvas =
     canvas === true && !isShowingArtifact && threadId !== undefined;
+  // The conversation's Files and links, beside it; an artifact or the canvas wins the pane.
+  const isShowingFiles =
+    files === true && !isShowingArtifact && !isShowingCanvas;
+  // Whether Files and links has room beside the conversation, or is a sheet over it.
+  const [filesFit, setFilesFit] = useState(true);
 
-  // Settings, watch, a task's details, the canvas and an artifact share one pane; opening one clears the others' URL flags.
-  const show = (next: "settings" | "watch" | "details" | "canvas" | null) => {
+  // Settings, watch, a task's details, the canvas, the files and an artifact share one pane; opening one clears the others' URL flags.
+  const show = (
+    next: "settings" | "watch" | "details" | "canvas" | "files" | null,
+  ) => {
     return navigate({
       search: (previous) => ({
         ...previous,
@@ -177,10 +203,32 @@ function RouteComponent() {
         watch: next === "watch" ? true : undefined,
         details: next === "details" ? true : undefined,
         canvas: next === "canvas" ? true : undefined,
+        files: next === "files" ? true : undefined,
         artifact: undefined,
         artifactVersion: undefined,
       }),
     });
+  };
+  // What a press in Files and links opens: an artifact in this pane, as its card in the chat opens it.
+  const filesActions = {
+    openArtifact: (id: string) =>
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          settings: undefined,
+          watch: undefined,
+          details: undefined,
+          canvas: undefined,
+          files: undefined,
+          artifact: id,
+          artifactVersion: undefined,
+        }),
+      }),
+    // A sheet over the conversation closes first, so the person sees where it went.
+    showInChat: (place: ChatPlace) => {
+      if (isShowingFiles && !filesFit) void show(null);
+      showInChat(channelId, place);
+    },
   };
   // One object while the router is the same, so the cards that open the canvas don't draw again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `show` reads the newest search when called.
@@ -201,6 +249,7 @@ function RouteComponent() {
           open={
             isShowingArtifact ||
             isShowingCanvas ||
+            isShowingFiles ||
             ((isSettingsOpen || isWatching || isShowingDetails) &&
               agentId !== undefined)
           }
@@ -211,14 +260,19 @@ function RouteComponent() {
                 ? SCREEN_PANEL_WIDTH
                 : undefined
           }
-          onRoomChange={(room) =>
-            setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
-          }
+          onRoomChange={(room) => {
+            setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH));
+            setFilesFit(detailFitsBeside(room));
+          }}
           title={
             isShowingArtifact ? (
               <ArtifactPanelTitle artifactId={artifact} />
             ) : isShowingCanvas ? (
               <CanvasTitle threadId={threadId} />
+            ) : isShowingFiles ? (
+              <span className="truncate px-2 font-medium text-sm">
+                {FILES_AND_LINKS}
+              </span>
             ) : isWatching ? (
               "Computer"
             ) : isShowingDetails ? (
@@ -247,6 +301,11 @@ function RouteComponent() {
               />
             ) : isShowingCanvas ? (
               <CanvasPanel threadId={threadId} />
+            ) : isShowingFiles ? (
+              <FilesAndLinksPanel
+                actions={filesActions}
+                conversationId={channelId}
+              />
             ) : agentId === undefined ? null : isShowingDetails && task ? (
               <TaskDetails task={task} />
             ) : isWatching ? (
@@ -314,7 +373,10 @@ function RouteComponent() {
                   }}
                 >
                   {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                  {named?.name ?? (channel.error ? "Conversation" : null)}
+                  {named?.name ??
+                    (channel.error && notHere !== "looking"
+                      ? "Conversation"
+                      : null)}
                 </motion.span>
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (
@@ -334,6 +396,13 @@ function RouteComponent() {
                     <IconListDetails className="size-4.5" />
                   </Button>
                 ) : null}
+                <FilesAndLinksButton
+                  actions={filesActions}
+                  conversationId={channel.data ? channelId : undefined}
+                  onOpenChange={(open) => show(open ? "files" : null)}
+                  open={isShowingFiles}
+                  overPanel={isShowingArtifact || isShowingCanvas}
+                />
                 <CanvasButton
                   threadId={threadId}
                   open={isShowingCanvas}
@@ -366,6 +435,7 @@ function RouteComponent() {
           <ChannelBody
             channel={channel.data}
             isPending={channel.isPending}
+            notHere={notHere}
             waitingForOpenBot={lost}
             failure={
               channel.error
@@ -389,11 +459,14 @@ function RouteComponent() {
 function ChannelBody({
   channel,
   isPending,
+  notHere,
   waitingForOpenBot,
   failure,
 }: {
   channel: AgentChannel | undefined;
   isPending: boolean;
+  /** The organization the person works in answered it isn't there (`useConversationElsewhere`). */
+  notHere: ConversationNotHere | undefined;
   /** The connection line shows: the read waits for OpenBot, however long that takes. */
   waitingForOpenBot: boolean;
   /**
@@ -411,6 +484,9 @@ function ChannelBody({
       </p>
     ) : null;
   }
+  // Nothing while another organization of the person's is asked for it, or the app moves there.
+  if (notHere === "looking") return null;
+  if (notHere === "gone") return <ConversationGone />;
   if (failure || !channel) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">

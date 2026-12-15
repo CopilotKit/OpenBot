@@ -1,0 +1,95 @@
+{
+  "_readme": "Reasoning across a model switch, by the one rule (sameMaker in shared/model-call-policy.ts, same_maker in shared/model_call_policy.py): a value one model wrote goes to a run on another only when one maker made both. Model ids as real calls name them: a provider's own API, Amazon Bedrock, OpenRouter, Vertex, OpenBot's gateway prefix. Both twins read this file, so they cannot drift.",
+  "makers": {
+    "claude-opus-5-5": "anthropic",
+    "claude-haiku-5-5": "anthropic",
+    "anthropic:claude-sonnet-5-5": "anthropic",
+    "global.anthropic.claude-opus-5-5-v1:0": "anthropic",
+    "anthropic/claude-sonnet-5.5": "anthropic",
+    "gpt-6.1-sol": "openai",
+    "openai/gpt-6.1-sol": "openai",
+    "o4-mini": "openai",
+    "codex-mini-latest": "openai",
+    "grok-4.7": "xai",
+    "x-ai/grok-4.7": "xai",
+    "gemini-3.8-flash": "google",
+    "publishers/google/models/gemini-3.8-flash": "google",
+    "deepseek-v4.1": "model:deepseek-v4-1",
+    "deepseek/deepseek-v4.1": "model:deepseek-v4-1",
+    "llama3.3": "model:llama3-3"
+  },
+  "switches": [
+    {
+      "from": "claude-opus-5-5",
+      "to": "gpt-6.1-sol",
+      "sent": false,
+      "why": "Claude to GPT: another maker"
+    },
+    {
+      "from": "gpt-6.1-sol",
+      "to": "claude-opus-5-5",
+      "sent": false,
+      "why": "GPT to Claude: another maker"
+    },
+    {
+      "from": "claude-opus-5-5",
+      "to": "claude-haiku-5-5",
+      "sent": true,
+      "why": "Claude to Claude: Anthropic drops what Haiku can't read"
+    },
+    {
+      "from": "global.anthropic.claude-opus-5-5-v1:0",
+      "to": "claude-opus-5-5",
+      "sent": true,
+      "why": "Claude on Bedrock is Anthropic's"
+    },
+    {
+      "from": "gpt-6.1-sol",
+      "to": "o4-mini",
+      "sent": true,
+      "why": "GPT to another OpenAI model: OpenAI omits what it can't read"
+    },
+    {
+      "from": "grok-4.7",
+      "to": "gpt-6.1-sol",
+      "sent": false,
+      "why": "xAI to OpenAI: both speak Responses, never share values"
+    },
+    {
+      "from": "gpt-6.1-sol",
+      "to": "grok-4.7",
+      "sent": false,
+      "why": "OpenAI to xAI"
+    },
+    {
+      "from": "gemini-3.8-flash",
+      "to": "claude-opus-5-5",
+      "sent": false,
+      "why": "Gemini to Claude"
+    },
+    {
+      "from": "deepseek-v4.1",
+      "to": "deepseek/deepseek-v4.1",
+      "sent": true,
+      "why": "one model behind a router"
+    },
+    {
+      "from": "deepseek-v4.1",
+      "to": "llama3.3",
+      "sent": false,
+      "why": "two unknown makers"
+    },
+    {
+      "from": "",
+      "to": "claude-opus-5-5",
+      "sent": false,
+      "why": "a writer nobody named"
+    },
+    {
+      "from": "claude-opus-5-5",
+      "to": "",
+      "sent": false,
+      "why": "a run on a model nobody named"
+    }
+  ]
+}

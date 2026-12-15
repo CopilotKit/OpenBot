@@ -341,6 +341,57 @@ describe("what runs each job whole", () => {
     });
   });
 
+  test("a changed real-browser test still runs in a browser when the fast path turns off the jobs that would have run it", () => {
+    // FOUND ON #3661 (11 December 2026): a pull request that only added a real-browser test, opened
+    // while main's workflow change had not passed yet. The browser jobs ran for main's change, so
+    // the new test was left to them; the fast path then turned them off for the pull request's own
+    // diff, which reaches no module, and the test ran only outside a browser, skipped.
+    const decision = pullRequest(
+      [
+        // A file of the Chromium list, and one of the Chromium and WebKit list.
+        "app/tests/checkbox-contrast.test.tsx",
+        "app/tests/a2ui-canvas.test.tsx",
+      ],
+      { mainSince: [".github/workflows/ci.yml"] },
+    );
+    expect(decision.run.app_browser).toBe(false);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toEqual([
+      "app/tests/a2ui-canvas.test.tsx",
+      "app/tests/checkbox-contrast.test.tsx",
+    ]);
+    expect(decision.webkitTests).toContain("app/tests/a2ui-canvas.test.tsx");
+    expect(decision.run.partial).toBe(true);
+  });
+
+  test("a pull request labelled webkit runs the whole cross-browser list where the fast path would narrow it", () => {
+    // The label asks for WebKit (scripts/ci-changes.ts, browserEngines): a suspected WebKit bug,
+    // checked across the whole list. Found by review of #3931: the fast path still turned the list
+    // off for a change that reaches one of its files, so the label ran no more than no label.
+    const files = [
+      "app/tests/checkbox-contrast.test.tsx",
+      "app/tests/a2ui-canvas.test.tsx",
+    ];
+    const labelled = pullRequest(files, {
+      labels: ["webkit"],
+      mainSince: [".github/workflows/ci.yml"],
+    });
+    expect(labelled.run.app_browser_webkit).toBe(true);
+    // The Chromium-only list still narrows; the list's own file runs there, in both engines.
+    expect(labelled.run.app_browser).toBe(false);
+    expect(labelled.browserTests).toEqual([
+      "app/tests/checkbox-contrast.test.tsx",
+    ]);
+    expect(labelled.webkitTests).not.toContain(
+      "app/tests/a2ui-canvas.test.tsx",
+    );
+    // Without the label, the same pull request narrows both.
+    const unlabelled = pullRequest(files, {
+      mainSince: [".github/workflows/ci.yml"],
+    });
+    expect(unlabelled.run.app_browser_webkit).toBe(false);
+  });
+
   test("a removed test: the suite's count is held to its floor again", () => {
     const decision = pullRequest(
       ["docker-compose.yml", "tests/compose.test.ts"],

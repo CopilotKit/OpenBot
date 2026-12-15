@@ -118,6 +118,12 @@ export type ChannelSummary = AgentChannel & {
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
   /**
+   * The newest message this member had on screen at that read: where they left off, which a
+   * conversation with something new opens after (`opening-place.ts`). Null when the read named no
+   * message; absent from a server that predates it. Both read as not known.
+   */
+  lastReadMessageId?: string | null;
+  /**
    * Whether this member started the conversation and so may rename it. The server's answer, which
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
@@ -168,7 +174,35 @@ export const channelKeys = {
   /** The text of one attached file, by the attachment's id. */
   attachmentText: (attachmentId: string) =>
     ["channels", "attachment-text", attachmentId] as const,
+  /** The bytes of one attached file, by the attachment's id, for the viewer to draw. */
+  attachmentBytes: (attachmentId: string) =>
+    ["channels", "attachment-bytes", attachmentId] as const,
 };
+
+/**
+ * The bytes of a file the conversation holds, for the file viewer to draw (a PDF's pages). Read as
+ * {@link attachmentTextQueryOptions} reads text, and kept only while the viewer may open it again:
+ * a file can be tens of megabytes, so it is let go a minute after the viewer closes.
+ */
+export function attachmentBytesQueryOptions(storedUrl: string) {
+  const id = decodeURIComponent(
+    storedUrl.slice(storedAttachmentUrl("").length).split("?", 1)[0] ?? "",
+  );
+  return queryOptions({
+    queryKey: channelKeys.attachmentBytes(id),
+    queryFn: async ({ signal }) =>
+      (
+        await client(getGetAttachmentUrl(organizationId(), id), {
+          signal,
+          fallback: "Couldn't load this file.",
+        })
+      ).arrayBuffer(),
+    enabled: storedUrl.startsWith(storedAttachmentUrl("")) && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 60_000,
+    retry: false,
+  });
+}
 
 /**
  * The text of a file the conversation holds, for drawing it in place: a diff a Bot sent, or one a

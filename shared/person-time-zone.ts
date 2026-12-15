@@ -72,6 +72,20 @@ const CURRENT_ZONE_NAMES: ReadonlyMap<string, string> = (() => {
     if (!current) continue;
     for (const name of all) names.set(name, current);
   }
+  /*
+   * And the four System V zones, which CLDR still lists as zones of their own. IANA keeps them only
+   * in its `backward` file, "for backward compatibility with Unix System V (1983)", and says "New
+   * software should use settings like TZ='America/New_York' instead" (tz `backward`, 2026). So a
+   * database without that file, PostgreSQL on Debian 13 among them, refuses them as it refused
+   * Asia/Calcutta. Each keeps the US rules of the place IANA names, the same clock since 2007.
+   */
+  for (const [old, current] of [
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"],
+  ] as const)
+    names.set(old, current);
   return names;
 })();
 
@@ -115,7 +129,13 @@ export function personTimeZone(value: unknown): string | undefined {
   )
     return undefined;
   const known = intlZone(zone);
-  return known === undefined ? undefined : currentZoneName(known);
+  if (known !== undefined) return currentZoneName(known);
+  // A name this engine doesn't take but IANA does, under a current name it takes: the System V
+  // zones, which Bun on Linux takes and on macOS doesn't. Every engine reads them as one zone.
+  const current = CURRENT_ZONE_NAMES.get(zone);
+  return current !== undefined && intlZone(current) !== undefined
+    ? currentZoneName(current)
+    : undefined;
 }
 
 /** The person's time zone a run carries, checked. Undefined when it carries none or a bad one. */

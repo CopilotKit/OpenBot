@@ -201,7 +201,7 @@ describe("changed desktop browser tests", () => {
   test("with Playwright's image named, browser tests run in it, from desktop/, with their engine", () => {
     // The job installs no browser: the image has them and their system packages.
     const image =
-      "mcr.microsoft.com/playwright:v1.62.1-noble@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+      "mcr.microsoft.com/playwright:v1.66.0-noble@sha256:0000000000000000000000000000000000000000000000000000000000000000";
     const result = runDesktopTests([SETUP_TEST], false, image);
     expect(result.status).toBe(0);
     const runs = result.calls.map((call) => call.docker);

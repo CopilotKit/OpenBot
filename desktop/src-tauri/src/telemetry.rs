@@ -1247,6 +1247,10 @@ impl PendingUpdate {
                 to_version: self.to_version,
                 duration_ms,
                 failure_class: UpdateFailureClass::RestartFailed,
+                failed_step: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
             })
         } else {
             None
@@ -1431,6 +1435,15 @@ pub enum EventData {
         cli_failure: Option<CliFailure>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resources: Option<Resources>,
+        /// For a failure at `services`, `start`, `answering` or `release`: the installation's most
+        /// telling container when it failed (`ContainerReport::most_telling`), by its Compose
+        /// service, its state and, when it exited, its exit code.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service: Option<ComposeService>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_state: Option<ServiceState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
     },
     Activated,
     SetupAbandoned {
@@ -1493,12 +1506,48 @@ pub enum EventData {
         to_version: AppVersion,
         duration_ms: u64,
         failure_class: UpdateFailureClass,
+        /// For a Start's move of the installation that could not be put back: the step of the move
+        /// that failed (`upgrade::Now`), and, when that was `starting`, the most telling container.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed_step: Option<crate::upgrade::Now>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service: Option<ComposeService>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_state: Option<ServiceState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
     },
     /// A Start's move of the installation to the app's new release failed, and the release it was
-    /// on (`from_version`) was put back, its database included (`upgrade`).
+    /// on (`from_version`) was put back, its database included (`upgrade`). `failed_step` is the
+    /// step of the move that failed, and when that was `starting`, the most telling container.
     UpdateRestored {
         from_version: AppVersion,
         to_version: AppVersion,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed_step: Option<crate::upgrade::Now>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service: Option<ComposeService>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_state: Option<ServiceState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
+    },
+    /// The installation's own Postgres was found unhealthy (`database_health`), once a launch for
+    /// each cause: at a Start, or before a move to a new release. `crashes` is how many times
+    /// Postgres restarted itself after a crash in the window, `signal` the last crash's signal
+    /// when one killed it, and `container_restarts` how often the engine restarted the container.
+    DatabaseUnhealthy {
+        cause: crate::database_health::Cause,
+        crashes: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signal: Option<u64>,
+        container_restarts: u64,
+    },
+    /// Repair (`upgrade::repair`) ran on the installation's database, and how it ended, with the
+    /// cause it was offered for.
+    DatabaseRepaired {
+        outcome: crate::database_health::RepairOutcome,
+        cause: crate::database_health::Cause,
     },
     /// OpenBot for Business, with its booking calendar, came on screen because the person picked
     /// it (`BusinessBooker`): on the first screen or in Move to Cloud. Said once for each place each
@@ -1584,6 +1633,8 @@ impl EventData {
             Self::UpdateCompleted { .. } => "oss.desktop.update_completed",
             Self::UpdateFailed { .. } => "oss.desktop.update_failed",
             Self::UpdateRestored { .. } => "oss.desktop.update_restored",
+            Self::DatabaseUnhealthy { .. } => "oss.desktop.database_unhealthy",
+            Self::DatabaseRepaired { .. } => "oss.desktop.database_repaired",
             Self::BusinessOpened { .. } => "oss.desktop.business_opened",
             Self::BusinessBooked { .. } => "oss.desktop.business_booked",
             Self::OpenbotConnect { .. } => "oss.desktop.openbot_connect",
@@ -1629,6 +1680,182 @@ const UPDATE_FAILURE_CLASSES: &[&str] = &[
     "cancelled",
     "unknown",
 ];
+
+/// One of OpenBot's own Compose services, by its name in `docker-compose.yml` (`object-storage` as
+/// `object_storage`), or `other` for a service this build does not list. Never a name it was not
+/// given by this list.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ComposeService {
+    Postgres,
+    ObjectStorage,
+    ObjectStorageInit,
+    Server,
+    Worker,
+    Migrate,
+    AgentBot,
+    AgentLanggraph,
+    AgentComputer,
+    Supervisor,
+    AgentHarness,
+    AgentClaudePlan,
+    AgentChatgptPlan,
+    AgentLanggraphAgui,
+    AgentLanggraphTs,
+    Other,
+}
+
+impl ComposeService {
+    pub const ALL: [ComposeService; 16] = [
+        Self::Postgres,
+        Self::ObjectStorage,
+        Self::ObjectStorageInit,
+        Self::Server,
+        Self::Worker,
+        Self::Migrate,
+        Self::AgentBot,
+        Self::AgentLanggraph,
+        Self::AgentComputer,
+        Self::Supervisor,
+        Self::AgentHarness,
+        Self::AgentClaudePlan,
+        Self::AgentChatgptPlan,
+        Self::AgentLanggraphAgui,
+        Self::AgentLanggraphTs,
+        Self::Other,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+            Self::ObjectStorage => "object_storage",
+            Self::ObjectStorageInit => "object_storage_init",
+            Self::Server => "server",
+            Self::Worker => "worker",
+            Self::Migrate => "migrate",
+            Self::AgentBot => "agent_bot",
+            Self::AgentLanggraph => "agent_langgraph",
+            Self::AgentComputer => "agent_computer",
+            Self::Supervisor => "supervisor",
+            Self::AgentHarness => "agent_harness",
+            Self::AgentClaudePlan => "agent_claude_plan",
+            Self::AgentChatgptPlan => "agent_chatgpt_plan",
+            Self::AgentLanggraphAgui => "agent_langgraph_agui",
+            Self::AgentLanggraphTs => "agent_langgraph_ts",
+            Self::Other => "other",
+        }
+    }
+
+    /// The service Compose names `service` (`agent-computer`), or `other`.
+    pub fn named(service: &str) -> Self {
+        let wanted = service.trim().replace('-', "_");
+        Self::ALL
+            .into_iter()
+            .find(|known| *known != Self::Other && known.as_str() == wanted)
+            .unwrap_or(Self::Other)
+    }
+}
+
+/// A container's state, as far as a failure needs it: killed by the engine for memory, exited
+/// (with its code beside it), being restarted by its restart policy, failing its health check,
+/// never started, or running.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceState {
+    OomKilled,
+    Exited,
+    Restarting,
+    Unhealthy,
+    NotStarted,
+    Running,
+}
+
+impl ServiceState {
+    pub const ALL: [ServiceState; 6] = [
+        Self::OomKilled,
+        Self::Exited,
+        Self::Restarting,
+        Self::Unhealthy,
+        Self::NotStarted,
+        Self::Running,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OomKilled => "oom_killed",
+            Self::Exited => "exited",
+            Self::Restarting => "restarting",
+            Self::Unhealthy => "unhealthy",
+            Self::NotStarted => "not_started",
+            Self::Running => "running",
+        }
+    }
+}
+
+/// The one container that says most about a failure, as `setup_failed` and the update events
+/// carry it: closed values and a number only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContainerReport {
+    pub service: ComposeService,
+    pub state: ServiceState,
+    /// The code it exited with, when it exited.
+    pub exit_code: Option<i64>,
+}
+
+impl ContainerReport {
+    /**
+    The most telling of an installation's containers when something failed: one the engine killed
+    for memory, then one restart-looping, then one that exited with a code other than 0, then one
+    failing its health check, then one never started. A service run to completion (`migrate`, the
+    artifacts bucket's set-up) that exited 0 did what it is for and is not telling. When every
+    container runs and is healthy, the server's running says the containers were not why.
+    */
+    pub fn most_telling(containers: &[crate::stack::ServiceContainer]) -> Option<Self> {
+        use crate::stack::ServerContainer as S;
+        let rank = |container: &crate::stack::ServiceContainer| -> Option<(u8, ServiceState)> {
+            match &container.state {
+                S::Exited {
+                    out_of_memory: true,
+                    ..
+                } => Some((0, ServiceState::OomKilled)),
+                _ if container.oom_killed => Some((0, ServiceState::OomKilled)),
+                S::Restarting => Some((1, ServiceState::Restarting)),
+                S::Exited { .. } if container.never_started => Some((4, ServiceState::NotStarted)),
+                S::Exited { code, .. } if code.is_some_and(|code| code != 0) => {
+                    Some((2, ServiceState::Exited))
+                }
+                S::Exited { .. } => None,
+                _ if container.health.as_deref() == Some("unhealthy") => {
+                    Some((3, ServiceState::Unhealthy))
+                }
+                S::Running | S::Missing => None,
+            }
+        };
+        let telling = containers
+            .iter()
+            .filter_map(|container| rank(container).map(|(rank, state)| (rank, state, container)))
+            .min_by_key(|(rank, _, _)| *rank);
+        if let Some((_, state, container)) = telling {
+            let exit_code = match (&container.state, state) {
+                (S::Exited { code, .. }, ServiceState::Exited | ServiceState::OomKilled) => *code,
+                _ => None,
+            };
+            return Some(Self {
+                service: ComposeService::named(&container.service),
+                state,
+                exit_code,
+            });
+        }
+        containers
+            .iter()
+            .find(|container| container.service == "server" && container.state == S::Running)
+            .map(|_| Self {
+                service: ComposeService::Server,
+                state: ServiceState::Running,
+                exit_code: None,
+            })
+    }
+}
 
 /// Which journey a stalled step is part of: the back end's first setup (`local setup`), its update
 /// (`local update`), OpenBot's own start, or OpenBot updating itself.
@@ -2176,6 +2403,11 @@ pub fn schema_json() -> serde_json::Value {
         "memory_needed_mib": "u64", "memory_available_mib": "option_u64",
         "disk_needed_mib": "u64", "disk_available_mib": "option_u64"
     });
+    let services = ComposeService::ALL.map(ComposeService::as_str);
+    let service_states = ServiceState::ALL.map(ServiceState::as_str);
+    let update_steps = crate::upgrade::Now::ALL.map(crate::upgrade::Now::as_str);
+    let database_causes =
+        crate::database_health::Cause::ALL.map(crate::database_health::Cause::as_str);
     serde_json::json!({
         "schema_version": STATE_SCHEMA_VERSION,
         "event_name_prefix": "oss.desktop.",
@@ -2208,7 +2440,10 @@ pub fn schema_json() -> serde_json::Value {
                 "failing_step": FAILING_STEPS,
                 "cli_reason": CLI_REASONS,
                 "cli_failure": CLI_FAILURES,
-                "resources": resources.clone()
+                "resources": resources.clone(),
+                "service": services,
+                "service_state": service_states,
+                "exit_code": "option_i64"
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -2242,11 +2477,29 @@ pub fn schema_json() -> serde_json::Value {
                 "from_version": { "pattern": APP_VERSION_PATTERN },
                 "to_version": { "pattern": APP_VERSION_PATTERN },
                 "duration_ms": "u64",
-                "failure_class": UPDATE_FAILURE_CLASSES
+                "failure_class": UPDATE_FAILURE_CLASSES,
+                "failed_step": update_steps,
+                "service": services,
+                "service_state": service_states,
+                "exit_code": "option_i64"
             },
             "update_restored": {
                 "from_version": { "pattern": APP_VERSION_PATTERN },
-                "to_version": { "pattern": APP_VERSION_PATTERN }
+                "to_version": { "pattern": APP_VERSION_PATTERN },
+                "failed_step": update_steps,
+                "service": services,
+                "service_state": service_states,
+                "exit_code": "option_i64"
+            },
+            "database_unhealthy": {
+                "cause": database_causes,
+                "crashes": "u64",
+                "signal": "option_u64",
+                "container_restarts": "u64"
+            },
+            "database_repaired": {
+                "outcome": crate::database_health::RepairOutcome::ALL.map(crate::database_health::RepairOutcome::as_str),
+                "cause": database_causes
             },
             "business_opened": { "place": ["welcome", "move_to_cloud"] },
             "business_booked": { "place": ["welcome", "move_to_cloud"] },
@@ -3045,6 +3298,20 @@ mod tests {
                 cli_reason: None,
                 cli_failure: None,
                 resources: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
+            },
+            EventData::SetupFailed {
+                step: Step::Install,
+                error_class: SetupErrorClass::Unknown,
+                failing_step: Some(FailingStep::Services),
+                cli_reason: None,
+                cli_failure: None,
+                resources: None,
+                service: Some(ComposeService::AgentComputer),
+                service_state: Some(ServiceState::Exited),
+                exit_code: Some(137),
             },
             EventData::SetupFailed {
                 step: Step::Account,
@@ -3064,6 +3331,9 @@ mod tests {
                     disk_needed_mib: 40960,
                     disk_available_mib: Some(1024),
                 }),
+                service: None,
+                service_state: None,
+                exit_code: None,
             },
             EventData::Activated,
             EventData::SetupAbandoned { step: Step::Ask },
@@ -3106,10 +3376,36 @@ mod tests {
                 to_version: AppVersion::parse("1.1.0-rc.2").unwrap(),
                 duration_ms: 3_000,
                 failure_class: UpdateFailureClass::RestoreFailed,
+                failed_step: Some(crate::upgrade::Now::Restoring),
+                service: None,
+                service_state: None,
+                exit_code: None,
             },
             EventData::UpdateRestored {
                 from_version: AppVersion::parse("1.0.4").unwrap(),
                 to_version: AppVersion::parse("1.1.0").unwrap(),
+                failed_step: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
+            },
+            EventData::UpdateRestored {
+                from_version: AppVersion::parse("1.2.7").unwrap(),
+                to_version: AppVersion::parse("1.2.20").unwrap(),
+                failed_step: Some(crate::upgrade::Now::Starting),
+                service: Some(ComposeService::Postgres),
+                service_state: Some(ServiceState::Restarting),
+                exit_code: None,
+            },
+            EventData::DatabaseUnhealthy {
+                cause: crate::database_health::Cause::Killed,
+                crashes: 3,
+                signal: Some(9),
+                container_restarts: 0,
+            },
+            EventData::DatabaseRepaired {
+                outcome: crate::database_health::RepairOutcome::BackupFailed,
+                cause: crate::database_health::Cause::OomKilled,
             },
         ]
     }
@@ -4555,6 +4851,10 @@ mod tests {
                 to_version: AppVersion::parse("1.1.0").unwrap(),
                 duration_ms: 1200,
                 failure_class: UpdateFailureClass::SignatureInvalid,
+                failed_step: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
             })
             .unwrap();
         drop(before);
@@ -4667,6 +4967,10 @@ mod tests {
             .record(EventData::UpdateRestored {
                 from_version: AppVersion::parse("1.0.3").unwrap(),
                 to_version: AppVersion::parse("1.1.0").unwrap(),
+                failed_step: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
             })
             .unwrap();
         launched.installation_settled();
@@ -4741,6 +5045,88 @@ mod tests {
             open[path] = value;
             assert!(serde_json::from_value::<EventData>(open).is_err(), "{path}");
         }
+    }
+
+    /// Why a setup or an update failed, and the database's health, travel as closed values and
+    /// numbers only (the PostHog alerts read these exact names): a container's own name, a log
+    /// line, a path or any other property is refused.
+    #[test]
+    fn failure_reasons_and_database_health_are_closed() {
+        let samples = [
+            serde_json::json!({
+                "kind": "setup_failed", "step": "install", "error_class": "unknown",
+                "failing_step": "services", "service": "postgres", "service_state": "oom_killed",
+                "exit_code": 137
+            }),
+            serde_json::json!({
+                "kind": "update_restored", "from_version": "1.2.7", "to_version": "1.2.20",
+                "failed_step": "starting", "service": "server", "service_state": "exited",
+                "exit_code": 1
+            }),
+            serde_json::json!({
+                "kind": "update_failed", "from_version": "1.2.7", "to_version": "1.2.20",
+                "duration_ms": 1, "failure_class": "restore_failed", "failed_step": "restoring"
+            }),
+            serde_json::json!({
+                "kind": "database_unhealthy", "cause": "killed", "crashes": 3, "signal": 9,
+                "container_restarts": 0
+            }),
+            serde_json::json!({
+                "kind": "database_repaired", "outcome": "repaired", "cause": "crashed"
+            }),
+        ];
+        for sample in &samples {
+            let event = serde_json::from_value::<EventData>(sample.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(&event).unwrap(), sample);
+            assert!(event.event_name().starts_with("oss.desktop."));
+        }
+        for (index, path, value) in [
+            (
+                0,
+                "service",
+                serde_json::json!("openbot-desktop-postgres-1"),
+            ),
+            (
+                0,
+                "service_state",
+                serde_json::json!("Exited (137) 2 minutes ago"),
+            ),
+            (0, "exit_code", serde_json::json!("137")),
+            (
+                1,
+                "failed_step",
+                serde_json::json!("pulling ghcr.io/copilotkit/openbot"),
+            ),
+            (
+                3,
+                "cause",
+                serde_json::json!("terminated by signal 9: Killed"),
+            ),
+            (
+                3,
+                "log",
+                serde_json::json!("all server processes terminated"),
+            ),
+            (
+                4,
+                "outcome",
+                serde_json::json!("/Users/someone/OpenBot/.openbot-repairs"),
+            ),
+            (4, "path", serde_json::json!("/Users/someone/OpenBot")),
+        ] {
+            let mut open = samples[index].clone();
+            open[path] = value;
+            assert!(serde_json::from_value::<EventData>(open).is_err(), "{path}");
+        }
+        assert_eq!(
+            ComposeService::named("agent-computer"),
+            ComposeService::AgentComputer
+        );
+        assert_eq!(
+            ComposeService::named("my-own-sidecar"),
+            ComposeService::Other
+        );
+        assert_eq!(ComposeService::named("other"), ComposeService::Other);
     }
 
     /// A sink on a real socket that answers each request it takes with the next scripted answer

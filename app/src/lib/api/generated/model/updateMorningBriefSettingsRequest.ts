@@ -7,7 +7,7 @@ export interface UpdateMorningBriefSettingsRequest {
   /** Turn the morning brief on or off. */
   enabled?: boolean;
   /**
-   * The local time to brief at, 24-hour HH:MM.
+   * The local time to brief at, 24-hour HH:MM. The brief starts within half an hour after it, at the same minute every day.
    * @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$
    */
   time?: string;

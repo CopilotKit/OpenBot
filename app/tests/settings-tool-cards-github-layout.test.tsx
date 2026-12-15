@@ -11,6 +11,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CALLS, waitingRequests } from "./settings-tool-cards-github.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The GitHub code tools' cards (`get_code_from_github`, `save_code_to_github`) hold their layout in
@@ -333,8 +334,8 @@ describe.skipIf(!asked)("the GitHub code cards", () => {
                   ? []
                   : CALLS.filter((call) => call.scene === scene);
               // Each call that runs, ran, was refused or failed is drawn as its own card.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator(CARDS)
                   .filter({ hasNot: page.locator("[data-slot=decision-card]") })
                   .count(),
@@ -342,8 +343,8 @@ describe.skipIf(!asked)("the GitHub code cards", () => {
                 calls.filter((call) => call.state !== "waiting").length,
               );
               // Each waiting save's approval card is titled with where it saves, and the overwrite.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("region", { name: "Waiting for your approval" })
                   .locator(
                     "[data-slot=decision-card] figcaption > div > p:first-child",

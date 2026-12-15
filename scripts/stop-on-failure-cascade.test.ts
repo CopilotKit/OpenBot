@@ -55,9 +55,9 @@ const action = Bun.YAML.parse(
   read(".github/actions/stop-on-failure/action.yml"),
 ) as {
   inputs: Record<string, { default?: string }>;
-  runs: { steps: Step[] };
+  runs: { steps: (Step & { id?: string })[] };
 };
-const stopStep = action.runs.steps[0];
+const stopStep = action.runs.steps.find((step) => step.id === "stop") as Step;
 
 /** Whether a pull request's push (opened, synchronize) starts this workflow. */
 function onPush(file: string): boolean {
@@ -480,6 +480,30 @@ describe("a cancellation, or a failure another job already stopped on, stops not
       expect(stops(job, state)).toBe(false);
     },
   );
+});
+
+// The stop asks Stop a run to cancel its own run's other jobs: one request, and a run of Stop a run.
+// A run with one job on a pull request (a repository's Guards on main's tip: 53 of the 103 stops of
+// 12 Dec 2026's busy hour) has none, so its stop says so (`only-job`) and asks nothing; a run with
+// more must ask. The workflows whose failure stops the head: an advisory one's stop asks nothing.
+describe("a run with no other job asks nothing of Stop a run", () => {
+  test.each(PUSHED.filter((file) => STOPPING.has(file)))("%s", (file) => {
+    const jobs = workflow(file).jobs;
+    const ids = Object.keys(jobs);
+    const onPull = ids.filter((id) => {
+      const job = jobs[id] as Job;
+      return starts(job, passing(job, ids));
+    });
+    const wrong: string[] = [];
+    for (const id of onPull)
+      for (const step of jobs[id]?.steps ?? []) {
+        if (!isStop(step) || isGate(step)) continue;
+        const alone = step.with?.["only-job"] === "true";
+        if (alone !== (onPull.length === 1))
+          wrong.push(`${id}: only-job ${alone}, ${onPull.length} jobs`);
+      }
+    expect(wrong).toEqual([]);
+  });
 });
 
 // What the action's script and Stop a run (stop-run.yml) cancel: scripts/stop-on-failure-runs.test.ts.

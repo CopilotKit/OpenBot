@@ -197,6 +197,7 @@ stop_matching_here() {
   # shellcheck disable=SC2086
   kill $pids 2>/dev/null || true
   while [ "$waited" -lt 20 ] && any_alive $pids; do
+    # exact-wait: waits for this machine's own processes to exit.
     sleep 0.25
     waited=$((waited + 1))
   done

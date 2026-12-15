@@ -49,7 +49,7 @@ const action = yaml<{ runs: { using: string; steps: Step[] } }>(
   ".github/actions/stop-on-failure/action.yml",
 );
 const stopStep = action.runs.steps.find((step) =>
-  step.run?.includes('"$GH_SH" run cancel'),
+  step.run?.includes("/cancel"),
 );
 
 const allWorkflows = readdirSync(join(ROOT, WORKFLOWS))
@@ -165,8 +165,9 @@ describe("the failing job stops the pull request's checks", () => {
 
   test("the stop acts only on a pull request from this repository, with the job's own token", () => {
     expect(action.runs.using).toBe("composite");
+    // Every step: the stop itself, and the Actions cache marker's lookup and save around it.
     for (const step of action.runs.steps)
-      expect(step.if).toBe(
+      expect(step.if?.split(" && ").slice(0, 3).join(" && ")).toBe(
         "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
       );
     expect(stopStep?.shell).toBe("bash");

@@ -30,6 +30,11 @@ export type AiProvider = {
   logins: AiConnectionLogin[];
   /** The vendored mark's id (shared/marks), or null for the row that stands for every provider. */
   mark: string | null;
+  /**
+   * Its name where one word has to fit the room a mark would take (the model picker's providers
+   * rail and row), for a provider named alone. `name` when absent.
+   */
+  shortName?: string;
 };
 
 export const AI_PROVIDERS: AiProvider[] = [
@@ -57,6 +62,7 @@ export const AI_PROVIDERS: AiProvider[] = [
     // An API key only: a Google sign-in saved before reads `sign-in-retired` (GOOGLE_SIGN_IN_ENDED).
     logins: ["endpoint"],
     mark: null,
+    shortName: "Gemini",
   },
   {
     id: "xai",
@@ -126,6 +132,7 @@ export const AI_PROVIDERS: AiProvider[] = [
     keySummary: "Use an Amazon Bedrock API key for models in your AWS account.",
     logins: ["endpoint"],
     mark: null,
+    shortName: "Bedrock",
   },
 ];
 

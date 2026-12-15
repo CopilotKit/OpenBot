@@ -113,21 +113,25 @@ case "$command" in
     ;;
   ps)
     # `ps -q server`, or `ps --quiet` for all of them.
-    # Written at once, as Docker writes it, so a reader that stops at the first line (`grep -q`)
-    # never cuts it off half way.
+    # One line per container, written one at a time, as Compose writes them (a `fmt.Fprintln` per
+    # container, docker/compose cmd/compose/ps.go), with a moment between them, as a loaded machine
+    # gives. A reader that stops at the first line (`| grep -q`) closes the pipe before the next, and
+    # this dies of it as Compose does (SIGPIPE): under `pipefail` that reads as "nothing running",
+    # which left a stack's database up after stop.sh said it was stopped.
     service=""
     for arg in "$@"; do
       case "$arg" in -*) ;; *) service="$arg" ;; esac
     done
-    listed=""
+    first=true
     for pid in "$mine"/*.pid; do
       [ -f "$pid" ] || continue
       name="$(basename "$pid" .pid)"
       if { [ -z "$service" ] || [ "$service" = "$name" ]; } && alive "$pid"; then
-        listed="$listed$project-$name"$'\n'
+        [ "$first" = true ] || sleep 0.05
+        first=false
+        printf '%s\n' "$project-$name"
       fi
     done
-    printf '%s' "$listed"
     ;;
   exec)
     # `exec -T postgres psql ... -c "select to_regclass('public.<table>')"`: every table is there.

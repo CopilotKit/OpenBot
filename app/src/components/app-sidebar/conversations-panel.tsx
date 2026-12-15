@@ -25,6 +25,11 @@ import {
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
 import {
+  getHotkey,
+  hotkeyAriaShortcuts,
+  hotkeyHint,
+} from "@/lib/hotkeys/hotkeys";
+import {
   type ChannelSummary,
   CONVERSATION_MAX_PAGES,
   channelKeys,
@@ -35,6 +40,7 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -61,6 +67,12 @@ const MAX_ANIMATED_ROWS = 60;
 
 /** No conversations loaded yet, as one array so a render with none hands nothing new on. */
 const NO_CHANNELS: ChannelSummary[] = [];
+
+/** New conversation's tooltip, with its keys where it has any here: "New conversation (⌘N)". */
+function newConversationTitle(): string {
+  const keys = hotkeyHint(getHotkey("new-chat"));
+  return keys ? `New conversation (${keys})` : "New conversation";
+}
 
 /**
  * The loaded roster, narrowed to what the person typed.
@@ -460,7 +472,8 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
-  const [search, setSearch] = useState("");
+  // Kept above the sidebar, so a narrow window's sheet and back leave it as it was (lib/kept-state).
+  const [search, setSearch] = useKeptState("conversations.search", "");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const term = normalizeChannelSearch(search);
@@ -518,10 +531,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       title="Conversations"
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+        // Its keys from the shortcuts registry, so the button says what the keys do here: ⌘N in
+        // OpenBot Desktop on a Mac, and none in a browser, which keeps ⌘N for itself.
         <Button
           aria-label="New conversation"
-          aria-keyshortcuts="Shift+N"
-          title="New conversation (Shift+N)"
+          aria-keyshortcuts={hotkeyAriaShortcuts(getHotkey("new-chat"))}
+          title={newConversationTitle()}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"

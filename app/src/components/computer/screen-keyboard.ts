@@ -13,6 +13,11 @@
  * remote fields are, so they leave the keyboard to a button. This one is told (`fields`, from the computer): which
  * parts of the page take text and which one has the focus, so a tap on a field raises the keyboard in the tap, a tap
  * anywhere else does not, and the keyboard goes when the page's focus leaves its field.
+ *
+ * Where the computer can't see (inside another site's frame, or on a computer that doesn't send `fields`) a tap is a
+ * plain click and the keyboard comes from a Keyboard button, as on noVNC, Microsoft's Remote Desktop and Chrome Remote
+ * Desktop. Raising it there on every tap, as this did at first, put a keyboard field over a captcha in another site's
+ * frame, and every tap after landed on that field instead of the captcha (Atai, 12 Dec 2026).
  */
 
 /** A box on the Bot's page, in the page's own pixels: what a mouse message's x and y are measured in. */
@@ -101,14 +106,20 @@ export function readFields(message: unknown): PageFields | null {
 /** How far outside a field a fingertip still counts as on it, in the page's pixels. */
 const FINGER_SLOP = 6;
 
-/** The field a tap at `point` on the Bot's page lands on, or null when it lands on none that takes text. */
+/**
+ * The field a tap at `point` on the Bot's page lands on, or null when it lands on none that takes text.
+ *
+ * Never another site's frame, though the focus may be in one (`frame`): the computer can't see what is in it, and a
+ * captcha's box is as likely as a field. A tap there is the frame's, and the keyboard comes from the Keyboard button.
+ */
 export function fieldAt(
   fields: PageFields,
   point: { x: number; y: number },
 ): PageBox | null {
-  const boxes = fields.focused
-    ? [fields.focused, ...fields.editable]
-    : fields.editable;
+  const boxes =
+    fields.focused && fields.focused.kind !== "frame"
+      ? [fields.focused, ...fields.editable]
+      : fields.editable;
   return (
     boxes.find(
       (box) =>

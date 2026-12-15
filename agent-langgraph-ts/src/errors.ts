@@ -12,6 +12,12 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+import {
+  errorFieldsOf,
+  type ModelCallFailure,
+  requestIdOf,
+} from "../../shared/model-call-log.ts";
+import { refusalInError } from "../../shared/model-call-policy.ts";
 import { quotaOf } from "../../shared/model-retry.ts";
 
 import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
@@ -485,6 +491,83 @@ export function unreachableMessage(address: string | undefined): string {
   return `OpenBot couldn't reach the AI model${at}. Check that it's running and the address is right.`;
 }
 
+/** A link's provider body as JSON text, for the provider table's readers. */
+function bodyText(link: Link): string {
+  const body = bodyOf(link);
+  if (typeof body === "string") return body;
+  return body ? JSON.stringify(body) : "";
+}
+
+/**
+ * The provider's refusal in an error, by the provider table's shapes (`refusalInError`): its
+ * category, and the provider's own words. Undefined when the error is not one.
+ */
+export function refusalOf(
+  error: unknown,
+): { category?: string; words: string } | undefined {
+  for (const link of links(error)) {
+    const status = statusOf(link);
+    const words = providerWords(link);
+    const found =
+      refusalInError(status, bodyText(link)) ??
+      refusalInError(status, `${words} ${String(link.message ?? "")}`);
+    if (found)
+      return {
+        words,
+        ...(found.category ? { category: found.category } : {}),
+      };
+  }
+  return undefined;
+}
+
+/**
+ * What a failed model call says, in the one log shape the gateway and every engine write
+ * (`shared/model-call-log.ts`): where it was read (the answer's status, or an error event inside its
+ * stream), the provider's status, type, code, message and request id, and the refusal's category.
+ */
+export function modelCallFailureOf(
+  error: unknown,
+  run?: { provider?: string; run?: string },
+): ModelCallFailure {
+  const chain = links(error);
+  const link =
+    chain.find((one) => statusOf(one) !== undefined) ??
+    chain.find((one) => bodyOf(one) !== undefined) ??
+    chain[0];
+  if (!link) return { at: "no_answer" };
+  const status = statusOf(link);
+  const fields = errorFieldsOf(bodyOf(link) ?? text(link.message));
+  const headers = link.headers as
+    | { get(name: string): string | null }
+    | Record<string, string>
+    | undefined;
+  const requestId =
+    text(link.request_id) ??
+    text(link.requestID) ??
+    (headers && typeof (headers as { get?: unknown }).get === "function"
+      ? requestIdOf(headers as { get(name: string): string | null })
+      : (text(
+          (headers as Record<string, string> | undefined)?.["x-request-id"],
+        ) ??
+        text((headers as Record<string, string> | undefined)?.["request-id"])));
+  const refused = refusalOf(error);
+  return {
+    at:
+      status !== undefined
+        ? "status"
+        : bodyOf(link) !== undefined
+          ? "stream"
+          : "no_answer",
+    ...(status !== undefined ? { status } : {}),
+    ...fields,
+    ...(fields.message ? {} : { message: providerWords(link) }),
+    ...(requestId ? { requestId } : {}),
+    ...(refused ? { refusal: refused.category ?? "declined" } : {}),
+    ...(run?.provider ? { provider: run.provider } : {}),
+    ...(run?.run ? { run: run.run } : {}),
+  };
+}
+
 /** A declined run's RUN_ERROR: category "refusal", and what the provider said about it. */
 function declinedFailure(declined: ModelDeclinedError): RunFailure {
   const metadata = declinedMetadata(declined.details);
@@ -544,6 +627,19 @@ export function runFailure(
   // The gateway's refusal, where nothing read it on the way (a call that didn't stream).
   const gateway = declinedByGateway(error);
   if (gateway) return declinedFailure(gateway);
+  /*
+   * A provider's refusal sent as an error: an HTTP status, or an error event inside its stream, in
+   * the shapes the provider table says it uses (OpenAI's 400 "your prompt was flagged as potentially
+   * violating our usage policy", Anthropic's "Output blocked by content filtering policy"). Found on
+   * staging, PX-51: read as a malformed request, never tried again, and told as an interruption.
+   */
+  const refused = refusalOf(error);
+  if (refused)
+    return declinedFailure(
+      new ModelDeclinedError(refused.words, {
+        ...(refused.category ? { category: refused.category } : {}),
+      }),
+    );
 
   for (const link of chain) {
     // An error the provider sent part way through its stream has no status of its own.

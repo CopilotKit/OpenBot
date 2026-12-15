@@ -18,7 +18,7 @@ trap 'rm -f "$intermediate"' EXIT
 curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$intermediate"
 sha1="$(openssl x509 -inform der -in "$intermediate" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')"
 
-if security find-certificate -a -Z "$keychain" | grep -qi "SHA-1 hash: $sha1"; then
+if security find-certificate -a -Z "$keychain" | grep -i "SHA-1 hash: $sha1" >/dev/null; then
   echo "The Developer ID G2 intermediate is already in the keychain."
 else
   security import "$intermediate" -k "$keychain"

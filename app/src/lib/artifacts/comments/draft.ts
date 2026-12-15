@@ -1,7 +1,7 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useSyncExternalStore } from "react";
-import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { queryClient } from "@/query-client";
 
 /**
  * AN UNSENT COMMENT, KEPT PER ARTIFACT IN THIS BROWSER.
@@ -36,9 +36,8 @@ export const replyDraft = (artifactId: string, threadId: string) =>
  */
 function draftName(target: string): { name: string; kept: boolean } {
   const organization = currentOrganizationId();
-  const person = queryClient.getQueryData<AuthenticatedUser>(
-    authKeys.currentUser(),
-  )?.id;
+  // Known through a move between organizations, as the chat composer's drafts need it.
+  const person = signedInPersonId();
   if (!organization || !person)
     return { name: `${PREFIX}visit:${target}`, kept: false };
   return {
@@ -53,7 +52,7 @@ const listeners = new Map<string, Set<() => void>>();
 
 function readStored(name: string): string {
   try {
-    const raw = window.localStorage.getItem(name);
+    const raw = localStore().getItem(name);
     if (!raw) return "";
     const kept = JSON.parse(raw) as { body?: unknown; savedAt?: unknown };
     if (
@@ -61,7 +60,7 @@ function readStored(name: string): string {
       typeof kept.savedAt !== "number" ||
       Date.now() - kept.savedAt > FORGOTTEN_AFTER_MS
     ) {
-      window.localStorage.removeItem(name);
+      localStore().removeItem(name);
       return "";
     }
     return kept.body;
@@ -89,9 +88,9 @@ export function writeCommentDraft(target: string, body: string) {
   inMemory.set(name, body);
   if (kept) {
     try {
-      if (body.trim() === "") window.localStorage.removeItem(name);
+      if (body.trim() === "") localStore().removeItem(name);
       else {
-        window.localStorage.setItem(
+        localStore().setItem(
           name,
           JSON.stringify({ body, savedAt: Date.now() }),
         );
@@ -115,8 +114,8 @@ function forgetOldDrafts() {
   if (swept) return;
   swept = true;
   try {
-    for (let index = window.localStorage.length - 1; index >= 0; index--) {
-      const name = window.localStorage.key(index);
+    for (let index = localStore().length - 1; index >= 0; index--) {
+      const name = localStore().key(index);
       if (name?.startsWith(PREFIX)) readStored(name);
     }
   } catch {
@@ -129,15 +128,15 @@ let hearingOtherWindows = false;
 function hearOtherWindows() {
   if (hearingOtherWindows || typeof window === "undefined") return;
   hearingOtherWindows = true;
-  window.addEventListener("storage", (event) => {
-    if (event.key === null) {
+  window.addEventListener("storage", ({ key }) => {
+    if (key === null) {
       inMemory.clear();
       for (const name of listeners.keys()) tell(name);
       return;
     }
-    if (!event.key.startsWith(PREFIX)) return;
-    inMemory.delete(event.key);
-    tell(event.key);
+    if (!key.startsWith(PREFIX)) return;
+    inMemory.delete(key);
+    tell(key);
   });
 }
 

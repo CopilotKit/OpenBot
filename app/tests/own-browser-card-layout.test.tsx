@@ -11,6 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's steps in the person's own signed-in browser, as a conversation opened again draws them, in
@@ -345,8 +346,10 @@ describe.skipIf(!asked)("a Bot's steps in the person's own browser", () => {
             expect(text).toContain("Opened a page in your browser");
             // The Button draws as the page's link (`render`), named for the page it opens.
             const open = card.getByLabel(`Open ${PAGE_TITLE}`);
-            expect(await open.getAttribute("href")).toBe(PAGE_URL);
-            expect(await open.getAttribute("target")).toBe("_blank");
+            await expectSettled(() => open.getAttribute("href")).toBe(PAGE_URL);
+            await expectSettled(() => open.getAttribute("target")).toBe(
+              "_blank",
+            );
 
             // The refused click says what was tried, in the person's browser, and why.
             const refused = page.getByText("Blocked: Click in your browser");

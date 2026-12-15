@@ -37,8 +37,11 @@ import {
   rulesOf,
   SHARDS,
   SUITE_RULE,
+  TESTED_CHECKOUT_STEP,
   testedCheckout,
   WEBKIT_SHARDS,
+  WEBKIT_LABELS,
+  browserEngines,
 } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4,299 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -177,31 +180,38 @@ const responseFile = (endpoint: string) =>
 
 /**
  * The fake `gh`: it answers from files written before the run, so a call costs one shell, not a
- * runtime's start. It keeps the real CLI's contract: `run download` writes the named artifact's
- * file or fails, `api` prints the endpoint's JSON (an array with `--slurp`) or fails.
+ * runtime's start. It keeps the real CLI's contract: `api` prints the endpoint's JSON (an array of
+ * every page with `--paginate --slurp`) or fails, and `run download` (an artifact: the run's
+ * artifacts, then the archive) fails, as for a run with no such artifact. Each REST request the real
+ * CLI would make is a line in `requests`: one a call, one a page with `--paginate`, two for
+ * `run download`.
  */
 const FAKE_GH = `#!/bin/bash
 F="$CI_FIXTURE"
+# Timed on purpose: a loaded runner's slow API, to show no decision depends on how slow it is.
 if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
 if [ "$1" = run ] && [ "$2" = download ]; then
-  name=""; dir=""
-  while [ $# -gt 0 ]; do
-    case "$1" in --name) name="$2"; shift ;; --dir) dir="$2"; shift ;; esac
-    shift
-  done
-  [ -f "$F/proofs/$name" ] || exit 1
-  cp "$F/proofs/$name" "$dir/ci-tested-tree.txt"
-  exit 0
+  printf 'run download %s\\nrun download %s\\n' "$3" "$3" >> "$F/requests"
+  exit 1
 fi
-endpoint=""; slurp=""
+endpoint=""; slurp=""; paginate=""
 for arg in "$@"; do
   case "$arg" in
     repos/*) [ -z "$endpoint" ] && endpoint="$arg" ;;
     --slurp) slurp=".slurp" ;;
+    --paginate) paginate=1 ;;
   esac
 done
 case "$endpoint" in */actions/runs*) : > "$F/history-called" ;; esac
 file="$F/responses/\${endpoint//[^A-Za-z0-9._-]/_}$slurp.json"
+if [ -n "$endpoint" ] && [ -f "$file" ] && [ -n "$paginate" ] && [ -n "$slurp" ]; then
+  # One request a page: the slurped file is the array of pages.
+  pages=$(grep -o '"jobs":' "$file" | wc -l)
+  [ "$pages" -gt 0 ] || pages=1
+  for _ in $(seq 1 "$pages"); do echo "$endpoint" >> "$F/requests"; done
+else
+  echo "$endpoint" >> "$F/requests"
+fi
 [ -n "$endpoint" ] && [ -f "$file" ] || exit 1
 cat "$file"
 `;
@@ -253,6 +263,13 @@ async function runActionsDecision(options: {
    * (`ci-tested-tree-1`) is a commit only the remote has, with the head's tree.
    */
   remote?: Remote;
+  /**
+   * CI checks out GitHub's merge of the head into `base` (its first parent), as a pull request's
+   * run does: GITHUB_SHA is that merge, a commit no run is listed under.
+   */
+  merge?: boolean;
+  /** Filled with the REST requests the run made, as the fake `gh` counts them. */
+  requests?: string[];
 }): Promise<Record<string, string>> {
   const root = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -351,11 +368,48 @@ exec ${JSON.stringify(realGit)} "$@"
       options.remote.contacts = [];
     }
 
-    for (const [name, proof] of Object.entries(proofs))
-      writeFileSync(join(fixture, "proofs", name), proof);
-    for (const [endpoint, response] of Object.entries(
-      options.responses(sha, commits),
-    )) {
+    // A run's proof is its `changes` job's step name (ci.yml, `Tested checkout <sha>`), in the job
+    // list the API answers for that run: added to the first page of a run whose list is answered.
+    const responses = options.responses(sha, commits);
+    for (const [name, proof] of Object.entries(proofs)) {
+      const run = name.replace(/^ci-tested-tree-/, "");
+      const endpoint = `repos/CopilotKit/OpenBot/actions/runs/${run}/jobs?filter=all&per_page=100`;
+      const listed = responses[endpoint] as
+        | { jobs: unknown[] }
+        | { jobs: unknown[] }[]
+        | undefined;
+      if (!listed) continue;
+      const pages = Array.isArray(listed) ? [...listed] : [listed];
+      const first = pages[0] as { jobs: unknown[] };
+      pages[0] = {
+        ...first,
+        jobs: [
+          ...first.jobs,
+          {
+            name: "changes",
+            conclusion: "success",
+            steps: [{ name: `${TESTED_CHECKOUT_STEP} ${proof}` }],
+          },
+        ],
+      };
+      responses[endpoint] = Array.isArray(listed) ? pages : pages[0];
+    }
+    let checkout = sha;
+    if (options.merge) {
+      const base = options.base ?? commits[options.baseIndex ?? 0];
+      checkout = await git(
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-p",
+        base as string,
+        "-p",
+        sha,
+        "-m",
+        "Merge head into base",
+      );
+    }
+    for (const [endpoint, response] of Object.entries(responses)) {
       const file = join(fixture, "responses", responseFile(endpoint));
       writeFileSync(
         `${file}.json`,
@@ -396,7 +450,7 @@ exec ${JSON.stringify(realGit)} "$@"
           GITHUB_EVENT_NAME: options.event,
           GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: repository,
-          GITHUB_SHA: sha,
+          GITHUB_SHA: checkout,
           GITHUB_REF:
             options.event === "push" ? "refs/heads/main" : "refs/pull/7/merge",
           GITHUB_RUN_ID: "2",
@@ -414,6 +468,14 @@ exec ${JSON.stringify(realGit)} "$@"
       new Response(cli.stderr).text(),
       cli.exited,
     ]);
+    if (options.requests) {
+      const requests = join(fixture, "requests");
+      options.requests.push(
+        ...(existsSync(requests)
+          ? readFileSync(requests, "utf8").split("\n").filter(Boolean)
+          : []),
+      );
+    }
     if (options.remote) {
       const contacts = join(root, "remote-contacts");
       options.remote.contacts = existsSync(contacts)
@@ -452,6 +514,8 @@ const PR: PullRequest = {
   head: "c3",
   base: "main",
 };
+/** The same pull request labelled `webkit`: its cross-browser list runs in both engines. */
+const WEBKIT_PR: PullRequest = { ...PR, labels: ["webkit"] };
 
 /**
  * A pull request's history: `c3` pushed, `c2` and `c1` its earlier pushes, `m0` the main commit it
@@ -672,24 +736,25 @@ describe("a pull request push", () => {
   });
   test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
     const listed = "app/tests/composer-dictation-language.test.tsx";
-    const unlisted = "app/tests/artifact-print-browser.test.ts";
+    // In `app (real browser)` since it builds the app first: a job that runs covers it too.
+    const printPage = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/setupLayout.browser.test.ts";
     for (const extra of [false, true]) {
-      const files = [listed, ...(extra ? [unlisted, desktop] : [])];
+      const files = [listed, ...(extra ? [printPage, desktop] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: ["app/src/main.tsx", ...files] },
         files: {
           [listed]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-          [unlisted]:
+          [printPage]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
           ".github/workflows/ci.yml": readTracked(
             ".github/workflows/ci.yml",
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -697,12 +762,13 @@ describe("a pull request push", () => {
             : base.diff(from, to),
       });
       expect(result.run.app_browser_webkit).toBe(true);
-      expect(result.browserTests).toEqual(extra ? [unlisted] : []);
-      expect(result.webkitTests).toEqual(extra ? [unlisted] : []);
-      // The app changed, so the desktop setup window's job runs its whole file: no second run.
+      expect(result.browserTests).toEqual([]);
+      expect(result.webkitTests).toEqual([]);
+      // The app changed, so `app (real browser)` runs the print page's file and the desktop setup
+      // window's job runs its whole file: no second run of either.
       expect(result.run.app_browser).toBe(true);
       expect(result.desktopBrowserTests).toEqual([]);
-      expect(result.run.partial).toBe(extra);
+      expect(result.run.partial).toBe(false);
     }
   });
   test("sharded full-array coverage requires the complete supported engine and shard matrix", () => {
@@ -826,9 +892,25 @@ describe("a pull request push", () => {
       ),
     );
     for (const missing of [...checks, undefined]) {
-      const result = decide(
+      // Without a WebKit label, the list runs in Chromium alone, so only its shards must pass.
+      const chromiumOnly = decide(
         "ci",
         PR,
+        deps({
+          passed: {
+            c2: ALL_CI.filter((check) => check !== missing),
+            c1: ALL_CI,
+          },
+          changes: { c1: ["app/src/main.tsx"] },
+        }),
+      );
+      expect({ missing, run: chromiumOnly.run.app_browser_webkit }).toEqual({
+        missing,
+        run: missing?.includes("Chromium") ?? false,
+      });
+      const result = decide(
+        "ci",
+        WEBKIT_PR,
         deps({
           passed: {
             c2: ALL_CI.filter((check) => check !== missing),
@@ -949,7 +1031,7 @@ describe("a pull request push", () => {
       [{ run, if: "matrix.shard == 1" }, false, source],
     ] as const) {
       const base = deps({ passed: { c2: ALL_CI }, changes: {} });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -995,7 +1077,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         // The whole PR still includes the older edit; current passing baselines must supersede it.
         diff: (from, to) =>
@@ -1007,6 +1089,17 @@ describe("a pull request push", () => {
       expect(result.run.app_browser_webkit).toBe(false);
       expect(result.browserTests).toEqual(recovered ? [] : [file]);
       expect(result.webkitTests).toEqual(recovered ? [] : [file]);
+      // Without the label, the list never ran it in WebKit on this pull request: its own change
+      // is owed there, in `tests (changed files)`, however the list's Chromium shards did.
+      const unlabelled = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+      });
+      expect(unlabelled.run.app_browser_webkit).toBe(false);
+      expect(unlabelled.webkitTests).toEqual([file]);
     }
   });
 
@@ -1035,7 +1128,7 @@ describe("a pull request push", () => {
     const file = "app/tests/with-shared-engines.test.tsx";
     const result = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: {
           c2: ALL_CI.filter(
@@ -1259,10 +1352,64 @@ describe("a pull request push", () => {
     expect(decision.run.app_browser_webkit).toBe(false);
   });
 
-  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+  test("without a WebKit label, a changed WebKit test runs in WebKit on its own, not the whole list", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
     const decision = decide(
       "ci",
       PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["core/src/routes/bots.ts", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toContain(file);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("without a WebKit label, a changed WebKit test the Chromium-only list runs still runs in WebKit", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["app/src/main.tsx", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("the cross-browser list's engines: Chromium alone on a pull request, both with a WebKit label and off pull requests", () => {
+    expect(browserEngines(PR)).toEqual(["Chromium"]);
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
+    for (const label of WEBKIT_LABELS)
+      expect(browserEngines({ ...PR, labels: [label] })).toEqual([
+        "Chromium",
+        "WebKit",
+      ]);
+    expect(browserEngines({ ...PR, labels: ["documentation"] })).toEqual([
+      "Chromium",
+    ]);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      WEBKIT_PR,
       deps({
         passed: { c2: ALL_CI },
         changes: {
@@ -1393,7 +1540,7 @@ describe("a pull request push", () => {
       deps({
         // c2 skipped the harnesses; they last passed on m0, and the harness changed since.
         passed: {
-          c2: ALL_CI.filter((name) => !name.startsWith("python harness (")),
+          c2: ALL_CI.filter((name) => name !== "python harnesses"),
           m0: ALL_CI,
         },
         changes: { c2: [], m0: ["agent-crewai/src/agent.py"] },
@@ -1976,7 +2123,7 @@ describe("the checkout a passing run proves", () => {
     expect(result.static).toBe("false");
     expect(result.suite).toBe("true");
   });
-  test("restoring an unlisted browser file remains owed even when its old main tree passed", async () => {
+  test("restoring a browser file a job lists owes nothing once its old main tree passed", async () => {
     const file = "app/tests/artifact-print-browser.test.ts";
     const content = "process.env.OPENBOT_APP_BROWSER";
     const result = await actionsDecision({
@@ -2021,8 +2168,11 @@ describe("the checkout a passing run proves", () => {
         },
       }),
     });
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-    expect(result.partial).toBe("true");
+    // The print page's test is in `app (real browser)` now, which main's own push runs whole: a pull
+    // request that only sits on main's restoring it owes nothing. Before, it was in no job, so it
+    // was owed here (IN_NO_JOB in scripts/browser-files.ts, now empty).
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(result.partial).toBe("false");
     expect(result.suite).toBe("false");
     expect(result.static).toBe("false");
     expect(result.app_browser).toBe("false");
@@ -2160,7 +2310,7 @@ describe("the checkout a passing run proves", () => {
     }
   });
 
-  test("missing or malformed artifacts cannot stand in for a tested checkout", async () => {
+  test("a missing or malformed proof cannot stand in for a tested checkout", async () => {
     const results = await Promise.all(
       [false, "not a commit"].map((proof) =>
         actionsDecision({
@@ -2181,20 +2331,87 @@ describe("the checkout a passing run proves", () => {
     }
   });
 
-  test("the proof uploader uses the same run-scoped name across attempts", () => {
+  test("ci.yml's `changes` names the commit it checked out in a step, on every event, and checks it", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
       jobs: {
-        changes: { steps: { uses?: string; with?: { name?: string } }[] };
+        changes: {
+          steps: {
+            name?: string;
+            if?: string;
+            run?: string;
+            uses?: string;
+            env?: Record<string, string>;
+          }[];
+        };
       };
     };
-    const artifact = workflow.jobs.changes.steps.find((step) =>
-      step.uses?.startsWith("actions/upload-artifact@"),
+    const steps = workflow.jobs.changes.steps;
+    const proof = steps.find(
+      (step) =>
+        step.name === `${TESTED_CHECKOUT_STEP} ${expression("github.sha")}`,
     );
-    expect(artifact?.with?.name).toBe(
-      `ci-tested-tree-${expression("github.run_id")}`,
+    expect(proof).toBeDefined();
+    expect(proof?.if).toBeUndefined();
+    expect(proof?.env?.TESTED).toBe(expression("github.sha"));
+    expect(proof?.run).toContain("git rev-parse HEAD");
+    // It comes after the checkout it names.
+    expect(steps.indexOf(proof as (typeof steps)[number])).toBeGreaterThan(
+      steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
     );
+  });
+
+  /**
+   * What one pull request run's `changes` asks of the Actions token's REST hour, read through the
+   * fake `gh` that counts each request the real CLI makes: a new head on an earlier head whose run
+   * passed, over a base whose push run passed. 12 Dec 2026, before: 8 (the merge commit's empty
+   * listing, and two a pull request run read for its proof artifact), measured against GitHub at
+   * 5 to 10 a run. Held to .github/api-budgets.json.
+   */
+  test("a pull request run's history costs its budget's REST requests: no listing of the merge, no artifact", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number; graphql: number }>;
+    const budget =
+      budgets[
+        "ci-changes per pull request run, a new head on an earlier head and a base that passed"
+      ];
+    expect(budget).toBeDefined();
+    const requests: string[] = [];
+    const run = (id: number, event: string) => ({
+      id,
+      event,
+      head_branch: event === "push" ? "main" : "fix",
+      path: ".github/workflows/ci.yml",
+      run_attempt: 1,
+      head_repository: { full_name: "CopilotKit/OpenBot" },
+    });
+    const result = await actionsDecision({
+      event: "pull_request",
+      merge: true,
+      requests,
+      commits: [{ "README.md": "earlier head" }, { "docs/a.md": "new head" }],
+      // The earlier head's run tested its own merge with the base: here, the earlier head itself.
+      proofs: (commits) => ({ "ci-tested-tree-5": commits[1] as string }),
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          { workflow_runs: [run(5, "pull_request")] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+          { workflow_runs: [run(6, "push")] },
+        "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+        "repos/CopilotKit/OpenBot/actions/runs/6/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    // The earlier head's run stood in: nothing it covers runs again.
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("false");
+    expect(requests.filter((r) => r.startsWith("run download"))).toEqual([]);
+    expect(requests.length).toBeLessThanOrEqual(budget?.rest ?? 0);
   });
 
   const head = "a".repeat(40);
@@ -2265,6 +2482,19 @@ describe("main's run of a push", () => {
     expect(parsed.jobs.changes?.outputs?.components).toContain(
       "steps.decide.outputs.components",
     );
+  });
+
+  test("a change to the script that builds the images builds them on its pull request", () => {
+    const components = CI_RULES.find((rule) => rule.output === "components");
+    expect(components?.checks).toEqual([
+      "component list",
+      "component dockerfiles",
+    ]);
+    expect(components?.reads("scripts/component-dockerfiles.sh")).toBe(true);
+    // ci.yml's job runs that script, so the two cannot drift apart.
+    expect(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ).toContain("run: bash scripts/component-dockerfiles.sh");
   });
 });
 
@@ -2597,11 +2827,15 @@ function jobNames(workflow: string): string[] {
     for (const [key, listed] of dimensions) {
       // The image matrix is dynamic; its source is the published-image list.
       const values: unknown = listed;
+      // The cross-browser list's engines come from `changes`: both, at most.
       const choices =
         typeof values === "string" &&
         values.includes("needs.component-list.outputs.components")
           ? PUBLISHED_IMAGES
-          : (values as unknown[]);
+          : typeof values === "string" &&
+              values.includes("needs.changes.outputs.browser_engines")
+            ? browserEngines(undefined)
+            : (values as unknown[]);
       total *= choices.length;
       expanded = expanded.flatMap((value) =>
         choices.map((choice) =>
@@ -2644,7 +2878,7 @@ describe("the rules name the jobs the workflows run", () => {
         string,
         {
           strategy?: {
-            matrix?: { engine?: string[]; shard?: number[] };
+            matrix?: { engine?: string; shard?: number[] };
             "fail-fast"?: boolean;
           };
           name?: string;
@@ -2654,7 +2888,11 @@ describe("the rules name the jobs the workflows run", () => {
       >;
     };
     const job = ci.jobs["app-browser-webkit"];
-    expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
+    // Its engines come from `changes` (browserEngines): both, but on a pull request without a
+    // WebKit label.
+    expect(job.strategy?.matrix?.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
     expect(job.strategy?.matrix?.shard).toEqual(
       Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
     );
@@ -2694,8 +2932,7 @@ describe("the rules name the jobs the workflows run", () => {
     ).toHaveLength(SHARDS);
   });
 
-  test("ci.yml: the harness matrix is every harness with tests, and the rule waits on each", () => {
-    const names = jobNames("ci.yml");
+  test("ci.yml: the harness job tests every harness with tests, and the rule waits on it", () => {
     const withTests = readdirSync(ROOT)
       .filter(
         (dir) =>
@@ -2704,9 +2941,29 @@ describe("the rules name the jobs the workflows run", () => {
       )
       .sort();
     expect([...PYTHON_HARNESSES].sort()).toEqual(withTests);
-    expect(names.filter((name) => name.startsWith("python harness ("))).toEqual(
-      PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-    );
+    const job = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as {
+        jobs: Record<
+          string,
+          {
+            name?: string;
+            steps?: { run?: string; env?: Record<string, string> }[];
+          }
+        >;
+      }
+    ).jobs["python-harness"];
+    expect(job?.name).toBe("python harnesses");
+    const step = job?.steps?.find((each) => each.env?.HARNESSES);
+    expect(step?.env?.HARNESSES?.trim().split(/\s+/)).toEqual([
+      ...PYTHON_HARNESSES,
+    ]);
+    // Each harness to its end, and each that failed named in an error of its own.
+    expect(step?.run).toContain(`wait "\${pids[$harness]}"`);
+    expect(step?.run).toContain("::error title=python harness ($harness)::");
+    const rule = CI_RULES.find((each) => each.output === "python_harness");
+    expect(rule?.checks).toContain("python harnesses");
   });
 
   test("ci.yml: each real-browser job's Playwright image is the playwright-core the root pins", () => {
@@ -2730,16 +2987,34 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
     }
-    // And every other place a workflow names the image (the changed tests, the release's tests).
-    for (const file of ["ci.yml", "publish-release.yml"]) {
+    // And every other place any workflow names the image (the changed tests, the release's tests,
+    // the scheduled date-bomb run), so a bump that misses one workflow fails here, not on a
+    // schedule weeks later.
+    const workflows = readdirSync(join(ROOT, ".github/workflows")).filter(
+      (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+    );
+    const naming: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       const named = [
-        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
-          /PLAYWRIGHT_IMAGE: (\S+)/g,
+        ...text.matchAll(
+          /(?:PLAYWRIGHT_IMAGE: |image: )(mcr\.microsoft\.com\/playwright\S*)/g,
         ),
       ].map((match) => match[1]);
-      expect(named.length).toBeGreaterThan(0);
-      for (const image of named) expect(image ?? "").toMatch(pinned);
+      if (named.length > 0) naming.push(file);
+      for (const image of named)
+        expect({ file, image }).toEqual({
+          file,
+          image: expect.stringMatching(pinned),
+        });
     }
+    expect(naming).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "publish-release.yml",
+        "date-bomb.yml",
+      ]),
+    );
   });
 
   test("ci.yml: runs on main's pushes and on pull requests, with no merge queue, and `verify` reports", () => {
@@ -2871,11 +3146,11 @@ describe("the rules name the jobs the workflows run", () => {
     expect(only.run.partial).toBe(true);
     expect(only.browserTests).toEqual([added]);
     expect(only.webkitTests).toEqual([added]);
-    // With app code too, the full jobs run, and the cross-browser matrix runs the new file in both
-    // engines: nothing is left to run again in `tests (changed files)`.
+    // With app code too, the full jobs run, and with a WebKit label the cross-browser matrix runs
+    // the new file in both engines: nothing is left to run again in `tests (changed files)`.
     const withCode = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: { m0: ALL_CI },
         changes: {
@@ -2888,6 +3163,39 @@ describe("the rules name the jobs the workflows run", () => {
     expect(withCode.run.app_browser_webkit).toBe(true);
     expect(withCode.browserTests).toEqual([]);
     expect(withCode.webkitTests).toEqual([]);
+    // Without one, the matrix runs it in Chromium, and `tests (changed files)` in WebKit too.
+    const unlabelled = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(unlabelled.run.app_browser_webkit).toBe(true);
+    expect(unlabelled.webkitTests).toEqual([added]);
+    // A file every job reads (a stylesheet) runs everything, in the matrix's engines alone: without
+    // a WebKit label, the new file still runs in WebKit in `tests (changed files)`.
+    const everything = (pr: PullRequest) =>
+      decide(
+        "ci",
+        pr,
+        deps({
+          passed: { m0: ALL_CI },
+          changes: {
+            m0: ["app/src/theme.css", added],
+            main: ["app/src/theme.css", added],
+          },
+          files,
+        }),
+      );
+    expect(everything(PR).run.app_browser_webkit).toBe(true);
+    expect(everything(PR).webkitTests).toEqual([added]);
+    expect(everything(WEBKIT_PR).webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
@@ -3002,7 +3310,7 @@ describe("the rules name the jobs the workflows run", () => {
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
     // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
     // every outside pull request that touched the app. There it runs two at a time with more time
-    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    // per test; on the larger runners it runs one file per two cores and 30 minutes.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
@@ -3023,7 +3331,9 @@ describe("the rules name the jobs the workflows run", () => {
     // scripts/runner-class.test.ts's).
     expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
     expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
-    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    // One file per two of the runner's cores, whatever its size, as browserParallel
+    // (scripts/ci-run-tests.ts): a fixed eight on 8 cores timed tests out.
+    expect(job?.env?.TEST_WORKERS).toBeUndefined();
     // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
     // (scripts/browser-test-timeout.ts).
     expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");
@@ -3033,6 +3343,7 @@ describe("the rules name the jobs the workflows run", () => {
     const list = (job?.steps ?? [])
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain("TEST_WORKERS=$(( $(nproc) / 2 ))");
     expect(list).toContain(
       'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );
@@ -3055,8 +3366,16 @@ describe("the rules name the jobs the workflows run", () => {
     const platforms = JSON.parse(parsed.jobs.app.with.platforms) as string[];
     const live = names.filter((name) => name.startsWith("live ("));
     expect(live.length).toBeGreaterThan(0);
+    // Windows' Rust tests run beside its build, in two jobs (desktop-build.yml's `tests`).
+    const windowsTests = platforms.includes("windows")
+      ? ["app / tests (windows, rust)", "app / tests (windows, window)"]
+      : [];
     expect(DESKTOP_RULES.find((rule) => rule.output === "app")?.checks).toEqual(
-      [...platforms.map((platform) => `app / app (${platform})`), ...live],
+      [
+        ...platforms.map((platform) => `app / app (${platform})`),
+        ...windowsTests,
+        ...live,
+      ],
     );
     // The live jobs stand on the app's gate, so a commit that skips the builds skips them too.
     expect(parsed.jobs.live.if).toBe(

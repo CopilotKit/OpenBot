@@ -138,9 +138,7 @@ async function open(
   await page.goto(
     `${ORIGIN}/?scene=${scene}&theme=${theme}${retention ? `&retention=${retention}` : ""}`,
   );
-  await page
-    .getByRole("heading", { name: "Saved copies" })
-    .waitFor({ timeout: 10_000 });
+  await page.getByRole("heading", { name: "Saved copies" }).waitFor();
   await style(page);
   return page;
 }

@@ -136,6 +136,8 @@ const value = (said: string) => () => NativeResponse.json({ value: said });
 async function alertsOver(ms: number): Promise<string[]> {
   const seen = new Set<string>();
   const until = Date.now() + ms;
+  // Clock-bound on purpose: a hold that samples the page all through the window (a Retry-After being
+  // waited out) to prove no failure is ever said; it never waits for anything to happen.
   while (Date.now() < until) {
     for (const alert of document.querySelectorAll('[role="alert"]'))
       seen.add(alert.textContent ?? "");

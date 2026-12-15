@@ -106,6 +106,11 @@ test("a pin that moved past the lock is caught", () => {
   expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).toContain(
     "@mastra/core",
   );
+  // Not a client only its tests install (the AG-UI bridge they dial it through): its image
+  // installs without dev dependencies, so that client never answers a model.
+  expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).not.toContain(
+    "@ag-ui/client",
+  );
   // npm's lockfile, for the LangGraph (TypeScript) engine.
   expect(Object.keys(pinnedClients(ROOT, "agent-langgraph-ts"))).toContain(
     "@langchain/core",
@@ -167,6 +172,35 @@ test("what answered on the source image is verified, what was refused is kept in
         },
       },
     },
+  });
+});
+
+/*
+ * A RUN NARROWED TO ONE MODEL ADDS IT, AND TAKES NOTHING ELSE AWAY. docs/releasing.md says `--model`
+ * narrows the run, the way a person proves one new release (GPT-6.3 Astra, 2026-12-12); written to
+ * the lock, such a run used to replace each provider's list with the one model it asked about, so
+ * every other model dropped out of the picker.
+ */
+test("a run narrowed to one new model adds it and keeps every other model", () => {
+  const before = buildLock(undefined, [run], "2026-11-17");
+  const narrowed: Results = {
+    results: [row("claude-fable-5-2", "pass")],
+    narrowed: "^claude-fable-5-2$",
+  };
+  const after = buildLock(before, [narrowed], "2026-12-12");
+  expect(after.engines["agent-claude-sdk"]?.providers.anthropic).toEqual({
+    verified: ["claude-fable-5-2", "claude-haiku-5-5", "claude-sonnet-5-5"],
+    refused: { "claude-opus-5-5": OPUS_REFUSED },
+  });
+  // Unnarrowed, the same rows are the whole listing: what it didn't list drops out, as before.
+  const whole = buildLock(
+    before,
+    [{ results: narrowed.results }],
+    "2026-12-12",
+  );
+  expect(whole.engines["agent-claude-sdk"]?.providers.anthropic).toEqual({
+    verified: ["claude-fable-5-2"],
+    refused: {},
   });
 });
 

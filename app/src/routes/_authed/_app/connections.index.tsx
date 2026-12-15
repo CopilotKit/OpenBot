@@ -6,6 +6,7 @@ import {
   AppsToolbar,
   browseAppsLink,
 } from "@/components/connections/apps-toolbar";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconBrandGoogleDrive,
   IconBrandNotion,
@@ -20,7 +21,6 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import {
   AppInitial,
@@ -356,6 +356,10 @@ function RouteComponent() {
   React.useEffect(() => {
     if (
       outcome === undefined &&
+      failedApp === undefined &&
+      reason === undefined &&
+      code === undefined &&
+      ref === undefined &&
       authorized === undefined &&
       linked === undefined
     ) {
@@ -374,7 +378,7 @@ function RouteComponent() {
       }) => rest,
       replace: true,
     });
-  }, [outcome, authorized, linked, navigate]);
+  }, [outcome, failedApp, reason, code, ref, authorized, linked, navigate]);
   /*
    * A browser's sign-in can come back here (`?connected=<key>`): an app opened from the reconnect
    * list goes back to the list once it is connected. `?connected=failed` connects nothing, so the
@@ -503,6 +507,19 @@ function RouteComponent() {
           paths.edition,
         )
       : null;
+  /*
+   * WHERE CONNECTING AGAIN CAN HELP, ONE PRESS STARTS IT FROM HERE, rather than leaving the person
+   * to find the app and start over. Only for an app this person's list holds (a key off the address
+   * that names nothing here offers nothing to press), and only while it still isn't connected.
+   */
+  const retryApp =
+    connectFailure?.retry &&
+    arrival.failure.app &&
+    apps.data?.some((server) => server.id === arrival.failure.app)
+      ? arrival.failure.app
+      : null;
+  const failureResolved =
+    arrival.failure.app !== undefined && connected.has(arrival.failure.app);
   const query = search.trim().toLocaleLowerCase();
   const rows = personal
     ? personalConnectionRows({
@@ -601,15 +618,19 @@ function RouteComponent() {
        * came back to now reads "Connected", which is the same news told by the thing it is news
        * about. `?linked=` is different and says both outcomes, through `linkedNotice` below.
        */}
-      {connectFailure ? (
-        <div className="mt-4 text-sm" role="alert">
-          <p className="text-destructive">{connectFailure.text}</p>
-          {connectFailure.reference ? (
-            <p className="mt-1 text-muted-foreground text-xs tabular-nums">
-              {connectFailure.reference}
-            </p>
-          ) : null}
-        </div>
+      {connectFailure && !failureResolved ? (
+        <ConnectRefusedNotice
+          appKey={arrival.failure.app}
+          className="mt-4"
+          onConnect={
+            retryApp
+              ? () => void connectApp.run(retryApp, "connect")
+              : undefined
+          }
+          pending={retryApp !== null && connectApp.pending === retryApp}
+          reference={connectFailure.reference}
+          text={connectFailure.text}
+        />
       ) : null}
       {notice ? (
         notice.tone === "error" ? (

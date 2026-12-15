@@ -241,6 +241,221 @@ describe("a pull request's run over its job count", () => {
     expect(out).toContain("::warning title=CI job count over budget::");
     expect(commented(requests)).toBe(true);
   });
+
+  // 12 Dec 2026: the backend's sweep commented on its End to end count issue six times in one tick,
+  // and on each run's pull request, two or three requests a run. In a sweep's tick
+  // (scripts/ci-tick.ts) the tick's runs go on the issue as one comment, and each pull request's
+  // comment is written once, with its newest run's count, as the tick ends.
+  test("in a sweep's tick, `report` writes one comment on the issue and one on the pull request, however many runs", () => {
+    watch("report");
+    const root = join(work, "root-report");
+    const tick = mkdtempSync(join(work, "tick-"));
+    const world = join(work, "tick.world.json");
+    const second = {
+      ...run,
+      run: { ...run.run, id: run.run.id + 1, pull_requests: [{ number: 41 }] },
+    };
+    const first = {
+      ...run,
+      run: { ...run.run, pull_requests: [{ number: 41 }] },
+    };
+    writeFileSync(
+      world,
+      JSON.stringify({ runs: [first, second], issues: [], pulls: [] }),
+    );
+    const step = (args: string[], event?: string) => {
+      const log = join(work, `tick-${Math.random().toString(36).slice(2)}.log`);
+      writeFileSync(log, "");
+      const result = Bun.spawnSync(
+        ["bun", join(ROOT, "scripts/ci-watch.ts"), ...args],
+        {
+          cwd: work,
+          env: {
+            ...process.env,
+            CI_ROOT: root,
+            PATH: `${bin}:${process.env.PATH}`,
+            GITHUB_REPOSITORY: "example/repo",
+            GITHUB_EVENT_PATH: event ?? "",
+            GITHUB_STEP_SUMMARY: "",
+            GITHUB_OUTPUT: "",
+            FAKE_GH_WORLD: world,
+            FAKE_GH_LOG: log,
+            CI_WATCH_TICK: tick,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(result.exitCode).toBe(0);
+      return readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[]);
+    };
+    const watched = [first, second].flatMap((one) => {
+      const event = join(work, `tick-${one.run.id}.event.json`);
+      writeFileSync(
+        event,
+        JSON.stringify({ workflow_run: one.run, earlier_failed_runs: [] }),
+      );
+      return step(["--tree", tree], event);
+    });
+    // Nothing said on the pull request, nor a second comment on the issue, until the tick's end.
+    expect(watched.some((r) => r.some((a) => a.includes("issues/41")))).toBe(
+      false,
+    );
+    expect(
+      watched.filter((r) => r.some((a) => /\/issues\/\d+\/comments$/.test(a))),
+    ).toEqual([]);
+    const flushed = step(["--flush"]);
+    const onIssue = flushed.filter(
+      (r) =>
+        r.some((a) => /issues\/9\d{4}\/comments$/.test(a)) &&
+        r.includes("POST"),
+    );
+    expect(onIssue).toHaveLength(1);
+    expect(onIssue[0]?.find((a) => a.startsWith("body="))).toContain(
+      String(second.run.id),
+    );
+    // The pull request's comment: its comments read once, and written once.
+    expect(
+      flushed.filter((r) => r.some((a) => a.includes("issues/41/comments"))),
+    ).toHaveLength(2);
+    expect(commented(flushed)).toBe(true);
+  });
+});
+
+describe("a release matrix's window job log is read only when it could change the verdict", () => {
+  // Three jobs every push starts, the window job, and one leg per release.
+  const root = repository(
+    "window",
+    {
+      "releases.yml": `${RELEASES}${["a", "b", "c"]
+        .map(
+          (id) =>
+            `  ${id}:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps: [{ run: "echo" }]\n`,
+        )
+        .join("")}`,
+    },
+    budgets(),
+  );
+  const bin = join(work, "bin-window");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\nexec bun "${join(import.meta.dir, "ci-watch.fixtures", "fake-gh.ts")}" "$@"\n`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+
+  /** A pull request's run of Releases that started these jobs; the log reads it made. */
+  async function watchRun(names: string[]) {
+    const job = (id: number, name: string) => ({
+      id,
+      name,
+      run_attempt: 1,
+      conclusion: "success",
+      created_at: "2026-12-12T03:00:00Z",
+      started_at: "2026-12-12T03:00:05Z",
+      completed_at: "2026-12-12T03:01:00Z",
+    });
+    const recorded = {
+      run: {
+        id: 5000 + names.length,
+        name: "Releases",
+        workflow_id: 7,
+        run_attempt: 1,
+        conclusion: "success",
+        head_sha: "a".repeat(40),
+        head_branch: "feature",
+        event: "pull_request",
+        html_url: "https://github.com/example/repo/actions/runs/5000",
+        created_at: "2026-12-12T03:00:00Z",
+        head_repository: { full_name: "example/repo" },
+        pull_requests: [{ number: 41 }],
+      },
+      jobs: names.map((name, i) => job(9000 + i, name)),
+    };
+    const logs: string[] = [];
+    // The job log endpoint (fetched, not `gh api`), answering as the window job printed it.
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        logs.push(new URL(request.url).pathname);
+        return new Response(
+          `2026-12-12T03:00:10.0000000Z specs: ${JSON.stringify(
+            Array.from({ length: 7 }, (_, i) => ({ release: `v${i}` })),
+          )}\n`,
+        );
+      },
+    });
+    try {
+      const world = join(work, `window-${names.length}.world.json`);
+      const log = join(work, `window-${names.length}.log`);
+      const event = join(work, `window-${names.length}.event.json`);
+      writeFileSync(world, JSON.stringify({ runs: [recorded], issues: [] }));
+      writeFileSync(log, "");
+      writeFileSync(
+        event,
+        JSON.stringify({ workflow_run: recorded.run, earlier_failed_runs: [] }),
+      );
+      const child = Bun.spawn(
+        ["bun", join(ROOT, "scripts/ci-watch.ts"), "--tree", root],
+        {
+          cwd: work,
+          env: {
+            ...process.env,
+            CI_ROOT: root,
+            PATH: `${bin}:${process.env.PATH}`,
+            GITHUB_REPOSITORY: "example/repo",
+            GITHUB_EVENT_PATH: event,
+            GITHUB_API_URL: server.url.href.replace(/\/$/, ""),
+            GH_TOKEN: "test-token",
+            GITHUB_STEP_SUMMARY: "",
+            GITHUB_OUTPUT: "",
+            FAKE_GH_WORLD: world,
+            FAKE_GH_LOG: log,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [out, exit] = await Promise.all([
+        new Response(child.stdout).text(),
+        child.exited,
+      ]);
+      return { exit, out, logs };
+    } finally {
+      server.stop(true);
+    }
+  }
+
+  test("a run that started no more jobs than its files allow with no release leg reads no log", async () => {
+    // 4 jobs, and the files allow 4 with no release at all (a, b, c and the window job).
+    const { exit, out, logs } = await watchRun([
+      "release window",
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(exit).toBe(0);
+    expect(logs).toEqual([]);
+    expect(out).toContain("4 jobs started, within the 24");
+  });
+
+  test("a run with release legs reads its window, and is held to it", async () => {
+    const { exit, out, logs } = await watchRun([
+      "release window",
+      "a",
+      "b",
+      "c",
+      ...Array.from({ length: 7 }, (_, i) => `each (v${i})`),
+    ]);
+    expect(exit).toBe(0);
+    expect(logs).toEqual(["/repos/example/repo/actions/jobs/9000/logs"]);
+    expect(out).toContain("Held to its own window: 7 specs.");
+    expect(out).toContain("11 jobs started, within the 11");
+  });
 });
 
 test("a check that only adds up the others is never filed as a flaky job", () => {

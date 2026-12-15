@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { UpdateRoutineRequest } from "@/lib/api/generated/model";
 import { changedFields } from "@/lib/changed-fields";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
 import {
   browserTimeZone,
@@ -235,7 +236,7 @@ export function EditRoutinePage({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) void form.handleSubmit();
+          if (!saving) void submitForm(form);
         }}
         ref={formRef}
       >

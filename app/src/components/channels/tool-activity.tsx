@@ -19,6 +19,7 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import {
+  type SubtaskEnding,
   type SubtaskEndingKind,
   subtaskEnding,
 } from "@openbot/shared/subtask-ending";
@@ -99,6 +100,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
@@ -108,7 +110,10 @@ import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -505,6 +510,11 @@ export type StepDetails = {
      * works, and after a turn that stopped with no answer for it at all.
      */
     ending?: SubtaskEndingKind;
+    /**
+     * Why OpenBot didn't start it, where its server said in a code this app knows
+     * (`SubtaskEnding.notStarted`). Its row names the reason. Unset otherwise.
+     */
+    notStarted?: SubtaskEnding["notStarted"];
     /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
     /** Another of the person's Bots it was given to, by name, as the call named it. */
@@ -574,8 +584,11 @@ function readableInputs(
 }
 
 export function stepDetails(step: ToolItem): StepDetails {
-  return detailsOf(step, new Map());
+  return detailsOf(step, NO_FOLDERS);
 }
+
+/** No folder names: one value, so a step read with none is read once (`detailsOf`). */
+export const NO_FOLDERS: FolderNames = new Map();
 
 /** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
 export type AppName = (appId: string) => string;
@@ -603,7 +616,73 @@ function appDetail(detail: string, appId: string, appName: AppName): string {
     : detail;
 }
 
+/**
+ * EACH STEP READ ONCE FOR AS LONG AS IT STAYS THE SAME. Every draw of a turn's line reads every step
+ * of it (`WorkLine`), and a turn of 1,700 steps was read again in full at every event, its results
+ * decoded and its tools named each time (the nightly soak's sampling profile). A step is read again
+ * only when its call, its result, or what it is read with changes. Kept by call id for each way of
+ * reading it (the folder names, the app names, whether its turn is going), so the line and the rows
+ * that read the same step differently never put each other's out. The oldest let go first past
+ * {@link DETAILS_KEPT}.
+ */
+type KeptDetails = {
+  name: string;
+  args: string;
+  result: string | undefined;
+  details: StepDetails;
+};
+const detailsKept = new WeakMap<
+  FolderNames,
+  WeakMap<AppName, Map<string, KeptDetails>>
+>();
+const DETAILS_KEPT = 8_192;
+
+/** The steps read with these folder and app names, by whether their turn is going and their call. */
+function keptFor(
+  folders: FolderNames,
+  appName: AppName,
+): Map<string, KeptDetails> {
+  let byApps = detailsKept.get(folders);
+  if (!byApps) {
+    byApps = new WeakMap();
+    detailsKept.set(folders, byApps);
+  }
+  let kept = byApps.get(appName);
+  if (!kept) {
+    kept = new Map();
+    byApps.set(appName, kept);
+  }
+  return kept;
+}
+
 function detailsOf(
+  step: ToolItem,
+  folders: FolderNames,
+  live = true,
+  appName: AppName = connectorName,
+): StepDetails {
+  const kept = keptFor(folders, appName);
+  const key = `${live ? "live" : "over"}\u0000${step.id}`;
+  const known = kept.get(key);
+  const { name, arguments: args } = step.toolCall.function;
+  if (
+    known &&
+    known.name === name &&
+    known.args === args &&
+    known.result === step.result
+  )
+    return known.details;
+  const details = readDetails(step, folders, live, appName);
+  kept.delete(key);
+  if (kept.size >= DETAILS_KEPT) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+  kept.set(key, { name, args, result: step.result, details });
+  return details;
+}
+
+function readDetails(
   step: ToolItem,
   folders: FolderNames,
   live = true,
@@ -614,7 +693,10 @@ function detailsOf(
    * the steps it took there. It says it was interrupted (`subtaskDetails`).
    */
   if (
-    cutOffStep(step.result) &&
+    (cutOffStep(step.result) ||
+      // A Windows step whose link closed after it may have been delivered: nobody knows either.
+      desktopStepEnding(step.toolCall.function.name, step.result) ===
+        "unknown") &&
     step.toolCall.function.name !== SUBAGENT_TOOL
   ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
@@ -624,7 +706,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders, true, appName);
+    } = readDetails(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -633,6 +715,22 @@ function detailsOf(
       interrupted: true,
       pages: 0,
       output: CUT_OFF_SENTENCE,
+    };
+  }
+  /*
+   * A step held for the check against what the Bot read: named as it was about to be ("Draft an
+   * email"), neither failed nor refused, since nothing went wrong and the Bot carried on. What the
+   * Bot was told (which items, and why) is for the Bot.
+   */
+  if (heldForCheck(step.result)) {
+    const { result: _told, ...underWay } = step;
+    const details = readDetails(underWay, folders, true, appName);
+    return {
+      ...details,
+      pending: false,
+      pages: 0,
+      inputs: [],
+      output: HELD_FOR_CHECK_SENTENCE,
     };
   }
   const args = objectOf(step.toolCall.function.arguments);
@@ -686,38 +784,50 @@ function detailsOf(
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
   const part = answer === undefined ? undefined : withoutPartNote(answer);
   const body = refused ? outcomeForPerson(reason) : part?.text;
+  /*
+   * MORE OF A LONG ANSWER, BY ITS HANDLE. A result too long to show at once is kept whole, and the
+   * Bot reads on in it through `recall_earlier_results` with the handle its note gives. That is the
+   * app's own answer read on, the same step as `read_result_part`: "Read the next part of an
+   * answer", under the app's logo. Never "Reread an earlier result", which it had not read before.
+   */
+  const readsOn =
+    name === READ_RESULT_PART ||
+    (name === RECALL_EARLIER_RESULTS && typeof args.handle === "string");
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
-  const own = answersTheModel(name);
+  const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // A Windows step that didn't happen, or waits for its computer to start (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, step.result);
+  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
+  const shownBody =
+    body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed: !refused && (unoffered || toolResultFailed(step.result)),
+    failed:
+      !refused &&
+      (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
-    ...(body && !own && folderStepBody(name, body)
-      ? {
-          output: unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : (folderStepBody(name, body) ?? ""),
-        }
+    ...(shownBody
+      ? { output: unoffered ? UNOFFERED_TOOL_SENTENCE : shownBody }
       : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
-  if (name === READ_RESULT_PART) {
+  if (readsOn) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
     // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
     const detail = partRead(args, part, appName, false);
     return {
       ...outcome,
-      label: readToolName(name, outcome.pending).label,
+      label: readToolName(READ_RESULT_PART, outcome.pending).label,
       ...(detail ? { detail } : {}),
       // What it was given is for the model: the read's tool name and arguments, and a number.
       inputs: [],
@@ -754,10 +864,16 @@ function detailsOf(
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
       label:
-        (refused || (outcome.failed && ownToolFailedLabel(name))
-          ? ownToolAttempt(name)
-          : null) ?? readToolName(name, outcome.pending).label,
-      ...(folderSubject ? { detail: folderSubject } : {}),
+        desktop === "starting" && ownToolAttempt(name)
+          ? `${ownToolAttempt(name)}, not done yet`
+          : ((refused || (outcome.failed && ownToolFailedLabel(name))
+              ? ownToolAttempt(name)
+              : null) ?? readToolName(name, outcome.pending).label),
+      ...(folderSubject
+        ? { detail: folderSubject }
+        : desktop === "starting"
+          ? { detail: STILL_STARTING_DETAIL }
+          : {}),
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
@@ -932,19 +1048,32 @@ function subtaskDetails(
    */
   const ending = answer === undefined ? undefined : subtaskEnding(answer);
   const refused = ending?.kind === "refused";
+  /*
+   * NOT STARTED IS NOT A BLOCK (EBNX14): OpenBot's own limit or rule, said in the muted colour and
+   * never counted among the line's issues. Its row says why in the person's words where the server
+   * gave a code; from a server before the codes, the server's own words are all there is.
+   */
+  const notStarted = ending?.kind === "not-started";
   const result =
-    answer === undefined || refused ? null : readSubagentResult(answer);
+    answer === undefined || refused || notStarted
+      ? null
+      : readSubagentResult(answer);
   const output = refused
     ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
-    : result && "answer" in result
-      ? result.answer
-      : result && "error" in result
-        ? result.error
-        : ending?.kind === "failed"
-          ? ending.reason
-          : ending?.kind === "unrecognised"
-            ? answer
-            : undefined;
+    : notStarted
+      ? ending?.notStarted
+        ? undefined
+        : ending?.reason
+      : result && "answer" in result
+        ? result.answer
+        : result && "error" in result
+          ? result.error
+          : ending?.kind === "failed"
+            ? ending.reason
+            : ending?.kind === "unrecognised"
+              ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+                ownStepBody(step.toolCall.function.name, answer)
+              : undefined;
   return {
     id: step.id,
     kind: "subtask",
@@ -962,6 +1091,7 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       ...(ending ? { ending: ending.kind } : {}),
+      ...(ending?.notStarted ? { notStarted: ending.notStarted } : {}),
       result,
       ...(typeof args.bot === "string" && args.bot.trim()
         ? { bot: args.bot.trim() }

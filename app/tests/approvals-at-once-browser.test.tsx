@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
@@ -28,6 +29,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on an approval answers in the frame it was made in, as Claude's and ChatGPT's do, and the
@@ -323,6 +325,13 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Undone in a hook, not a `finally`: a wait that never ends never reaches a `finally`. The
+  // server's held answers are let go first, so nothing is left waiting on them.
+  atTestEnd(() => {
+    server.writes?.release();
+    server.reads?.release();
+    return page.close();
+  });
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(installReader);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -362,7 +371,7 @@ async function open(
   await page
     .getByText(ready)
     .first()
-    .waitFor({ timeout: 10_000 })
+    .waitFor()
     .catch(async (error) => {
       // What the page drew instead, to say why.
       console.error(await page.evaluate(() => document.body.innerText));
@@ -457,18 +466,22 @@ function installReader() {
   (window as unknown as { __reader: Reader }).__reader = reader;
 }
 
-/** Whether the page shows `shown` now, waiting up to `within` ms for it. */
-async function shows(page: Page, shown: Shown, within = 4_000) {
-  const until = Date.now() + within;
-  for (;;) {
-    const now = await page.evaluate(
-      (shown) =>
-        (window as unknown as { __reader: Reader }).__reader.showing(shown),
-      shown,
-    );
-    if (now || Date.now() > until) return now;
-    await Bun.sleep(25);
-  }
+/** Whether the page shows `shown` now. */
+function showing(page: Page, shown: Shown): Promise<boolean> {
+  return page.evaluate(
+    (shown) =>
+      (window as unknown as { __reader: Reader }).__reader.showing(shown),
+    shown,
+  );
+}
+
+/** Waits until the page shows `shown`; the test's limit ends a wait for what never comes. */
+function shows(page: Page, shown: Shown) {
+  return waitUntil(
+    () => showing(page, shown),
+    `the page to show ${JSON.stringify(shown)}`,
+    { every: 25 },
+  );
 }
 
 /** The sentences the page says in alerts now. */
@@ -508,57 +521,49 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
           "/settings/approvals",
           "Auto-review",
         );
-        try {
-          await shoot(page, "auto-review-before", engine, theme);
-          server.writes = deferred();
-          server.reads = deferred();
-          const ms = await pressUntil(
-            page,
-            { switchOf: AUTO_REVIEW },
-            { switchOf: AUTO_REVIEW, checked: true },
-          );
-          console.log(
-            `[${engine}] Auto-review switch shown on: ${ms.toFixed(1)} ms`,
-          );
-          expect(ms).toBeLessThan(AT_ONCE_MS);
-          // Not saved yet, and it says so: dimmed while the server has not answered.
-          expect(server.written).toEqual([
-            "PATCH /api/v2/organizations/default/people/me/approval-preferences",
-          ]);
-          expect(
-            await shows(
-              page,
-              { switchOf: AUTO_REVIEW, checked: true, disabled: true },
-              0,
-            ),
-          ).toBe(true);
-          await shoot(page, "auto-review-pending", engine, theme);
-          // The server answers; the read after it is still out, and the switch stays on, not dimmed.
-          server.writes.release();
-          expect(
-            await shows(page, {
-              switchOf: AUTO_REVIEW,
-              checked: true,
-              disabled: false,
-            }),
-          ).toBe(true);
-          server.reads.release();
-          server.reads = null;
-          await still(page);
-          expect(
-            await shows(
-              page,
-              { switchOf: AUTO_REVIEW, checked: true, disabled: false },
-              0,
-            ),
-          ).toBe(true);
-          expect(await alerts(page)).toEqual([]);
-          await shoot(page, "auto-review-after", engine, theme);
-        } finally {
-          server.writes?.release();
-          server.reads?.release();
-          await page.close();
-        }
+        await shoot(page, "auto-review-before", engine, theme);
+        server.writes = deferred();
+        server.reads = deferred();
+        const ms = await pressUntil(
+          page,
+          { switchOf: AUTO_REVIEW },
+          { switchOf: AUTO_REVIEW, checked: true },
+        );
+        console.log(
+          `[${engine}] Auto-review switch shown on: ${ms.toFixed(1)} ms`,
+        );
+        expect(ms).toBeLessThan(AT_ONCE_MS);
+        // Not saved yet, and it says so: dimmed while the server has not answered.
+        expect(server.written).toEqual([
+          "PATCH /api/v2/organizations/default/people/me/approval-preferences",
+        ]);
+        expect(
+          await showing(page, {
+            switchOf: AUTO_REVIEW,
+            checked: true,
+            disabled: true,
+          }),
+        ).toBe(true);
+        await shoot(page, "auto-review-pending", engine, theme);
+        // The server answers; the read after it is still out, and the switch stays on, not dimmed.
+        server.writes.release();
+        await shows(page, {
+          switchOf: AUTO_REVIEW,
+          checked: true,
+          disabled: false,
+        });
+        server.reads.release();
+        server.reads = null;
+        await still(page);
+        expect(
+          await showing(page, {
+            switchOf: AUTO_REVIEW,
+            checked: true,
+            disabled: false,
+          }),
+        ).toBe(true);
+        expect(await alerts(page)).toEqual([]);
+        await shoot(page, "auto-review-after", engine, theme);
       }, 30_000);
 
       test(`a switch the server refuses goes back and says why, in ${engine}, ${theme}`, async () => {
@@ -570,29 +575,22 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
           "/settings/approvals",
           "Auto-review",
         );
-        try {
-          server.writes = deferred();
-          server.refuse = REFUSED;
-          const ms = await pressUntil(
-            page,
-            { switchOf: AUTO_REVIEW },
-            { switchOf: AUTO_REVIEW, checked: true },
-          );
-          expect(ms).toBeLessThan(AT_ONCE_MS);
-          server.writes.release();
-          expect(
-            await shows(page, {
-              switchOf: AUTO_REVIEW,
-              checked: false,
-              disabled: false,
-            }),
-          ).toBe(true);
-          expect(await alerts(page)).toContain(REFUSED);
-          await shoot(page, "auto-review-refused", engine, theme);
-        } finally {
-          server.writes?.release();
-          await page.close();
-        }
+        server.writes = deferred();
+        server.refuse = REFUSED;
+        const ms = await pressUntil(
+          page,
+          { switchOf: AUTO_REVIEW },
+          { switchOf: AUTO_REVIEW, checked: true },
+        );
+        expect(ms).toBeLessThan(AT_ONCE_MS);
+        server.writes.release();
+        await shows(page, {
+          switchOf: AUTO_REVIEW,
+          checked: false,
+          disabled: false,
+        });
+        expect(await alerts(page)).toContain(REFUSED);
+        await shoot(page, "auto-review-refused", engine, theme);
       }, 30_000);
 
       test(`removing one rule waits on that rule alone, in ${engine}, ${theme}`, async () => {
@@ -604,92 +602,73 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
           "/settings/approvals",
           "Rules for every Bot",
         );
-        try {
-          server.writes = deferred();
-          server.reads = deferred();
-          const ms = await pressUntil(
-            page,
-            { button: "Remove", nth: 0 },
-            { button: "Remove", disabled: true },
-          );
-          console.log(
-            `[${engine}] Remove shown as waiting: ${ms.toFixed(1)} ms`,
-          );
-          expect(ms).toBeLessThan(AT_ONCE_MS);
-          // Still listed while the server has not removed it: it still applies.
-          expect(await shows(page, { removes: 2 }, 0)).toBe(true);
-          // The other rule can still be changed or removed while the first one goes.
-          expect(
-            await shows(page, { button: "Remove", disabled: false }, 0),
-          ).toBe(true);
-          await shoot(page, "rule-removing", engine, theme);
-          // Gone once the server removed it, with the read after it still out.
-          server.writes.release();
-          expect(await shows(page, { removes: 1 })).toBe(true);
-          expect(
-            await shows(page, { button: "Remove", disabled: false }, 0),
-          ).toBe(true);
-        } finally {
-          server.writes?.release();
-          server.reads?.release();
-          await page.close();
-        }
+        server.writes = deferred();
+        server.reads = deferred();
+        const ms = await pressUntil(
+          page,
+          { button: "Remove", nth: 0 },
+          { button: "Remove", disabled: true },
+        );
+        console.log(`[${engine}] Remove shown as waiting: ${ms.toFixed(1)} ms`);
+        expect(ms).toBeLessThan(AT_ONCE_MS);
+        // Still listed while the server has not removed it: it still applies.
+        expect(await showing(page, { removes: 2 })).toBe(true);
+        // The other rule can still be changed or removed while the first one goes.
+        expect(await showing(page, { button: "Remove", disabled: false })).toBe(
+          true,
+        );
+        await shoot(page, "rule-removing", engine, theme);
+        // Gone once the server removed it, with the read after it still out.
+        server.writes.release();
+        await shows(page, { removes: 1 });
+        expect(await showing(page, { button: "Remove", disabled: false })).toBe(
+          true,
+        );
       }, 30_000);
 
       test(`Allow waits for the server, and the row leaves when it has decided, in ${engine}, ${theme}`, async () => {
         const server = new Server();
         const page = await open(engine, theme, server, "/bots/inbox", ORDER);
-        try {
-          await shoot(page, "allow-before", engine, theme);
-          server.writes = deferred();
-          const ms = await pressUntil(
-            page,
-            { button: "Allow" },
-            { button: "Allow", disabled: true },
-          );
-          console.log(
-            `[${engine}] Allow shown as waiting: ${ms.toFixed(1)} ms`,
-          );
-          expect(ms).toBeLessThan(AT_ONCE_MS);
-          // Never shown as allowed before the server says so: the row is still there, waiting.
-          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
-          await shoot(page, "allow-pending", engine, theme);
-          // The server decides; every read after it is held, and the row goes all the same.
-          server.reads = deferred();
-          server.writes.release();
-          expect(await shows(page, { gone: ORDER })).toBe(true);
-          await shoot(page, "allow-after", engine, theme);
-        } finally {
-          server.writes?.release();
-          server.reads?.release();
-          await page.close();
-        }
+        await shoot(page, "allow-before", engine, theme);
+        server.writes = deferred();
+        const ms = await pressUntil(
+          page,
+          { button: "Allow" },
+          { button: "Allow", disabled: true },
+        );
+        console.log(`[${engine}] Allow shown as waiting: ${ms.toFixed(1)} ms`);
+        expect(ms).toBeLessThan(AT_ONCE_MS);
+        // Never shown as allowed before the server says so: the row is still there, waiting.
+        await expectSettled(
+          async () => await page.getByText(ORDER).count(),
+        ).toBeGreaterThan(0);
+        await shoot(page, "allow-pending", engine, theme);
+        // The server decides; every read after it is held, and the row goes all the same.
+        server.reads = deferred();
+        server.writes.release();
+        await shows(page, { gone: ORDER });
+        await shoot(page, "allow-after", engine, theme);
       }, 30_000);
 
       test(`a decision the server refuses leaves the row and says why, in ${engine}, ${theme}`, async () => {
         const server = new Server();
         const page = await open(engine, theme, server, "/bots/inbox", ORDER);
-        try {
-          server.writes = deferred();
-          server.refuse = REFUSED;
-          expect(
-            await pressUntil(
-              page,
-              { button: "Allow" },
-              { button: "Allow", disabled: true },
-            ),
-          ).toBeLessThan(AT_ONCE_MS);
-          server.writes.release();
-          expect(await shows(page, { button: "Allow", disabled: false })).toBe(
-            true,
-          );
-          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
-          expect(await alerts(page)).toContain(REFUSED);
-          await shoot(page, "allow-refused", engine, theme);
-        } finally {
-          server.writes?.release();
-          await page.close();
-        }
+        server.writes = deferred();
+        server.refuse = REFUSED;
+        expect(
+          await pressUntil(
+            page,
+            { button: "Allow" },
+            { button: "Allow", disabled: true },
+          ),
+        ).toBeLessThan(AT_ONCE_MS);
+        server.writes.release();
+        await shows(page, { button: "Allow", disabled: false });
+        await expectSettled(
+          async () => await page.getByText(ORDER).count(),
+        ).toBeGreaterThan(0);
+        expect(await alerts(page)).toContain(REFUSED);
+        await shoot(page, "allow-refused", engine, theme);
       }, 30_000);
 
       test.skipIf(!timings)(

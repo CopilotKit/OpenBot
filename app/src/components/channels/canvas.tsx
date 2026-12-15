@@ -6,6 +6,7 @@ import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
  * What draws the surface is canvas-panel.tsx.
  */
 import { useGenerativeUIRuntime } from "@copilotkit/react-core/v2/generative-ui/native";
+import { CANVAS_DESCRIPTION } from "@openbot/shared/native-ui-guidance";
 import {
   createContext,
   type ReactNode,
@@ -30,8 +31,10 @@ import { CANVAS_TARGET, surfaceHasRoot, surfaceTitle } from "./drawn-answers";
  * answer in a panel beside the chat: Claude's artifacts ("opens in its own window beside your
  * conversation", support.claude.com/en/articles/9487310), Gemini's canvas ("in the Canvas editor on
  * the right", docs.cloud.google.com/gemini/enterprise/docs/assistant-canvas), Copilot Pages
- * ("side-by-side with Copilot Chat"), Amazon Quick's artifact panel. The model decides, by a written
- * rule; the panel opens by itself when there is something in it; the chat keeps a compact entry that
+ * ("side-by-side with Copilot Chat"), Amazon Quick's artifact panel. The model draws here when the
+ * person asks for the answer on the side or its own instructions say to (`CANVAS_DESCRIPTION`); an
+ * answer otherwise stays in the chat, as Claude's does. The panel opens by itself when there is
+ * something in it; the chat keeps a compact entry that
  * opens it again; a follow-up updates it in place; on a phone it is full screen. This is that, for
  * an A2UI surface.
  *
@@ -52,13 +55,11 @@ export { CANVAS_TARGET };
 
 /**
  * What the model is told the canvas is, and when to use it, as the target's description in the
- * generative UI guide. Sam's rule for business answers: a quick answer in the chat, an analysis in
- * the canvas, a document to keep or share as an artifact.
- *
- * This is a prompt, written for a model, not copy a person reads.
+ * generative UI guide: only when the person asks for the answer on the side, or the Bot's own
+ * instructions say to (decision D-3, Claude's rule). It lives beside the guidance every run carries
+ * (`@openbot/shared/native-ui-guidance`), so the two say the same thing.
  */
-export const CANVAS_DESCRIPTION =
-  'A canvas that opens beside the conversation, for an answer the person will study and follow up on: an analysis or dashboard with several views together (headline figures, a chart, the table of exact values, where the figures came from), or anything too wide for a chat message. Every data analysis goes here. A quick answer taken in at a glance goes in "chat" instead, and a document, page or anything to keep or share is an artifact. One surface per question, with a descriptive surfaceId. Start its root Column with a Title (size "xl") that names the answer; put no Card around the whole surface, the canvas is its frame. For a follow-up that changes the period, grouping or a filter, update the same surface with updateComponents or updateDataModel and target "canvas": never send createSurface again for an id that exists, and never draw the answer twice. If a part was rejected, send the corrected part to the same surface. Keep your reply in the chat to two or three sentences; the figures live in the canvas.';
+export { CANVAS_DESCRIPTION };
 
 /** What the rest of the conversation can do with its canvas. */
 type CanvasControls = {

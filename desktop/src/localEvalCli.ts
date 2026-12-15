@@ -231,6 +231,26 @@ export function runLocalEval(
 }
 
 /**
+ * `local renew` for the stack: a new evaluation licence from CopilotKit. Without an agreement
+ * version it renews only where CopilotKit asks for no acceptance, and otherwise answers blocked with
+ * `eula-acceptance-required`; with one, only a version the person accepted in this window.
+ */
+export function renewLocalEval(
+  stack: string,
+  acceptedEulaVersion: string | null = null,
+): { attempt: string; report: Promise<LocalReport> } {
+  const attempt = crypto.randomUUID();
+  const report = invoke<LocalReport>("renew_local_eval", {
+    attempt,
+    stack,
+    acceptedEulaVersion,
+  }).catch((rejection: unknown) => {
+    throw failure(rejection);
+  });
+  return { attempt, report };
+}
+
+/**
  * Tells the log when a `run_local_eval` answer reached this window, by this window's clock, so a
  * stalled Start says whether the answer or the next call was held (`local_eval_answer_landed`).
  */
@@ -564,16 +584,21 @@ export type LocalTerms =
   /** OpenBot's own check: the engine has fewer CPUs or less memory than local setup needs. */
   | ({ status: "engine-too-small" } & Shortfall);
 
-export function localEvalTerms(): {
+/**
+ * The agreement to accept. `renewal`: for the licence of a backend already installed, so only the
+ * CLI is asked, never first setup's check of the engine's room (`window_terms`).
+ */
+export function localEvalTerms(renewal = false): {
   attempt: string;
   terms: Promise<LocalTerms>;
 } {
   const attempt = crypto.randomUUID();
-  const terms = invoke<LocalTerms>("local_eval_terms", { attempt }).catch(
-    (rejection: unknown) => {
-      throw failure(rejection);
-    },
-  );
+  const terms = invoke<LocalTerms>("local_eval_terms", {
+    attempt,
+    renewal,
+  }).catch((rejection: unknown) => {
+    throw failure(rejection);
+  });
   return { attempt, terms };
 }
 
@@ -697,16 +722,37 @@ function canonical(value: string, good: string): boolean {
   return value === good;
 }
 
-const WARN_BEFORE_EXPIRY_MS = 5 * 24 * 60 * 60 * 1000;
+/**
+ * How long before the evaluation licence ends OpenBot renews it, and says so when it needs the
+ * person: 14 days of its 30, as JetBrains IDEs start their in-IDE notice 14 days before a licence
+ * ends. Five days, the warning this replaced, passed unseen on a dogfooding Mac: it lived only in
+ * the setup window, and the licence ran out between two launches.
+ */
+export const RENEW_BEFORE_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
 
-/** The licence expires within five days of `now`. Desktop warns; it never renews on its own. */
+/** The licence ends within `RENEW_BEFORE_EXPIRY_MS` of `now`, or has ended. */
 export function licenceExpiresSoon(
   report: LocalReport,
   now: number = Date.now(),
 ): boolean {
   if (report.licenceExpiresAt === null) return false;
   const expires = Date.parse(report.licenceExpiresAt);
-  return !Number.isNaN(expires) && expires - now <= WARN_BEFORE_EXPIRY_MS;
+  return !Number.isNaN(expires) && expires - now <= RENEW_BEFORE_EXPIRY_MS;
+}
+
+/**
+ * A licence OpenBot should renew now: one that has ended, or a valid one within
+ * `RENEW_BEFORE_EXPIRY_MS` of ending. Only a completed status says either.
+ */
+export function licenceDue(
+  report: LocalReport,
+  now: number = Date.now(),
+): "expired" | "soon" | null {
+  if (report.outcome !== "completed") return null;
+  if (report.licence === "expired") return "expired";
+  if (report.licence === "valid" && licenceExpiresSoon(report, now))
+    return "soon";
+  return null;
 }
 
 /** How main.rs starts an Intelligence stop failure (`INTELLIGENCE_STOP_FAILED`). */

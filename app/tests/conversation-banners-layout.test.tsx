@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The cards over a conversation's composer never cover the conversation, and nothing stray is drawn
@@ -236,7 +237,7 @@ async function open(
     await page.evaluate(() => document.fonts.ready);
     await still(page);
     const view = page.locator('[data-slot="message-scroller-viewport"]');
-    const box = await view.boundingBox();
+    const box = await steadyBox(view);
     if (!box) throw new Error("no transcript view");
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -60);

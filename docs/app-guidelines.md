@@ -247,7 +247,9 @@ Native's, and builds its own only when neither fits. The development build shows
   the web app's settings group them: "You" (General, Notifications, Organization, and the Chief of
   Staff's settings where the server has one) and "Every Bot"
   (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
-  the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
+  the app's stack. Sign out and Delete account are the last rows, in red. Under them, in caption
+  type, which OpenBot the phone is signed in to and which OpenBot Mobile this is (its release and
+  the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
 - **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
@@ -305,7 +307,10 @@ Native's, and builds its own only when neither fits. The development build shows
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
   answer with what it does. A refused or broken step says so ("Blocked: …", "…, didn't work"), a
   turn the server refused stays with why under it (`mobile/src/refused-turns.ts`), and in a group
-  somebody else's message is on the left under their name. A step only an admin's page on the web
+  somebody else's message is on the left under their name. OpenBot's note on a run it stopped at a
+  limit is its notice, never the Bot's words, with Continue while it is the conversation's last word
+  and the Bot is free; Continue sends the web app's own reply through the message box's path
+  (`mobile/src/run-guard-notice.ts`). A step only an admin's page on the web
   app can finish says to set it up in OpenBot on a computer. The development build shows each of
   these under "Conversation cards" at `/gallery`.
 - **Each platform's own chrome.** The chrome around a screen is each platform's, not one look on

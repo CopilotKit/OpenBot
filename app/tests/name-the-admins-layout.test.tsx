@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The admins named on the chat card and on a Bot's Apps row, in a real browser, as a member reads
@@ -237,8 +238,8 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await card.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await card.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              card.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "card-requested", name);
@@ -268,8 +269,8 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await row.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await row.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              row.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "apps-row-requested", name);
@@ -294,8 +295,12 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             `admin${path.split("?")[0].replace("/", "-")}`,
             engine,
           );
-          expect(await page.getByText(/northwind\.test/).count()).toBe(0);
-          expect(await page.getByText(/only an admin/i).count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/northwind\.test/).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/only an admin/i).count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }

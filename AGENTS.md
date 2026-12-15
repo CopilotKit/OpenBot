@@ -6,10 +6,12 @@
 or `release-policy.json`. OpenBot is live: anything a released app uses keeps working for 12 months,
 and a migration never breaks a running server.
 
-**A change to the API spec, or to the routes and words of the app's screens, merges only once the
-server serves it.** CI's `server serves this commit` check fails on the pull request until the
-server change that serves it is paired with it. Steps: [CONTRIBUTING.md, "Changes the server must
-serve"](CONTRIBUTING.md#changes-the-server-must-serve).
+**Server first.** A change that needs the server lands in three steps, in this order: (a) a pull
+request with the API description only (the spec and its generated clients, no app code that calls
+it); (b) the server change that serves it; (c) the app code that calls it. Never app code before the
+server serves it: the required `server compatibility` check holds it until the server does. (a)
+waits, pending, until (b) is ready and green, then (a) and (b) land together. Steps:
+[CONTRIBUTING.md, "Changes the server must serve"](CONTRIBUTING.md#changes-the-server-must-serve).
 
 Before you plan a screen or a feature for OpenBot Mobile, the web app or OpenBot Desktop, read
 [docs/app-guidelines.md](docs/app-guidelines.md): the one color scheme every app keeps to, what
@@ -95,8 +97,11 @@ whoever gave you the task.
   approval card, showing before and after, where the approval rules say so; admin changes, changes
   that widen access and deletes ask every time and never run in a routine; it has its own card in
   chat, built here under `app/src/components/settings-tools/`.
-- A test reads every route under `app/src/routes`: a screen with no screen-guide entry, and no
-  stated reason to have none, fails it. Another fails on a new job marked "not yet", so that list
+- Every route under `app/src/routes` is in `app/src/routes/-screen-guide.json`: a screen with its
+  guide topic, a page of one, an old address, or not a screen, with why. This repository's CI fails a
+  route that isn't (`app/tests/screen-guide-routes.test.ts`). A new screen's guide entry lands in the
+  server's change that moves the pin to yours, in the same sitting, and the server's guide test
+  holds every listed screen to an entry. Another test fails on a new job marked "not yet", so that list
   only shrinks.
 
 **Stay on the task**

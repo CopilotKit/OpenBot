@@ -175,8 +175,10 @@ fn main() {
             );
             return;
         }
-        if joined == "inspect --format {{.State.OOMKilled}} 5e7f0c2d9a11" {
-            println!("{}", SCENARIO == "server-oom");
+        // As Docker answers `stack::service_containers`' one inspect: the memory kill, then how
+        // often its restart policy started it again.
+        if joined == "inspect --format {{.State.OOMKilled}} {{.RestartCount}} 5e7f0c2d9a11" {
+            println!("{} 0", SCENARIO == "server-oom");
             return;
         }
     }

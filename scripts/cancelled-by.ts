@@ -85,6 +85,9 @@ function checkRuns(gh: Gh, repository: string, sha: string): CheckRun[] {
   return all;
 }
 
+/** The start of the answer when no check on the commit stopped the run. */
+export const NOTHING_ON_THE_COMMIT = "No check on this commit failed";
+
 // A newer run's first job can wait minutes for a runner after the run that it replaced was cancelled.
 const NEWER_RUN_WINDOW_MS = 10 * 60 * 1000;
 
@@ -171,7 +174,18 @@ export function cancelledBy(options: {
         return `Cancelled when a newer run of "${me}" on this commit (run ${run}) replaced it; no check stopped it. That run: https://github.com/${repository}/actions/runs/${run}`;
   }
 
-  return "No check on this commit failed before this run was cancelled, so nothing here stopped it: a newer push to the pull request, or a person, cancelled it.";
+  return `${NOTHING_ON_THE_COMMIT} before this run was cancelled, so nothing here stopped it: a newer push to the pull request, or a person, cancelled it.`;
+}
+
+/**
+ * Whether an answer names what cancelled the run (a check's stop, or a newer run), so a later job of
+ * the same run can repeat it rather than read the commit's checks again: CI's `tests` reads it when
+ * its shards were cancelled and hands it to `verify` as a job output (ci.yml, CANCELLED_BY), so a
+ * cancelled run reads the checks once, not twice (12 Dec 2026). "Nothing on the commit" is not: a
+ * newer run's checks may not be listed yet when `tests` asks, so `verify` asks again.
+ */
+export function named(answer: string): boolean {
+  return answer.startsWith("Cancelled ");
 }
 
 if (import.meta.main) {
@@ -179,8 +193,10 @@ if (import.meta.main) {
   const sha = process.env.HEAD_SHA || process.env.GITHUB_SHA || "";
   const runId = process.env.GITHUB_RUN_ID ?? "";
   try {
+    // An answer an earlier job of this run read already (CANCELLED_BY): no request.
+    const known = process.env.CANCELLED_BY ?? "";
     console.log(
-      `::error title=What cancelled this run::${cancelledBy({ repository, sha, runId })}`,
+      `::error title=What cancelled this run::${named(known) ? known : cancelledBy({ repository, sha, runId })}`,
     );
   } catch (error) {
     console.log(

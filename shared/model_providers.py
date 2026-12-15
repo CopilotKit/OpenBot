@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from model_call_policy import route_for
+
 _WHERE = "shared/model_providers.py"
 
 # The providers this deployment knows the names of. The same list `shared/model-providers.ts`
@@ -214,13 +216,40 @@ def requires_responses_api(model: str) -> bool:
 def openai_api(model: str, env: Mapping[str, str] | None = None) -> str:
     """`responses` or `chat`: which OpenAI API a Bot calls for this model.
 
-    THE MODEL DECIDES, NOT THE ADDRESS, as `chooseOpenAIApi` on the server does: a gateway or a
-    proxy in front of OpenAI is an `OPENAI_BASE_URL` too, and the address cannot say which API a
-    model takes. `COPILOTKIT_OPENAI_API=responses` or `chat` is an operator's choice for every
-    model, and wins.
+    THE MODEL DECIDES, as `chooseOpenAIApi` on the server does: a gateway or a proxy in front of
+    OpenAI is an `OPENAI_BASE_URL` too, and the address cannot say which API an OpenAI model takes.
+    AND A PROVIDER WHOSE OWN ROW MOVED TO THE RESPONSES API, at the address that row names (xAI,
+    which lists Chat Completions as deprecated and gives a Grok model's encrypted reasoning back on
+    the Responses API alone): `openAIApiOn` in shared/openai-api.ts, the same rule, read from
+    shared/model-call-policy.json. `COPILOTKIT_OPENAI_API=responses` or `chat` is an operator's
+    choice for every model, and wins.
     """
     environ = os.environ if env is None else env
     chosen = (environ.get("COPILOTKIT_OPENAI_API") or "").strip().lower()
     if chosen in ("responses", "chat"):
         return chosen
-    return "responses" if requires_responses_api(model) else "chat"
+    if requires_responses_api(model):
+        return "responses"
+    route = route_for(
+        base_url=(environ.get("OPENAI_BASE_URL") or "").strip() or None,
+        provider="openai",
+        model=model,
+    )
+    return "responses" if responses_by_route(route) else "chat"
+
+
+def responses_by_route(route: Mapping[str, Any]) -> bool:
+    """Whether the route's own row moved its calls to the Responses API, OpenAI's aside, which
+    follow the model's rule alone until the OpenAI route moves them (`responsesByRoute` in
+    shared/openai-api.ts)."""
+    return route["wire"] == "openai.responses" and route["provider"] != "openai"
+
+
+def stateless_fields(route: Mapping[str, Any]) -> dict[str, Any]:
+    """What a stateless request on this route carries beside its input: `store: False` and the
+    reasoning it asks back, from the row (`statelessFields` in shared/openai-api.ts)."""
+    reasoning = route["reasoning"]
+    if reasoning.get("store") is not False:
+        return {}
+    include = list(reasoning.get("include") or [])
+    return {"store": False, **({"include": include} if include else {})}

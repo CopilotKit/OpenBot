@@ -28,7 +28,7 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { loadFailure } from "@/lib/load-failure";
 import { toolInWords, toolMatches, toolName } from "@/lib/plugins/tool-words";
-import { undeclaredElsewhere } from "@/lib/skills/form";
+import { declares, undeclaredElsewhere } from "@/lib/skills/form";
 
 /**
  * Which tools this skill says it needs.
@@ -115,18 +115,20 @@ export function SkillTools({
   const appsOpen = useAppsOpen() === true;
   const [open, setOpen] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const held = new Set(selected);
+  /*
+   * Ticked when the skill declares this tool under any connector's name: a shipped skill naming
+   * `google-drive/search_files` loads Composio's `GOOGLEDRIVE_FIND_FILE` (`declares`), so that row
+   * is what it uses here, and unticking it removes the declaration that covers it.
+   */
+  const held = { has: (ref: string) => declares(selected, ref) };
 
   const toggle = (ref: string, on: boolean) => {
     /*
      * Rebuilt rather than mutated, so the array handed to the form is a new one. React Form compares
      * by reference; mutating in place leaves the field looking unchanged and Save disabled.
      */
-    onChange(
-      on
-        ? [...selected.filter((each) => each !== ref), ref]
-        : selected.filter((each) => each !== ref),
-    );
+    const others = selected.filter((each) => !declares([each], ref));
+    onChange(on ? [...others, ref] : others);
   };
 
   if (plugins.isPending) return null;
@@ -348,7 +350,9 @@ export function SkillTools({
                     const all = refs.every((ref) => held.has(ref));
                     onChange(
                       all
-                        ? selected.filter((ref) => !refs.includes(ref))
+                        ? selected.filter(
+                            (ref) => !refs.some((one) => declares([ref], one)),
+                          )
                         : [
                             ...selected,
                             ...refs.filter((ref) => !held.has(ref)),

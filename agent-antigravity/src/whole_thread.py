@@ -31,6 +31,16 @@ holds, closes the session and starts again from the thread; see `_divergence`. T
 and the summary of granted tools are part of the session's identity too: when either changes, the
 session is rebuilt the same way, because the harness cannot change its instructions
 mid-conversation.
+
+THE MODEL'S REASONING STAYS INSIDE THE HARNESS. Every other OpenBot engine hands each step's
+reasoning back to the model on later steps and turns, carried on the step's message as AG-UI's
+`encryptedValue` (`shared/reasoning_carry.py`). Here the Go harness makes every model call and keeps
+its own trajectory, Gemini's thought signatures included, so a live session carries its reasoning
+itself, step to step and turn to turn. What it cannot do is take one back: the SDK's only way in is
+a user message (`conversation.send`), and a `Thought`'s signature is given out read-only. So a fresh
+session (a restart, another replica) starts from the thread as labelled text with no reasoning, and
+no `encryptedValue` in the thread is sent at all, this harness's or any other's
+(`_sealed_left_out`).
 """
 
 import contextvars
@@ -192,9 +202,33 @@ def _tool_call_ids(message) -> list:
     return [call.id for call in getattr(message, "tool_calls", None) or [] if call.id]
 
 
+def _sealed_left_out(label: dict) -> dict:
+    """A message's fields without any provider's sealed reasoning.
+
+    An assistant message, and each of its calls, can carry an `encryptedValue`: the opaque reasoning
+    of whichever provider and engine answered that step (Anthropic's signed thinking, OpenAI's
+    encrypted reasoning items, Gemini's thought signature). AG-UI says a consumer "MUST NOT feed an
+    encryptedValue to anything but the producer that issued it"
+    (https://docs.ag-ui.com/spec/draft/events/reasoning), and the harness can take none of it back:
+    it is sent a user message, never a model's turn. Pasted into the replayed history, another
+    provider's sealed bytes were read by Gemini as conversation, and paid for as tokens.
+    """
+    label.pop("encryptedValue", None)
+    label.pop("encryptedValueType", None)
+    calls = label.get("toolCalls")
+    if isinstance(calls, list):
+        label["toolCalls"] = [
+            {key: value for key, value in call.items() if key not in ("encryptedValue", "encryptedValueType")}
+            if isinstance(call, dict)
+            else call
+            for call in calls
+        ]
+    return label
+
+
 def _entry_parts(message) -> list:
     """One message as labelled history: its fields as JSON, then any media it carried."""
-    label = message.model_dump(by_alias=True, exclude_none=True)
+    label = _sealed_left_out(message.model_dump(by_alias=True, exclude_none=True))
     content = label.pop("content", None)
     if isinstance(content, str) or content is None:
         return [json.dumps({**label, "content": content or ""})]

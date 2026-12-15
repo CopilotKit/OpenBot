@@ -6,7 +6,7 @@ import {
   EventType,
   type RunAgentInput,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable, ReplaySubject } from "rxjs";
@@ -14,6 +14,7 @@ import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useReconnecting } from "@/lib/copilot/reconnecting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation whose Bot's model connection drops, as a page of its own for
@@ -118,7 +119,7 @@ class DroppingBot extends AbstractAgent {
 const bot = new DroppingBot();
 page.__say = (step) => bot.step(step);
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

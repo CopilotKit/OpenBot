@@ -9,11 +9,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
-import { PageShell } from "@/components/layout/page-shell";
+import { PageSection, PageShell } from "@/components/layout/page-shell";
+import { KeyboardShortcutRows } from "@/components/settings/keyboard-shortcuts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { followHistory, useOpensFromHere } from "@/lib/history-trail";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
+import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
@@ -26,7 +28,8 @@ import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
  * (`router.tsx`), so Back, Forward and a reload are the browser's own.
  *
  * The app's pages are stand-ins that say their names: Conversations (home), one conversation, a
- * Bot's page and its Setup. This is about getting between them.
+ * Bot's page and its Setup. This is about getting between them. General carries the real Keyboard
+ * shortcuts list, which says what the shortcuts that get there are.
  */
 setCurrentOrganization("default");
 
@@ -81,6 +84,8 @@ function Conversation() {
             Add a key
           </Link>
           <a href="/memory">Open Memory</a>
+          {/* The composer: a shortcut with ⌘ or Ctrl still works while typing in it. */}
+          <textarea aria-label="Message" className="border" />
         </Page>
       </div>
     </div>
@@ -167,6 +172,13 @@ const router = createRouter({
         component: () => (
           <PageShell title="General">
             <p data-page="General">The page</p>
+            {/* The real list, from the shortcuts registry, as General draws it. */}
+            <PageSection
+              id={KEYBOARD_SHORTCUTS_SECTION}
+              title="Keyboard shortcuts"
+            >
+              <KeyboardShortcutRows />
+            </PageSection>
           </PageShell>
         ),
       }),

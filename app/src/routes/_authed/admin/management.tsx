@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { OpenBotUpdateNotice } from "@/components/admin/openbot-update-notice";
 import { CopyButton } from "@/components/copy-button";
 import {
   IconAlertTriangle,
@@ -160,6 +161,7 @@ export function ManagementPage() {
   if (notHere || !management.data?.applies)
     return (
       <PageShell title={TITLE}>
+        <OpenBotUpdateNotice className="mb-1" onManagementPage />
         <PageEmpty icon={IconCloudCog} title="Not available here">
           Managed updates are for OpenBot that your company runs in its own
           cluster. Ask whoever runs OpenBot about them.
@@ -211,6 +213,8 @@ export function ManagementPage() {
 
   return (
     <PageShell description={DESCRIPTION} title={TITLE}>
+      {/* 12px to what follows, as stacked blocks are: the rows and the empty state bring 8px. */}
+      <OpenBotUpdateNotice className="mb-1" onManagementPage />
       {notice ? <Notice>{notice}</Notice> : null}
       {status.state === "connecting" ? (
         <PageEmpty

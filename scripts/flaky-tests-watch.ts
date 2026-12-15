@@ -22,7 +22,7 @@
  * Each run is counted once per issue (its id is kept in the issue), so a run read twice changes
  * nothing. The repository's token is shared by every workflow (a sweep that scanned hours of runs
  * spent it and held up a deploy on 5 December), so one watch reads only its own run, makes at most
- * MAX_REQUESTS requests, stops when the token's hour runs low (LEAVE_FOR_OTHERS), and never fails:
+ * MAX_REQUESTS requests, stops when the token's hour runs low (RESERVE_PERCENT), and never fails:
  * a rate limit or an API error is a warning, and the watch ends green.
  *
  * Runs from forks are left alone. Env: GITHUB_REPOSITORY, GITHUB_EVENT_PATH (a workflow_run event),
@@ -31,7 +31,16 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { fetchWithRetry } from "./fetch-retry";
+import { prefetched } from "./ci-tick";
+import {
+  belowReserve,
+  fetchWithRetry,
+  type Quota,
+  quotaOf,
+  RESERVE_PERCENT,
+  rateLimited,
+  reserveText,
+} from "./fetch-retry";
 import {
   LABEL,
   NOTE_TITLE,
@@ -68,6 +77,8 @@ export type State = {
 
 export type Issue = {
   number: number;
+  /** Its GraphQL id, which the issues API gives as `node_id`: what a batched write names. */
+  node_id?: string;
   title: string;
   state: "open" | "closed";
   body: string | null;
@@ -92,6 +103,8 @@ export type Action =
   | {
       kind: "update";
       number: number;
+      /** The issue's GraphQL id, when the list gave it: the update then goes in a batch. */
+      node?: string;
       title: string;
       body: string;
       state?: "open" | "closed";
@@ -357,6 +370,7 @@ export function plan(
     actions.push({
       kind: "update",
       number: w.issue.number,
+      ...(w.issue.node_id ? { node: w.issue.node_id } : {}),
       title: w.title,
       body,
       ...(w.close ? { state: "closed" as const } : {}),
@@ -376,17 +390,20 @@ export const MAX_REQUESTS = 25;
 const MAX_JOBS = 12;
 const MAX_OWNERS = 3;
 /**
- * When the token's hour has fewer requests left than this, the watch stops and says so: the
- * repository's token is shared by every workflow, and a deploy needs it more than this does.
+ * The repository's token is shared by every workflow, and the checks people wait on need it more
+ * than this does: when an answer says fewer than RESERVE_PERCENT of the hour's limit is left
+ * (scripts/fetch-retry.ts, the one reserve rule the CI sweep keeps too), the watch stops and says so.
  */
-export const LEAVE_FOR_OTHERS = 300;
+export { RESERVE_PERCENT };
 
-/** Thrown when a watch has made all the requests it may. */
-class Spent extends Error {}
+/** Thrown when a watch has made all the requests it may, or reached the token's reserve. */
+export class Spent extends Error {}
 
-/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor below LEAVE_FOR_OTHERS. */
+/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor into the reserve. */
 export class GitHub {
   requests = 0;
+  /** The token's count, as GitHub's last answer gave it. */
+  quota: Quota | undefined;
   constructor(
     private readonly api: string,
     private readonly token: string,
@@ -395,6 +412,9 @@ export class GitHub {
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     if (this.requests >= MAX_REQUESTS) {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
+    }
+    if (belowReserve(this.quota)) {
+      throw new Spent(reserveText(this.quota as Quota));
     }
     this.requests += 1;
     const url = `${this.api}/${path}`;
@@ -410,23 +430,127 @@ export class GitHub {
     // A read is tried again through a blip (scripts/fetch-retry.ts).
     const response =
       method === "GET"
-        ? await fetchWithRetry(url, init, { timeoutMs: 15_000 })
+        ? // Low priority: a rate limit stops the watch, never holds it waiting.
+          await fetchWithRetry(url, init, {
+            timeoutMs: 15_000,
+            maxRateLimitWaitMs: 0,
+          })
         : // not a download: a write is sent once, so an issue is never filed or edited twice.
           await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
-    const remaining = Number(response.headers.get("x-ratelimit-remaining"));
+    this.quota = quotaOf(response.headers) ?? this.quota;
     if (!response.ok) {
       throw new Error(
-        `${method} ${path}: HTTP ${response.status}${remaining === 0 ? " (rate limit)" : ""}`,
+        `${method} ${path}: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
       );
     }
-    const result = (await response.json()) as T;
-    if (Number.isFinite(remaining) && remaining < LEAVE_FOR_OTHERS) {
-      throw new Spent(
-        `the token has ${remaining} requests left this hour, kept for other workflows`,
-      );
-    }
-    return result;
+    return (await response.json()) as T;
   }
+
+  /** GraphQL's count, kept apart: its hour is its own, not the REST hour's. */
+  graphqlQuota: Quota | undefined;
+
+  /**
+   * One GraphQL request, counted like a REST one against MAX_REQUESTS, and held to the reserve of
+   * GraphQL's own hour. Sent once (it carries writes); an error in its answer is thrown.
+   */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+  ): Promise<T> {
+    if (this.requests >= MAX_REQUESTS) {
+      throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
+    }
+    if (belowReserve(this.graphqlQuota)) {
+      throw new Spent(reserveText(this.graphqlQuota as Quota));
+    }
+    this.requests += 1;
+    // not a download: it carries writes, sent once, so an issue is never edited or commented twice.
+    const response = await fetch(`${this.api}/graphql`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    this.graphqlQuota = quotaOf(response.headers) ?? this.graphqlQuota;
+    if (!response.ok) {
+      throw new Error(
+        `POST graphql: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
+      );
+    }
+    const answer = (await response.json()) as {
+      data?: T;
+      errors?: { message: string }[];
+    };
+    if (answer.errors?.length) {
+      throw new Error(
+        `POST graphql: ${answer.errors.map((e) => e.message).join("; ")}`,
+      );
+    }
+    return answer.data as T;
+  }
+}
+
+/**
+ * The most issue writes one GraphQL request carries. A run of CI with every test set aside passing
+ * updates each test's issue (its count of clean runs), one write each: 36 on 12 Dec 2026 (run
+ * 48942081467), past the 25 requests a watch may when each was a REST call. A request's
+ * mutations run one after another, in order (the GraphQL spec, "Normal and Serial Execution"), so
+ * an issue's comment follows its update as with REST. The writes still count one each toward
+ * GitHub's content limits; the request count, and the REST hour, are what this saves.
+ */
+export const WRITES_PER_REQUEST = 25;
+
+/**
+ * Updates without a change of assignee, in GraphQL requests of WRITES_PER_REQUEST: each issue's body
+ * and state (`updateIssue`), then its comment (`addComment`). Returns a line for each.
+ */
+async function applyBatched(
+  github: GitHub,
+  actions: Extract<Action, { kind: "update" }>[],
+): Promise<string[]> {
+  const said: string[] = [];
+  for (let at = 0; at < actions.length; at += WRITES_PER_REQUEST) {
+    const batch = actions.slice(at, at + WRITES_PER_REQUEST);
+    const declared: string[] = [];
+    const fields: string[] = [];
+    const variables: Record<string, unknown> = {};
+    batch.forEach((action, i) => {
+      declared.push(`$id${i}: ID!`, `$body${i}: String!`);
+      variables[`id${i}`] = action.node;
+      variables[`body${i}`] = action.body;
+      const state = action.state
+        ? `, state: ${action.state === "closed" ? "CLOSED" : "OPEN"}`
+        : "";
+      fields.push(
+        `u${i}: updateIssue(input: {id: $id${i}, body: $body${i}${state}}) { issue { number } }`,
+      );
+      if (action.comment) {
+        declared.push(`$comment${i}: String!`);
+        variables[`comment${i}`] = action.comment;
+        fields.push(
+          `c${i}: addComment(input: {subjectId: $id${i}, body: $comment${i}}) { clientMutationId }`,
+        );
+      }
+    });
+    await github.graphql(
+      `mutation(${declared.join(", ")}) {\n${fields.join("\n")}\n}`,
+      variables,
+    );
+    for (const action of batch)
+      said.push(`${did(action)} #${action.number}: ${action.title}`);
+  }
+  return said;
+}
+
+function did(action: Extract<Action, { kind: "update" }>): string {
+  return action.state === "closed"
+    ? "released (closed)"
+    : action.state === "open"
+      ? "reopened"
+      : "updated";
 }
 
 /** The run that finished, as the workflow_run event names it. */
@@ -435,6 +559,7 @@ export type FinishedRun = {
   html_url: string;
   check_suite_id: number;
   event: string;
+  run_attempt?: number;
   head_repository?: { full_name: string } | null;
 };
 
@@ -454,6 +579,17 @@ export async function notesOf(
     name: string;
     output: { annotations_count: number };
   };
+  // A sweep's tick read every test job's notes up front, in a GraphQL query of many runs
+  // (scripts/ci-tick.ts): no request here.
+  const held = prefetched(run.id, run.run_attempt)?.checks;
+  if (held) {
+    const observations: Observation[] = [];
+    for (const check of held.filter((c) => jobs.test(c.name)))
+      for (const annotation of check.annotations)
+        if (annotation.title === NOTE_TITLE)
+          observations.push(...parseNote(annotation.message));
+    return observations;
+  }
   const checks: Check[] = [];
   for (let page = 1; page <= 2; page++) {
     const listed = await github.call<{
@@ -521,13 +657,7 @@ async function apply(
       { body: action.comment },
     );
   }
-  const did =
-    action.state === "closed"
-      ? "released (closed)"
-      : action.state === "open"
-        ? "reopened"
-        : "updated";
-  return `${did} #${action.number}: ${action.title}`;
+  return `${did(action)} #${action.number}: ${action.title}`;
 }
 
 /**
@@ -583,12 +713,22 @@ export async function watchRun(
     owners,
     options.now,
   );
-  for (const action of actions) {
-    said.push(
-      options.dryRun
-        ? `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`
-        : await apply(github, repository, action),
+  if (options.dryRun) {
+    for (const action of actions)
+      said.push(
+        `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`,
+      );
+  } else {
+    // An update that names its issue's GraphQL id and changes no assignee goes in a batch; an
+    // opening or an assignment (rare: a new test, or an owner found) is a REST call of its own.
+    const batched = actions.filter(
+      (a): a is Extract<Action, { kind: "update" }> =>
+        a.kind === "update" && a.node !== undefined && !a.assignees?.length,
     );
+    for (const action of actions)
+      if (!batched.includes(action as (typeof batched)[number]))
+        said.push(await apply(github, repository, action));
+    said.push(...(await applyBatched(github, batched)));
   }
   if (!actions.length) said.push("No issue to change.");
   return said;

@@ -1,4 +1,12 @@
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -980,8 +988,8 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   // The server's executable and command, in a shell that waits after a refusal (see the test of
   // that shell below).
   expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
-  expect(services.server.entrypoint?.[2]).toStartWith(
-    "/app/bin/openbot server &\n",
+  expect(services.server.entrypoint?.[2]).toContain(
+    "\n/app/bin/openbot server &\n",
   );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
@@ -2126,8 +2134,14 @@ test("the once-a-minute health checks cover every service checked here, and Comp
  * container runs it, with the server stood in for and the wait shortened.
  */
 describe("the shell the server runs in", () => {
-  const directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
-  const stub = join(directory, "openbot");
+  // Each test its own directory for the stand-in server, removed after it, in whatever order they run.
+  let directory = "";
+  let stub = "";
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
+    stub = join(directory, "openbot");
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
   const script = () => {
     const entrypoint = (
       parse(composeFile()) as {
@@ -2141,9 +2155,12 @@ describe("the shell the server runs in", () => {
       `${stub} server`,
     );
   };
-  const start = (server: string) => {
+  const start = (server: string, env: Record<string, string> = {}) => {
     writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
-    const shell = Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    const shell = Bun.spawn(["sh", "-c", script()], {
+      stderr: "pipe",
+      env: { ...process.env, ...env },
+    });
     const reader = shell.stderr.getReader();
     const decoder = new TextDecoder();
     let said = "";
@@ -2184,9 +2201,78 @@ describe("the shell the server runs in", () => {
     expect(await run.all()).toContain("No licence.");
   }, 20_000);
 
-  test("passes any other exit straight on, at once", async () => {
-    expect(await start("exit 3").shell.exited).toBe(3);
-    expect(await start("exit 0").shell.exited).toBe(0);
+  test("passes the server's own clean stop straight on, at once", async () => {
+    // At once: a wait here would be a sleep the stand-in `sleep` below never stands in for, and the
+    // crash wait it would be starts at a second; the test's own timeout catches a five-minute one.
+    const run = start("exit 0");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).not.toContain("It starts again");
+  }, 20_000);
+
+  /*
+   * A crash used to be passed straight on, and the engine started the server again at once: about
+   * 130 installs did that every few seconds for days on 7 Dec 2026, each start asking Intelligence
+   * for every operation OpenBot calls. Each container (here, its own temporary directory) keeps the
+   * wait so far, and `sleep` is stood in for so the waits are read, not waited.
+   */
+  test("after a crash it waits, longer after each crash that follows a short run, up to a minute, each wait drawn at random", async () => {
+    const container = mkdtempSync(join(directory, "container-"));
+    const waits = join(container, "waits");
+    const sleep = join(container, "bin");
+    mkdirSync(sleep);
+    writeFileSync(
+      join(sleep, "sleep"),
+      `#!/bin/sh\necho "$1" >> "${waits}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const env = { TMPDIR: container, PATH: `${sleep}:${process.env.PATH}` };
+    let said = "";
+    for (let i = 0; i < 9; i++) {
+      const run = start('echo "It broke." >&2; exit 3', env);
+      said = await run.all();
+      expect(await run.shell.exited).toBe(3);
+    }
+    // A ceiling that doubles to a minute, each wait between half of it and all of it, at random
+    // (equal jitter): every install one outage crashed must not start again on the same beat.
+    const ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60];
+    const waited = readFileSync(waits, "utf8").trim().split("\n").map(Number);
+    expect(waited).toHaveLength(ceilings.length);
+    waited.forEach((wait, index) => {
+      const ceiling = ceilings[index] as number;
+      expect(wait).toBeGreaterThanOrEqual(ceiling / 2);
+      expect(wait).toBeLessThanOrEqual(ceiling);
+    });
+    // Nine draws all at the bottom or all at the top of their ranges is no draw at all.
+    expect(waited.every((wait, index) => wait === ceilings[index])).toBe(false);
+    expect(
+      waited.every((wait, index) => wait === (ceilings[index] as number) / 2),
+    ).toBe(false);
+    expect(said).toContain("It broke.");
+    expect(said).toMatch(/It starts again in \d+\.\d s\./);
+
+    // A new container starts from a second again.
+    const fresh = mkdtempSync(join(directory, "container-"));
+    expect(
+      await start("exit 3", { TMPDIR: fresh, PATH: env.PATH }).shell.exited,
+    ).toBe(3);
+    const last = Number(readFileSync(waits, "utf8").trim().split("\n").at(-1));
+    expect(last).toBeGreaterThanOrEqual(0.5);
+    expect(last).toBeLessThanOrEqual(1);
+  }, 30_000);
+
+  test("a stop during the wait after a crash ends it at once", async () => {
+    // A container that has crashed before, so the wait (30 to 60 s) outlasts the test's look at it.
+    const container = mkdtempSync(join(directory, "container-"));
+    writeFileSync(join(container, "openbot-server-backoff"), "30");
+    const run = start("exit 3", { TMPDIR: container });
+    // It says it waits, then starts its pause: from there it is waiting, not done.
+    await run.until("It starts again in ");
+    await pausing(run.shell.pid);
+    expect(run.shell.exitCode).toBeNull();
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(3);
   }, 20_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {
@@ -2197,6 +2283,5 @@ describe("the shell the server runs in", () => {
     run.shell.kill("SIGTERM");
     expect(await run.shell.exited).toBe(0);
     expect(await run.all()).toContain("stopping cleanly");
-    rmSync(directory, { recursive: true, force: true });
   }, 20_000);
 });

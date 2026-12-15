@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one
@@ -248,7 +249,7 @@ function invoiceShows(page: Page, words: string) {
   return page
     .frameLocator(`[data-component=${INVOICE.name}] iframe`)
     .getByText(words)
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** Waits until the Bot's grants have been drawn: the component it is held back from is refused. */
@@ -258,7 +259,7 @@ function grantsDrawn(page: Page) {
       hasText: "not available to this Bot",
     })
     .first()
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** The refusals the conversation shows, as a person reads them. */
@@ -295,7 +296,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
           "Invoice 1043 2 hours of design review, due Monday.",
         ]);
         const card = page.locator(`[data-component=${INVOICE.name}] iframe`);
-        expect(await card.count()).toBe(1);
+        await expectSettled(() => card.count()).toBe(1);
         expect((await card.boundingBox())?.height ?? 0).toBeGreaterThan(40);
       } finally {
         await page.close();
@@ -331,10 +332,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
         }
         const { page } = await open(engine, "light", 1440, "?playground");
         try {
-          await page
-            .frameLocator("iframe")
-            .getByText("Invoice 1043")
-            .waitFor({ timeout: 8000 });
+          await page.frameLocator("iframe").getByText("Invoice 1043").waitFor();
           await styled(page);
           await page.screenshot({
             path: join(shots, `playground-component-preview-${engine}.png`),

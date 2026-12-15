@@ -839,6 +839,14 @@ export function BotMarkdown({
   children,
   plugins,
   files,
+  /*
+   * HALF-WRITTEN MARKDOWN IS CLOSED ONLY WHERE THE CALLER SAYS THE WORDS ARE STILL ARRIVING. Streamdown
+   * closes what looks unclosed (an odd `**`, `__`, a backtick) on every draw by default, finished text
+   * included. FOUND IN THE PARITY RUNS (EB PX-01, 12 Dec 2026): a finished reply linked a page whose
+   * address holds `?__blob=`; the repair took that `__` for an unclosed bold, added `__` after the
+   * last word, and the reply ended on a stray "__". Off unless asked for, on every surface.
+   */
+  parseIncompleteMarkdown = false,
   ...props
 }: Omit<StreamdownProps, "children"> & {
   children: string;
@@ -866,6 +874,7 @@ export function BotMarkdown({
     <SentFilesContext.Provider value={sent}>
       <Streamdown
         rehypePlugins={rehypePlugins}
+        parseIncompleteMarkdown={parseIncompleteMarkdown}
         {...props}
         plugins={pluginsWithMath(plugins, math)}
       >

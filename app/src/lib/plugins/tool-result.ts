@@ -1,4 +1,8 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  type DesktopStepEnding,
+  desktopStepEnding as readDesktopStepEnding,
+} from "@openbot/shared/desktop-step";
 import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
 
 /**
@@ -120,37 +124,104 @@ function textOf(value: unknown): string {
  */
 export function asText(value: unknown): string {
   const text = textOf(value);
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"')) return text;
-  const known = text.length >= DECODED_FROM ? decoded.get(text) : undefined;
-  if (known !== undefined) return known;
-  let answer = text;
+  if (!text.trimStart().startsWith('"')) return text;
+  return decodedOnce(text);
+}
+
+/** `text` decoded from the JSON string it is, or as it is when it is not one. */
+function decode(text: string): string {
   try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (typeof parsed === "string") answer = parsed;
+    const parsed: unknown = JSON.parse(text.trim());
+    if (typeof parsed === "string") return parsed;
   } catch {
     // Not a JSON string after all: what arrived is what it says.
   }
-  if (text.length >= DECODED_FROM) {
-    if (decoded.size >= DECODED_KEPT) decoded.clear();
-    decoded.set(text, answer);
-  }
-  return answer;
+  return text;
 }
 
 /**
- * THE LONG RESULTS ALREADY DECODED, BY WHAT ARRIVED. Every draw of a conversation reads each step's
- * result again, several times over (whether it failed, was cut off, asks the person, which app it
- * came from), and the SDK hands the screen a new copy of the conversation at every event, so the
- * same result arrives as a new string each time. Decoding a long one is a whole parse and a new
- * string of its length: following a long turn, the page decoded gigabytes a minute of results it had
- * decoded already (`live-turn-memory.test.tsx`). Kept here, a result is decoded once. Only results
- * of {@link DECODED_FROM} characters or more, where decoding costs more than finding it, and at most
- * {@link DECODED_KEPT} of them, about the newest page's (`live-window.ts`): dropped together when full.
+ * A LONG RESULT IS READ ONCE, HOWEVER OFTEN IT IS DRAWN. Every draw of a conversation reads each
+ * step's result again, several times over (whether it failed, was cut off, asks the person, which
+ * app it came from, whom a Slack step named), and the SDK hands the screen a new copy of the
+ * conversation at every event, so the same result arrives as a new string each time. Decoding a long
+ * one, or taking its envelope off, is a whole pass and a new string of its length: following a long
+ * turn, the page decoded gigabytes a minute of results it had decoded already
+ * (`live-turn-memory.test.tsx`). So what a long result reads as is kept, by the text it came as.
+ *
+ * KEPT BY SIZE, NOT BY COUNT, THE LEAST RECENTLY READ LET GO FIRST. These were kept 256 at a time, about the
+ * newest page's (`live-window.ts`), and all dropped together when full. But a conversation opened
+ * again whose results the live window does not cut (a server without paged history, as Intelligence
+ * replays the whole turn) draws every one of its results at every draw: 1,712 for the soak's turn.
+ * Past 256 the store emptied on every draw, so nothing was ever found in it, and opening that
+ * conversation allocated 1.6 GB decoding results again, and 0.2 GB more taking their envelopes off
+ * (V8's sampling heap profiler, CI run 48938262819): WebKit's renderer peaked at 2.1 GiB, past its
+ * bound. A cache smaller than what is read over and over in a loop finds nothing, whether it drops
+ * all at once or the least recently used first; one that holds it all finds everything
+ * (https://en.wikipedia.org/wiki/Cache_replacement_policies, LRU's worst case is a looping scan
+ * larger than the cache). So up to {@link KEPT_CHARS} characters are kept, what came and what it
+ * reads as, room for the soak's 31 MB of results in both readings with half again to spare, and the least
+ * recently read go first when a new one needs the room. An envelope is taken off only results of
+ * {@link KEPT_FROM} characters or more, where reading costs more than finding.
+ *
+ * A DECODED RESULT IS KEPT WHATEVER ITS LENGTH. Following a turn live, short results are most of
+ * them: with long ones kept, the 1,650 short ones decoded again at every draw were half of all the
+ * page allocated (the nightly soak's sampling profile, backend run 48485469590). Decoding one is
+ * always a parse and a new string; finding it again is neither.
  */
-const decoded = new Map<string, string>();
-const DECODED_FROM = 1_000;
-const DECODED_KEPT = 256;
+const KEPT_FROM = 1_000;
+const KEPT_CHARS = 192 * 1024 ** 2;
+
+/** What long texts read as, by each reading (`decode`, the envelope's), and their size in all. */
+const kept = new Map<string, Map<string, string>>();
+let keptChars = 0;
+
+/** `read(text)`, kept under `reading` for a `text` of `from` characters or more ({@link KEPT_CHARS}). */
+function readOnce(
+  reading: string,
+  text: string,
+  read: (text: string) => string,
+  from: number,
+): string {
+  if (text.length < from) return read(text);
+  let readings = kept.get(reading);
+  if (!readings) {
+    readings = new Map();
+    kept.set(reading, readings);
+  }
+  const known = readings.get(text);
+  if (known !== undefined) {
+    // Read again: the newest now, the last to be let go.
+    readings.delete(text);
+    readings.set(text, known);
+    return known;
+  }
+  const answer = read(text);
+  const size = text.length + answer.length;
+  if (size > KEPT_CHARS) return answer;
+  while (keptChars + size > KEPT_CHARS) {
+    const oldest = oldestKept();
+    if (!oldest) break;
+    keptChars -= oldest.size;
+    oldest.readings.delete(oldest.text);
+  }
+  readings.set(text, answer);
+  keptChars += size;
+  return answer;
+}
+
+/** The longest-kept reading of any kind, to let go of first. */
+function oldestKept():
+  | { readings: Map<string, string>; text: string; size: number }
+  | undefined {
+  for (const readings of kept.values())
+    for (const [text, answer] of readings)
+      return { readings, text, size: text.length + answer.length };
+  return undefined;
+}
+
+function decodedOnce(text: string): string {
+  return readOnce("decoded", text, decode, 0);
+}
 
 /**
  * The content inside the untrusted-content envelope, without the notice in front of it.
@@ -161,7 +232,24 @@ const DECODED_KEPT = 256;
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */
 export function withoutUntrustedEnvelope(text: unknown): string {
-  return textOf(text).replace(
+  return readOnce("envelope", textOf(text), unwrapped, KEPT_FROM);
+}
+
+/**
+ * What the app itself said inside the untrusted-content envelope, without OpenBot's words for the
+ * model around it, or undefined when there is no envelope. For a failure, this is the app's own
+ * sentence: the line in front of it is how the Bot should go on, not what went wrong.
+ */
+export function untrustedContentOf(text: unknown): string | undefined {
+  const match =
+    /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/.exec(
+      textOf(text),
+    );
+  return match?.[1]?.replace(/<\\\/untrusted_data/gi, "</untrusted_data");
+}
+
+function unwrapped(text: string): string {
+  return text.replace(
     /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/g,
     (_match, inner: string) =>
       inner.replace(/<\\\/untrusted_data/gi, "</untrusted_data"),
@@ -303,6 +391,27 @@ export function browserCallFailed(result: unknown): boolean {
 }
 
 /**
+ * How the server answers a step that sends or saves something for people when it cites what nothing
+ * in the conversation gave it (a link, an id, a person quoted, a time in a call, an amount): the step
+ * is held once, nothing goes out, and the Bot is told which items to read back or drop. The rest of
+ * that answer is for the Bot. Declared at both ends like {@link REFUSAL_MARKER}.
+ */
+const GROUNDING_HOLD_OPENING = "Held for a check, nothing was sent or saved:";
+
+/** What a held step says, opened. Not an error: the Bot was told, and carried on. */
+export const HELD_FOR_CHECK_SENTENCE =
+  "This step was held to check what it cites against what the Bot read. Nothing was sent or saved, and the Bot carried on from here.";
+
+/**
+ * Whether a step was held for that check. Not a failure and not a refusal: nothing went wrong, and
+ * the Bot's next step carries on. The step reads as the one it was about to be ("Draft an email").
+ */
+export function heldForCheck(result: unknown): boolean {
+  if (result === undefined) return false;
+  return asText(result).trimStart().startsWith(GROUNDING_HOLD_OPENING);
+}
+
+/**
  * How a call's answer begins when its run was cut off before the result was recorded: the server
  * restarted, or the run crashed, with the step under way. The rest of that answer tells the Bot how
  * to carry on safely, and is for the Bot.
@@ -330,6 +439,20 @@ export function cutOffStep(result: unknown): boolean {
 /** What a step says, opened, when its Bot asked for a tool it doesn't have. */
 export const UNOFFERED_TOOL_SENTENCE =
   "This Bot asked for a tool it doesn't have, so it carried on without it.";
+
+/**
+ * How a step on a person's Windows computer ended when it didn't simply happen, read from whatever the transcript
+ * carries its answer in. The rule is shared with OpenBot Mobile (`shared/desktop-step.ts`).
+ */
+export function desktopStepEnding(
+  name: string,
+  result: unknown,
+): DesktopStepEnding | null {
+  return readDesktopStepEnding(
+    name,
+    result === undefined ? undefined : asText(result),
+  );
+}
 
 /**
  * Whether a call's answer is its runtime saying the Bot was never offered that tool.

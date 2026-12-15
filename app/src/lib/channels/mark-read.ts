@@ -9,6 +9,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { hasUnseenActivity } from "@/components/app-sidebar/app-sidebar";
 import { inSight } from "@/lib/notifications/show";
 import { markChannelReadMutationOptions } from "./mutations";
+import { useConversationOnScreen } from "./on-screen";
 import {
   type ChannelPage,
   type ChannelSummary,
@@ -27,6 +28,25 @@ const runEndListeners = new Map<string, Set<() => void>>();
 export function runEndedIn(channelId: string): void {
   for (const listener of [...(runEndListeners.get(channelId) ?? [])])
     listener();
+}
+
+/**
+ * The newest message each open conversation has on screen (`readThroughOf`), told by its transcript:
+ * what a mark says the person read to, which the list gives back as `lastReadMessageId` and the next
+ * opening opens after. Forgotten when the next opening starts, so a mark before the conversation is
+ * drawn names no message rather than one from an earlier visit.
+ */
+const shownThrough = new Map<string, string>();
+
+/**
+ * The conversation on screen now shows `messageId` as its newest message. A mark is owed when that
+ * moved (a turn ended with something newer, history arrived): the conversation is marked read
+ * through it, while the person can see it (`useMarkOpenChannelRead`).
+ */
+export function readThrough(channelId: string, messageId: string): void {
+  if (shownThrough.get(channelId) === messageId) return;
+  shownThrough.set(channelId, messageId);
+  runEndedIn(channelId);
 }
 
 function onRunEndedIn(channelId: string, listener: () => void): () => void {
@@ -73,6 +93,11 @@ export type OpenedUnread = {
   unseen: boolean;
   /** When the person had last had it open before this, or null for never. */
   readAt: string | null;
+  /**
+   * The newest message they had on screen at that read (`lastReadMessageId`), or null when the list
+   * doesn't say: a server from before it, or a read that named no message.
+   */
+  readThrough: string | null;
 };
 
 /**
@@ -87,6 +112,7 @@ function unreadNow(summary: ChannelSummary | undefined): OpenedUnread {
   return {
     unseen: summary !== undefined && hasUnseenActivity(summary),
     readAt: summary?.lastReadAt ?? null,
+    readThrough: summary?.lastReadMessageId ?? null,
   };
 }
 
@@ -115,7 +141,11 @@ export function useOpenedUnread(
     const now = unreadNow(summary);
     const opened = openedUnread.get(channelId);
     if (opened === undefined) return now;
-    return { unseen: opened.unseen || now.unseen, readAt: opened.readAt };
+    return {
+      unseen: opened.unseen || now.unseen,
+      readAt: opened.readAt,
+      readThrough: opened.readThrough,
+    };
   }, [channelId, queryClient]);
 }
 
@@ -145,6 +175,8 @@ export function useOpenedUnread(
  * would re-fire on its own write — and with lastMessageAt ahead of this browser's clock, loop.
  */
 export function useMarkOpenChannelRead(channelId: string) {
+  // On screen while shown: the server counts a run as watched only in a conversation on screen (on-screen.ts).
+  useConversationOnScreen(channelId);
   const queryClient = useQueryClient();
   const markRead = useMutation(markChannelReadMutationOptions(queryClient));
   const roster = useInfiniteQuery(channelListQueryOptions());
@@ -166,6 +198,7 @@ export function useMarkOpenChannelRead(channelId: string) {
   if (openingRef.current !== channelId) {
     openingRef.current = channelId;
     openedUnread.delete(channelId);
+    shownThrough.delete(channelId);
   }
   useEffect(() => onRunEndedIn(channelId, () => setMarked(null)), [channelId]);
   // Marked once the roster is in, so its first page doesn't arrive after the mark saying "unseen".
@@ -179,7 +212,8 @@ export function useMarkOpenChannelRead(channelId: string) {
       if (!openedUnread.has(channelId))
         openedUnread.set(channelId, unreadNow(summaryRef.current));
       setMarked(channelId);
-      markReadMutate(channelId);
+      // Through the newest message on screen, once the transcript has said (`readThrough`).
+      markReadMutate({ channelId, messageId: shownThrough.get(channelId) });
     };
     if (inSight()) {
       mark();

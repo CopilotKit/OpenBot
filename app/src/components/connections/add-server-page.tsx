@@ -38,6 +38,7 @@ import { embedConfig } from "@/lib/embed/config";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
+import { submitForm } from "@/lib/form-submit";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
 import {
@@ -307,6 +308,11 @@ export function AddServerPage({
           ...allowlist,
           servers: [...allowlist.servers, values.url.trim()],
         },
+        /*
+         * Only this address, put on the list as the server holds it now: the list as read here,
+         * sent back whole, took off an app another admin approved meanwhile.
+         */
+        change: { add: [values.url.trim()] },
       });
       await submit(values);
     } finally {
@@ -353,7 +359,7 @@ export function AddServerPage({
           event.preventDefault();
           // Claimed on the press, as the sign-in may come after adding it; let go once it settles.
           consent.claim();
-          void form.handleSubmit().finally(() => consent.drop());
+          void submitForm(form).finally(() => consent.drop());
         }}
       >
         <PageCard

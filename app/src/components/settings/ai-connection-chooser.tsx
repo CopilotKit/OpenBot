@@ -1,7 +1,18 @@
 import { addressIn, bedrockRegionOf } from "@openbot/shared/ai-providers";
+import {
+  CHATGPT_DEVICE_CODE_OFF,
+  OUTSIDE_STEPS,
+} from "@openbot/shared/outside-steps";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  AnimatePresence,
+  motion,
+  useIsPresent,
+  useReducedMotionConfig,
+} from "motion/react";
+import {
   createContext,
+  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -68,6 +79,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type AiConnectionOwner,
@@ -139,6 +151,7 @@ import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
+import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { queryClient } from "@/query-client";
 
 /**
@@ -264,13 +277,14 @@ function ChooserFooter({ children }: { children: ReactNode }) {
 
 /**
  * A card on a page that holds the chooser: the booking calendar's shape (a real control, so the
- * card's fill, never the illustrations' muted panel), with the dialog's padding.
+ * card's fill, never the illustrations' muted panel). The scrolling list sits flush with the
+ * card's edges, and the connection form uses the dialog's padding.
  */
 export function ChooserCard({ children }: { children: ReactNode }) {
   return (
     <SurfaceContext.Provider value="card">
       <div
-        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground"
+        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground has-data-[ai-providers-scroll]:overflow-hidden has-data-[ai-providers-scroll]:p-0"
         data-ai-chooser=""
       >
         {children}
@@ -280,29 +294,105 @@ export function ChooserCard({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Rows in a list that scrolls inside its card. The top fades once the list is scrolled down, and
+ * the foot fades until it reaches the end. The mask lets the card's own color show through.
+ */
+function ScrollingRows({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    const read = () =>
+      setMore({
+        above: list.scrollTop > 1,
+        below: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
+      });
+    read();
+    list.addEventListener("scroll", read, { passive: true });
+    const resized =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    resized?.observe(list);
+    if (list.firstElementChild) resized?.observe(list.firstElementChild);
+    return () => {
+      list.removeEventListener("scroll", read);
+      resized?.disconnect();
+    };
+  }, []);
+  const fade = `linear-gradient(to bottom, ${more.above ? "transparent" : "black"}, black 3rem, black calc(100% - 3rem), ${more.below ? "transparent" : "black"})`;
+  return (
+    <div
+      className="max-h-96 overflow-y-auto [&_[data-slot=item]]:rounded-none [&_[data-slot=item]:focus-visible]:ring-inset"
+      data-ai-providers-scroll=""
+      data-more-above={more.above ? "" : undefined}
+      data-more-below={more.below ? "" : undefined}
+      ref={scroller}
+      style={{ maskImage: fade, WebkitMaskImage: fade }}
+    >
+      <div className="flex flex-col">{children}</div>
+    </div>
+  );
+}
+
+function ProviderPanel({ children }: { children: ReactNode }) {
+  const present = useIsPresent();
+  return (
+    <motion.div
+      animate={{ opacity: 1, y: 0 }}
+      data-ai-provider-panel=""
+      exit={{ opacity: 0, transition: { duration: 0.15, ease: EASE_OUT } }}
+      inert={!present}
+      initial={{ opacity: 0, y: 8 }}
+      transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
  * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
  * named provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
- * shared/ai-provider-brands.ts) keeps its tile empty, so its name reads alone and no other
- * provider's picture stands in for it.
+ * shared/ai-provider-brands.ts) shows the first letter of its name in the same space.
  */
 export function ProviderTile({
+  plain = false,
   provider,
+  header = false,
 }: {
+  plain?: boolean;
   provider: AiProvider | undefined;
+  header?: boolean;
 }) {
-  // Named alone: the tile's room is kept, so its name lines up with the rest, and nothing is drawn.
-  if (
-    provider &&
-    provider.id !== "openai-compatible" &&
-    !markFor(provider.mark)
-  )
-    return <span aria-hidden="true" className="size-8 shrink-0" />;
+  const lettered =
+    provider && provider.id !== "openai-compatible" && !markFor(provider.mark);
   return (
-    <ItemMedia variant="icon">
+    <ItemMedia
+      className={
+        header
+          ? "size-8 text-muted-foreground [&_svg]:size-5"
+          : plain
+            ? "size-8 text-muted-foreground [&_svg]:size-4"
+            : undefined
+      }
+      data-provider-letter={lettered ? "" : undefined}
+      variant={plain ? "default" : "icon"}
+    >
       {provider?.id === "openai-compatible" ? (
         <IconCloud />
+      ) : lettered ? (
+        <span
+          aria-hidden="true"
+          className={header ? "font-medium text-base" : "font-medium text-sm"}
+        >
+          {provider.name.charAt(0)}
+        </span>
       ) : provider ? (
-        <HarnessMark id={provider.mark} name={provider.name} />
+        <HarnessMark
+          className={header ? "size-8 rounded-md dark:p-1" : undefined}
+          id={provider.mark}
+          name={provider.name}
+        />
       ) : (
         <IconSparkles />
       )}
@@ -440,10 +530,19 @@ export function ChooseConnection({
   connection,
   connectedHere = false,
   initialFocusProvider,
+  list = "more",
   mode,
   onBack,
   onConnected,
+  onProviderSelectionChange,
+  previewOnly = false,
 }: {
+  /**
+   * How the providers are listed. `more`: the first six, the rest behind Show more (Settings and
+   * its dialogs). `scroll`: every one, in a list that scrolls inside the card with its edges fading
+   * where there is more, with name-only choices (onboarding's Your AI).
+   */
+  list?: "more" | "scroll";
   /** The connection in use, for its kept keys. Absent when adding one more beside it. */
   connection?: AiConnection;
   /** Restore focus to this provider when the list remounts after a connection. */
@@ -457,7 +556,11 @@ export function ChooseConnection({
    */
   connectedHere?: boolean;
   onConnected: (connected: ConnectedResult) => void;
+  onProviderSelectionChange?: (selected: boolean) => void;
+  /** The dev onboarding preview may offer methods the server does not support. */
+  previewOnly?: boolean;
 }) {
+  const reduce = useReducedMotionConfig() ?? false;
   const initialFocusRow = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     initialFocusRow.current?.focus();
@@ -488,6 +591,7 @@ export function ChooseConnection({
   // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
   const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
   const logins = provider ? loginsFor(provider, mode, served) : [];
+  const onboarding = list === "scroll";
   /*
    * The list: the six every picker shows first, then the rest behind Show more
    * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
@@ -619,6 +723,7 @@ export function ChooseConnection({
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
+    onProviderSelectionChange?.(next !== null);
     const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
@@ -631,7 +736,7 @@ export function ChooseConnection({
             ?.login ?? null);
     const nextLogin =
       own && nextLogins.includes(own) ? own : (nextLogins[0] ?? null);
-    setLogin(nextLogin);
+    setLogin(onboarding && nextLogins.length > 1 ? null : nextLogin);
     const nextPreset = next ? ENDPOINT_PRESETS[next.id] : undefined;
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
@@ -671,13 +776,18 @@ export function ChooseConnection({
     setChatGptWay(next);
   }
 
-  function chooseLogin(next: AiConnectionLogin) {
+  function chooseLogin(next: AiConnectionLogin | null) {
     if (next === login) return;
     stopSignIn();
     connect.reset();
     setSignedIn(keptSignIn(mode, provider, next) !== null);
     setSignInFailure(null);
     minted.current = null;
+    if (onboarding) {
+      setSignInCode("");
+      setChatGptWay(firstChatGptWay);
+      setPasteBack(false);
+    }
     setLogin(next);
   }
 
@@ -744,6 +854,7 @@ export function ChooseConnection({
   }
 
   const ready =
+    !previewOnly &&
     !!provider &&
     !!login &&
     (login === "api-key"
@@ -924,7 +1035,7 @@ export function ChooseConnection({
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
   async function signIn(method?: AiSignInInputMethod) {
-    if (!provider || !login) return;
+    if (previewOnly || !provider || !login) return;
     stopSignIn();
     const mine = run.current;
     const current = () => run.current === mine;
@@ -1106,14 +1217,41 @@ export function ChooseConnection({
   };
   /*
    * Back from a chosen provider: to the dialog's previous screen for the organization's AI, as it
-   * always was; to the list for a person's own, which has no screen before it on a page.
+   * always was; to the list for a person's own, and for any chooser with no screen before it (on a
+   * page, as onboarding's Your AI is), so a chosen provider always has a way back.
    */
   // Reconnecting one connection has no list to go back to: Back is the dialog's.
   const back =
-    serverOwned && provider && !adding?.provider ? () => choose(null) : onBack;
+    provider && !adding?.provider && (serverOwned || !onBack)
+      ? () => {
+          if (onboarding && logins.length > 1 && login) chooseLogin(null);
+          else choose(null);
+        }
+      : onBack;
+  const scrollingProviders = onboarding && !provider;
+  const footerButtonSize = onboarding ? "default" : "sm";
+  const chatGptPlan =
+    serverRun && provider?.id === "openai" && login === "plan";
+  const chatGptCode = chatGptPlan && chatGptWay === "code";
+  const startSignIn = () => (chatGptCode ? signIn("device") : signIn());
+  const confirmingShare = onboarding && share && signedIn && isSignIn(login);
+  const panelKey = provider
+    ? `${provider.id}:${confirmingShare ? "confirm" : (login ?? "method")}`
+    : "providers";
 
   /** One provider's row: in the list, or alone once it is chosen. */
   function renderRow(row: AiProvider) {
+    if (onboarding && provider) {
+      return (
+        <Item className="p-0" key={row.id} size="sm">
+          <ProviderTile header plain provider={row} />
+          <ItemContent>
+            <h2 className="font-medium text-base">{row.name}</h2>
+          </ItemContent>
+        </Item>
+      );
+    }
+
     // In the list, one already connected reads as connected (adding several).
     const entry = provider
       ? undefined
@@ -1142,9 +1280,9 @@ export function ChooseConnection({
         // A button centres its text; a row reads from the left like every other.
         className="text-left"
         size="sm"
-        variant="muted"
+        variant={onboarding ? "default" : "muted"}
       >
-        <ProviderTile provider={row} />
+        <ProviderTile plain={onboarding} provider={row} />
         <ItemContent>
           <ItemTitle>
             {row.name}
@@ -1154,15 +1292,19 @@ export function ChooseConnection({
               </span>
             ) : null}
           </ItemTitle>
-          <ItemDescription>
-            {!entry ? (
-              providerSummary(row, mode, served)
-            ) : entry.ready ? (
-              describeConnection(entry, adding?.owner)?.summary
-            ) : (
-              <span className="text-destructive">{entry.problem?.detail}</span>
-            )}
-          </ItemDescription>
+          {!scrollingProviders || entry ? (
+            <ItemDescription>
+              {!entry ? (
+                providerSummary(row, mode, served)
+              ) : entry.ready ? (
+                describeConnection(entry, adding?.owner)?.summary
+              ) : (
+                <span className="text-destructive">
+                  {entry.problem?.detail}
+                </span>
+              )}
+            </ItemDescription>
+          ) : null}
         </ItemContent>
         <ItemActions>
           {provider && adding?.provider ? null : provider ? (
@@ -1193,43 +1335,15 @@ export function ChooseConnection({
     );
   }
 
-  return (
-    <form
-      className="contents"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <ChooserHeader
-        description={
-          provider
-            ? adding
-              ? "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
-              : "OpenBot checks the connection before it switches. Nothing changes if the check fails."
-            : adding
-              ? "Choose another AI your Bots can use. The ones already connected keep working."
-              : personal
-                ? "Choose the AI your Bots use when they work for you. It's yours alone."
-                : organizationWide
-                  ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
-                  : "Choose the AI your Bots use. OpenBot keeps running while it switches."
+  const panel = (
+    <>
+      <ChooserBody
+        className={
+          onboarding && provider
+            ? "flex flex-1 flex-col gap-6"
+            : "flex flex-col gap-4"
         }
-        title={
-          adding
-            ? adding.reconnecting
-              ? `Reconnect ${adding.reconnecting}`
-              : "Connect another AI"
-            : personal
-              ? "Connect your AI"
-              : organizationWide
-                ? connection && describeConnection(connection)
-                  ? "Change your organization's AI"
-                  : "Set up your organization's AI"
-                : "Change AI connection"
-        }
-      />
-      <ChooserBody className="flex flex-col gap-4">
+      >
         {!provider && shareable?.provider && shareable.login ? (
           <ShareMine
             busy={busy}
@@ -1242,8 +1356,21 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : listed.first).map(renderRow)}
-          {provider || listed.more.length === 0 ? null : (
+          {scrollingProviders ? (
+            <ScrollingRows>
+              {[...listed.first, ...listed.more].map((row, index) => (
+                <Fragment key={row.id}>
+                  {index > 0 ? (
+                    <Separator className="mx-4 data-horizontal:w-auto" />
+                  ) : null}
+                  {renderRow(row)}
+                </Fragment>
+              ))}
+            </ScrollingRows>
+          ) : (
+            (provider ? [provider] : listed.first).map(renderRow)
+          )}
+          {provider || list === "scroll" || listed.more.length === 0 ? null : (
             <Collapsible
               className="flex flex-col gap-2"
               onOpenChange={showMore}
@@ -1272,9 +1399,65 @@ export function ChooseConnection({
           )}
         </fieldset>
 
-        {provider && login ? (
-          <FieldGroup className="gap-4">
-            {logins.length > 1 ? (
+        {onboarding && provider && !login ? (
+          <section
+            aria-labelledby="ai-connection-method"
+            className="flex flex-col gap-4"
+          >
+            <h3 className="font-medium text-base" id="ai-connection-method">
+              Choose how to connect
+            </h3>
+            <div className="grid auto-rows-fr gap-3">
+              {logins.map((option) => (
+                <Item
+                  className="text-left"
+                  key={option}
+                  render={
+                    <button
+                      aria-describedby={`ai-method-description-${option}`}
+                      aria-label={loginLabel(option)}
+                      onClick={() => chooseLogin(option)}
+                      type="button"
+                    />
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  <ItemContent>
+                    <ItemTitle>{loginLabel(option)}</ItemTitle>
+                    <ItemDescription id={`ai-method-description-${option}`}>
+                      {option === "plan"
+                        ? `Use your ${signInWords(provider.id, option)}.`
+                        : option === "oauth"
+                          ? `Use your ${provider.name} account.`
+                          : "Use a key from your developer account."}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {provider && login && confirmingShare ? (
+          <section className="flex flex-col gap-3">
+            <h3 className="font-medium text-base">Connect for everyone</h3>
+            <p className="flex items-center gap-2 text-sm">
+              <IconCircleCheckFilled
+                aria-hidden
+                className="size-4 shrink-0 text-success"
+              />
+              You're signed in with your {signInWords(provider.id, login)}.
+            </p>
+            <p className="text-muted-foreground text-sm">
+              {shareNote(provider.id, login)}
+            </p>
+          </section>
+        ) : provider && login ? (
+          <FieldGroup className={onboarding ? "gap-6" : "gap-4"}>
+            {!onboarding && logins.length > 1 ? (
               <Tabs
                 onValueChange={(value) =>
                   chooseLogin(value as AiConnectionLogin)
@@ -1324,22 +1507,15 @@ export function ChooseConnection({
                 }
                 chatGptWay={chatGptWay}
                 onChatGptWay={chooseChatGptWay}
-                onSignIn={() =>
-                  // ChatGPT's plan where the server runs it: the way chosen, a code or the browser.
-                  serverRun &&
-                  provider.id === "openai" &&
-                  login === "plan" &&
-                  chatGptWay === "code"
-                    ? signIn("device")
-                    : signIn()
-                }
+                onSignIn={startSignIn}
                 provider={provider}
+                onboarding={onboarding}
                 signedIn={signedIn}
                 waiting={waiting}
               />
             ) : null}
 
-            {share && isSignIn(login) ? (
+            {!onboarding && share && isSignIn(login) ? (
               <p className="text-muted-foreground text-sm">
                 {shareNote(provider.id, login)}
               </p>
@@ -1465,29 +1641,113 @@ export function ChooseConnection({
         <ChooserFooter>
           {back ? (
             <Button
+              className={onboarding ? "mr-auto" : undefined}
               disabled={busy}
               onClick={() => {
                 stopSignIn();
                 back();
               }}
-              size="sm"
+              size={footerButtonSize}
               type="button"
               variant="ghost"
             >
               {provider ? "Back" : connectedHere ? "Done" : "Cancel"}
             </Button>
           ) : null}
-          {provider ? (
-            <Button disabled={!ready || busy} size="sm" type="submit">
+          {onboarding &&
+          provider &&
+          isSignIn(login) &&
+          !signedIn &&
+          !waiting ? (
+            <SignInButton
+              busy={busy || signingIn}
+              chatGptPlan={chatGptPlan}
+              disabled={previewOnly}
+              onClick={startSignIn}
+              primary
+              provider={provider}
+              retryCode={chatGptCode && Boolean(signInFailure)}
+            />
+          ) : null}
+          {provider &&
+          (!onboarding || (login && (!isSignIn(login) || signedIn))) ? (
+            <Button
+              disabled={!ready || busy}
+              size={footerButtonSize}
+              type="submit"
+            >
               {busy
                 ? pendingLabel
-                : share && login && isSignIn(login)
-                  ? `Use my ${signInWords(provider.id, login)} for everyone`
-                  : "Connect"}
+                : confirmingShare
+                  ? "Connect for everyone"
+                  : share && login && isSignIn(login)
+                    ? `Use my ${signInWords(provider.id, login)} for everyone`
+                    : "Connect"}
             </Button>
           ) : null}
         </ChooserFooter>
       ) : null}
+    </>
+  );
+  /*
+   * One height for a provider's ways in during onboarding: the plan sign-in (its three steps, the
+   * workspace line and the code) is the tallest, so the API key's form keeps that height and the
+   * card doesn't jump between them. Raise it with the sign-in's words.
+   */
+  const panelContent =
+    onboarding && provider ? (
+      <div
+        className={login ? "flex min-h-148 flex-col" : "flex min-h-80 flex-col"}
+      >
+        {panel}
+      </div>
+    ) : (
+      panel
+    );
+
+  return (
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <ChooserHeader
+        description={
+          provider
+            ? adding
+              ? "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
+              : "OpenBot checks the connection before it switches. Nothing changes if the check fails."
+            : adding
+              ? "Choose another AI your Bots can use. The ones already connected keep working."
+              : personal
+                ? "Choose the AI your Bots use when they work for you. It's yours alone."
+                : organizationWide
+                  ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
+                  : "Choose the AI your Bots use. OpenBot keeps running while it switches."
+        }
+        title={
+          adding
+            ? adding.reconnecting
+              ? `Reconnect ${adding.reconnecting}`
+              : "Connect another AI"
+            : personal
+              ? "Connect your AI"
+              : organizationWide
+                ? connection && describeConnection(connection)
+                  ? "Change your organization's AI"
+                  : "Set up your organization's AI"
+                : "Change AI connection"
+        }
+      />
+      {onboarding && !reduce ? (
+        <AnimatePresence initial={false} mode="wait">
+          <ProviderPanel key={panelKey}>{panelContent}</ProviderPanel>
+        </AnimatePresence>
+      ) : (
+        panelContent
+      )}
     </form>
   );
 }
@@ -1602,9 +1862,52 @@ const CODE_SIGN_IN_SAYS =
 
 const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
 
-/** ChatGPT gave no code for its code sign-in: most often, device code sign-in is off. */
-const CHATGPT_NO_CODE =
-  "ChatGPT didn't give OpenBot a code. Device code sign-in is probably turned off. Turn it on in ChatGPT's security settings, then try again.";
+/**
+ * ChatGPT gave no code for its code sign-in: most often, device code sign-in is off, for the person
+ * or, on a work or school account, for their workspace. Both, and a key, which needs neither.
+ */
+const CHATGPT_NO_CODE = `ChatGPT didn't give OpenBot a code. ${CHATGPT_DEVICE_CODE_OFF}`;
+
+function SignInButton({
+  busy,
+  chatGptPlan,
+  disabled = false,
+  onClick,
+  primary = false,
+  provider,
+  retryCode,
+}: {
+  busy: boolean;
+  chatGptPlan: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  primary?: boolean;
+  provider: AiProvider;
+  retryCode: boolean;
+}) {
+  return (
+    <Button
+      disabled={busy || disabled}
+      onClick={onClick}
+      size={primary ? "default" : "sm"}
+      type="button"
+      variant={primary ? "default" : "outline"}
+    >
+      {provider.mark && markFor(provider.mark) ? (
+        <HarnessMark
+          className={primary ? "size-5" : "size-4"}
+          id={provider.mark}
+          name={provider.name}
+        />
+      ) : null}
+      {busy
+        ? "Starting…"
+        : retryCode
+          ? "Get a new code"
+          : `Sign in with ${chatGptPlan ? "ChatGPT" : provider.name}`}
+    </Button>
+  );
+}
 
 function SignInFields({
   busy,
@@ -1620,6 +1923,7 @@ function SignInFields({
   onCode,
   onFinishCode,
   onSignIn,
+  onboarding,
   serverRun,
   provider,
   signedIn,
@@ -1644,6 +1948,7 @@ function SignInFields({
   onFinishCode: (text?: string) => void;
   /** Start the sign-in, or start it again: for ChatGPT, in the way chosen. */
   onSignIn: () => void;
+  onboarding: boolean;
   /** The server runs the sign-in (a person's own AI, or an admin's shared one), not Desktop. */
   serverRun: boolean;
   provider: AiProvider;
@@ -1665,7 +1970,6 @@ function SignInFields({
     chatGptServer &&
     (waiting ? waiting.method !== "device" : chatGptWay === "browser");
   const chatGptCode = chatGptServer && !chatGptInBrowser;
-  const signInName = chatGptServer ? "ChatGPT" : provider.name;
   if (kept)
     return (
       <p className="flex items-center gap-2 text-sm">
@@ -1674,7 +1978,7 @@ function SignInFields({
       </p>
     );
   return (
-    <div className="flex flex-col gap-3">
+    <div className={onboarding ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
       {chatGptInBrowser ? (
         signedIn ? null : noPaste ? (
           <p className="text-muted-foreground text-sm">
@@ -1713,18 +2017,41 @@ function SignInFields({
       ) : waiting ? (
         <div className="flex flex-col gap-3">
           {/* The code to enter on the provider's page, with a button that copies it to paste there. */}
+          {/*
+           * Big, so it reads at a glance beside OpenAI's page, which asks for it in Codex's words.
+           * FOUND IN USE (12 Dec 2026): the code sat in a line of small text, and a person on
+           * OpenAI's "grant access to Codex CLI" page didn't know what to type.
+           */}
           {waiting.code ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="text-sm">
-                Verification code:{" "}
-                <strong className="font-mono">{waiting.code}</strong>
+            <fieldset
+              aria-labelledby="ai-sign-in-code-label"
+              className="flex min-w-0 flex-col gap-1.5"
+            >
+              <p
+                className="text-muted-foreground text-xs"
+                id="ai-sign-in-code-label"
+              >
+                Your code
               </p>
-              <CopyButton
-                key={waiting.code}
-                label="Copy the code"
-                text={waiting.code}
-              />
-            </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span
+                  className="select-all rounded-md bg-muted px-3 py-1.5 font-mono font-semibold text-2xl tracking-wider"
+                  data-sign-in-code
+                >
+                  {waiting.code}
+                </span>
+                <CopyButton
+                  key={waiting.code}
+                  label="Copy the code"
+                  text={waiting.code}
+                />
+              </div>
+              {waiting.method === "device" && provider.id === "openai" ? (
+                <p className="text-sm">
+                  {OUTSIDE_STEPS.chatgptDeviceCodePage.says}
+                </p>
+              ) : null}
+            </fieldset>
           ) : null}
           <p className="text-muted-foreground text-sm">
             Didn't open?{" "}
@@ -1808,35 +2135,21 @@ function SignInFields({
           ) : null}
         </div>
       ) : null}
-      {signedIn || waiting ? null : (
+      {signedIn || waiting || onboarding ? null : (
         <div>
-          <Button
-            disabled={busy}
+          <SignInButton
+            busy={busy}
+            chatGptPlan={chatGptServer}
             onClick={onSignIn}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {provider.mark && markFor(provider.mark) ? (
-              <HarnessMark
-                className="size-4"
-                id={provider.mark}
-                name={provider.name}
-              />
-            ) : null}
-            {busy
-              ? "Starting…"
-              : // A code that didn't work: what the sentence above says to press.
-                chatGptCode && failure
-                ? "Get a new code"
-                : `Sign in with ${signInName}`}
-          </Button>
+            provider={provider}
+            retryCode={chatGptCode && Boolean(failure)}
+          />
         </div>
       )}
       {/* ChatGPT's other way in, below the one chosen, before a sign-in starts. */}
       {signedIn || waiting || !chatGptServer ? null : (
-        <div className="flex flex-col items-start gap-1 border-border border-t pt-3">
-          <p className="text-muted-foreground text-xs">
+        <div className="flex flex-col items-start gap-1.5 border-border border-t pt-4">
+          <p className="text-pretty text-muted-foreground text-sm leading-relaxed">
             {desktopListens
               ? chatGptWay === "code"
                 ? "Your browser can sign in instead. It finishes on its own once you approve."

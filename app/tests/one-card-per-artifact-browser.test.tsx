@@ -251,7 +251,7 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
             const reading = page.getByText("Reading an artifact", {
               exact: true,
             });
-            await reading.waitFor({ timeout: 10_000 });
+            await reading.waitFor();
             await shoot(page, name("live"));
             const running = await measure(page, ["Reading an artifact"]);
             expect(running.cards).toHaveLength(1);
@@ -267,10 +267,8 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
             await page.evaluate(() =>
               (window as unknown as { finishTurn: () => void }).finishTurn(),
             );
-            await reading.waitFor({ state: "detached", timeout: 10_000 });
-            await page
-              .getByText(ANSWER_LEAD, { exact: true })
-              .waitFor({ timeout: 10_000 });
+            await reading.waitFor({ state: "detached" });
+            await page.getByText(ANSWER_LEAD, { exact: true }).waitFor();
             await settle(page);
             await shoot(page, name("finished"));
             const done = await measure(page, [ANSWER_LEAD]);
@@ -292,10 +290,7 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
         test(`opened again, each turn has one card for its artifact, at the version the turn reached, ${where}`, async () => {
           const page = await open(engine, theme, window, "");
           try {
-            await page
-              .locator('[data-slot="artifact-card"]')
-              .nth(1)
-              .waitFor({ timeout: 10_000 });
+            await page.locator('[data-slot="artifact-card"]').nth(1).waitFor();
             await settle(page);
             await shoot(page, name("reloaded"));
             const placed = await measure(page, []);

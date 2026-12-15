@@ -13,6 +13,7 @@ import {
   CHIEF_OF_STAFF_CALLS,
   chiefOfStaffWaitingRequests,
 } from "./settings-tool-cards-chief-of-staff.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * `manage_chief_of_staff`'s cards hold their layout in a conversation and read as the screens they
@@ -369,14 +370,14 @@ describe.skipIf(!asked)(
                   (call) => call.scene === key,
                 );
                 // Each call that ran or was refused is its own card.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  calls.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(calls.filter((call) => call.state !== "waiting").length);
                 const waiting = page.getByRole("region", {
                   name: "Waiting for your approval",
                 });
-                expect(
-                  await waiting
+                await expectSettled(() =>
+                  waiting
                     .locator(
                       "[data-slot=decision-card] figcaption > div > p:first-child",
                     )

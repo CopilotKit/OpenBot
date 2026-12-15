@@ -188,7 +188,7 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
               .locator("summary", { hasText: "Worked through 6 steps" })
               .click();
             const rows = page.locator("details[open] ol > li");
-            await rows.first().waitFor({ timeout: 5_000 });
+            await rows.first().waitFor();
             await style(page);
             if (shots) {
               mkdirSync(shots, { recursive: true });

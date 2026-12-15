@@ -1,3 +1,5 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
+import { keptByThePage } from "@/lib/page-memory";
 import type { QueuedMessage } from "./queue";
 import { personalKey } from "./saved-draft";
 
@@ -50,11 +52,11 @@ function fromStorage(key: string): readonly QueuedMessage[] {
   const stored = storageKey(key);
   if (!stored) return EMPTY;
   try {
-    const raw = window.sessionStorage.getItem(stored);
+    const raw = sessionStore().getItem(stored);
     if (!raw) return EMPTY;
     // Not a reload: what is there was copied from another tab, whose queue it is.
     if (!reloaded) {
-      window.sessionStorage.removeItem(stored);
+      sessionStore().removeItem(stored);
       return EMPTY;
     }
     const parsed: unknown = JSON.parse(raw);
@@ -106,8 +108,8 @@ export function setQueuedIn(
     if (stored) {
       read.add(key);
       try {
-        if (queue.length === 0) window.sessionStorage.removeItem(stored);
-        else window.sessionStorage.setItem(stored, JSON.stringify(queue));
+        if (queue.length === 0) sessionStore().removeItem(stored);
+        else sessionStore().setItem(stored, JSON.stringify(queue));
       } catch {
         // Without storage the queue lasts as long as the page, as it does on a switch.
       }
@@ -155,9 +157,9 @@ export function forgetQueuedMessages(): void {
   queues.clear();
   read.clear();
   try {
-    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
-      const stored = window.sessionStorage.key(index);
-      if (stored?.startsWith(PREFIX)) window.sessionStorage.removeItem(stored);
+    for (let index = sessionStore().length - 1; index >= 0; index -= 1) {
+      const stored = sessionStore().key(index);
+      if (stored?.startsWith(PREFIX)) sessionStore().removeItem(stored);
     }
   } catch {
     // No storage: nothing kept there.
@@ -165,6 +167,7 @@ export function forgetQueuedMessages(): void {
   for (const key of keys)
     for (const listener of [...(listeners.get(key) ?? [])]) listener();
 }
+keptByThePage(forgetQueuedMessages);
 
 /** Whether a view of this conversation is on screen, and so is the one to send its queue. */
 export function queueShown(key: string): boolean {

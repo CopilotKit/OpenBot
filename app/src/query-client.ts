@@ -25,6 +25,7 @@ import {
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
+  queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
@@ -277,8 +278,8 @@ class OpenBotQueryClient extends QueryClient {
           if (typeof retryDelay === "function")
             return retryDelay(failureCount, error);
           if (typeof retryDelay === "number") return retryDelay;
-          // Query's own default.
-          return Math.min(1000 * 2 ** failureCount, 30_000);
+          // Query's own default, drawn at random up to its ceiling.
+          return queryRetryDelayMs(failureCount);
         },
       ),
       ...(interval === undefined || interval === false
@@ -447,6 +448,17 @@ export const queryClient = new OpenBotQueryClient({
 });
 
 holdReadsWhileConnectionLost(queryClient, askWhetherOpenBotAnswers);
+
+/**
+ * The client on the page, where TanStack Query's devtools extension looks for it
+ * (`window.__TANSTACK_QUERY_CLIENT__`). The browser tests read it too: a screen is measured only once
+ * no read is on its way, a retry's wait included (app/tests/page-still.ts). It holds nothing a script
+ * on the page couldn't already ask the API for.
+ */
+if (typeof window !== "undefined")
+  (
+    window as { __TANSTACK_QUERY_CLIENT__?: QueryClient }
+  ).__TANSTACK_QUERY_CLIENT__ = queryClient;
 
 /**
  * Moving from one organization to another drops everything the app held for the one left, in

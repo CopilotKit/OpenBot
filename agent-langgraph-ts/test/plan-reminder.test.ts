@@ -1,9 +1,9 @@
 /**
- * THE PLAN KEPT CURRENT. On OpenBot Cloud (2026-12-08) a Bot on Claude Opus 5.5 wrote a six-step plan,
- * worked 33 steps without sending it again, and ticked all six in its last step: the person watched
- * "0 of 6 done" for 16 minutes. A Bot whose plan has a step still open and goes five tool steps
- * without updating it is now reminded to tick it, right after the latest results, once per stale
- * stretch (shared/plan-reminder.ts), as Claude Code reminds of a todo list it has stopped using.
+ * THE PLAN, WITH NO REMINDER. On OpenBot Cloud (2026-12-08) a Bot on Claude Opus 5.5 wrote a six-step
+ * plan, worked 33 steps without sending it again, and ticked all six in its last step. A reminder from
+ * the harness after five stale steps was added for that; Claude Code sends none on current models
+ * (it offers no task tool on Opus 5.5), so it was dropped (12 Dec 2026) and the plan tool's
+ * description says once that an update goes only beside a real call.
  *
  * Driven as the server drives a long job, each step a run of its own whose calls are handed back and
  * answered. The Bot says a line on every step, so the progress reminder stays out of it: what is
@@ -147,42 +147,25 @@ function planRemindersIn(request: Recorded): number[] {
   );
 }
 
-test("A plan written and never ticked on a 12-step job (Jordan's run): reminded once, after the fifth step that leaves it as it was, as a system message that stays where it was sent", async () => {
+/*
+ * NO PLAN REMINDER (12 Dec 2026). Claude Code, the standard for this harness, sends none on current
+ * models, so a plan left as it was written is never followed by a note from the harness: each request
+ * carries the thread and nothing else. Red before the reminder was dropped (request 6 on carried it).
+ */
+test("A plan written and never ticked on a 12-step job (Jordan's run) gets no plan reminder, as in Claude Code: no request carries a note from the harness", async () => {
   const { requests, snapshot } = await runJob(12);
   assert.equal(requests.length, 13, "12 steps and the answer");
-  // Step 1 writes the plan; steps 2 to 6 leave it. Requests 0 to 5 make steps 1 to 6: nothing yet.
-  for (const request of requests.slice(0, 6))
+  for (const request of requests) {
     assert.deepEqual(planRemindersIn(request), []);
-  // Request 6 makes step 7: it ends with the reminder, right after step 6's result.
-  const first = requests[6] as Recorded;
-  const [at] = planRemindersIn(first);
-  assert.equal(at, wordsOf(first).length - 1);
-  const messages = first.body.messages as Record<string, unknown>[];
-  assert.equal(messages[at as number]?.role, "system");
-  assert.ok(JSON.stringify(messages[(at as number) - 1]).includes("call_6"));
-  // Every later request keeps it in the same place, and gets no second one.
-  for (const request of requests.slice(7))
-    assert.deepEqual(planRemindersIn(request), [at]);
+    const messages = (request.body.messages ?? []) as Record<string, unknown>[];
+    assert.ok(
+      !messages.some((message) => message.role === "system"),
+      "no note mid-thread",
+    );
+    assert.ok(!JSON.stringify(messages).includes("plan hasn't been updated"));
+  }
   // A line on every step: the progress reminder never comes into it.
   for (const request of requests)
     assert.ok(!wordsOf(request).some((words) => words.includes(REMINDER)));
-  assert.ok(
-    !JSON.stringify(snapshot).includes(PLAN_REMINDER),
-    "never in the thread the person sees",
-  );
-});
-
-test("A plan ticked as the job goes is never reminded", async () => {
-  const { requests } = await runJob(7, [2, 3, 4, 5, 6, 7]);
-  assert.equal(requests.length, 8);
-  for (const request of requests)
-    assert.deepEqual(planRemindersIn(request), []);
-});
-
-test("An update starts the count again: sent again at step 2, reminded after step 7 rather than step 6", async () => {
-  const { requests } = await runJob(9, [2]);
-  const first = requests.findIndex(
-    (request) => planRemindersIn(request).length > 0,
-  );
-  assert.equal(first, 7);
+  assert.ok(!JSON.stringify(snapshot).includes(PLAN_REMINDER));
 });

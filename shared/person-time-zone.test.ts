@@ -51,6 +51,11 @@ describe("the person's time zone a run carries", () => {
     ["Zulu", "UTC"],
     ["Africa/Asmera", "Africa/Asmara"],
     ["Pacific/Truk", "Pacific/Chuuk"],
+    // The System V zones IANA keeps only in `backward`, which CLDR still lists as zones.
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"],
     // IANA folded these into another country's zone; each keeps its own, as ECMA-402 and CLDR do.
     ["Europe/Oslo", "Europe/Oslo"],
     ["Europe/Amsterdam", "Europe/Amsterdam"],
@@ -80,11 +85,15 @@ describe("the person's time zone a run carries", () => {
     );
     current.delete("Etc/UTC");
     current.add("UTC");
+    // IANA keeps these only in its `backward` file; each comes out as the place IANA names instead.
+    for (const old of ["EST5EDT", "CST6CDT", "MST7MDT", "PST8PDT"])
+      current.delete(old);
     const names = [
       ...Intl.supportedValuesOf("timeZone"),
       ...zones.flatMap((zone) => zone._alias?.split(" ") ?? []),
     ].filter((name) => {
-      // CLDR also lists names no browser takes as a zone (the POSIX-style `EST5EDT` on some engines).
+      // CLDR also lists names some engines don't take as a zone (the System V `EST5EDT` on Bun on
+      // macOS); the cases above hold those on every engine.
       try {
         new Intl.DateTimeFormat("en-US", { timeZone: name });
         return true;

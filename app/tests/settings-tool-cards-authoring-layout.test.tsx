@@ -12,6 +12,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-authoring.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The authoring settings tools' cards (`create_bot`, `write_skill`) hold their layout in a
@@ -304,8 +305,8 @@ describe.skipIf(!asked)("the authoring settings cards", () => {
               });
               const calls = CALLS.filter((call) => call.scene === scene);
               // Each call that runs, ran or was refused is drawn as its own card in the transcript.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator(CARDS)
                   .filter({ hasNot: page.locator("[data-slot=decision-card]") })
                   .count(),
@@ -313,8 +314,8 @@ describe.skipIf(!asked)("the authoring settings cards", () => {
                 calls.filter((call) => call.state !== "waiting").length,
               );
               // Each waiting call's approval card is titled with what it makes.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("region", { name: "Waiting for your approval" })
                   .locator(
                     "[data-slot=decision-card] figcaption > div > p:first-child",

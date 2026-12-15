@@ -383,27 +383,38 @@ function github(state: Partial<State>) {
       ...state,
     }),
   );
-  const run = (...args: string[]) => {
+  const runWith = (
+    more: { cwd?: string; env?: Record<string, string> },
+    ...args: string[]
+  ) => {
     const result = spawnSync(
       "bun",
       [join(root, "scripts/release-refs.ts"), ...args],
       {
         encoding: "utf8",
+        cwd: more.cwd,
         env: {
           ...process.env,
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: REPO,
           FAKE_STATE: statePath,
           FAKE_LOG: log,
-          RELEASE_REFS_WAIT_SECONDS: "2",
+          // Longer than any test here: a tag that appears does so after a count of lookups, and
+          // the wait never runs out first however slow the runner (the one test of a wait that
+          // runs out sets its own).
+          RELEASE_REFS_WAIT_SECONDS: "600",
+          // Timed on purpose: the pace of the lookups, not a race; what appears does so after a count of them.
           RELEASE_REFS_POLL_SECONDS: "0.2",
+          ...more.env,
         },
       },
     );
     return { status: result.status, out: result.stdout + result.stderr };
   };
+  const run = (...args: string[]) => runWith({}, ...args);
   return {
     run,
+    runWith,
     refs: () => (JSON.parse(readFileSync(statePath, "utf8")) as State).refs,
     calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
     done: () => rmSync(dir, { recursive: true, force: true }),
@@ -473,6 +484,64 @@ describe("release-refs.ts freeze", () => {
     gh.done();
   });
 
+  // CI's verify runs this on every pull request's run, so its common path reads the base commit's
+  // title over git (RELEASE_REFS_GIT, set in ci.yml), not the API: .github/api-budgets.json.
+  test("in CI, a merge not behind a release reads its base over git and makes no API call", () => {
+    const repo = mkdtempSync(join(tmpdir(), "release-refs-git-"));
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    git("init", "-q");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Fix the sidebar (#3500)",
+    );
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    const gh = github({});
+    const result = gh.runWith(
+      { cwd: repo, env: { RELEASE_REFS_GIT: "1" } },
+      "freeze",
+      base,
+      CHANGE,
+    );
+    expect(result.status).toBe(0);
+    expect(result.out).toContain("not behind a release");
+    const budgets = JSON.parse(
+      readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    expect(gh.calls().length).toBeLessThanOrEqual(
+      budgets["release-refs freeze, not behind a release"]?.rest ?? -1,
+    );
+    // And behind a release, read over git, it still checks the release PR through the API.
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Release v1.2.15 (#3413)",
+    );
+    const release = git("rev-parse", "HEAD").stdout.trim();
+    const behind = gh.runWith(
+      { cwd: repo, env: { RELEASE_REFS_GIT: "1" } },
+      "freeze",
+      release,
+      CHANGE,
+    );
+    expect(behind.out).toContain("#3413");
+    gh.done();
+    rmSync(repo, { recursive: true, force: true });
+  });
+
   test("behind a release, a merge that changes no workflow passes at once", () => {
     const gh = behindRelease({
       workflows: { [RELEASE]: "tree-a", [CHANGE]: "tree-a" },
@@ -495,7 +564,13 @@ describe("release-refs.ts freeze", () => {
 
   test("behind a release that is never tagged, a workflow change fails once the wait is up", () => {
     const gh = behindRelease();
-    const result = gh.run("freeze", RELEASE, CHANGE);
+    const result = gh.runWith(
+      // Timed on purpose: the wait running out is what this tests, and the tag never appears.
+      { env: { RELEASE_REFS_WAIT_SECONDS: "2" } },
+      "freeze",
+      RELEASE,
+      CHANGE,
+    );
     expect(result.status).toBe(1);
     expect(result.out).toContain("release refs");
     expect(result.out).not.toContain("queue");

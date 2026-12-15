@@ -79,6 +79,17 @@ at `/admin/proactive`).
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
 
+## See how a routine went
+
+Open **Routines** in the main menu and choose the routine. Its row already says how the last run
+went. On its page, **Runs** lists every run, newest first: how it ended, what started it and when,
+with **Open conversation** beside it for the conversation it ran in. A goal's page has its own
+**Runs**. Or ask any of your Bots "how did
+my morning routine go?"; it reads the same runs with `list_routines`.
+
+Routine runs are not on your Chief of Staff's page: its **Made** tab lists the artifacts your Bots
+made for you, and **Done** under **Tasks** is what on that list was finished today. Both link here.
+
 ## Creating one
 
 Three ways, and either of the first two writes a routine or a goal with the same store calls.
@@ -206,6 +217,22 @@ in, or into another the person names, and it shows on the Bot's Routines page. A
 its own: it runs when asked, or when an event wakes it. A goal's own run is not given these copies,
 because it already holds the goal's own tools.
 
+**What starts a goal.** A Bot can change what one of the person's goal triggers listens for, as
+Triggers on the goal's page shows it, with `update_trigger`: which events start the goal, one field an
+event must match, a GitHub trigger's repository, an email trigger's allowed senders, and a Slack
+trigger's mode, phrases, reactions and channels. Only what it names changes; the trigger keeps its
+address and key, and never changes kind. Its key or signing secret never goes through a conversation:
+the person replaces it on the goal's page. The person sees the trigger before and after, and a change
+nobody asked for in a conversation asks them every time.
+
+A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
+GitHub's page in Apps) with `list_github_event_sources`, and stop one with
+`disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
+listen for GitHub events stop hearing from it. That can't be undone, so it asks every time, and a
+routine, a goal or a check-in can't do it. Both act as the person, through the same operations those
+screens call, so another person's trigger or repository is not found. These tools load when a Bot
+needs them, and any Bot gets them, a connected one included.
+
 A goal that repeats is never completed by one of its runs. It repeats when it was made `recurring`,
 or, unless it was made `endsWhenMet`, when an enabled routine of its Bot runs it or an event wakes
 it. Its run is told so, records its result with `report_goal_progress`, and is refused
@@ -264,7 +291,13 @@ stopped; **Stop here** has the Bot write its answer from what it has, with no mo
 A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
 under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
 finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run. A conversation you are in has no ceiling.
+press **Run now** on the routine to start a fresh run.
+
+A request you make yourself has no ceiling while you can follow it. One you make in Slack or Teams
+never has one: you follow it in that chat. One you make in an OpenBot app has none while OpenBot is
+open somewhere. Close every OpenBot app while a Bot is still working on it (the phone put away, the
+last tab closed) and nobody can stop it, so at the same 100 steps, counted from your message, it
+pauses and asks you, as a routine does. A minute away, or coming back before then, changes nothing.
 
 The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
 than one run every time is better split into smaller routines, each of which fits in one.
