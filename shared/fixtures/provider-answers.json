@@ -1,5 +1,5 @@
 {
-  "$comment": "Real answers model providers gave OpenBot, each with the class every reader of shared/model-retry.json must give it: shared/model-retry.ts (server, LangGraph TypeScript engine, model gateway) and shared/model_retry.py (LangGraph Python engine). Taken from OpenBot Cloud's server log (model-provider-refused and model-call-failed lines, 2026-12-06 to 2026-12-09), with organization ids and request bodies taken out, or from the provider's own documentation where the log keeps no body. A new provider answer we meet goes here with its class first, then into the policy.",
+  "$comment": "Real answers model providers gave OpenBot, each with the class every reader of shared/model-retry.json must give it: shared/model-retry.ts (server, LangGraph TypeScript engine, model gateway) and shared/model_retry.py (LangGraph Python engine). Taken from OpenBot Cloud's server log (model-provider-refused and model-call-failed lines, 2026-12-06 to 2026-12-09, and 2026-12-14), with organization ids and request bodies taken out, or from the provider's own documentation where the log keeps no body. A new provider answer we meet goes here with its class first, then into the policy.",
   "answers": [
     {
       "name": "Gemini, a per-minute token limit on a paid tier (said as 'billing details', and is a throttle)",
@@ -139,6 +139,46 @@
       "headers": {},
       "body": "{\"error\":{\"message\":\"The usage limit has been reached\",\"type\":\"usage_limit_reached\"}}",
       "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "A ChatGPT plan's usage limit, said as a 500",
+      "source": "OpenBot Cloud log, 2026-12-14, through OpenBot's model gateway on the Responses API (135 runs in six hours, each asked 33 times)",
+      "status": 500,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"The usage limit has been reached\",\"type\":\"server_error\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "An OpenAI-compatible provider's quota for the period, said as a 429",
+      "source": "OpenBot Cloud log, 2026-12-14, a person's OpenAI-compatible address on the Responses API",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"You exceeded your current quota for this period.\",\"type\":\"rate_limit_error\",\"code\":\"user_quota_exceeded\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Gemini, a project's monthly spending cap",
+      "source": "OpenBot Cloud log, 2026-12-14, Google's OpenAI-compatible endpoint",
+      "status": 429,
+      "headers": {},
+      "body": "[{\"error\":{\"code\":429,\"message\":\"Your project has exceeded its monthly spending cap. Please go to AI Studio at https://aistudio.google.com/spend to manage your project spend cap. Learn more at https://aistudio.google.com/docs/billing#project-spend-caps.\",\"status\":\"RESOURCE_EXHAUSTED\"}}]",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "A person's own model address behind a Cloudflare Tunnel that is down: a 530 page",
+      "source": "OpenBot Cloud log, 2026-12-14, a person's OpenAI-compatible address (the host taken out); developers.cloudflare.com, 'Error 530'",
+      "status": 530,
+      "headers": { "content-type": "text/html; charset=UTF-8" },
+      "body": "<!doctype html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 8]>    <html class=\"no-js ie8 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if gt IE 8]><!-->\n<html class=\"no-js\" lang=\"en-US\">\n    <!--<![endif]-->\n    <head>\n        <title>Cloudflare Tunnel error | model.example.com | Cloudflare</title>\n        <meta charset=\"UTF-8\" />\n",
+      "expect": { "class": "temporary", "kind": "unreached" }
+    },
+    {
+      "name": "A provider's key check down for a moment: a 503 that names a key and is no bad key",
+      "source": "OpenBot Cloud log, 2026-12-14, a person's OpenAI-compatible address",
+      "status": 503,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"API key authentication is temporarily unavailable\",\"code\":\"API_KEY_AUTH_OVERLOADED\"}}",
+      "expect": { "class": "temporary", "kind": "server" }
     },
     {
       "name": "Claude Code's throttle that says it is not the usage limit",
