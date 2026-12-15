@@ -56,6 +56,7 @@ import {
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
+import { startingOutputCap } from "../../shared/output-limit.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import {
   anthropicRoute,
@@ -589,6 +590,9 @@ function anthropicModel(
                 model,
                 apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
                 maxRetries: retries(run),
+                // The model's own largest answer, as Claude Code asks for, not the library's default
+                // (16,384 with the model's thinking inside it): shared/output-limit.ts.
+                maxTokens: startingOutputCap(model),
                 ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
                 ...(fetch ? { clientOptions: { fetch } } : {}),
                 ...(ANTHROPIC_EFFORTS.has(run.effort)

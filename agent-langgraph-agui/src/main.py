@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_call_policy import route_for
 from model_providers import bot_settings, responses_by_route, stateless_fields
+from output_limit import operator_output_cap, starting_output_cap
 from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
@@ -347,7 +348,26 @@ def _model(plan_models=None):
         **_google_genai_kwargs(provider),
         **_provider_kwargs(provider, model, run.effort),
         **_retries(provider),
+        **_output_cap(provider, model),
     )
+
+
+def _output_cap(provider: str, model: str) -> dict:
+    """The largest answer a step asks for (shared/output_limit.py, the rule every engine shares).
+
+    Claude is asked for the model's own largest answer, as Claude Code asks: 128,000 tokens on a
+    fifth-generation Claude, and 32,000 for a model the table doesn't list (one the integration has
+    no profile for got its fallback of a few thousand). OpenAI and Gemini are sent no cap, so the
+    provider gives the model's largest. An operator's `BOT_MAX_OUTPUT_TOKENS` caps every provider,
+    as Claude Code's CLAUDE_CODE_MAX_OUTPUT_TOKENS does, and is never sent larger.
+    """
+    field = {"openai": "max_tokens", "anthropic": "max_tokens", "google_genai": "max_output_tokens"}
+    operator = operator_output_cap(os.environ)
+    if operator is not None and provider in field:
+        return {field[provider]: operator}
+    if provider == "anthropic":
+        return {"max_tokens": starting_output_cap(model)}
+    return {}
 
 
 def _chat_model(model: str, provider: str, **kwargs):

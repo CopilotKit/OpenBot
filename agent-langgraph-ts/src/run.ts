@@ -74,7 +74,6 @@ import {
   type ToolMessage,
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
-import { ChatGoogle } from "@langchain/google";
 import {
   Annotation,
   END,
@@ -106,6 +105,16 @@ import {
 import { modelCallFailureLine } from "../../shared/model-call-log.ts";
 import { deferredToolNames } from "./deferred-tools.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
+import { OutputRecovery } from "../../shared/output-limit.ts";
+import {
+  cappedAnswer,
+  carryOnCapped,
+  closeHeldText,
+  outputBudgetOf,
+  setOutputBudget,
+  startingBudget,
+  wholeArguments,
+} from "./output-limit.ts";
 import { reasoningOf } from "./reasoning.ts";
 import {
   bindsThinking,
@@ -381,8 +390,13 @@ async function streamStep(
   }
   answering();
   if (whole) counted(run, whole);
-  if (carry.textOpen)
+  // An answer stopped at its output limit leaves its words open, for a carry-on (output-limit.ts).
+  const capped = !!whole && cappedAnswer(whole);
+  if (carry.textOpen && capped) carry.textHeld = true;
+  else if (carry.textOpen) {
+    carry.textHeld = false;
     run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
+  }
   if (!whole) return new AIMessage({ id: messageId, content: before });
   return answered(whole);
 
@@ -448,6 +462,9 @@ async function streamStep(
 
     const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
     const parsed = whole.tool_calls ?? [];
+    // A call the output limit cut off part way is never run: left out, and taken back out of the
+    // caller's thread by the run's closing snapshot (output-limit.ts).
+    const cut = new Set<string>();
     /*
      * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
      * started with the name `""` was kept in the conversation, and every later turn in it was refused,
@@ -462,6 +479,15 @@ async function streamStep(
       slot.name ??= parsed[position]?.name ?? "";
       if (!slot.name.trim()) {
         nameless.add(slot.id);
+        return [];
+      }
+      if (capped && !wholeArguments(slot.args)) {
+        cut.add(slot.id);
+        // Closed on the stream, as a broken try's call is (`reconnect`), and taken out by the snapshot.
+        if (slot.started) {
+          run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
+          run.brokeMidCall = true;
+        }
         return [];
       }
       if (!slot.started) start(slot);
@@ -505,7 +531,16 @@ async function streamStep(
       );
 
     // What the run's thread keeps of the step, the provider's own content with it (step-history.ts).
-    const step = keptStep(whole, { messageId, before, calls, nameless });
+    if (cut.size > 0)
+      run.log.warn(
+        JSON.stringify({ type: "output-limit-call-left-out", count: cut.size }),
+      );
+    const step = keptStep(whole, {
+      messageId,
+      before,
+      calls,
+      nameless: cut.size > 0 ? new Set([...nameless, ...cut]) : nameless,
+    });
     // And for every later run: the step's reasoning, on its message, the AG-UI way (reasoning.ts).
     // Only on a message the caller holds, one with words or a call.
     const reasoning =
@@ -591,6 +626,8 @@ async function answer(state: StateType, config: RunnableConfig) {
   const places = reminderPlaces(state.messages, run);
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
   const tries = new Retries(run.mode);
+  // Its tries after an answer that reached its output limit (output-limit.ts).
+  const capped = new OutputRecovery();
   const carry: Carry = {
     messageId: randomUUID(),
     textOpen: false,
@@ -613,6 +650,10 @@ async function answer(state: StateType, config: RunnableConfig) {
     try {
       const message = await streamStep(model, asked, run, carry);
       tookRequest(run, room, toolChars);
+      // Stopped at its output limit: asked again by itself, larger or carried on (output-limit.ts).
+      if (cappedAnswer(message) && carryOnCapped(run, carry, capped, message))
+        continue;
+      closeHeldText(run, carry);
       if (tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -714,6 +755,8 @@ async function answer(state: StateType, config: RunnableConfig) {
       const budget = smallerOutputBudget(overflow, outputBudgetOf(run.model));
       if (budget !== undefined) {
         setOutputBudget(run.model, budget);
+        // And never sent larger again in this step, should its answer then reach the cap.
+        capped.keepCap();
         run.log.warn(JSON.stringify({ type: "output-budget-lowered", budget }));
         continue;
       }
@@ -721,29 +764,6 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearHarder(state.messages, run, room, toolChars, found);
     }
   }
-}
-
-/** The answer budget the model is asked with, where one is set. */
-function outputBudgetOf(model: BaseChatModel): number | undefined {
-  const fields = model as {
-    maxTokens?: unknown;
-    params?: { maxOutputTokens?: unknown };
-  };
-  const value =
-    model instanceof ChatGoogle
-      ? fields.params?.maxOutputTokens
-      : fields.maxTokens;
-  return typeof value === "number" && value > 0 ? value : undefined;
-}
-
-/** Ask the model for at most `budget` tokens of answer from here on. */
-function setOutputBudget(model: BaseChatModel, budget: number): void {
-  if (model instanceof ChatGoogle) {
-    const fields = model as unknown as { params?: Record<string, unknown> };
-    if (fields.params) fields.params.maxOutputTokens = budget;
-    return;
-  }
-  (model as { maxTokens?: number }).maxTokens = budget;
 }
 
 export const graph = new StateGraph(State)
@@ -876,13 +896,10 @@ export async function runAgent(
         (env.OPENAI_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim()),
     };
     const starting = startingFor(at, choice.contextWindow);
-    const asked = outputBudgetOf(model);
-    if (
-      starting.outputBudget !== undefined &&
-      (asked === undefined || starting.outputBudget < asked)
-    )
-      setOutputBudget(model, starting.outputBudget);
+    // An operator's own cap, then never more than the provider said it takes (output-limit.ts).
+    const budget = startingBudget(model, env, starting.outputBudget);
     const run: RunContext = {
+      outputCapFixed: budget.fixed,
       at,
       // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
       ...runTools(offered, marked ? new Set() : waiting),

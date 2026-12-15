@@ -209,14 +209,17 @@ export async function stepMessages(
       : cachesPrompt(run.model)
         ? withCachedInstructions(sent)
         : sent;
-  // A try after an answer that broke part way carries on from its words (`CONTINUE`).
+  // A try after an answer that broke part way carries on from its words (`CONTINUE`), and one after
+  // an answer that reached its output limit with the carry-on note (`carry.note`, output-limit.ts).
   const carried = carry.said.trim()
     ? [
         ...shaped,
         new AIMessage({ content: carry.said }),
-        new HumanMessage({ content: CONTINUE }),
+        new HumanMessage({ content: carry.note ?? CONTINUE }),
       ]
-    : shaped;
+    : carry.note
+      ? [...shaped, new HumanMessage({ content: carry.note })]
+      : shaped;
   // Last: a provider-run tool's call and its result go together or not at all (server-tool-pairs.ts).
   const { messages: asked, dropped } = withWholePairs(carried, run.model);
   if (dropped.length > 0) {

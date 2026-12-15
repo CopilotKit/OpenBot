@@ -34,6 +34,17 @@ export type Carry = {
   unfinished: string[];
   /** A try is under way after a failure, and says `openbot.reconnected` once it answers. */
   reconnecting: boolean;
+  /**
+   * The note the next try is sent after the words so far, where it is not the dropped connection's
+   * `CONTINUE`: the carry-on after an answer reached its output limit (output-limit.ts). Sent even
+   * with no words, after a cap cut off only a call.
+   */
+  note?: string;
+  /**
+   * The step's words were left open at an answer that reached its output limit, so the try that
+   * carries it on joins them; closed once the step is done (output-limit.ts).
+   */
+  textHeld?: boolean;
 };
 
 export type RunContext = {
@@ -124,8 +135,11 @@ export type RunContext = {
   /**
    * A try that broke while it was writing a call was asked again: the half-written call is in the
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
+   * So does a step whose answer reached its output limit while writing a call (output-limit.ts).
    */
   brokeMidCall: boolean;
+  /** The answer budget is an operator's own (`BOT_MAX_OUTPUT_TOKENS`): never sent again larger. */
+  outputCapFixed?: boolean;
   /**
    * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
    * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).

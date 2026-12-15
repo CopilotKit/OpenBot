@@ -610,6 +610,13 @@ class ToolAwareAgent(WholeThreadAgent):
                     code="OPENBOT_MODEL_REFUSED",
                     **({"metadata": metadata} if metadata else {}),
                 )
+            elif output_limit := next(
+                (link for link in _links(error) if type(link).__name__ == "OutputLimitError"), None
+            ):
+                # Every recovery used up (model_retries.py): said in the Bot's own words, which the
+                # server shows as they are, the words so far still on the person's screen.
+                logger.warning("The answer kept reaching the model's output limit")
+                yield RunErrorEvent(type=EventType.RUN_ERROR, message=str(output_limit))
             elif ended:
                 raise
             else:
@@ -636,8 +643,11 @@ class ToolAwareAgent(WholeThreadAgent):
             yield reconnect
         # A Claude progress update, where the run asked for them, goes on as the Bot's own text.
         progress = current_tools().progress
+        held = self._held_text(event)
         async for result in super()._handle_single_event(as_lines(event, progress), state):
             yield result
+        if held:
+            self.set_message_in_progress(self.active_run["id"], held)
         progress.ended(event)
         if event.get("event") != "on_chat_model_end":
             return
@@ -670,6 +680,28 @@ class ToolAwareAgent(WholeThreadAgent):
             )
             if dispatched is not None:
                 yield dispatched
+
+    def _held_text(self, event):
+        """The text a step's answer was writing when it reached its output limit, kept open.
+
+        An answer cut off at its cap with no call in it is always carried on, or the run ends
+        (model_retries.py), so its words are not ended here: the next try's go on under the same
+        message, as after a dropped connection, and the person reads one answer. Taken out of
+        progress for the integration's own end of the step, and put back after it.
+        """
+        from .model_retries import capped_answer
+
+        if event.get("event") != "on_chat_model_end":
+            return None
+        message = (event.get("data") or {}).get("output")
+        if not capped_answer(message) or getattr(message, "tool_calls", None):
+            return None
+        run_id = self.active_run["id"]
+        open_text = self.get_message_in_progress(run_id)
+        if not open_text or not open_text.get("id") or open_text.get("tool_call_id"):
+            return None
+        self.clear_message_in_progress(run_id)
+        return open_text
 
     async def _reconnect_events(self, event):
         """Around a step asked again after a passing failure (model_retries.py).
