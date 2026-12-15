@@ -52,6 +52,10 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 ## Find a Bot or a conversation
 
+The Bots panel lists the Bots you pinned first, then the rest, newest first: the Bot you made last or
+talked to last is at the top, so a Bot you just made is there before you've said anything to it.
+OpenBot Mobile's Bots tab lists them the same way.
+
 The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
 both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
 the conversations of yours whose own words match: what each is called, your first message in it, or

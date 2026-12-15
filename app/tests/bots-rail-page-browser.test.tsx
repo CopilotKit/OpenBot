@@ -174,6 +174,9 @@ async function answer(
       ...MINE,
       id: name.toLowerCase().replaceAll(" ", "-"),
       name,
+      // As the server answers a Bot just made: made now, and no conversation yet.
+      createdAt: new Date().toISOString(),
+      lastConversationAt: null,
     };
     bots = [...bots, made];
     return json({ bot: made }, 201);
@@ -522,6 +525,103 @@ describe.skipIf(!asked)("Bots on the strip", () => {
       } finally {
         listDelayMs = 0;
         heldLists.length = 0;
+        bots = BOTS;
+        await page.close();
+      }
+    }, 30_000);
+
+    /*
+     * REPORTED FROM DOGFOODING (Atai, 14 Dec 2026): "newly created bots still show up at the bottom
+     * not the top of the sidebar". The 8 Dec fix put a Bot just made at the top of the Bots page's
+     * Yours, but the sidebar's Bots panel ordered Bots by their newest conversation alone, and a Bot
+     * just made has none, so it went last. Now a Bot's time is the latest of when it was made and its
+     * newest conversation, pinned Bots first: made from New Bot, it heads the panel, and after a
+     * reload it heads it still, as ChatGPT's GPTs and Gemini's Gems list the newest first.
+     */
+    test(`a Bot made from New Bot heads the sidebar's Bots, and still does after a reload, in ${engine} at ${WIDE}px`, async () => {
+      const talked = (at: string) => ({ lastConversationAt: at });
+      const pinned = {
+        ...MINE,
+        id: "chief",
+        name: "Chief of Staff",
+        pinned: true,
+        createdAt: "2026-09-01T09:00:00.000Z",
+        lastConversationAt: null,
+      };
+      const older = {
+        ...MINE,
+        id: "notes",
+        name: "Notes Bot",
+        createdAt: "2026-11-01T09:00:00.000Z",
+        ...talked("2026-12-10T09:00:00.000Z"),
+      };
+      bots = [
+        pinned,
+        older,
+        {
+          ...MINE,
+          createdAt: "2026-12-01T09:00:00.000Z",
+          ...talked("2026-12-12T09:00:00.000Z"),
+        },
+        { ...SHARED, createdAt: "2026-10-01T09:00:00.000Z" },
+      ];
+      const page = await open("/bots", engine, WIDE);
+      try {
+        const panel = page.locator('[data-slot="section-panel"]').filter({
+          has: page.getByRole("heading", {
+            level: 2,
+            name: "Bots",
+            exact: true,
+          }),
+        });
+        // Each Bot's own button in the panel, which opens its conversations (aria-expanded).
+        const rows = panel.locator(
+          '[data-slot="bot-row"] button[aria-expanded]',
+        );
+        await botsPanel(page).waitFor();
+        await expectSettled(() => rows.allTextContents()).toEqual([
+          "Chief of Staff",
+          "Research Bot",
+          "Notes Bot",
+          "Finance Bot",
+        ]);
+        await shot(page, "sidebar-new-before", engine, WIDE);
+
+        await page
+          .locator("main")
+          .getByText("New Bot", { exact: true })
+          .click();
+        const sheet = page.getByRole("dialog");
+        await sheet.getByLabel("Name", { exact: true }).fill("Expense Review");
+        // Styled for the sheet's own classes, which the page had none of before it opened.
+        await style(page);
+        await sheet.getByRole("button", { name: "Create Bot" }).click();
+        await page.waitForURL(`${ORIGIN}/bots/expense-review`);
+        await stripSection(page, "Bots").click();
+        await page.waitForURL(`${ORIGIN}/bots`);
+        await style(page);
+        // Under the pinned Bot, above every Bot made or talked to before it.
+        await expectSettled(() => rows.allTextContents()).toEqual([
+          "Chief of Staff",
+          "Expense Review",
+          "Research Bot",
+          "Notes Bot",
+          "Finance Bot",
+        ]);
+        await shot(page, "sidebar-new-made", engine, WIDE);
+
+        await page.reload();
+        await botsPanel(page).waitFor();
+        await expectSettled(() => rows.allTextContents()).toEqual([
+          "Chief of Staff",
+          "Expense Review",
+          "Research Bot",
+          "Notes Bot",
+          "Finance Bot",
+        ]);
+        await style(page);
+        await shot(page, "sidebar-new-reloaded", engine, WIDE);
+      } finally {
         bots = BOTS;
         await page.close();
       }

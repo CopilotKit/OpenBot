@@ -20,10 +20,14 @@ Every run starts `messages` with two system messages:
 1. the Bot's role, id `standing-role:<bot id>`;
 2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
 
-When [Automatic Learning](automatic-learning.md) has Skills for the Bot, a third system message
-follows, id `openbot:learned-skills`, with their catalog, also sent as the context entry
-`OpenBot learned skills`. The run then carries two more tools, `copilotkit_load_skill` and
-`copilotkit_read_skill_file`, which OpenBot answers itself.
+Every skill the Bot can use is listed, by name and description, in the description of one tool in
+`tools`, `openbot_load_skill`, which your agent calls with a skill's name to read its instructions.
+That includes the Skills [Automatic Learning](automatic-learning.md) has for the Bot. When it has
+some, the run also carries `copilotkit_load_skill` and `copilotkit_read_skill_file`, which OpenBot
+answers itself; the second reads a learned Skill's supporting files. Only when
+`openbot_load_skill`'s list doesn't name every learned Skill does a third system message follow, id
+`openbot:learned-skills`, with their catalog, also sent as the context entry
+`OpenBot learned skills`.
 
 The conversation follows. OpenBot's tools arrive in `tools`. When your agent calls one, it ends its
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
@@ -57,6 +61,30 @@ capabilities, in tokens: `custom["openbot.contextWindow"] = { "tokens": 1000000 
 clears at 150,000 input tokens on any window of 183,000 tokens or more, and earlier on a smaller
 one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
 long job sends the whole conversation, so this also bounds what each step costs.
+
+### Tools that load by name
+
+OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,
+`call_found_tool`, reading back results, the plan, subagents, the guides, the clock, the computer's
+shell and files, the browser's actions, and the cards and forms a Bot draws. It holds the rest of
+its own for your agent too (artifacts, images, memory, messaging and follow-ups, the browser's log,
+research search and fetch), and sends their names in the message about what your agent holds. When
+your Bot holds many app tools, those wait too, found with `search_tools` in a few words of what the
+agent needs. Your agent loads one or more by name with `search_tools` and the query
+`select:NAME` (several at once: `select:A,B`). The answer gives each definition, and your agent
+calls the tool with `call_found_tool`, `{"name": "<tool>", "arguments": {...}}`, in the same reply
+or a later one. The list of tools your endpoint is sent stays the same on every step, so your
+model's provider keeps reading the start of each request from its cache. A call made from a tool's
+name alone, with arguments that don't fit, is answered with what is wrong and how to load the tool.
+Your agent needs nothing to take any of this.
+
+An endpoint that can load a tool its provider's own way (OpenAI's tool search, Anthropic's
+`defer_loading` and `tool_reference`) can declare it in the same capabilities:
+`custom["openbot.deferredTools"] = { "version": 1 }`. OpenBot then also sends every tool that waits,
+whole, on every step and in the same order, and names them in one `context` entry,
+`OpenBot deferred tools`, whose value is `{"version":1,"tools":["<name>", ...]}`. Your endpoint
+keeps a tool named there out of its model's context until a search names it. OpenBot's LangGraph
+engine declares it.
 
 When a turn has to end (the person chose **Stop here**, or OpenBot stopped a run that went too long
 or round in circles), OpenBot sends your endpoint one last request for your agent's final answer.

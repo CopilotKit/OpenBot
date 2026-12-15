@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/input-group";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { orderBots } from "@/lib/bots/order";
 
 /**
  * Who a conversation that does not exist yet is with.
@@ -33,7 +34,8 @@ export function RecipientField({
   const [search, setSearch] = useState("");
 
   const chosen = new Set(recipients.map((recipient) => recipient.id));
-  const matches = (profiles ?? [])
+  // In the order the sidebar lists them, so a Bot just made is the first offered.
+  const matches = orderBots(profiles ?? [])
     .filter((profile) => !chosen.has(profile.id))
     .filter((profile) =>
       profile.name.toLowerCase().includes(search.trim().toLowerCase()),
