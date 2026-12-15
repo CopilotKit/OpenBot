@@ -15,6 +15,6 @@ export interface AiConnectionPage {
    * @nullable
    */
   nextCursor: string | null;
-  /** The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address. For the organization it leaves out a Claude or ChatGPT plan (anthropic, openai) where OpenBot is for more than one person: a plan is one person's sign-in. */
+  /** The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address. For the organization it is empty where OpenBot is for more than one person: a sign-in is one person's. */
   signIns: AiConnectionPageSignInsItem[];
 }
