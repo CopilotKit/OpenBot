@@ -316,7 +316,7 @@ function ToolLevelsNotice() {
       <p className="mt-2 text-muted-foreground text-sm">
         {levels.locked
           ? "An admin has turned off personal rules, so you can't change these here."
-          : "Needs approval follows your approval mode. Always ask asks every time, and Blocked stops your Bots using the action."}
+          : "Each action's setting is yours, for every one of your Bots. Needs approval follows your approval mode, Always ask asks every time, and Blocked stops your Bots using it."}
       </p>
       {levels.write.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
