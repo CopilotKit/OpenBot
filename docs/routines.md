@@ -277,30 +277,34 @@ deleting one is not required.
 
 ## A run that stops by itself
 
-A routine's run, a task's, a check-in's, and a Bot asked by another Bot all run with nobody watching,
-so each stops by itself after 100 steps (a step is one answer from the Bot's model). A daily summary
-takes a handful. The ceiling is there so a run that cannot finish ends in minutes, not hours on your
-model plan. The leading agents bound an unattended run the same way: Claude Code's `--max-turns`, the
-OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last step is an answer with
-no more tool calls.
+A routine's run, a task's, a check-in's, and a Bot asked by another Bot all run with nobody watching.
+None of them has a step limit (a step is one answer from the Bot's model): a run goes on for as many
+steps as its work takes, as long as it keeps getting somewhere, and ends when the Bot gives its
+answer. A daily summary takes a handful of steps; a long sweep can take hundreds. The leading agents
+run unattended work the same way: Claude Code has no turn limit unless you set one (`--max-turns`,
+"No limit by default"), and its scheduled tasks stop only at a usage limit.
 
-When a run reaches the ceiling, OpenBot pauses it and asks you whether to keep going, with what the
-run has done so far, what it found, or what it kept doing. **Keep going** carries it on from where it
-stopped; **Stop here** has the Bot write its answer from what it has, with no more steps. See
-[Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
-A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
-under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
-finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run.
+What still stops a run early:
 
-A request you make yourself has no ceiling while you can follow it. One you make in Slack or Teams
-never has one: you follow it in that chat. One you make in an OpenBot app has none while OpenBot is
-open somewhere. Close every OpenBot app while a Bot is still working on it (the phone put away, the
-last tab closed) and nobody can stop it, so at the same 100 steps, counted from your message, it
-pauses and asks you, as a routine does. A minute away, or coming back before then, changes nothing.
+- **Going round in circles.** A Bot that keeps making the same call and getting the same answer, or
+  whose steps keep turning up nothing new, is told once, then stopped, and writes its answer from
+  what it has.
+- **Its spending limit.** A run that has used a lot of the model pauses at its spending limit. A
+  routine's, a goal's or a check-in's run waits for you under **Needs you**, with what it has done so
+  far, what it found, or what it kept doing; **Keep going** carries it on from where it stopped, and
+  **Stop here** has the Bot write its answer from what it has. A run nobody can answer, such as a task
+  or a Bot asked by another Bot, ends there with what it found instead of waiting. See
+  [Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
+- **You.** Stop ends any run you can see.
 
-The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
-than one run every time is better split into smaller routines, each of which fits in one.
+A run OpenBot stopped is shown in the routine's **Runs** list as stopped, not as succeeded, with the
+reason under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is
+lost: to finish the rest later, reply in that conversation and the Bot carries on from where it
+stopped, or press **Run now** on the routine to start a fresh run. A run stopped before 15 December
+2026 may say it stopped after 100 steps: OpenBot had a step limit then, and has none now.
+
+A routine whose work reaches its spending limit every time is better split into smaller routines,
+each of which fits in one run.
 
 A proactive check runs in a conversation of its own that you don't see, so a check that stops says
 so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.

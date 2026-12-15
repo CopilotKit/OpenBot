@@ -2386,8 +2386,8 @@ components:
             second to "Retrying now". Without a usable `retryInMs` it shows
             "Reconnecting…", and without `attempt` and `attempts` it leaves
             out the attempt. A wait bounded by time rather than by a count of
-            attempts (the provider out of capacity, waited out while a person
-            watches until it answers) comes without `attempt` and `attempts`,
+            attempts (a Bot that waits out its provider out of capacity until
+            it answers) comes without `attempt` and `attempts`,
             with `reason` saying why, may be minutes or hours long, and is sent
             again every 30 seconds while it lasts with the time left, so a turn
             that waits never looks stopped. With `reason` `usage_limit` it is

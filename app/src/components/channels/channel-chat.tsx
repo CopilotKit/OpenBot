@@ -176,6 +176,7 @@ import {
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
+import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -1211,6 +1212,8 @@ export function ChannelChat({
    * is over. A later turn starts from another message, so it is said only under the turn stopped.
    */
   const [stoppedByPerson, setStoppedByPerson] = useState<string | null>(null);
+  /** When the turn the person stopped would have gone on at a usage limit's reset (`stopResume`). */
+  const [stoppedResume, setStoppedResume] = useState<number | null>(null);
   // A hold is about now: said until the organization answers again, then gone (lib/held-ends.ts).
   useClearWhenHoldEnds(runError, () =>
     setRunError((shown) => (shown === runError ? null : shown)),
@@ -2813,6 +2816,19 @@ export function ChannelChat({
       current = false;
     };
   }, [carriedByServer, channel.id]);
+  /*
+   * A TURN THAT WENT ON BY ITSELF AT A USAGE LIMIT'S RESET IS NO LONGER ENDED BY THE LIMIT. Once the
+   * server carries it again, the notice that said when it would go on is put away for good: the turn
+   * is going, and how it ends is the server's run's to say.
+   */
+  useEffect(() => {
+    if (!carriedByServer) return;
+    setRunError((shown) =>
+      shown !== null && (shown as TurnEnding).resumesAt !== undefined
+        ? null
+        : shown,
+    );
+  }, [carriedByServer]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.
@@ -3973,6 +3989,8 @@ export function ChannelChat({
       refused = false,
       /** The code the RUN_ERROR that ended it carried, kept with the sentence (`RunFailure`). */
       code?: string,
+      /** When the turn goes on by itself, as that RUN_ERROR said (`TurnEnding.resumesAt`). */
+      resumesAt?: number,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -4006,7 +4024,12 @@ export function ChannelChat({
           queryKey: channelKeys.refusedTurns(channel.id),
         });
       };
-      if (!truer) return say({ message, ...(code ? { code } : {}) });
+      if (!truer)
+        return say({
+          message,
+          ...(code ? { code } : {}),
+          ...(resumesAt !== undefined ? { resumesAt } : {}),
+        } as TurnEnding);
       void truer.then((sentence) => {
         // The next turn clears the failure; a sentence about the one before it is dropped.
         if (turnFailure.current !== message) return;
@@ -4050,6 +4073,7 @@ export function ChannelChat({
           // Or a turn the server keeps as refused: its Bot's engine couldn't take it.
           refusedForPerson(event?.message) || refusedRun(event),
           runErrorCode(event),
+          resumesAtOf(event, Date.now()),
         );
       },
       onRunFailed: ({ error }) => {
@@ -4306,6 +4330,22 @@ export function ChannelChat({
       setRunError({ message: STOP_FAILED });
     });
   };
+  /**
+   * STOP FOR A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET. No run is going while it waits,
+   * so it is the server's stop for the thread that takes the turn off its queue, as Stop does for a
+   * turn carried between two runs above. The notice says the turn was stopped at once; a Stop the
+   * server refused says so, and the turn still goes on.
+   */
+  const stopResume = (resumesAt: number) => {
+    const routed =
+      (agent as { runtimeAgentId?: string }).runtimeAgentId ?? agent.agentId;
+    if (!routed || !agent.threadId) return;
+    setStoppedResume(resumesAt);
+    stopCarriedTurn(routed, agent.threadId).catch(() => {
+      setStoppedResume((stopped) => (stopped === resumesAt ? null : stopped));
+      setRunError({ message: STOP_FAILED });
+    });
+  };
 
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
@@ -4538,7 +4578,14 @@ export function ChannelChat({
           (runError as TurnEnding).ending === undefined &&
           lastHeard !== null &&
           lastHeard.message === runError.message
-        ? { ...runError, ending: lastHeard.ending }
+        ? {
+            ...runError,
+            ending: lastHeard.ending,
+            // And when the turn goes on by itself, where its run said so (`TurnEnding.resumesAt`).
+            ...(lastHeard.resumesAt !== undefined
+              ? { resumesAt: lastHeard.resumesAt }
+              : {}),
+          }
         : runError;
   const stoppedTurn: TurnEnding | null =
     /*
@@ -4583,7 +4630,15 @@ export function ChannelChat({
    */
   const stopShown =
     !endsTurn && (agentWorking || runsInFlight > 0 || carriedByServer);
-  const shownEnding = stoppedTurn;
+  /*
+   * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET, STOPPED BY THE PERSON, ENDED STOPPED. Its
+   * notice said when it goes on, with Stop (`onStopResume`); once pressed, the turn is over.
+   */
+  const shownEnding =
+    stoppedTurn?.resumesAt !== undefined &&
+    stoppedTurn.resumesAt === stoppedResume
+      ? stoppedAsSuch
+      : stoppedTurn;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -4978,11 +5033,14 @@ export function ChannelChat({
              */
             carryOn={
               shownEnding !== null &&
+              // Nor one that goes on by itself at a usage limit's reset: there is nothing to press.
+              shownEnding.resumesAt === undefined &&
               // A turn the server could not carry on after a decision carries on as one cut off.
               (shownEnding === leftEnding || carriesOn(shownEnding.message))
                 ? CARRY_ON
                 : undefined
             }
+            onStopResume={stopResume}
             // Work OpenBot stopped at a limit is carried on the same way, from its note's Continue.
             continueStopped={CARRY_ON}
             stoppedDismissed={stoppedDismissal.dismissed}

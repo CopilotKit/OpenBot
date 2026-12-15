@@ -42,8 +42,8 @@ import {
   transcriptOf,
 } from "../../shared/context-summary.ts";
 import { startingFor } from "../../shared/learned-window.ts";
+import { charsPerTokenOf } from "../../shared/model-call-policy.ts";
 import {
-  CHARS_PER_TOKEN,
   clearsOnServer,
   conversationTokens,
   earlierSaid,
@@ -155,6 +155,7 @@ export function fitKnownWindow(
         ...(run.roomRule ? { base: run.roomRule } : {}),
       }),
       toolChars,
+      run.roomRule,
     ) > knownWindow
   )
     run.room.stage = nextStage(
@@ -162,6 +163,7 @@ export function fitKnownWindow(
       run.room.stage,
       run.room.trigger,
       toolChars,
+      run.roomRule,
       knownWindow,
     );
 }
@@ -183,6 +185,7 @@ export async function stepMessages(
     stage: run.room.stage,
     trigger: run.room.trigger,
     extraChars: toolChars,
+    ...(run.roomRule ? { base: run.roomRule } : {}),
   })
     ? await summaryFor(messages, run)
     : undefined;
@@ -264,7 +267,7 @@ export function tookRequest(
   if (!(run.room.stage === 0 && clearsOnServer(run.model)))
     run.room.accepted = Math.max(
       run.room.accepted,
-      conversationTokens(room, toolChars),
+      conversationTokens(room, toolChars, run.roomRule),
     );
 }
 
@@ -283,15 +286,18 @@ export function clearHarder(
   const { words, overflow } = found;
   // What every request carries, as the provider counted it against our count: past the limit,
   // no room made can fit it, and the run says so now instead of clearing harder three times.
-  const sentCount = conversationTokens(room, toolChars);
+  // Counted at the rate of the rule the room clears by, so the trigger lowered below is in the unit
+  // the clearing measures in. FOUND WHEN GPT TOOK CODEX'S RULE ON EVERY HOST: counted at the table's
+  // 3.0 and cleared by Codex's rule at 4, the harder tries cleared nothing and the run ended too long.
+  const sentCount = conversationTokens(room, toolChars, run.roomRule);
   // Our count of the whole request, to read the provider's against; not where Anthropic
   // cleared the request on its side before it counted.
   const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
   const after = roomAfter(
     overflow,
     sentCount,
-    toolChars / CHARS_PER_TOKEN,
-    clearedThere ? undefined : estimateTokens(room, toolChars),
+    toolChars / charsPerTokenOf(run.roomRule),
+    clearedThere ? undefined : estimateTokens(room, toolChars, run.roomRule),
   );
   if (after && !after.fits) {
     run.log.warn(
@@ -328,6 +334,7 @@ export function clearHarder(
     run.room.stage,
     run.room.trigger,
     toolChars,
+    run.roomRule,
     after?.conversation !== undefined
       ? after.conversation / UNDER_LIMIT_SHARE
       : undefined,

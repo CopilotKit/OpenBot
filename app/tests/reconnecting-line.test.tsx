@@ -8,6 +8,7 @@ import {
   type RunAgentInput,
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { formatTime } from "@openbot/shared/time-text";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
@@ -396,12 +397,13 @@ test("a Bot that sends no usable numbers gets the plain line, and only the numbe
     {},
     null,
     "soon",
-    // No wait anyone can count down: not a number, below zero, endless, or over an hour.
+    // No wait anyone can be told of: not a number, below zero, endless, or over a day.
     { attempt: 1, attempts: 4, retryInMs: "2000" },
     { attempt: 1, attempts: 4, retryInMs: -5 },
     { attempt: 1, attempts: 4, retryInMs: Number.NaN },
     { attempt: 1, attempts: 4, retryInMs: Number.POSITIVE_INFINITY },
-    { attempt: 1, attempts: 4, retryInMs: 2 * 60 * 60 * 1000 },
+    { attempt: 1, attempts: 4, retryInMs: 26 * 60 * 60 * 1000 },
+    { reason: "usage_limit", retryInMs: 26 * 60 * 60 * 1000 },
   ]) {
     await act(async () => bot.reconnecting(1, value));
     await waitFor(() => expect(shownText(liveLine())).toBe("Reconnecting…"));
@@ -439,6 +441,93 @@ test("a Bot that sends no usable numbers gets the plain line, and only the numbe
     await running;
   });
   await waitFor(() => expect(liveLine()).toBeNull());
+});
+
+/*
+ * A WAIT BOUNDED BY TIME. When the provider is out of capacity, the Bot waits it out with backoff
+ * that grows to five minutes, and when the plan's usage limit is reached it waits for the reset, as
+ * Claude Code does (code.claude.com/docs/en/errors, "Tune retry behavior"; interactive-mode, "Wait
+ * for a usage limit to reset"). Before, a five-minute wait read "Retrying in 287s", and a wait for a
+ * reset hours away read "Reconnecting…" with no idea of when.
+ */
+test("a wait of minutes counts down in minutes and seconds, and says it again each heartbeat without starting over", async () => {
+  fakeTheClock();
+  const bot = new DroppingBot();
+  open(bot);
+  let running: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    running = bot.runAgent().catch(() => undefined);
+    bot.started();
+    bot.reconnecting(1, { reason: "provider_down", retryInMs: 252_000 });
+  });
+  await pass(0);
+  expect(shownText(liveLine())).toBe("Retrying in 4m 12s");
+  expect(toldText(liveLine())).toBe("Retrying");
+  await pass(30_000);
+  expect(shownText(liveLine())).toBe("Retrying in 3m 42s");
+  // The Bot's heartbeat, with the time left: the same line, the same count.
+  await act(async () =>
+    bot.reconnecting(1, { reason: "provider_down", retryInMs: 222_000 }),
+  );
+  await pass(0);
+  expect(shownText(liveLine())).toBe("Retrying in 3m 42s");
+  await pass(222_000);
+  expect(shownText(liveLine())).toBe("Retrying now");
+  await act(async () => bot.reconnected());
+  await pass(0);
+  expect(shownText(liveLine())).toBe("Thinking");
+  await act(async () => {
+    bot.finished();
+    await running;
+  });
+});
+
+test("a plan's usage limit says when the Bot continues, by the person's clock, and a reason it doesn't know is left out", async () => {
+  fakeTheClock();
+  jest.setSystemTime(new Date(2026, 11, 15, 13, 0, 0));
+  const bot = new DroppingBot();
+  open(bot);
+  let running: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    running = bot.runAgent().catch(() => undefined);
+    bot.started();
+    // Resets at 3:45 this afternoon.
+    bot.reconnecting(1, { reason: "usage_limit", retryInMs: 165 * 60_000 });
+  });
+  await pass(0);
+  const at = formatTime(new Date(2026, 11, 15, 15, 45), {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  expect(shownText(liveLine())).toBe(`Usage limit · continuing at ${at}`);
+  expect(toldText(liveLine())).toBe(
+    `Usage limit reached. Continuing automatically at ${at}`,
+  );
+  await pass(165 * 60_000);
+  expect(shownText(liveLine())).toBe("Usage limit · continuing now");
+
+  // A reset tomorrow names the day.
+  await act(async () =>
+    bot.reconnecting(1, { reason: "usage_limit", retryInMs: 20 * 60 * 60_000 }),
+  );
+  await pass(0);
+  const tomorrow = formatTime(new Date(Date.now() + 20 * 60 * 60_000), {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  expect(shownText(liveLine())).toBe(`Usage limit · continuing at ${tomorrow}`);
+
+  // A reason from a later version: the countdown alone.
+  await act(async () =>
+    bot.reconnecting(1, { reason: "solar_flare", retryInMs: 4000 }),
+  );
+  await pass(0);
+  expect(shownText(liveLine())).toBe("Retrying in 4s");
+  await act(async () => {
+    bot.finished();
+    await running;
+  });
 });
 
 /*
