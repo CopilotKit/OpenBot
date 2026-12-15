@@ -81,6 +81,27 @@ export const GetApprovalSettingsResponse = zod
       .describe(
         "What the organization lets people do about each kind of action. A kind not named is open.",
       ),
+    defaultMode: zod
+      .string()
+      .describe(
+        "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+      )
+      .optional()
+      .describe(
+        "The approval mode of a member who hasn't chosen one: what the administrator set, else OpenBot's own default. Missing from a server without approval modes.",
+      ),
+    defaultModeSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set defaultMode. False means it is OpenBot's own default, which a later release may change.",
+      ),
+    autoModeAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
+      ),
   })
   .describe("What the organization decides about asking, for everybody.");
 
@@ -169,6 +190,20 @@ export const UpdateApprovalSettingsBody = zod.object({
     )
     .optional()
     .describe("The kinds to change. A kind left out stays as it was set."),
+  defaultMode: zod
+    .union([
+      zod
+        .enum(["manual", "auto"])
+        .describe(
+          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "The mode for members who haven't chosen one, or null to go back to OpenBot's own default.",
+    ),
+  autoModeAvailable: zod.boolean().optional(),
 });
 
 export const UpdateApprovalSettingsResponse = zod
@@ -234,6 +269,27 @@ export const UpdateApprovalSettingsResponse = zod
       })
       .describe(
         "What the organization lets people do about each kind of action. A kind not named is open.",
+      ),
+    defaultMode: zod
+      .string()
+      .describe(
+        "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+      )
+      .optional()
+      .describe(
+        "The approval mode of a member who hasn't chosen one: what the administrator set, else OpenBot's own default. Missing from a server without approval modes.",
+      ),
+    defaultModeSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set defaultMode. False means it is OpenBot's own default, which a later release may change.",
+      ),
+    autoModeAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
       ),
   })
   .describe("What the organization decides about asking, for everybody.");

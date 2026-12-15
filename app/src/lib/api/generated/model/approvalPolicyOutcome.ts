@@ -10,7 +10,7 @@ import type { ApprovalPolicyOutcomeBehaviour } from "./approvalPolicyOutcomeBeha
 export interface ApprovalPolicyOutcome {
   behaviour: ApprovalPolicyOutcomeBehaviour;
   /**
-   * Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.
+   * Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).
    * @minLength 1
    */
   source: string;
