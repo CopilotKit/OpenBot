@@ -124,8 +124,14 @@ Its page has three tabs:
   Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
   saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
   task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
-  working on, with what each is waiting on, then what is done, folded under **Show**.
-- **Made**: what it and its Bots finished for you, newest first. Each opens where it lives.
+  working on, with what each is waiting on, then what on the list was done today, folded under
+  **Show**.
+- **Made**: the artifacts (documents, decks and the like) it and the Bots it covers made for you,
+  newest first. Each opens where it lives.
+
+Neither tab lists routine runs. A routine's runs are on its page: open **Routines** in the main menu
+and choose the routine (see [See how a routine went](routines.md#see-how-a-routine-went)). Made and
+Done each link there.
 
 At the top, **Last looked** and **Next at** say when it looks, and **Look now** has it look at once.
 
