@@ -53,9 +53,28 @@ export const SUMMARY_INSTRUCTIONS = [
 export const SUMMARY_NOTE_START =
   "[The earlier part of this conversation was summarized to make room in the model's context window. Work from this summary: an earlier tool result it covers is not put back whole. For one detail from one, call recall_earlier_results with a search for that detail.]";
 
+/**
+ * WHAT FOLLOWS EVERY SUMMARY: CARRY ON, NO QUESTION, NO ACKNOWLEDGEMENT, NO RECAP.
+ *
+ * Claude Code ends its summary by telling the model to continue from where it left off without
+ * asking any further questions, to resume directly without acknowledging the summary or recapping
+ * what was happening, and to pick up the last task as if the break never happened (its compacted
+ * transcripts, Claude Code 2.1.x, read 14 Dec 2026); the first answer after its compactions calls a
+ * tool every time it carries on. Codex's local summary says the same in other words: "build on the
+ * work that has already been done and avoid duplicating work" (openai/codex,
+ * codex-rs/prompts/templates/compact/summary_prefix.md, read 14 Dec 2026). Gemini CLI follows its
+ * snapshot with an acknowledgement in the model's place instead ("Got it. Thanks for the additional
+ * context!", google-gemini/gemini-cli packages/core/src/context/chatCompressionService.ts, read
+ * 14 Dec 2026); Claude Code, the standard here, asks for none. Before this, OpenBot's engines sent
+ * their summary with nothing after it, and the model gateway asked only for no questions. Every
+ * summary OpenBot sends ends with this line: the gateway's, and each engine's own.
+ */
+export const SUMMARY_CARRY_ON =
+  "Carry on with the task from exactly where it stopped. Do not ask the person anything about it, do not acknowledge this summary and do not recap it: go straight to your next step, as if the conversation had never been cut.";
+
 /** The summary, as the model is sent it in place of what it summarizes. */
 export function summaryNote(summary: string): string {
-  return `${SUMMARY_NOTE_START}\n\n${summary.trim()}`;
+  return `${SUMMARY_NOTE_START}\n\n${summary.trim()}\n\n${SUMMARY_CARRY_ON}`;
 }
 
 /** Whether a message's text is a summary this module wrote. */
