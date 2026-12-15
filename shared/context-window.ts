@@ -115,7 +115,7 @@ export function contextWindowFor(
   if (id && !SAID_UNKNOWN.has(id.toLowerCase())) {
     SAID_UNKNOWN.add(id.toLowerCase());
     console.warn(
-      `No context window is known for the model ${id}: its listing names none and shared/model-call-policy.json has no verified window for it, so its long runs clear from ${UNKNOWN_WINDOW_TRIGGER_TOKENS} input tokens.`,
+      `No context window is known for the model ${id}: its listing names none and shared/model-call-policy.json has no verified window for it, so its long runs are counted in its route's fallback window (${UNKNOWN_WINDOW_TRIGGER_TOKENS} input tokens where no route is known).`,
     );
   }
   return undefined;

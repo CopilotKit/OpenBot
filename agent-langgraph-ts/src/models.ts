@@ -37,6 +37,7 @@ import {
   priceCliffTokens,
 } from "../../shared/context-window.ts";
 import {
+  gatewayCompactsOn,
   providerBehind,
   ROUTE_IDS,
   type RouteId,
@@ -791,10 +792,40 @@ export function runRoomRule(
    * Code and Codex clear no tool results mid-run. Where the provider still counted a request past
    * the point, or refused one, the room makes room as before; and a run calling its provider itself
    * keeps the hard cap, the only guard it has.
+   *
+   * ONLY ON THE WIRE THE GATEWAY COMPACTS ON (`gatewayCompactsOn`). FOUND IN THE HARNESS ROUND,
+   * 14 Dec 2026, once Claude Code's rule went on every route: the gateway compacts on the Messages
+   * and Responses APIs alone, and sends a Chat Completions request (Gemini, Bedrock's other models,
+   * any OpenAI-compatible address, a GPT model an operator kept on Chat Completions) as it came. On
+   * those the hard cap stays, the only guard between a long run and the model's window.
    */
-  return rule.kind === "compact" && run.route?.token && gatewayUrl(env)
+  const gateway = Boolean(run.route?.token && gatewayUrl(env));
+  return rule.kind === "compact" &&
+    gateway &&
+    gatewayCompactsOn(routeFor(question), gatewayWireOf(run, env))
     ? { ...rule, hardCap: Number.POSITIVE_INFINITY }
     : rule;
+}
+
+/**
+ * The wire this run speaks to OpenBot's model gateway, as {@link routedModel} builds its model: the
+ * Messages API through the gateway's Anthropic address, else the Responses API where the model or
+ * the route's row takes it (and the operator didn't keep Chat Completions), else Chat Completions.
+ */
+export function gatewayWireOf(
+  run: RunModel,
+  env: Env,
+): "anthropic.messages" | "openai.responses" | "openai.chat" {
+  if (run.route?.via === "anthropic") return "anthropic.messages";
+  if (env.COPILOTKIT_OPENAI_API?.trim() === "chat") return "openai.chat";
+  const via = run.route?.via;
+  const model =
+    bareModel(run.model) ||
+    (via ? spec(env).providers[via]?.default_model : undefined) ||
+    "";
+  return openAIApiOn(model, openAIRouteOf(run, env, model)) === "responses"
+    ? "openai.responses"
+    : "openai.chat";
 }
 
 /**

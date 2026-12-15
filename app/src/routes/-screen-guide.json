@@ -323,6 +323,9 @@
     "_authed/admin/index.tsx": {
       "screen": "admin_overview"
     },
+    "_authed/admin/instructions.tsx": {
+      "screen": "admin_organization_instructions"
+    },
     "_authed/admin/learning.tsx": {
       "screen": "admin_learning"
     },

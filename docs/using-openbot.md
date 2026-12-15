@@ -624,6 +624,21 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Give every Bot in the organization the same instructions
+
+In the team edition an admin can write instructions every Bot in the organization follows, in every
+conversation: a house style, a sign-off, what never to say. Open Admin → **Instructions for every
+Bot**, write them (up to 3,000 characters) and press **Save**. Leave the box empty and save to
+remove them.
+
+They come before each Bot's role and each person's own **Standing instructions**, and win where they
+disagree. They never let a Bot do more than your permissions and approvals allow. Everyone in the
+organization sees them under their own Standing instructions, in Settings → General.
+
+You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards, Acme'". It shows
+the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
+Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own

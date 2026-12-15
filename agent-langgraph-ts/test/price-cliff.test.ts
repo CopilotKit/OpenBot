@@ -10,17 +10,17 @@
  * names no provider, and a Claude plan. Before, the trigger followed the window alone: 150,000 on a
  * Haiku 5.5 run, half as much again past its cliff.
  *
- * Claude Haiku 5.5 is the exception, by the lead's decision of 12 Dec 2026: every Claude route keeps
- * Claude Code's rule (`room_rules.claude_code`), and Claude Code compacts Haiku 5.5 near 400K like
- * every current native-1M model ("Current models with a native 1M window compact near 400K tokens",
- * code.claude.com/docs/en/model-config, read 12 Dec 2026), past its cliff. Nothing is cleared below
- * that point, and Anthropic is never asked to clear.
+ * No longer, on any route: every Claude route keeps Claude Code's rule (`room_rules.claude_code`) by
+ * the lead's decision of 12 Dec 2026, and since the harness round of 14 Dec 2026 so does every route
+ * that serves no GPT model, Grok's among them. Claude Code compacts near 400K like every current
+ * native-1M model ("Current models with a native 1M window compact near 400K tokens",
+ * code.claude.com/docs/en/model-config, read 12 Dec 2026), past a cliff of 100,000 or 200,000.
+ * Nothing is cleared below that point, and Anthropic is never asked to clear.
  *
  * The cliffs and the rule are read from the table, so one that moves moves what this expects.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WINDOW_RESERVE_TOKENS } from "../../shared/context-window.ts";
 import {
   priceCliff,
   type RouteId,
@@ -54,7 +54,7 @@ const runOf = (model: string, route?: RunModel["route"]): RunModel => ({
   ...(route ? { route } : {}),
 });
 
-test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run compacts at Claude Code's point, on every route the engine's calls take", async () => {
+test("a Grok run and a Claude Haiku 5.5 run compact at Claude Code's point, on every route the engine's calls take", async () => {
   const grokCliff = cliffOf("xai-api", GROK);
   const haikuCliff = cliffOf("anthropic-api", HAIKU);
   const routed = { OPENBOT_MODEL_GATEWAY_URL: GATEWAY };
@@ -108,25 +108,24 @@ test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run 
   ];
   for (const each of runs)
     for (const window of WINDOWS) {
-      if (each.cliff === haikuCliff) {
-        // Claude Code's rule: compaction at the auto-compact window (400,000, or the model's own
-        // where smaller) less 33,000, past the cliff on a window that large.
-        const rule = runRoomRule(each.run, each.env, window);
-        const point = Math.min(window ?? 1_000_000, 400_000) - 33_000;
-        assert.equal(rule.kind, "compact", `${each.name}, window ${window}`);
-        assert.equal(rule.compactAt, point, `${each.name}, window ${window}`);
-        assert.equal(
-          runClearTrigger(each.run, each.env, window),
-          point,
-          `${each.name}, window ${window}`,
-        );
-        continue;
-      }
-      assert.ok(
-        runClearTrigger(each.run, each.env, window) + WINDOW_RESERVE_TOKENS <=
-          each.cliff,
-        `${each.name}, window ${window}: a step from the trigger stays under ${each.cliff}`,
+      // Claude Code's rule on both: compaction at the auto-compact window (400,000, or the model's
+      // own where smaller) less 33,000, past the cliff on a window that large.
+      const rule = runRoomRule(each.run, each.env, window);
+      const where = `${each.name}, window ${window}`;
+      assert.equal(rule.kind, "compact", where);
+      assert.equal(rule.name, "claude_code", where);
+      assert.ok((rule.window ?? Infinity) <= 400_000, where);
+      if (window !== undefined)
+        assert.equal(rule.window, Math.min(window, 400_000), where);
+      assert.equal(rule.compactAt, (rule.window ?? 0) - 33_000, where);
+      assert.equal(
+        runClearTrigger(each.run, each.env, window),
+        rule.compactAt,
+        where,
       );
+      // Past the cliff on a window that large: the cost Claude Code's rule takes, not a clearing.
+      if ((window ?? 0) >= 400_000)
+        assert.ok((rule.compactAt ?? 0) > each.cliff, where);
     }
 
   // And on the wire, for a Haiku 5.5 run routed through the gateway: Anthropic is never asked to
@@ -181,4 +180,40 @@ test("on a route that compacts, a run routed through the gateway has no hard cap
   assert.ok(Number.isFinite(own.hardCap ?? Number.NaN));
   // The compaction point is the same either way: only the estimate's clearing stands aside.
   assert.equal(routed.compactAt, own.compactAt);
+});
+
+/*
+ * ONLY WHERE THE GATEWAY COMPACTS. FOUND IN THE HARNESS ROUND, 14 Dec 2026: the gateway compacts on
+ * the Messages and Responses APIs alone; a Chat Completions request goes as it came, so a run on it
+ * that set its hard cap aside had no guard at all between a long history and the model's window.
+ */
+test("a run routed through the gateway on Chat Completions keeps its hard cap: the gateway doesn't compact there", () => {
+  const env = { OPENBOT_MODEL_GATEWAY_URL: GATEWAY };
+  // Gemini behind the gateway, on an OpenAI-compatible route: Claude Code's rule, no compaction.
+  const gemini = runRoomRule(
+    runOf("gemini-3-pro-preview", {
+      via: "openai",
+      token: "run-token",
+      policy: "openai-compatible",
+    }),
+    env,
+    1_000_000,
+  );
+  assert.equal(gemini.kind, "compact");
+  assert.ok(Number.isFinite(gemini.hardCap ?? Number.NaN));
+  // A GPT model kept on Chat Completions by its operator: no compaction there either.
+  const chat = runRoomRule(
+    runOf("gpt-6.1-sol", { via: "openai", token: "run-token" }),
+    { ...env, COPILOTKIT_OPENAI_API: "chat" },
+    1_000_000,
+  );
+  assert.equal(chat.kind, "compact");
+  assert.ok(Number.isFinite(chat.hardCap ?? Number.NaN));
+  // The same GPT model on the Responses API: the gateway compacts, the estimate stands aside.
+  const responses = runRoomRule(
+    runOf("gpt-6.1-sol", { via: "openai", token: "run-token" }),
+    env,
+    1_000_000,
+  );
+  assert.equal(responses.hardCap, Number.POSITIVE_INFINITY);
 });
