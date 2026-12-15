@@ -49,7 +49,6 @@ const TWO: Record<string, string[]> = {
     "api",
     "mobile",
     "langgraph-ts",
-    "python-harness",
     "python-harness-compose",
     "test-total",
     "verify",
@@ -63,8 +62,15 @@ const TWO: Record<string, string[]> = {
 
 const FOUR: Record<string, string[]> = {
   // `component-dockerfiles`: every published image at once in one builder
-  // (scripts/component-dockerfiles.sh), where each had a 2-core runner of its own.
-  "ci.yml": ["changes", "app-browser-soak", "build", "component-dockerfiles"],
+  // (scripts/component-dockerfiles.sh), where each had a 2-core runner of its own. `python-harness`:
+  // every harness's tests at once, likewise.
+  "ci.yml": [
+    "changes",
+    "app-browser-soak",
+    "build",
+    "component-dockerfiles",
+    "python-harness",
+  ],
   "desktop.yml": ["changes", "live"],
   "release-freeze-check.yml": ["check"],
 };
