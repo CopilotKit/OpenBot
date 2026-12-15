@@ -489,7 +489,7 @@ paths:
         Recorded on the audit trail, never with a key. Only an administrator
         of the organization may change it, and not where whoever runs OpenBot
         sets the provider. A sign-in (a Claude or ChatGPT plan, login plan;
-        or a provider account such as xAI's, login oauth) is one person's,
+        or an xAI (Grok) account, login oauth) is one person's,
         so where OpenBot is for more than one person it is refused as
         AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator
         connects an API key instead. One an administrator shared before
@@ -1130,7 +1130,7 @@ paths:
         A key goes into the organization's vault and is never sent back. A
         sign-in is accepted once an administrator signed in to it for the
         organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or
-        a provider account such as xAI's) is one person's: it is accepted
+        an xAI (Grok) account) is one person's: it is accepted
         only where OpenBot is for one person, and refused elsewhere as
         AI_CONNECTION_PLAN_PERSONAL.
         Recorded on the audit
@@ -1368,9 +1368,9 @@ paths:
         itself. Offered on OpenBot
         Cloud and a self-hosted OpenBot; OpenBot Desktop running its own
         OpenBot keeps its own plan sign-in and offers none here. A sign-in (a
-        Claude or ChatGPT plan, or a provider account such as xAI's) is one
+        Claude or ChatGPT plan, or an xAI (Grok) account) is one
         person's, so where OpenBot is for more than one person none is
-        offered (signIns is empty) and each is refused as
+        offered (signIns leaves out anthropic, openai and xai) and each is refused as
         AI_CONNECTION_PLAN_PERSONAL. Only an
         administrator of the organization may sign in for it.
       security:
@@ -2179,8 +2179,8 @@ components:
             OpenBot no longer offers the connection's provider at all, so it
             can't run and nothing on it fixes it. It is removed, and another AI
             connected in its place. personal-plan: the organization's
-            connection is a sign-in (a Claude or ChatGPT plan, or a provider
-            account such as xAI's), which is one person's, and OpenBot is for
+            connection is a sign-in (a Claude or ChatGPT plan, or an xAI
+            (Grok) account), which is one person's, and OpenBot is for
             more than one person. It runs only the runs of the person whose
             sign-in it is (the administrator who shared it or signed in to
             it). Everybody else's runs, and runs with nobody in them, use the
@@ -2255,9 +2255,9 @@ components:
             The providers the server can sign in to itself for whoever owns
             this list (startAiSignIn for the organization,
             startPersonalAiSignIn for a person). Every provider not listed
-            connects with a key or an address. For the organization it is
-            empty where OpenBot is for more than one person: a sign-in is one
-            person's.
+            connects with a key or an address. For the organization it leaves
+            out anthropic, openai and xai where OpenBot is for more than one
+            person: a plan or a Grok account is one person's.
           # Keep the released list's values when a key-only provider is added.
           items:
             type: string
@@ -3126,7 +3126,7 @@ components:
         AI_CONNECTION_SIGN_IN_MISSING, there's no sign-in to read;
         AI_CONNECTION_ENGINE_NOT_READY, the plan's engine isn't answering
         yet; AI_CONNECTION_PLAN_PERSONAL, a sign-in (a Claude or ChatGPT
-        plan, or a provider account) is one person's, so it can't be the
+        plan, or an xAI (Grok) account) is one person's, so it can't be the
         organization's AI where OpenBot
         is for more than one person: connect an API key instead. detail is
         OpenBot's own sentence, naming the provider or the host, never what
@@ -3195,7 +3195,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
             planPersonal:
-              summary: A Claude or ChatGPT plan or a provider account, which is one person's sign-in.
+              summary: A Claude or ChatGPT plan or a Grok account, which is one person's sign-in.
               value:
                 type: https://open.bot/errors/ai-connection-refused
                 title: OpenBot couldn't use that connection.
