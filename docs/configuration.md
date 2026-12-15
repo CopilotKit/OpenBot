@@ -1329,16 +1329,20 @@ then is a row nothing will read.
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `BOT_SUBAGENTS_AT_ONCE`        | The most of one answer's subagents that run at the same time. Any more wait for one to finish. Default `10`.  |
 | `BOT_SUBAGENTS_PER_ANSWER`     | How many subagents one answer may start in all, the guard against a run that never stops. Default `100`.     |
-| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start. Default `6`.                                  |
+| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start in all. Unset by default: no number but the two above. |
 
-A task starts at most `BOT_HELPERS_PER_TASK` helpers, all in one round, and a second round only for a
-part that says what it needs from the first round's answers. A long list of similar items is the
-Bot's own work, read in one pass, not one helper per item: past the number, the next helper is
-refused and the Bot is told to do the rest itself. Helpers that arrive while others work wait their
-turn and start as places free up. Past `BOT_SUBAGENTS_PER_ANSWER`, any subagent is refused.
-`BOT_SUBAGENTS_PER_ANSWER=0` refuses every one and `BOT_HELPERS_PER_TASK=0` every helper. All three
-are refused at start-up if they are not whole numbers, and `BOT_SUBAGENTS_AT_ONCE` must be at least
-`1`, because nothing would ever run.
+A helper runs in the background, as Claude Code runs a subagent: the Bot's call to start it is
+answered at once, the Bot carries on with other work, and the helper's final message reaches the Bot
+at its next step after the helper finishes. A Bot left with nothing to do but wait for a helper's
+answer waits for it, and the person can still send a message meanwhile. Helpers that arrive while
+others work wait their turn and start as places free up. A long list of similar items is still the
+Bot's own work, read in one pass, not one helper per item. Past `BOT_SUBAGENTS_PER_ANSWER`, any
+subagent is refused. `BOT_SUBAGENTS_PER_ANSWER=0` refuses every one, and `BOT_HELPERS_PER_TASK=0`
+every helper. All three are refused at start-up if they are not whole numbers, and
+`BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
+
+A server that restarts while a helper works loses that helper. The Bot is told it stopped, and
+starts it again if it still needs it.
 
 How many run at once also follows the AI connection's own per-minute limit, read from what the
 provider sends back with each answer (OpenAI's and Anthropic's rate-limit headers): fewer run when

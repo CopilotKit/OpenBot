@@ -1327,13 +1327,26 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * because this said "in batches across several steps if that is easier" and nothing said the next
    * step waits for all of them. Seven groups in turn took seven to eight minutes.
    */
-  test("subagents: every part starts in one step, and the next step waits for them all", () => {
+  /*
+   * In the background, as Claude Code runs them (14 Dec 2026): the call answers at once, the result
+   * arrives at a later step, the Bot carries on meanwhile, never waits on one or starts it twice, and
+   * stops with a line when only its answer is left.
+   */
+  test("subagents: every part starts in one step, each runs in the background, and the Bot carries on", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("start every part in one step");
-    expect(said).toContain("all in the same reply. that is one round");
+    expect(said).toContain("a subagent usually runs in the background");
+    expect(said).toContain("call answers at once that it is running");
     expect(said).toContain(
-      "your next step waits until every subagent in it has finished",
+      "meanwhile carry on with work that does not need it",
     );
+    expect(said).toContain(
+      "never wait on it, check on it, or start another for the same part",
+    );
+    expect(said).toContain("its result wakes you");
+    // The round, and the step that waited for it, are gone.
+    expect(said).not.toContain("one round");
+    expect(said).not.toContain("your next step waits");
     // Approvals still come back to the Bot.
     expect(said).toContain("hands it back to you");
     // Nothing invites giving the list out across steps any more.
@@ -1353,11 +1366,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
    * a capped one's output marked partial.
    */
-  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
+  test("subagents: sized to the request, never to check, a dependent part only once its answer has come, and a partial answer used", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("never start one to check, verify or redo work");
     expect(said).toContain(
-      "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
+      "start a part that needs another's answer once that answer has come",
     );
     expect(said).toContain("name the apps it needs");
     expect(said).toContain("about 300 words or a table");
@@ -1377,9 +1390,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * Code stays in the main conversation when latency matters. The server enforces the numbers; this
    * is what the Bot is told about them.
    */
-  test("subagents: few, short and once: at most six, never one per row, a short brief, the final answer whole, large only with a reason", () => {
+  test("subagents: few and short: a separate part each, never one per row, a short brief, the final answer whole, large only with a reason", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("a task has at most six");
+    expect(said).toContain("give each one a clearly separate part");
+    // The six is the server's no longer (Claude Code: "no limit on the total number").
+    expect(said).not.toContain("at most six");
     expect(said).toContain("is never one subagent per item");
     expect(said).toContain("in one pass");
     expect(said).toContain("not a retelling of this conversation");
