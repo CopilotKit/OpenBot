@@ -76,6 +76,51 @@ server check it.
 Names in the snippets that come from each framework's example (`agentic_chat`, `AgenticChatFlow`,
 `INSTRUCTIONS`, the model) are yours to replace with your own.
 
+## Errors and retries
+
+When a run of your agent fails for a reason that passes, OpenBot runs it again by itself, from where
+it was, before the person is ever asked to press **Carry on**. Nothing your agent finished is run
+again: every call that has its result is in the messages the next run is sent, and a call cut off
+before its result is left out, with a note telling your agent to check it before doing it again.
+While OpenBot waits, the person sees "Retrying in Ns".
+
+OpenBot reads only your agent's `RUN_ERROR`. AG-UI gives every event an optional `metadata`, and your
+agent may put these fields in it, named after the HTTP headers model providers and their SDKs use.
+Every field is optional, and an agent that sends none is handled as below:
+
+| Field | Header it mirrors | What OpenBot does with it |
+| --- | --- | --- |
+| `retryAfterMs` (number) or `retryAfter` (seconds) | `retry-after-ms`, `retry-after` | Waits that long before it runs your agent again. A wait over a minute while somebody watches, or over five minutes on a routine or a task, is shown to the person instead of waited out. |
+| `shouldRetry` (boolean) | `x-should-retry` | `false`: never runs your agent again for this failure; the person sees it. `true`: a failure OpenBot can't read from your words is treated as one that passes. It never makes a bad key, a spend limit or a refused request pass. |
+| `retryCount` (whole number) | `X-Stainless-Retry-Count` | How many times your agent already retried this failure. More than none: while somebody watches, OpenBot doesn't retry a rate limit, an outage, a silent model or an unknown failure on top, and the person sees it at once. `0`: your agent sent once, so OpenBot owns the retries. |
+| `refusalKind` (one of the kinds below) or `errorCategory` | | What failed. Without either, OpenBot reads it from your agent's words. |
+
+What OpenBot does by kind of failure:
+
+- **A dropped connection (`connection_dropped`), no answer from the model (`no_response`), or an
+  expired pass to OpenBot's model (`run_pass_expired`)**: runs your agent again once, even when it
+  already retried, since a fresh run is what helps here.
+- **A rate limit (`rate_limit`), the provider down (`provider_down`) or an unknown failure
+  (`unknown`)**: runs your agent again up to twice, unless it said it already retried. On a routine,
+  a task or anything else nobody watches, a rate limit or an outage is waited out up to twice even
+  then, as Claude Code keeps an unattended session retrying.
+- **A model that went silent (`model_silent`)**: once, unless your agent already retried and somebody
+  is watching.
+- **The model declined (`declined`)**: once, with the declined partial answer left out.
+- **Your endpoint stopped answering part way (`bot_unreachable`)**, after OpenBot dialled it again for
+  about half a minute: once while somebody watches, twice where nobody does, so a restart under a run
+  never ends it.
+- **A bad key (`key`), credit or spend limits (`billing`, `usage_credits`, `usage_limit`), or a request
+  the provider refused (`other`, `malformed_request`, `too_long` and the rest)**: never; the person
+  sees what to do.
+
+At most three runs in a row are retried, of any kind, and the count starts again once a call
+completes. The waits back off from 2 seconds to 32, at random within each step.
+
+If your agent's own model client retries (the Anthropic and OpenAI SDKs, LangChain, Claude Code), send
+`retryCount` when it gives up, and the provider's wait as `retryAfterMs` where it gave one. OpenBot's
+own engines do.
+
 ## Give OpenBot a trusted path
 
 The LangGraph and Mastra receivers that take the context entries give the model the role and the
