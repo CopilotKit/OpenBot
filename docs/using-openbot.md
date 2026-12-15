@@ -163,9 +163,12 @@ To find out where something in a draft came from, ask the Bot.
 A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. So does a
 request you made in an OpenBot app once you have closed every OpenBot app while the Bot works (the
 phone put away, the last tab closed); a minute away, or coming back before its limit, changes
-nothing. A request you made in Slack or Teams never does: you follow it in that chat. When such a
-run reaches its step limit, or its spending limit, OpenBot pauses it rather than ending it. Nothing is
-lost: the conversation keeps every step, and the run can carry on from where it stopped.
+nothing. A request you made in Slack or Teams never does: you follow it in that chat. No run has a
+step limit: a run goes on for as many steps as its work takes, as long as it keeps getting somewhere.
+When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
+you rather than ending it; a run nobody can answer (a task, a Bot asked by another Bot, a request
+whose apps you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
+every step, and the run can carry on from where it stopped.
 
 Before it asks you, OpenBot checks whether the run was getting somewhere, and the card it puts in the
 conversation says what it found:
@@ -179,7 +182,7 @@ conversation says what it found:
 Under the heading the card says how far the run got, in steps, and whether it paused at its spending
 limit. Each card has two answers:
 
-- **Keep going** carries the run on from where it stopped, with a fresh allowance of steps.
+- **Keep going** carries the run on from where it stopped, with a fresh spending allowance.
 - **Stop here** ends it. The Bot writes its answer from what it has, with no more steps.
 
 The answer the check points to is picked to start with. Choose one and press the button, which is
