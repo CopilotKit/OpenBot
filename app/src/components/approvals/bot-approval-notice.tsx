@@ -205,7 +205,7 @@ export function BotApprovalNotice({
             size="sm"
             variant="outline"
           >
-            Carry on without it
+            Continue without it
           </Button>
         )}
       </div>

@@ -479,12 +479,14 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await shoot(page, name("3-reloaded"));
               await expectSettled(() => stopped.count()).toBe(0);
 
-              // The person types to the Bot, and the next turn's notice is said, with Carry on.
+              // The person types to the Bot, and the next turn's notice is said, with Continue.
               await type(page, CARRY_ON_TYPED);
               await stopped.waitFor({ timeout: 15_000 });
               expect(scene.runs).toBe(2);
               await expectSettled(() =>
-                stopped.getByRole("button", { name: "Carry on" }).count(),
+                stopped
+                  .getByRole("button", { name: "Continue", exact: true })
+                  .count(),
               ).toBe(1);
               await shoot(page, name("4-next-turn"));
             } finally {

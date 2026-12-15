@@ -18,10 +18,10 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Carry on, pressed while the Bot still has the turn, waits for the turn and is sent once.
+ * Continue, pressed while the Bot still has the turn, waits for the turn and is sent once.
  *
- * FOUND ON OPENBOT CLOUD (Travis, dogfooding): a turn said it had stopped, with Carry on, while the
- * server was still carrying it on. Carry on sends a message as the person, and a message is refused
+ * FOUND ON OPENBOT CLOUD (Travis, dogfooding): a turn said it had stopped, with Continue, while the
+ * server was still carrying it on. Continue sends a message as the person, and a message is refused
  * while the Bot has the turn; the refusal was dropped, so the press did nothing: no message, no run,
  * nothing on screen. Pressed then, it is parked as a message typed then is, drawn as queued, and
  * sent once the turn is over, exactly once.
@@ -362,10 +362,10 @@ function mounting(idle = false) {
 
 const WORKING = ".tool-line-running";
 
-test("Carry on pressed while the server still has the turn waits as a queued message, and is sent once when the turn ends", async () => {
+test("Continue pressed while the server still has the turn waits as a queued message, and is sent once when the turn ends", async () => {
   const view = mounting();
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  // The turn was interrupted while it waited on the DM: said so, with Carry on.
+  // The turn was interrupted while it waited on the DM: said so, with Continue.
   const stopped = await view.findByTestId(
     "transcript-stopped",
     {},
@@ -379,10 +379,10 @@ test("Carry on pressed while the server still has the turn waits as a queued mes
     expect(view.container.querySelector(WORKING)).not.toBeNull(),
   );
 
-  // Carry on, pressed now, is not lost: it waits, drawn as a message waiting to be sent.
+  // Continue, pressed now, is not lost: it waits, drawn as a message waiting to be sent.
   await user.click(
     within(await view.findByTestId("transcript-stopped")).getByRole("button", {
-      name: "Carry on",
+      name: "Continue",
     }),
   );
   await waitFor(() =>
@@ -391,7 +391,7 @@ test("Carry on pressed while the server still has the turn waits as a queued mes
     ).toBeTruthy(),
   );
   // Offered once: its words are already waiting.
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   // Nothing is asked of the Bot while the server has the turn.
   await act(() => Bun.sleep(700));
   expect(runs).toHaveLength(0);
@@ -402,7 +402,7 @@ test("Carry on pressed while the server still has the turn waits as a queued mes
   status = "completed";
   await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
 
-  // The waiting Carry on goes, once.
+  // The waiting Continue goes, once.
   expect(
     await view.findByText(CARRIED_ON, {}, { timeout: 10_000 }),
   ).toBeTruthy();
@@ -423,12 +423,12 @@ test("Carry on pressed while the server still has the turn waits as a queued mes
 }, 30_000);
 
 /*
- * FOUND IN CI, on this change before it was merged: Carry on was hidden for as long as any send from
+ * FOUND IN CI, on this change before it was merged: Continue was hidden for as long as any send from
  * this screen was going, so a turn the person typed that was cut off said it stopped with no Carry
- * on until its stream had closed. On a busy machine WebKit read the notice in that gap. Carry on is
+ * on until its stream had closed. On a busy machine WebKit read the notice in that gap. Continue is
  * held back only while the send a press of it started is going.
  */
-test("a typed turn cut off part way says so with its Carry on at once, while its stream is still closing", async () => {
+test("a typed turn cut off part way says so with its Continue at once, while its stream is still closing", async () => {
   const view = mounting(true);
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await view.findByText(ask.content, {}, { timeout: 10_000 });
@@ -454,7 +454,7 @@ test("a typed turn cut off part way says so with its Carry on at once, while its
     // Its run's stream is still open here, so this screen's send has not settled.
     expect(runs).toHaveLength(1);
     expect(
-      within(stopped).queryByRole("button", { name: "Carry on" }),
+      within(stopped).queryByRole("button", { name: "Continue" }),
     ).not.toBeNull();
   } finally {
     closing.resolve();

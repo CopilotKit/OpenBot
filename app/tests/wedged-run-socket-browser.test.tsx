@@ -20,7 +20,7 @@ import { WAIT_WITHIN_MS, waitUntil } from "../../tests/support/wait-until";
  * the server (the model provider refused it). Nothing closed the socket, so the page's socket watch
  * (`realtime-trouble.ts`) saw no trouble, and the turn sat on "Thinking" until the 45-second quiet
  * watch asked about it, or until Phoenix's own heartbeat gave up. When it did end, it said "The Bot
- * stopped before it finished" with Carry on, though the server kept the provider's refusal and a
+ * stopped before it finished" with Continue, though the server kept the provider's refusal and a
  * reload showed it.
  *
  * Two ways:

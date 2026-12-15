@@ -153,7 +153,7 @@ harness's own approval gate does. It isn't one of OpenBot's cards. The conversat
 
 Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
 and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the
-card says it waited too long, and **Carry on without it** lets it go on without the answer.
+card says it waited too long, and **Continue without it** lets it go on without the answer.
 
 ## What isn't recognized
 

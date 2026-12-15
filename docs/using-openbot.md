@@ -117,8 +117,8 @@ built in or connected.
 - If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
   steps, and OpenBot adds a note under it saying why it stopped.
 
-To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
-reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
+To go on, press **Continue** on the note (in the web app and OpenBot Desktop), or reply in the
+conversation to say what to try differently. Either starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
 
 ## When a Bot checks what it's about to send

@@ -242,7 +242,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         try {
           if (source === "stopped") {
             const notice = page.getByTestId("transcript-stopped");
-            await notice.getByRole("button", { name: "Carry on" }).waitFor();
+            await notice
+              .getByRole("button", { name: "Continue", exact: true })
+              .waitFor();
             await notice.getByRole("button", { name: "Report a bug" }).click();
           } else {
             await page
@@ -277,7 +279,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       );
       try {
         const notice = page.getByTestId("transcript-stopped");
-        await notice.getByRole("button", { name: "Carry on" }).waitFor();
+        await notice
+          .getByRole("button", { name: "Continue", exact: true })
+          .waitFor();
         await expectSettled(() =>
           notice.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);
