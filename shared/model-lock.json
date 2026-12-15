@@ -344,7 +344,7 @@
     },
     "agent-claude-sdk": {
       "clients": {
-        "ag-ui-claude-sdk": "0.1.5",
+        "ag-ui-claude-sdk": "0.3.0",
         "anthropic": "2.10.0",
         "claude-agent-sdk": "0.2.182"
       },

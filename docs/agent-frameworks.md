@@ -9,9 +9,10 @@ its model is told both, once, on every run.
 Each snippet below was tested end to end against OpenBot, on the framework's official AG-UI example
 with the snippet added and nothing else: the model was told the role and the tool guidance exactly
 once, as instructions, on a new conversation, on every run that carried a turn on after a tool,
-a question to the person or an approval, and after the role was changed. The LangGraph and Mastra
-setups for `ag-ui-langgraph` 0.1.0 and `@ag-ui/mastra` 2.1.0, the first releases that take run
-guidance, follow those receivers' own guides, linked from each.
+a question to the person or an approval, and after the role was changed. The LangGraph, Mastra and
+Claude Agent SDK setups for `ag-ui-langgraph` 0.1.0, `@ag-ui/mastra` 2.1.0 and `ag-ui-claude-sdk`
+0.3.0, the first releases that take run guidance, follow those receivers' own guides and changelogs,
+linked from each.
 
 ## What your agent is sent
 
@@ -20,10 +21,14 @@ Every run starts `messages` with two system messages:
 1. the Bot's role, id `standing-role:<bot id>`;
 2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
 
-When [Automatic Learning](automatic-learning.md) has Skills for the Bot, a third system message
-follows, id `openbot:learned-skills`, with their catalog, also sent as the context entry
-`OpenBot learned skills`. The run then carries two more tools, `copilotkit_load_skill` and
-`copilotkit_read_skill_file`, which OpenBot answers itself.
+Every skill the Bot can use is listed, by name and description, in the description of one tool in
+`tools`, `openbot_load_skill`, which your agent calls with a skill's name to read its instructions.
+That includes the Skills [Automatic Learning](automatic-learning.md) has for the Bot. When it has
+some, the run also carries `copilotkit_load_skill` and `copilotkit_read_skill_file`, which OpenBot
+answers itself; the second reads a learned Skill's supporting files. Only when
+`openbot_load_skill`'s list doesn't name every learned Skill does a third system message follow, id
+`openbot:learned-skills`, with their catalog, also sent as the context entry
+`OpenBot learned skills`.
 
 The conversation follows. OpenBot's tools arrive in `tools`. When your agent calls one, it ends its
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
@@ -386,12 +391,129 @@ Handing a call back needs a few more things that the file also does:
 A `developer` message is an instruction too: ag-ui-crewai seeds it into the session, whose messages
 have no such role, so the state's validator leaves it out there.
 
+## Reference connected harness
+
+OpenBot's own Claude Agent SDK harness is published as a Bot anybody can run and connect, the image
+`ghcr.io/copilotkit/openbot-agent-claude-sdk` (source: [`agent-claude-sdk/`](../agent-claude-sdk)).
+It is Claude Code, driven through the
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) behind
+[`ag-ui-claude-sdk`](https://pypi.org/project/ag-ui-claude-sdk/), with what makes a long job fast
+in OpenBot already done: everything in the [checklist below](#claude-code-grade-checklist). Use it
+as it is, or read it as the worked example for your own agent.
+
+Run it with a key of your choosing and your own Claude credential. It never uses OpenBot's model:
+
+```sh
+docker run -p 4212:4212 \
+  -e BOT_KEY='<a long random token>' \
+  -e ANTHROPIC_API_KEY='<your Anthropic API key>' \
+  ghcr.io/copilotkit/openbot-agent-claude-sdk:<your OpenBot version>
+```
+
+- **Claude plan instead of a key:** set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` in place
+  of `ANTHROPIC_API_KEY`. Set one or the other: with both, Anthropic bills the key, so the harness
+  refuses to start.
+- **Model:** Claude Code's default, unless `ANTHROPIC_MODEL` names another.
+- **Its own model address:** `ANTHROPIC_BASE_URL`, as Claude Code reads it.
+
+Then, in New Bot under **Connect a custom agent**, choose **Claude Agent SDK** (`"harness":
+"claude-agent-sdk"` through the API), give it the harness's address, and put `Bearer <BOT_KEY>` in
+the Bot's **Key**. The harness answers only requests that carry that key, so its role and tool
+guidance are trusted as instructions. Without `BOT_KEY` (or the token a deployment sets when it runs
+the harness itself), it answers nothing.
+
+Claude Code's own tools are off: no shell, file edits, web search or subagents of its own. A Bot acts
+only through the tools OpenBot grants it, under OpenBot's approvals and audit. Two stay, each held to
+OpenBot's tools: `ToolSearch`, which finds and loads the definition of a tool the run was given, and
+`Read`, which opens only a tool result Claude Code saved to a file.
+
+### Claude Code-grade checklist
+
+What a connected Bot does to finish a long job as fast as Claude Code does, and how the reference
+harness does each:
+
+- **Compact near the window, never clear mid-run.** Claude Code compacts once a conversation nears
+  its auto-compact window, about 33,000 tokens short of it, and keeps old tool results whole until
+  then; on current 1M-token models the window is about 400,000 tokens
+  ([model configuration](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window),
+  [context window](https://code.claude.com/docs/en/context-window#when-your-context-fills-up)).
+  Clearing old results part way through makes a model read them again. The harness sets
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to Claude Code's window for the model on every query. Declare
+  your model's window to OpenBot too (`openbot.contextWindow`, above).
+- **Search OpenBot's tools, don't load them all.** A Bot can hold over a hundred tools. Send the
+  model the few it uses on most turns, and let it find the rest by name
+  ([tool search](https://code.claude.com/docs/en/agent-sdk/tool-search)). The harness turns Claude
+  Code's `ToolSearch` on over OpenBot's tools, behind a model gateway too (`ENABLE_TOOL_SEARCH=true`),
+  and loads OpenBot's own tools, the tools this conversation already called and the ones OpenBot's
+  `search_tools` found, from the start.
+- **Retry with backoff, honouring the provider's wait.** Claude Code retries a failed model request
+  10 times, backing off between tries, and waits at least as long as `retry-after` says
+  ([errors and retries](https://code.claude.com/docs/en/errors#tune-retry-behavior)). The harness
+  keeps those retries. When your agent gives up, tell OpenBot what it already tried, so OpenBot
+  doesn't retry on top: see [Errors and retries](#errors-and-retries).
+  <!-- TODO: the "Errors and retries" section this links to is added by a separate change. -->
+- **Turn tools off on the last step, don't drop them.** Declare `openbot.toolsOff` (above) and send
+  the model the step's tools with no way to call one, so the provider's cache still holds on the
+  step that ends a turn.
+- **Keep the run alive across hand-backs.** Each call to one of OpenBot's tools ends your agent's
+  AG-UI run, and the next run brings its result. Rebuilding the agent each time costs a whole new
+  request with the whole conversation. The harness keeps one Claude Code query running across the
+  turn instead: a hook holds Claude Code on the tool's result, the run ends on the call, and the run
+  that brings the result hands it to the waiting query, matched by the call's id
+  (`agent-claude-sdk/src/adapter.py`, `_hold_step`). A run that brings tools the query doesn't hold
+  adds them to it, and a model picked part way moves the query to it. The person's next message, a
+  restart, or a result that comes back after the query stopped waiting starts a fresh query, which
+  answers from the whole thread OpenBot sent, or resumes Claude Code's own session where the thread
+  is the one it wrote.
+- **Read a large result from where it was saved.** Claude Code keeps a tool result over 50,000
+  characters out of the conversation, saves it to a file and shows the model a preview and the path.
+  Keep a tool the model can open it with. The harness raises the threshold for OpenBot's tools to
+  100,000 characters, and keeps `Read` for those files only.
+- **Take run guidance as instructions.** OpenBot sends the Bot's role and its tool guidance on every
+  run ([what your agent is sent](#what-your-agent-is-sent)). Give them to your model as instructions,
+  only from a caller you trust. The harness checks the Bot's key and puts both in Claude Code's
+  system prompt, in a file, since a prompt this long passed as one argument stops Claude Code from
+  starting.
+
 ## Claude Agent SDK
 
-`ag-ui-claude-sdk` sends Claude only the last message of a run, so the system messages never reach
-it. Save this file beside your server, and write `SystemMessagesAdapter(` where your code says
-`ClaudeAgentAdapter(`. Your options, your own `system_prompt` and `add_claude_fastapi_endpoint` stay
-as they are.
+For a Claude Code agent with nothing to write, run the
+[reference connected harness](#reference-connected-harness). To connect your own
+`ag-ui-claude-sdk` agent, it has to hand its model the run's system messages.
+
+With `ag-ui-claude-sdk` 0.3.0 or later, the adapter does it itself, as a preview, from a caller the
+endpoint trusts
+([changelog](https://github.com/ag-ui-protocol/ag-ui/blob/main/integrations/claude-agent-sdk/python/CHANGELOG.md)).
+Turn it on, and have the endpoint check the Bot's key:
+
+```python
+import hmac
+import os
+
+from ag_ui_claude_sdk import ClaudeAgentAdapter, add_claude_fastapi_endpoint
+from fastapi import HTTPException, Request
+
+KEY = os.environ["BOT_KEY"]
+
+
+def from_openbot(request: Request) -> bool:
+    offered = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(offered.encode(), KEY.encode()):
+        raise HTTPException(status_code=401)
+    return True
+
+
+adapter = ClaudeAgentAdapter(name="my_agent", options=options, run_guidance=True)
+add_claude_fastapi_endpoint(app=app, adapter=adapter, path="/", authorize_guidance=from_openbot)
+```
+
+Put `Bearer <BOT_KEY>` in the Bot's **Key**. The adapter then adds the role and the tool guidance to
+your own `system_prompt`, after a line saying to follow them within the agent's instructions.
+
+With an earlier release, the adapter sends Claude only the last message of a run, so the system
+messages never reach it. Save this file beside your server, and write `SystemMessagesAdapter(` where
+your code says `ClaudeAgentAdapter(`. Your options, your own `system_prompt` and
+`add_claude_fastapi_endpoint` stay as they are.
 
 ```python
 import hashlib

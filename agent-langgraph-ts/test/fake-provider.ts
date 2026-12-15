@@ -75,7 +75,9 @@ export type Turn =
    * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
    * as its own wire sends one part way (`streamedError`).
    */
-  | { streamError: unknown; text?: string };
+  | { streamError: unknown; text?: string }
+  /** No answer at all: not a header, not a byte, until the caller gives up and closes. */
+  | { silent: true };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -969,6 +971,7 @@ export async function fakeProvider(
       return;
     }
     const turn = respond(recorded, requests.length - 1);
+    if ("silent" in turn) return;
     if ("status" in turn) {
       response.writeHead(turn.status, {
         "content-type": "application/json",
@@ -1004,7 +1007,12 @@ export async function fakeProvider(
   return {
     base: `http://127.0.0.1:${port}`,
     requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        // A request left unanswered on purpose (`silent`) holds its connection open.
+        server.closeAllConnections();
+      }),
   };
 }
 

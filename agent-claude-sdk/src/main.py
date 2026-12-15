@@ -6,6 +6,10 @@ this harness is the one the model screen offers a subscription on.
 
 The precedence trap is the thing to get right: `ANTHROPIC_API_KEY` wins over the OAuth token, so a
 deployment that sets both silently bills the key and the plan goes unused. OpenBot sets one.
+
+It runs two ways (`authorised`): started by an OpenBot deployment, on `MANAGED_AGENT_TOKEN`; or run
+by anybody and connected to an OpenBot as a Bot, on `BOT_KEY`, with their own Claude credential
+(docs/agent-frameworks.md, "Reference connected harness").
 """
 
 import hmac
@@ -54,14 +58,40 @@ app = FastAPI()
 app.add_middleware(RunModelKey, skip_paths=(PROXY_PATH,))
 
 
+def _same(offered: str, expected: str) -> bool:
+    """A constant-time comparison that never raises: bytes, so a non-ASCII header is just wrong."""
+    return bool(expected) and hmac.compare_digest(offered.encode("utf-8"), expected.encode("utf-8"))
+
+
+def _bearer(value: str) -> str:
+    """The token of an `Authorization: Bearer <token>` header (RFC 6750), else the header whole."""
+    scheme, _, token = value.strip().partition(" ")
+    return token.strip() if scheme.lower() == "bearer" and token.strip() else value.strip()
+
+
+def authorised(headers) -> bool:
+    """Whether a request comes from the OpenBot this harness answers.
+
+    Two ways, each on only when its setting is:
+    - `MANAGED_AGENT_TOKEN`: run by an OpenBot deployment itself, which sends the token in
+      `x-openbot-agent-token`.
+    - `BOT_KEY`: connected to an OpenBot as a Bot ("Bring your own agent"), whose Key on the Bot's
+      Setup is `Bearer <BOT_KEY>`. OpenBot sends it in `Authorization` on every request.
+    Neither set, nothing is answered.
+    """
+    managed = (os.environ.get("MANAGED_AGENT_TOKEN") or "").strip()
+    key = (os.environ.get("BOT_KEY") or "").strip()
+    if managed and _same((headers.get(TOKEN_HEADER) or "").strip(), managed):
+        return True
+    return bool(key) and _same(_bearer(headers.get("authorization") or ""), key)
+
+
 @app.middleware("http")
 async def refuse_without_the_server_token(request: Request, call_next):
     # Claude Code's own model calls come back here with a secret of their query's, from this
     # container's loopback, and carry no server token. See run_model_proxy.py.
     if request.url.path != "/health" and not request.url.path.startswith(PROXY_PATH):
-        expected = (os.environ.get("MANAGED_AGENT_TOKEN") or "").strip()
-        offered = (request.headers.get(TOKEN_HEADER) or "").strip()
-        if not expected or not hmac.compare_digest(offered.encode("utf-8"), expected.encode("utf-8")):
+        if not authorised(request.headers):
             return JSONResponse({"error": "unauthorised"}, status_code=401)
     return await call_next(request)
 

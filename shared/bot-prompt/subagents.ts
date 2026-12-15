@@ -59,6 +59,18 @@ import { asParagraphs, promptSection } from "./format";
  * room only with a reason (`large`); this says what the Bot does with that, and that a list of
  * similar items is its own work in one pass.
  *
+ * IN THE BACKGROUND, AS CLAUDE CODE RUNS THEM (14 Dec 2026). Helpers were 40% of a task's time,
+ * because a step waited for every helper it started and a task could start only one round of six.
+ * Claude Code runs a subagent in the background by default: the launch returns at once, the parent
+ * keeps working, and the result arrives "as a completion notification" in a later turn; it caps only
+ * how many run at once and sets "no limit on the total number" (code.claude.com/docs/en/sub-agents,
+ * read 14 Dec 2026). Cursor's `is_background` subagents and Grok Build's workflows leave the parent
+ * free the same way. So the server answers a helper's call at once and hands its result to the Bot at
+ * the next step after it finishes (shared/subagent.ts `SubagentLaunched`), the round and the six are
+ * gone, and this says what the Bot does meanwhile: carries on, never waits on it or starts it twice,
+ * and, when only its answer is left, says so in a line and stops until the result wakes it, as Claude
+ * Code does.
+ *
  * ITS FINAL MESSAGE, WHOLE, AND NO BUDGET BUT A RUNAWAY GUARD (David, 12 Dec 2026: "Match Claude
  * Code"). Found on candidate 5 (PX-56 on Claude): a 4,000-character cut over all a helper wrote cut 4
  * of 5 answers, and the Bot said the ends of its notes were cut off; the step, time and batch stops
@@ -115,12 +127,12 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "with your tools, acting for the same person, that sees none of this conversation and starts with",
   "none of what you already know. While the person is waiting on your answer, do the work here",
   "yourself, however many searches and reads it takes: a subagent takes time to gather what you",
-  "already have, and your next step waits for it. A subagent is for verbose, self-contained work while",
+  "already have, and you would only wait for it. A subagent is for verbose, self-contained work while",
   "nobody waits on the answer, such as a run nobody is watching, when its reading would fill this",
   "conversation with results you will not use again and a short summary is all you need back; or for",
   "a part the person asks to give to one. Read a big result here, through its handle or with a",
-  "command on your computer when you have one, never by handing it to a subagent. A task has at most",
-  "six, each with a clearly separate part. A long list of similar items (rows, deals, messages,",
+  "command on your computer when you have one, never by handing it to a subagent. Give each one a",
+  "clearly separate part. A long list of similar items (rows, deals, messages,",
   "meetings) is never one subagent per item: read them yourself in one pass, with one search or read",
   "that returns many, or one command over the whole list on your computer. Never start one to check,",
   "verify or redo work that you or another subagent already did. Do not work on the same thing",
@@ -132,9 +144,12 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "want back: about 300 words or a table, with the ids, links and quotes you need first. Its final",
   "message comes back to you whole; a very long one comes as its start and a handle you read the rest",
   "with. Start every part in one step: call",
-  `${SUBAGENT_TOOL} once for each part, all in the same reply. That is one round, and your next step`,
-  "waits until every subagent in it has finished. Start a second round only for a part that needs the",
-  "answers of the first, and say in its needs what it needs from them.",
+  `${SUBAGENT_TOOL} once for each part, all in the same reply. A subagent usually runs in the`,
+  "background: its call answers at once that it is running, and its final message reaches you later",
+  "as a subagent's result, at your next step after it finishes. Meanwhile carry on with work that",
+  "does not need it. Never wait on it, check on it, or start another for the same part. When only its answer is left, say in a line what you",
+  "are waiting for and stop: its result wakes you, and you carry on from there. Start a part that",
+  "needs another's answer once that answer has come.",
   "",
   "Each subagent runs until it answers. One that runs away (too many tool calls, or failing again and",
   "again) is stopped; for a part that is big on its own, say why in its large, and it gets twice the",
