@@ -6,6 +6,10 @@ this harness is the one the model screen offers a subscription on.
 
 The precedence trap is the thing to get right: `ANTHROPIC_API_KEY` wins over the OAuth token, so a
 deployment that sets both silently bills the key and the plan goes unused. OpenBot sets one.
+
+It runs two ways (`authorised`): started by an OpenBot deployment, on `MANAGED_AGENT_TOKEN`; or run
+by anybody and connected to an OpenBot as a Bot, on `BOT_KEY`, with their own Claude credential
+(docs/agent-frameworks.md, "Reference connected harness").
 """
 
 import hmac

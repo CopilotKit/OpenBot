@@ -125,6 +125,9 @@ def test_a_connected_bot_runs_a_tool_step_and_answers_on_its_key(connected, mode
         step = await _post(connected, "/", key, run_input("run-1", [question]))
         assert step.status_code == 200
         first = _events(step)
+        # Only what OpenBot reads: not the adapter's raw copy of each assistant message, thinking
+        # and all, on top of the events that already carry it.
+        assert [e for e in first if e["type"] == "CUSTOM" and e["name"] == "claude:assistant_content"] == []
         calls = [event for event in first if event["type"] == "TOOL_CALL_START"]
         assert first[-1]["type"] == "RUN_FINISHED"
         assert [call["toolCallName"] for call in calls] == [TOOL["name"]]

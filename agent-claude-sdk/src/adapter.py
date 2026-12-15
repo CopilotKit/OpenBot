@@ -2,9 +2,9 @@
 
 Every new query answers from the whole thread the server sent; see `replay`.
 
-ag-ui-claude-sdk 0.1.5 returns a placeholder from its MCP tool, then sends
-the client's real result as a new user prompt. A synchronous PostToolUse hook
-replaces that placeholder before Claude sees it. AG-UI requests consume
+Each client tool's MCP handler answers a placeholder (`_forwarded_to_client`),
+and a synchronous PostToolUse hook replaces it with the client's real result,
+matched by tool-use ID, before Claude sees it. AG-UI requests consume
 segments of the same running SDK query, resolving hooks by tool-use ID, and a
 step that brings tools the query does not hold, or may call none, carries on
 the same query too (`_hold_step`), so its conversation and cache carry on.
@@ -776,6 +776,13 @@ class _OneReply:
         return StreamEvent(uuid="openbot-unstreamed", session_id="", event=event)
 
 
+# The event ag-ui-claude-sdk 0.3 sends with every assistant message: its blocks whole, thinking and
+# signatures included. Not passed on. Each step's thinking already reaches the caller once, in
+# OpenBot's own format, on the message it belongs to (`REASONING_ENCRYPTED_VALUE`, session.py), and
+# its words and calls as AG-UI events; this would send all of it again on every step, and the
+# thinking in the clear.
+RAW_ASSISTANT_CONTENT = "claude:assistant_content"
+
 # What one of OpenBot's tools answers inside Claude Code before the client's real result replaces it.
 FORWARDED_TO_CLIENT = "Tool call forwarded to client"
 
@@ -1211,6 +1218,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         async for event in super()._stream_claude_sdk(
             messages(), thread_id, run_id, input_data, set()
         ):
+            if event.type == EventType.CUSTOM and event.name == RAW_ASSISTANT_CONTENT:
+                continue
             if step["message"] is None:
                 if event.type == EventType.TEXT_MESSAGE_START:
                     step["message"] = event.message_id
