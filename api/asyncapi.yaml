@@ -2398,7 +2398,13 @@ components:
             and the run moves to the provider's named successor. Sent once,
             when the conversation moves: with `forConversation` true, later
             messages stay on the new model until the person picks a model,
-            and the note says so.
+            and the note says so. Also sent, with `category` `overloaded`,
+            when the model a run is on was at capacity three times in a row
+            (an HTTP 529, or a server error that says it is overloaded) and
+            the rest of the turn moves to a fallback model; the app says
+            "Claude Opus 5.5 is in high demand right now, so Claude Sonnet
+            5.5 answered instead.", and the next message goes back to the
+            person's model. Never sent for a rate limit.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
@@ -2414,7 +2420,9 @@ components:
             where the provider named one, `category` (its word for why, such
             as `cyber` or `bio`; `retired` when the provider retired `from`
             and `to` is its named successor, which the app says as "OpenAI
-            retired GPT-5 Mini, so GPT-6.1 Terra answered instead."), and
+            retired GPT-5 Mini, so GPT-6.1 Terra answered instead.";
+            `overloaded` when `from` was at capacity and the rest of the
+            turn went on `to`), and
             `forConversation` (true when the conversation's later messages
             stay on `to` until the person picks a model; absent from an
             OpenBot that moves only the one turn).

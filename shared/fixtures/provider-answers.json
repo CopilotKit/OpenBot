@@ -47,7 +47,8 @@
       "status": 503,
       "headers": {},
       "body": "[{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}]",
-      "expect": { "class": "temporary", "kind": "server" }
+      "expect": { "class": "temporary", "kind": "server" },
+      "overloaded": true
     },
     {
       "name": "Anthropic, an account's rate limit",
@@ -71,7 +72,17 @@
       "status": 529,
       "headers": {},
       "body": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
-      "expect": { "class": "temporary", "kind": "server" }
+      "expect": { "class": "temporary", "kind": "server" },
+      "overloaded": true
+    },
+    {
+      "name": "OpenAI, a model temporarily overloaded",
+      "source": "developers.openai.com/api/docs/guides/error-codes, '503 - Model temporarily overloaded: The requested model is temporarily overloaded', read 2026-12-14",
+      "status": 503,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"The requested model is temporarily overloaded.\",\"type\":\"server_error\",\"param\":null,\"code\":null}}",
+      "expect": { "class": "temporary", "kind": "server" },
+      "overloaded": true
     },
     {
       "name": "OpenAI, tokens per minute",

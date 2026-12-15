@@ -306,6 +306,56 @@ test("a run moved off a model its provider retired says so, naming both models a
   ).toBeTruthy();
 });
 
+/*
+ * A MODEL AT CAPACITY IS SAID AS BUSY. Claude Code retries an overload, and after three in a row
+ * switches to its fallback model for the rest of the turn "due to high demand"
+ * (code.claude.com/docs/en/model-config, "Fallback model chains"). OpenBot's server does the same
+ * for every Bot and says so with the same event, `category` "overloaded", after the countdowns of the
+ * tries it made on the busy model. Sent here as any stock AG-UI agent would send it.
+ */
+test("a run moved off a busy model says so above the answer, after its retry countdowns", async () => {
+  const busy = (ids: { threadId: string; runId: string }) => {
+    const [started, , ...rest] = switchedRun(ids);
+    const waits = [1, 2, 3].map(
+      (attempt) =>
+        ({
+          type: EventType.CUSTOM,
+          name: "openbot.reconnecting",
+          value: { attempt, attempts: 10, retryInMs: 500 * 2 ** attempt },
+        }) as unknown as BaseEvent,
+    );
+    return [
+      started,
+      ...waits,
+      {
+        type: EventType.CUSTOM,
+        name: "openbot.model-fallback",
+        value: {
+          from: "claude-opus-5-5",
+          to: "claude-sonnet-5-5",
+          category: "overloaded",
+        },
+      } as unknown as BaseEvent,
+      { type: EventType.CUSTOM, name: "openbot.reconnected", value: {} },
+      ...rest,
+    ] as BaseEvent[];
+  };
+  const view = await openAndRun(new ScriptedBot(busy));
+  const note = await waitFor(() =>
+    view.getByRole("note", { name: "Note from OpenBot" }),
+  );
+  expect(note.getAttribute("data-row")).toBe("model-fallback");
+  expect(note.textContent).toBe(
+    "Claude Opus 5.5 is in high demand right now, so Claude Sonnet 5.5 answered instead.",
+  );
+  const answer = await waitFor(() =>
+    view.getByText("Here is the port check script."),
+  );
+  expect(
+    note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 test("a retired model whose id names no maker is still said as retired", () => {
   expect(
     modelFallbackLine({

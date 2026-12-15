@@ -69,6 +69,16 @@ Your endpoint must then send its model those tools with no way to call one: `too
 on OpenAI, Anthropic and Gemini. OpenBot refuses any call made on that step anyway. OpenBot's own
 engines declare it.
 
+When your agent retries a model call that didn't get through (a rate limit, an overloaded provider,
+a dropped connection), it can tell the person, as OpenBot's own engines do. Before each wait, send
+the AG-UI event `CUSTOM` named `openbot.reconnecting` with the value
+`{ "attempt": 2, "attempts": 10, "retryInMs": 4000 }`, and `CUSTOM` named `openbot.reconnected`
+with `{}` once the call answers. The app shows "Retrying in 4s · attempt 2/10" on the turn, counting
+down, the line Claude Code shows while it retries. If your agent moves the rest of a turn to another
+model because its own was at capacity, send `CUSTOM` named `openbot.model-fallback` with
+`{ "from": "<model>", "to": "<model>", "category": "overloaded" }` before the answer, and the app
+draws a note above it. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.
