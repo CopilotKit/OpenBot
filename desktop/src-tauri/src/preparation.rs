@@ -122,41 +122,29 @@ fn repository(image: &str) -> Option<(String, String)> {
 }
 
 /**
-The two images only a plan runs, by their published names. Each runs only on that vendor's plan:
+The image only a plan runs, by its published name: `plan::SIGN_IN_IMAGE`, the Claude Agent SDK,
+which a Claude plan's model service runs. A ChatGPT plan runs no image of its own: the server
+carries its model calls.
 
-- `plan::SIGN_IN_IMAGE`, the Claude Agent SDK, is the Bot a Claude plan runs on.
-- `plan::CHATGPT_SIGN_IN_IMAGE`, the OpenAI Agents SDK, is the Bot a ChatGPT plan runs on
-  (`plan::CHATGPT_PLAN_SERVICE`).
-
-Install pulls one only for an installation on its plan ([`plan_images`]). Neither plan's sign-in
-needs an image: both are native (`claude_sign_in`, `chatgpt_sign_in`). A Start on a
-plan pulls whatever its Bot and services need that is not there, each showing the download as
-Install does (`main.rs`). So a switch to a plan downloads its image then.
+Install pulls it only for an installation on a Claude plan ([`plan_images`]). Neither plan's
+sign-in needs an image: both are native (`claude_sign_in`, `chatgpt_sign_in`). A Start on a plan
+pulls whatever its Bot and services need that is not there, each showing the download as Install
+does (`main.rs`). So a switch to a Claude plan downloads its image then.
 */
-pub const PLAN_IMAGES: [&str; 2] = [
-    crate::plan::SIGN_IN_IMAGE,
-    crate::plan::CHATGPT_SIGN_IN_IMAGE,
-];
+pub const PLAN_IMAGES: [&str; 1] = [crate::plan::SIGN_IN_IMAGE];
 
 /**
-The plan images ([`PLAN_IMAGES`]) the installation in `root` runs, from the `.env` its last Start
-wrote:
+The plan images ([`PLAN_IMAGES`]) the installation in `root` runs:
 
-- A Claude plan names the Claude Agent SDK as its Bot (`PICKED_HARNESS_IMAGE`): only a plan picks
-  that Bot (`harness::for_credential`).
-- A plan recorded for the installation (`stack::plan_engine`) runs its own engine: the Claude Agent
-  SDK for a Claude plan, the Python LangGraph image for a ChatGPT plan. Every Start names both plan
-  engines' addresses whatever the plan, so the address says nothing. An installation from before the
-  plan ran as a service names only the plan's token store.
+- A Bot the person picked that is the Claude Agent SDK, named in the `.env` its last Start wrote
+  (`PICKED_HARNESS_IMAGE`).
+- A Claude plan recorded for the installation (`stack::plan_engine`), which runs its model service
+  on the Claude Agent SDK image.
 
 Every other sign-in names neither, and an installation nobody has signed in to has no `.env`.
 */
 pub fn plan_images(root: &Path) -> Vec<&'static str> {
-    let set = crate::env::already_set(
-        &root.join(".env"),
-        &["PICKED_HARNESS_IMAGE", "CHATGPT_AUTH_FILE"],
-    );
-    let named = |key: &str| set.get(key).is_some_and(|value| !value.trim().is_empty());
+    let set = crate::env::already_set(&root.join(".env"), &["PICKED_HARNESS_IMAGE"]);
     let mut images = Vec::new();
     let bot = set.get("PICKED_HARNESS_IMAGE").map(String::as_str);
     let claude = deployment::reference(root, crate::plan::SIGN_IN_IMAGE)
@@ -169,17 +157,10 @@ pub fn plan_images(root: &Path) -> Vec<&'static str> {
     }) {
         images.push(crate::plan::SIGN_IN_IMAGE);
     }
-    let engine = crate::stack::plan_engine(root).map(|engine| engine.service);
-    if engine == Some("agent-claude-plan") && !images.contains(&crate::plan::SIGN_IN_IMAGE) {
-        images.push(crate::plan::SIGN_IN_IMAGE);
-    }
-    // Only when the release laid out here has the ChatGPT plan's engine: a release from before the
-    // OpenAI Agents SDK engine has none, and the plan's engine comes with the release that does, when
-    // Start moves the folder to it (as `harness::the_release_includes` does for the Bot).
-    if (named("CHATGPT_AUTH_FILE") || engine == Some(crate::plan::CHATGPT_PLAN_SERVICE))
-        && deployment::reference(root, crate::plan::CHATGPT_SIGN_IN_IMAGE).is_ok()
-    {
-        images.push(crate::plan::CHATGPT_SIGN_IN_IMAGE);
+    if let Some(service) = crate::stack::plan_engine(root) {
+        if !images.contains(&service.published_image) {
+            images.push(service.published_image);
+        }
     }
     images
 }

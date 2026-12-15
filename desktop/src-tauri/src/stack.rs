@@ -113,8 +113,8 @@ fn installation_defines(folder: &Path, service: &str) -> bool {
 
 /// The services Start raises for the installation in `root`: [`SERVICES`], the artifacts store
 /// where its Compose file defines one (`OBJECT_STORAGE`), the `worker` its own Compose file uses,
-/// if it does (`installation_uses`), the Bot the person picked, and the engine of the plan the
-/// installation runs on, if it does (`plan_engine`).
+/// if it does (`installation_uses`), the Bot the person picked, and the model service of the plan
+/// the installation runs on, if it has one (`plan_engine`).
 pub fn selected_services(root: &Path, harness: bool) -> Vec<&'static str> {
     let mut services = SERVICES.to_vec();
     if installation_defines(root, OBJECT_STORAGE) {
@@ -127,15 +127,16 @@ pub fn selected_services(root: &Path, harness: bool) -> Vec<&'static str> {
         services.push("agent-harness");
     }
     if let Some(plan) = plan_engine(root) {
-        services.push(plan.service);
+        services.push(plan.alone.service);
     }
     services
 }
 
 /**
-The engine of the plan the installation in `root` runs on: the Claude plan's, or the ChatGPT plan's,
-which holds the plan's model transport for the Bot and the server's own Bots. None on any other
-connection, so every other installation runs one Bot image, not two.
+The model service of the plan the installation in `root` runs on: the Claude plan's, which holds the
+plan token for every Bot's model calls on that plan. None on any other connection, a ChatGPT plan
+included (the server carries that plan's model calls itself), so every other installation runs one
+Bot image, not two.
 
 Read from the connection recorded beside the installation, which Start records before Compose runs
 and a change in the app records too (`saved_intent`), so every path that raises the stack (Start, a
@@ -143,16 +144,10 @@ restart, an update's start) asks the same question and gets the same answer. Onl
 installation's own Compose file defines the service: an update that rolled back may have a file
 that does not, and Compose refuses a name its file does not define.
 */
-pub fn plan_engine(root: &Path) -> Option<Alone> {
+pub fn plan_engine(root: &Path) -> Option<crate::ai_connection::PlanService> {
     let plan = crate::ai_connection::Plan::of(crate::saved_intent::SavedIntent::read(root).model?)?;
-    let alone = plan.alone();
-    std::fs::read_to_string(root.join("docker-compose.yml"))
-        .is_ok_and(|text| {
-            compose_service_names(&text)
-                .iter()
-                .any(|name| name == alone.service)
-        })
-        .then_some(alone)
+    let service = plan.service()?;
+    installation_defines(root, service.alone.service).then_some(service)
 }
 
 /// [`selected_services`] and the one-shot services, `migrate` where the file uses it and the
@@ -171,7 +166,8 @@ fn services_with_images(folder: &Path, harness: bool) -> Vec<&'static str> {
 
 /**
 Remove this installation's containers for `migrate` and `worker` once its Compose file no longer
-uses them (`installation_uses`), and say which services had one.
+uses them (`installation_uses`), and for a ChatGPT plan's own engine once its file no longer defines
+it (`plan::RETIRED_CHATGPT_PLAN_SERVICE`), and say which services had one.
 
 An update from a release that ran them leaves their containers behind when the stack was not taken
 down under the old file first. Nothing this app does under the new file touches them: it never
@@ -190,10 +186,16 @@ fn remove_retired_containers(engine: &Address, root: &Path) -> Result<Vec<&'stat
     if !root.join("docker-compose.yml").is_file() {
         return Ok(Vec::new());
     }
-    let retired: Vec<&'static str> = [MIGRATE, WORKER]
+    let mut retired: Vec<&'static str> = [MIGRATE, WORKER]
         .into_iter()
         .filter(|service| !installation_uses(root, service))
         .collect();
+    // A ChatGPT plan's own engine, which an earlier release started on that plan. The server
+    // carries that plan's model calls now, and Compose only warns about a container its file does
+    // not define, so it would keep running with the plan's record mounted.
+    if !installation_defines(root, crate::plan::RETIRED_CHATGPT_PLAN_SERVICE) {
+        retired.push(crate::plan::RETIRED_CHATGPT_PLAN_SERVICE);
+    }
     if retired.is_empty() {
         return Ok(retired);
     }
@@ -239,7 +241,7 @@ fn remove_retired_containers(engine: &Address, root: &Path) -> Result<Vec<&'stat
             ));
         }
         log::info!(
-            "[compose] removed the {service} container an earlier release left; this release's server does that work"
+            "[compose] removed the {service} container an earlier release left; this release's server does its work"
         );
         removed.push(service);
     }
@@ -1880,15 +1882,25 @@ Compose's bind mount does not create it, because Docker would make it as root on
 could then not write a sign-in into it. Installation makes it, minutes before the first Start, and
 Start makes it again in case it went since: a folder made a moment before `up` was refused by Docker
 Desktop's file sharing on a Mac (`folder_not_shared_yet`).
+
+And the folder of a ChatGPT plan's Sign in with ChatGPT record (`env::CHATGPT_STORE_FILE`), which
+Compose also bind-mounts into the server, for the same reason: made as the person, never by the
+engine as root, whether or not anybody signed in to the plan.
 */
 pub fn make_sign_in_folder(root: &Path) -> Result<PathBuf, crate::problem::Problem> {
     let folder = root.join(".openbot");
-    std::fs::create_dir_all(&folder).map_err(|error| {
-        crate::problem::Problem::with(
-            "OpenBot couldn't prepare its sign-in folder. Try again.",
-            format!("{}: {error}", folder.display()),
-        )
-    })?;
+    let chatgpt = root.join(crate::env::CHATGPT_STORE_FILE);
+    for made in [Some(folder.as_path()), chatgpt.parent()]
+        .into_iter()
+        .flatten()
+    {
+        std::fs::create_dir_all(made).map_err(|error| {
+            crate::problem::Problem::with(
+                "OpenBot couldn't prepare its sign-in folder. Try again.",
+                format!("{}: {error}", made.display()),
+            )
+        })?;
+    }
     Ok(folder)
 }
 
@@ -2133,12 +2145,12 @@ fn up_now(
      * names so older Compose will read the file at all. The flag comes before
      * `up`, because `--profile` is an option of `compose` itself and not of the subcommand.
      *
-     * A plan's engine the same way, behind its own profile.
+     * A plan's model service the same way, behind its own profile.
      */
     let requested = selected_services(root, harness);
     let plan = plan_engine(root);
-    // Before anything is raised: a routines sweep an earlier release left must not run beside a
-    // server that does that work itself.
+    // Before anything is raised: a routines sweep or a ChatGPT plan's engine an earlier release
+    // left must not run beside a server that does that work itself.
     remove_retired_containers(engine, root).map_err(|detail| {
         crate::problem::Problem::with(
             "OpenBot couldn't clear what an earlier version left running. Try again.",
@@ -2150,7 +2162,7 @@ fn up_now(
         command.args(["--profile", "harness"]);
     }
     if let Some(plan) = plan {
-        command.args(["--profile", plan.profile]);
+        command.args(["--profile", plan.alone.profile]);
     }
     let output = command
         .args(["up", "-d", "--no-build", "--pull", "never"])
@@ -2360,8 +2372,8 @@ pub fn down(engine: &Address, root: &Path) -> Result<(), String> {
          * defines one, and a Stop that left them running would leave the app answering a window
          * that says OpenBot is stopped.
          *
-         * A `worker` or `migrate` container an earlier release left, under a file that no
-         * longer uses the service, is removed first: where the file does not define it, it is not
+         * A `worker`, `migrate` or ChatGPT plan engine container an earlier release left, under a
+         * file that no longer uses the service, is removed first: where the file does not define it, it is not
          * Compose's to take down, and while one is attached the project's network stays. A
          * failure there is logged and the rest is still stopped.
          */
@@ -10496,23 +10508,27 @@ fn main() {
     }
 
     /**
-    Each plan raises its own engine with the stack, and nothing else does.
+    A Claude plan raises its model service with the stack, and nothing else raises one.
 
-    A ChatGPT plan's Bot is the TypeScript engine, which sends the plan's model calls to the ChatGPT
-    plan's engine (`crate::plan::CHATGPT_PLAN_SERVICE`); a Claude plan's Bot is the Claude plan's
-    engine. Read from the connection recorded beside the installation, so a key raises one Bot
-    image and not two, and a change made in the app is what the next start raises.
+    The Bot runs in its own container on every connection, a plan included. A Claude plan's model
+    calls go to the plan's model service; a ChatGPT plan's go through the server, which runs no
+    engine of the plan's own. Read from the connection recorded beside the installation, so a key
+    raises one Bot image and not two, and a change made in the app is what the next start raises.
     */
     #[test]
-    fn each_plan_raises_its_own_engine_and_nothing_else_does() {
+    fn only_a_claude_plan_raises_a_model_service_with_the_stack() {
         use crate::saved_intent::ModelIntent;
         let root = temp_root("plan-engine-services");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("docker-compose.yml"), THIS_RELEASES_COMPOSE).unwrap();
         let claude = "agent-claude-plan";
-        let chatgpt = crate::plan::CHATGPT_PLAN_SERVICE;
+        let retired = crate::plan::RETIRED_CHATGPT_PLAN_SERVICE;
+        assert!(
+            !compose_service_names(THIS_RELEASES_COMPOSE).contains(&retired.to_string()),
+            "the Compose file still defines {retired}"
+        );
         for (intent, raised) in [
-            (ModelIntent::ChatGptPlan, Some(chatgpt)),
+            (ModelIntent::ChatGptPlan, None),
             (ModelIntent::ClaudePlan, Some(claude)),
             (ModelIntent::OpenAiApiKey, None),
             (ModelIntent::AnthropicApiKey, None),
@@ -10522,23 +10538,24 @@ fn main() {
             crate::saved_intent::record_settled(&root, intent).unwrap();
             for harness in [true, false] {
                 let services = selected_services(&root, harness);
-                assert_eq!(
-                    services.contains(&chatgpt),
-                    raised == Some(chatgpt),
-                    "{intent:?} {services:?}"
-                );
+                assert!(!services.contains(&retired), "{intent:?} {services:?}");
                 assert_eq!(
                     services.contains(&claude),
                     raised == Some(claude),
                     "{intent:?} {services:?}"
                 );
+                assert_eq!(
+                    services.contains(&"agent-harness"),
+                    harness,
+                    "{intent:?} {services:?}"
+                );
             }
-            assert_eq!(plan_engine(&root).map(|alone| alone.service), raised);
+            assert_eq!(plan_engine(&root).map(|plan| plan.alone.service), raised);
         }
         // An installation whose Compose file has no such service is never asked to raise it.
         std::fs::write(root.join("docker-compose.yml"), RELEASED_COMPOSE_1_0_2).unwrap();
-        crate::saved_intent::record_settled(&root, ModelIntent::ChatGptPlan).unwrap();
-        assert!(!selected_services(&root, true).contains(&chatgpt));
+        crate::saved_intent::record_settled(&root, ModelIntent::ClaudePlan).unwrap();
+        assert!(!selected_services(&root, true).contains(&claude));
         assert_eq!(plan_engine(&root), None);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -10623,7 +10640,8 @@ fn main() {
             .collect();
         let mut alone: Vec<Alone> = crate::ai_connection::Plan::ALL
             .into_iter()
-            .map(|plan| plan.alone())
+            .filter_map(crate::ai_connection::Plan::service)
+            .map(|service| service.alone)
             .collect();
         alone.push(PICKED_HARNESS);
         let mut profiled = std::collections::BTreeSet::new();
@@ -12652,9 +12670,10 @@ fn main() {
 
     /// The update from 1.0.2 or 1.0.3: once this release's Compose file is in place, the `worker`
     /// and `migrate` containers that release made belong to no service, and Compose leaves such a container
-    /// running. Start removes them before it raises anything, and only them: found by this
-    /// installation's project and those two services, removed without touching a volume. A
-    /// `worker` of another Compose project and this installation's other containers stay.
+    /// running. So does the ChatGPT plan's own engine an earlier release ran on that plan. Start
+    /// removes them before it raises anything, and only them: found by this installation's project
+    /// and those services, removed without touching a volume. A `worker` of another Compose
+    /// project and this installation's other containers stay.
     #[test]
     fn the_update_removes_the_worker_and_migrate_containers_the_previous_release_left() {
         if crate::test_support::isolated_process(
@@ -12667,6 +12686,7 @@ fn main() {
         for (release, compose) in RELEASED_COMPOSES {
             let containers = "migrate-1\topenbot-desktop\tmigrate\n\
                           worker-1\topenbot-desktop\tworker\n\
+                          chatgpt-plan-1\topenbot-desktop\tagent-chatgpt-plan\n\
                           server-1\topenbot-desktop\tserver\n\
                           postgres-1\topenbot-desktop\tpostgres\n\
                           elsewhere-worker-1\tanother-project\tworker\n";
@@ -12700,6 +12720,8 @@ fn main() {
                 "rm --force migrate-1",
                 "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=worker",
                 "rm --force worker-1",
+                "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=agent-chatgpt-plan",
+                "rm --force chatgpt-plan-1",
                 // Whether the engine runs the health checks' start interval. This fake's answer is
                 // not in the template's shape, so it is asked again next time and the timing is left.
                 "version --format {{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
@@ -12796,7 +12818,8 @@ fn main() {
     }
 
     /// A release with this tree's Compose file: the server and the computer run from the one
-    /// OpenBot image, at `digest`. Its first sign-in image is the one 1.0.3 published, unchanged.
+    /// OpenBot image, at `digest`. Its Claude plan image is the one 1.0.3 published, unchanged, and
+    /// it publishes no ChatGPT plan engine: the server carries that plan.
     fn release_with_this_file(version: &'static str, digest: char) -> Release {
         Release {
             version,
@@ -12810,10 +12833,6 @@ fn main() {
                     (
                         "agent-claude-sdk",
                         published("openbot-agent-claude-sdk", 'c'),
-                    ),
-                    (
-                        "agent-openai-agents",
-                        published("openbot-agent-openai-agents", digest),
                     ),
                 ],
             ),
@@ -12930,19 +12949,27 @@ fn main() {
             .map(|image| format!("{image}\t\n"))
             .collect();
         std::fs::write(root.join(".fixture-images"), others).unwrap();
-        // A `.env` that names both plans' images (`preparation::plan_images`), so each release's
-        // install pulls both, as every install did before: one a later release replaces under the
-        // same name, and one both releases share.
+        // A `.env` that names the Claude plan's image (`preparation::plan_images`), so each
+        // release's install pulls it: an image both releases share.
         std::fs::write(
             root.join(".env"),
             format!(
-                "PICKED_HARNESS_IMAGE={}\nCHATGPT_AUTH_FILE=/root/.langchain/chatgpt-auth.json\n",
+                "PICKED_HARNESS_IMAGE={}\n",
                 published("openbot-agent-claude-sdk", 'c')
             ),
         )
         .unwrap();
         lay_out_release(&root, earlier);
         install_release(engine, &root).unwrap();
+        // And the ChatGPT plan's own engine, which an earlier app pulled for every install and no
+        // later release publishes: an image the update leaves behind.
+        let retired = published("openbot-agent-openai-agents", 'a');
+        let mut images = crate::preparation::installed_images(&root).unwrap();
+        images.push(retired.clone());
+        let mut store = std::fs::read_to_string(root.join(".fixture-images")).unwrap();
+        store.push_str(&format!("{retired}\t\n"));
+        std::fs::write(root.join(".fixture-images"), store).unwrap();
+        crate::preparation::complete(&root, None, images, engine).unwrap();
         up(engine, &root, false, &Secrets::new()).unwrap();
         std::fs::remove_file(&record).unwrap();
         (root, record)
@@ -13057,7 +13084,6 @@ fn main() {
                 EARLIER_DATABASE.to_string(),
                 this_database(),
                 published("openbot", 'b'),
-                published("openbot-agent-openai-agents", 'b'),
                 shared,
             ]);
             expected.sort();
@@ -13460,13 +13486,12 @@ fn main() {
             }
         }
         // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
-        // pinned by digest. What 1.0.5 runs too (the sign-in image, that database) comes off the
-        // list when the removal finds it needed, below, and stays on the engine.
+        // pinned by digest. What 1.0.5 runs too (the Claude plan's image, that database) comes off
+        // the list when the removal finds it needed, below, and stays on the engine.
         let mut expected = vec![
             published("openbot-agent-claude-sdk", 'c'),
             published("openbot-agent-computer", 'a'),
             published("openbot-agent-openai-agents", 'a'),
-            published("openbot-agent-openai-agents", 'b'),
             published("openbot-server", 'a'),
             published("openbot", 'b'),
             this_database(),
@@ -13478,7 +13503,6 @@ fn main() {
             [
                 published("openbot-agent-computer", 'a'),
                 published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
                 published("openbot", 'b'),
             ]
         );
@@ -13487,7 +13511,6 @@ fn main() {
         for image in [
             server,
             published("openbot", 'd'),
-            published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
             this_database(),
         ] {
