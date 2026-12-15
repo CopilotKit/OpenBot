@@ -68,7 +68,8 @@ export function callPriorityOf(headers: unknown): CallPriority {
       : Object.entries(headers as Record<string, unknown>).find(
           ([key]) => key.toLowerCase() === CALL_HEADER,
         )?.[1];
-  return typeof value === "string" && value.trim().toLowerCase() === "background"
+  return typeof value === "string" &&
+    value.trim().toLowerCase() === "background"
     ? "background"
     : "foreground";
 }
@@ -146,7 +147,8 @@ export function asksAgainOnOverload(
   retriesSoFar = 0,
 ): boolean {
   return (
-    priority === "foreground" || retriesSoFar < OVERLOAD_POLICY.backgroundRetries
+    priority === "foreground" ||
+    retriesSoFar < OVERLOAD_POLICY.backgroundRetries
   );
 }
 
