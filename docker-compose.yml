@@ -47,8 +47,15 @@ services:
       - "[::1]:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    # Every check in this file is run directly (`CMD`), never through a shell (`CMD-SHELL`). A check
+    # that runs past its timeout is killed by the engine, and through a shell that kills only the
+    # shell: the command it started is left, and handed to the container's PID 1. Here that is the
+    # postmaster, which takes a child that exits with 2 or more for a crashed server process and
+    # restarts every process, so a database that stalled past the timeout was crash-restarted by its
+    # own check. Elsewhere it is a server that never reaps it. Proven on a real container by
+    # desktop/src-tauri/src/health_check_tests.rs; tests/compose.test.ts holds every check to it.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openbot -d openbot"]
+      test: ["CMD", "pg_isready", "-U", "openbot", "-d", "openbot"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -440,7 +447,7 @@ services:
     # OpenBot Desktop reads the sentence from `.openbot/refusal` and shows it without waiting.
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -598,7 +605,7 @@ services:
     stop_grace_period: 30s
     # `r.ok`, as the supervisor's below: a computer that answers 500 is not a healthy one.
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -676,7 +683,7 @@ services:
     # The cadence is the base one; `docker-compose.healthchecks.yml` checks once a minute after
     # start on an engine that can (see that file).
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
