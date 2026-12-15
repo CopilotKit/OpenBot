@@ -39,6 +39,7 @@ const ALL_TOOLS = [
   ARTIFACT_CREATE_TOOL,
   SEND_FILE_TOOL,
   "computer_run_command",
+  "mcp__openbot-settings__update_my_settings",
 ].map((name) => ({ name }));
 
 /** Every text the model reads that can say where an answer goes, by name. */
@@ -98,9 +99,39 @@ describe("where an answer goes, in everything the model reads", () => {
   test("the guidance every run carries draws research here, and sends the canvas to its description", () => {
     const when = nativeUi.NATIVE_UI_WHEN;
     expect(when).toContain(
-      "Draw an answer here in this conversation whenever an interface helps, research and analysis included.",
+      "Draw an answer here in this conversation, research and analysis included",
     );
     expect(when).toContain("only when the person asks");
+  });
+
+  /*
+   * DRAWING IS THE DEFAULT FOR AN ANSWER WITH A SHAPE (14 Dec 2026, David). Three texts say when to
+   * draw: the rule about components every Bot gets, the artifacts section's quick line, and the
+   * native catalog's guidance that rides over AG-UI. When one said "draw when clearer, otherwise
+   * text" and another "draw whenever a component fits", models took the text default. Each says the
+   * flip now, and no text the model reads keeps the old default.
+   */
+  test("every text that says when to draw makes drawing the default for an answer with a shape", () => {
+    const said = [
+      botPrompt.COMPONENT_GUIDANCE,
+      artifactsGuidance(ALL_TOOLS).join("\n"),
+      nativeUi.NATIVE_UI_WHEN,
+    ];
+    for (const text of said) expect(text).toMatch(/\bhas a shape\b/);
+    const TEXT_DEFAULT = [
+      /clearer or more useful than text/i,
+      /otherwise answer in text/i,
+      /whenever an interface helps/i,
+      /choose the presentation that makes the answer clearer/i,
+      /whenever a component or interface from your tools fits/i,
+    ];
+    const found = modelTexts().flatMap(([name, text]) =>
+      TEXT_DEFAULT.flatMap((pattern) => {
+        const hit = pattern.exec(text);
+        return hit ? [`${name}: "${hit[0]}"`] : [];
+      }),
+    );
+    expect(found).toEqual([]);
   });
 
   test("artifact_create says research is answered in the conversation", () => {

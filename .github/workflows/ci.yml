@@ -594,9 +594,7 @@ jobs:
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
       # The app's real-browser tests: a running step's words
-      # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
-      # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
-      # videos' clock, standing still under reduced motion and dark in dark, a conversation's rail of turns clear of the
+      # under reduced motion, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
@@ -635,7 +633,7 @@ jobs:
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
-      # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
+      # onboarding steps read the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
       # The app as `vite build` ships it, for the print page's test (app/tests/artifact-print-browser.test.ts),
@@ -1338,43 +1336,27 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # One job per harness, side by side: each is a fresh venv, its own requirements and its own tests,
-  # so nothing is shared between them and run in a row they took ten minutes. The list is
-  # PYTHON_HARNESSES in scripts/ci-changes.ts, which waits on each of these jobs by name.
+  # Every harness on one runner, side by side: each a fresh venv, its own
+  # requirements and its own tests, so nothing is shared between them; run in a row they took ten
+  # minutes. One runner rather than one per harness: most harnesses' tests take under a minute, and
+  # fourteen runners took up to 11 runner minutes a run just to start (main, 14 December 2026).
+  # Every harness runs to its end, and each one that fails is named in an error of its own. The list
+  # is PYTHON_HARNESSES in scripts/ci-changes.ts (scripts/ci-changes.test.ts holds the two the same).
   #
   # pip, not uv: the images install with pip from the same unpinned files, so the tests resolve what
-  # ships. The pip cache holds downloads and wheels only, keyed per harness on its requirement
-  # files; the resolve still runs every time, so a new release upstream is still picked up.
+  # ships. The pip cache holds downloads and wheels only, keyed on every harness's requirement files;
+  # the resolve still runs every time, so a new release upstream is still picked up.
   python-harness:
-    name: python harness (${{ matrix.harness }})
+    name: python harnesses
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    # Depot's 2 cores: 0.1 to 0.3 minutes longer a harness than on 4 (trial runs 49018466007 and 49018662815, 12 December 2026), and fourteen of them a run, so more cores
-    # each buy nothing (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    # Depot's 4 cores: fourteen harnesses at once, where each had 2 cores of its own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 15 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
-    strategy:
-      fail-fast: false
-      matrix:
-        harness:
-          - agent-crewai
-          - agent-claude-sdk
-          - agent-openai-agents
-          - agent-langgraph-agui
-          - agent-llamaindex
-          - agent-agno
-          - agent-strands
-          - agent-strands-harness
-          - agent-pydantic-ai
-          - agent-adk
-          - agent-antigravity
-          - agent-langroid
-          - agent-ag2
-          - agent-microsoft
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1383,7 +1365,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: ${{ matrix.harness }}/requirements*.txt
+          cache-dependency-path: agent-*/requirements*.txt
       # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1402,27 +1384,74 @@ jobs:
         run: |
           bun install --frozen-lockfile --ignore-scripts
           echo "OPENBOT_AIMOCK_CLI=$PWD/node_modules/@copilotkit/aimock/dist/cli.js" >> "$GITHUB_ENV"
+      # Every harness at once, each in a subshell of its own with its own venv activated, its log kept
+      # apart and printed when it ends; every one runs to its end, and each that fails gets an error
+      # naming it, so one red run names every harness that failed.
       - name: Regressions
         env:
-          HARNESS: ${{ matrix.harness }}
+          HARNESSES: >-
+            agent-crewai
+            agent-claude-sdk
+            agent-openai-agents
+            agent-langgraph-agui
+            agent-llamaindex
+            agent-agno
+            agent-strands
+            agent-strands-harness
+            agent-pydantic-ai
+            agent-adk
+            agent-antigravity
+            agent-langroid
+            agent-ag2
+            agent-microsoft
         run: |
-          set -euo pipefail
-          python -m venv .venv
-          . .venv/bin/activate
-          # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what the
-          # image ships (scripts/python-locks.sh).
-          python -m pip install --require-hashes --no-deps --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
-          # And pytest-rerunfailures, CI's alone (scripts/pytest-reruns.txt): a failed test runs once
-          # more, and scripts/flaky-tests.ts judges the JUnit as it judges bun's.
-          python -m pip install --require-hashes --no-deps --requirement scripts/pytest-reruns.txt
-          bun scripts/flaky-tests.ts run --junit "$RUNNER_TEMP/pytest.xml" -- \
-            python -m pytest "$HARNESS/tests" -q --reruns 1 -o junit_family=xunit1 --junitxml "$RUNNER_TEMP/pytest.xml"
+          set -uo pipefail
+          read -r -a harnesses <<< "$HARNESSES"
+          logs="$RUNNER_TEMP/python-harnesses"
+          mkdir -p "$logs"
+          one() {
+            local harness=$1 venv="$logs/$1.venv"
+            python -m venv "$venv" || return 1
+            (
+              . "$venv/bin/activate"
+              # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what
+              # the image ships (scripts/python-locks.sh).
+              python -m pip install --require-hashes --no-deps --requirement "$harness/requirements.txt" --requirement "$harness/requirements-test.txt" || exit 1
+              # And pytest-rerunfailures, CI's alone (scripts/pytest-reruns.txt): a failed test runs
+              # once more, and scripts/flaky-tests.ts judges the JUnit as it judges bun's.
+              python -m pip install --require-hashes --no-deps --requirement scripts/pytest-reruns.txt || exit 1
+              # Its own JUnit and pytest cache, so harnesses running at once never share a file.
+              bun scripts/flaky-tests.ts run --junit "$logs/$harness.xml" -- \
+                python -m pytest "$harness/tests" -q --reruns 1 -o junit_family=xunit1 -o cache_dir="$logs/$harness.pytest-cache" --junitxml "$logs/$harness.xml"
+            )
+          }
+          declare -A pids
+          for harness in "${harnesses[@]}"; do
+            one "$harness" > "$logs/$harness.log" 2>&1 &
+            pids[$harness]=$!
+          done
+          failed=()
+          for harness in "${harnesses[@]}"; do
+            if wait "${pids[$harness]}"; then
+              echo "::group::$harness passed"
+              cat "$logs/$harness.log"
+              echo "::endgroup::"
+            else
+              failed+=("$harness")
+            fi
+          done
+          # The failed ones last and open, so the log ends on what failed.
+          for harness in ${failed[@]+"${failed[@]}"}; do
+            echo "----- $harness: its tests failed -----"
+            cat "$logs/$harness.log"
+            echo "::error title=python harness ($harness)::$harness's tests failed (its log is above)."
+          done
+          echo "Tested ${#harnesses[@]} harnesses, $(( ${#harnesses[@]} - ${#failed[@]} )) passed, ${#failed[@]} failed${failed[*]:+: ${failed[*]}}."
+          [ "${#harnesses[@]}" -gt 0 ] && [ "${#failed[@]}" -eq 0 ]
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          # The leg as the checks list names it: no context holds a job's display name.
-          job: python harness (${{ matrix.harness }})
           runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.

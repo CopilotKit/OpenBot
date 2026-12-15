@@ -456,17 +456,12 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
      * ChatGPT's desktop apps, while typing a message too, and Settings lists them first.
      */
     for (const [platform, mod, keys, aria] of [
-      [
-        "MacIntel",
-        "Meta",
-        ["⌘", "N", "⌘", "⇧", "O", "⇧", "N"],
-        "Meta+N Meta+Shift+O Shift+N",
-      ],
+      ["MacIntel", "Meta", ["⌘", "N", "⌘", "⇧", "O"], "Meta+N Meta+Shift+O"],
       [
         "Win32",
         "Control",
-        ["Ctrl", "N", "Ctrl", "Shift", "O", "Shift", "N"],
-        "Control+N Control+Shift+O Shift+N",
+        ["Ctrl", "N", "Ctrl", "Shift", "O"],
+        "Control+N Control+Shift+O",
       ],
     ] as const)
       test(`OpenBot Desktop on ${platform}: ${mod}+N starts a new conversation, and Settings lists it first, in ${name}`, async () => {
@@ -497,15 +492,18 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         }
       }, 60_000);
 
-    test(`a browser keeps Cmd/Ctrl+N for itself: Settings lists Shift+N for a new conversation, in ${name}`, async () => {
+    /*
+     * A browser keeps Cmd/Ctrl+N for itself, and Shift+N, which New conversation had there, is a
+     * capital N: typing anywhere in a conversation writes in its box (type-to-focus.test.tsx).
+     */
+    test(`a browser keeps Cmd/Ctrl+N for itself: Settings lists no keys for a new conversation, in ${name}`, async () => {
       const page = await open(browser(), "/settings");
       try {
         await on(page, "General");
-        const newConversation = page.locator('[data-hotkey="new-chat"]');
-        await newConversation.scrollIntoViewIfNeeded();
+        await page.locator('[data-hotkey="command-menu"]').waitFor();
         await expectSettled(() =>
-          newConversation.getAttribute("aria-keyshortcuts"),
-        ).toBe("Shift+N");
+          page.locator('[data-hotkey="new-chat"]').count(),
+        ).toBe(0);
         // Desktop-only shortcuts aren't listed where they do nothing.
         await expectSettled(() =>
           page.locator('[data-hotkey="settings"]').count(),

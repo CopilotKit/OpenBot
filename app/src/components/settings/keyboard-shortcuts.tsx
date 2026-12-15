@@ -40,7 +40,7 @@ export function KeyboardShortcutRows() {
               <ItemDescription>{hotkey.description}</ItemDescription>
             </ItemContent>
             <ItemActions>
-              {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O, or ⇧N in OpenBot Desktop. */}
+              {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O, in OpenBot Desktop. */}
               <span className="flex items-center gap-1">
                 {hotkeyCombos(hotkey).map((combo, comboIndex) => (
                   <React.Fragment key={formatHotkey(combo).join("+")}>

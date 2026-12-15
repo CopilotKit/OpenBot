@@ -50,6 +50,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "proves Back on the window's first page stays in OpenBot and does not go to the page before it",
   },
+  "type-to-focus.test.tsx": {
+    most: 1,
+    why: "proves a key that isn't typing (Enter, Escape, Space, ⌘A, a key in a dialog or menu, a key an input method composes) does not go to the message box, and Shift+N does not start a new conversation",
+  },
   "bots-panel-start-conversation.test.tsx": {
     most: 1,
     why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
@@ -79,8 +83,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "proves the Computer does not open itself, and stays open, over a stretch of time",
   },
   "connect-your-ai.test.tsx": {
-    most: 3,
-    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again",
+    most: 8,
+    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again; samples onboarding's steps and words as they fade, frame by frame; proves the Business card's light moves over time, and that the first task's pieces stay put once they arrive",
   },
   "consent-handoff.test.tsx": {
     most: 14,

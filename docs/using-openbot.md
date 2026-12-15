@@ -1,16 +1,51 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+Your first time in OpenBot, then the everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
 again and making it wider, signing a Bot in to a site, getting and waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
+## Your first time in OpenBot
+
+The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
+**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
+where your OpenBot runs and whether you set it up or were invited:
+
+1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
+   new version, the next time you sign in.
+2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
+   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
+3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
+   you were invited, it says which organization you're joining.
+4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
+   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
+   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
+   connect one later in Settings.
+5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
+   a new tab, which closes itself when you're done. You can add apps later too.
+6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included, and turn on notifications to hear when a
+   Bot finishes or needs your approval. Both are in Settings later.
+7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
+   team. Press **Book a demo** to talk to us, or **Maybe later**.
+8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
+   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
+   conversation, with the Bot already at work.
+
+You see these screens once. If you sign out partway, you start again where you left off.
+
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu bar).
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
 Home greets you and holds the message box.
 Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
 yourself.
+
+You don't have to click the message box first. On Home and in a conversation, start typing anywhere
+outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
+or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
+dialog or a menu stays there.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
@@ -147,8 +182,12 @@ conversation, **Look at it** opens the conversation so you can see the steps fir
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
 
 Until you answer, the run waits. It never carries on by itself. A run that goes far past its spending
-limit within one turn ends without asking, with a note saying why. Every Bot gets this, built in or
-connected over AG-UI.
+limit within one turn ends without asking. Every Bot gets this, built in or connected over AG-UI.
+
+When OpenBot ends a run at a limit, the Bot writes its answer from what it has, and OpenBot adds a
+note under it that says which limit it reached, such as "The Bot reached its limit for one run." In
+the web app and OpenBot Desktop the note has **Continue**, which sends the reply that carries the work
+on from where it stopped. Anywhere else, reply in the conversation and it carries on the same way.
 
 ## When the model declines to answer
 
@@ -230,6 +269,31 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
   instead, where you can save it to Files, open it in another app, AirDrop it or send it.
 
 An artifact opens in the panel beside the conversation, with its own download.
+
+## How a Bot answers: in words, drawn, or as an artifact
+
+Every Bot, the ones you connect included, picks one of three ways to answer:
+
+- **Drawn**, when the answer has a shape. Figures to compare or follow over time come as a chart,
+  several emails or files as a table or cards, a few options as a card you pick from, a to-do list
+  as a checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
+  with a sentence about it, and doesn't draw for a quick fact or small talk.
+- **In words**, when the answer is only words: a fact, an explanation, advice, how-to steps, code,
+  a thank-you.
+- **As an artifact**, when it's something to keep: you ask it to keep, save or share an answer,
+  you ask for a document or a website, or it writes something you'll come back to and edit.
+
+Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
+an artifact you can edit and share.
+
+### Turn drawings off
+
+Tell the Bot "answer in text". It answers in words for the rest of that conversation.
+
+To keep it for every conversation and every Bot, say "answer in text from now on". The Bot adds
+that to your **Standing instructions** once you approve the change on its card. You can also
+add a line such as "Answer in text, without drawings" yourself in **Settings**, under
+**Standing instructions**. Remove the line to have Bots draw again.
 
 ## Open the canvas again
 
@@ -397,7 +461,8 @@ minutes.
 
   | Shortcut | Keys |
   | --- | --- |
-  | New conversation | Shift+N. In OpenBot Desktop, also ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O. A browser keeps ⌘N and Ctrl+N for a new browser window. |
+  | New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+  | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
   | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
