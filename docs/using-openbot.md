@@ -252,6 +252,19 @@ its conversation, and never counted toward switching the routine off. They start
 once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
 and nothing is refused.
 
+When the provider is down, busy or limiting how many requests the account can send while you're
+in the conversation, the Bot tries again by itself a few times, and the line under the turn counts
+each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider still isn't answering,
+the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
+watching keeps trying for a few minutes, then stops and says why.
+
+When your Claude or ChatGPT plan reaches its usage limit and the provider says when it resets, the
+turn stops and says when it will carry on: "Usage limit · continuing at 3:45 PM". At that time the
+Bot carries on by itself, even if you've closed OpenBot. Press **Stop** on that line if you don't
+want it to, or send a new message, which takes its place. It does this up to three times in a
+turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
+out of credit, is yours to sort out, and the turn says so.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 

@@ -54,6 +54,7 @@ import {
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
@@ -142,14 +143,14 @@ import {
 } from "@/lib/channels/attachments";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import { readFiring } from "@/lib/channels/routine-firing";
+import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import {
   type ChatPlace,
   findChatPlace,
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { readFiring } from "@/lib/channels/routine-firing";
-import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -166,6 +167,7 @@ import {
   modelFallbackLine,
 } from "@/lib/copilot/model-fallback";
 import {
+  continuesAtLine,
   type Retrying,
   retryingAnnouncement,
   useRetryingLine,
@@ -200,7 +202,6 @@ import {
   readResearchSources,
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
-import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import {
   asText,
   CUT_OFF_SENTENCE,
@@ -415,6 +416,11 @@ type ChatTranscriptProps = {
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
+   * `stopped`), before it does: drawn as Stop beside the time it goes on.
+   */
+  onStopResume?: (resumesAt: number) => void;
   /**
    * Carry on work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
    * it is the conversation's last word. Absent where nothing can be sent.
@@ -784,6 +790,7 @@ function Stopped({
   messageId,
   reason,
   onCarryOn,
+  onStopResume,
   onDismiss,
   notice,
   history = false,
@@ -791,6 +798,8 @@ function Stopped({
   reason: Failure;
   threadId?: string;
   messageId?: string;
+  /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
+  onStopResume?: (resumesAt: number) => void;
   /**
    * A later turn got past it: said, with nothing to press. Its way on (Sign in again, Add a model
    * key, Add a card) fixed something that is already fixed. See `gotPast` in the transcript.
@@ -809,14 +818,33 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET says when, as Claude Code does ("Usage
+   * limit reached · Continuing automatically at 3:45pm", code.claude.com/docs/en/interactive-mode):
+   * a clock in muted ink, nothing to carry on by hand, and Stop for a person who doesn't want it to.
+   * Past that time it is said as the limit it was, until the turn the server takes up replaces it.
+   */
+  const resumesAt = (reason as TurnEnding).resumesAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (resumesAt === undefined) return;
+    const left = resumesAt - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
+  }, [resumesAt]);
+  const resumes =
+    !held && !history && resumesAt !== undefined && resumesAt > now;
+  /*
    * WHAT KIND OF ENDING IT WAS, said the same way for every Bot: the run failed, the model declined
    * to answer, or the run was stopped. A refusal reads as the model declining, never as a fault in
    * OpenBot; a stop is no failure at all, so it is said quietly, as a status, with no warning.
    */
-  const ending: "failed" | "declined" | "stopped" | "held" = held
+  const ending: "failed" | "declined" | "stopped" | "held" | "resumes" = held
     ? "held"
-    : ((reason as TurnEnding).ending ?? "failed");
-  const quiet = ending === "held" || ending === "stopped";
+    : resumes
+      ? "resumes"
+      : ((reason as TurnEnding).ending ?? "failed");
+  const quiet = ending === "held" || ending === "stopped" || resumes;
   /*
    * A card under the row that says the row's own sentence, with its way on, takes the row's place
    * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
@@ -860,7 +888,7 @@ function Stopped({
       variant="outline"
     >
       <ItemMedia variant="icon">
-        {ending === "held" ? (
+        {ending === "held" || ending === "resumes" ? (
           <IconClock className="text-muted-foreground" />
         ) : ending === "stopped" ? (
           <IconPlayerStop className="text-muted-foreground" />
@@ -875,7 +903,9 @@ function Stopped({
           className="line-clamp-none text-foreground text-sm"
           role={quiet ? "status" : "alert"}
         >
-          {failureSaid(reason)}
+          {resumes && resumesAt !== undefined
+            ? continuesAtLine(resumesAt, now)
+            : failureSaid(reason)}
         </ItemDescription>
       </ItemContent>
       {/*
@@ -883,7 +913,17 @@ function Stopped({
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held || history ? null : onCarryOn ? (
+        {held || history ? null : resumes ? (
+          onStopResume && resumesAt !== undefined ? (
+            <Button
+              onClick={() => onStopResume(resumesAt)}
+              size="sm"
+              variant="outline"
+            >
+              Stop
+            </Button>
+          ) : null
+        ) : onCarryOn ? (
           <>
             <Button onClick={onCarryOn} size="sm" variant="outline">
               Carry on
@@ -3698,6 +3738,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onStopResume,
   onContinueStopped,
   onMakeArtifact,
   stoppedDismissed = false,
@@ -4902,6 +4943,7 @@ export function ChatTranscript({
                                 : undefined
                             }
                             onCarryOn={onCarryOn}
+                            onStopResume={onStopResume}
                             onDismiss={onDismissStopped}
                             reason={stopped}
                           />
