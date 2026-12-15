@@ -182,8 +182,12 @@ conversation, **Look at it** opens the conversation so you can see the steps fir
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
 
 Until you answer, the run waits. It never carries on by itself. A run that goes far past its spending
-limit within one turn ends without asking, with a note saying why. Every Bot gets this, built in or
-connected over AG-UI.
+limit within one turn ends without asking. Every Bot gets this, built in or connected over AG-UI.
+
+When OpenBot ends a run at a limit, the Bot writes its answer from what it has, and OpenBot adds a
+note under it that says which limit it reached, such as "The Bot reached its limit for one run." In
+the web app and OpenBot Desktop the note has **Continue**, which sends the reply that carries the work
+on from where it stopped. Anywhere else, reply in the conversation and it carries on the same way.
 
 ## When the model declines to answer
 
