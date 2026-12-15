@@ -144,8 +144,10 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
     # Claude Code's own "you don't need to wrap up early or hand off mid-task" is lost when OpenBot's
     # role replaces its prompt, so OpenBot says it (parity round 4): a long run is condensed for it.
     assert "A long job never needs wrapping up early: this conversation is condensed for you as it grows" in flat
-    # Finished work has been through one check, the way it will be used, on Claude as on any model.
-    assert "Finished work has been through one check, at the end, the way it will be used" in flat
+    # No separate closing check, as in Claude Code's own prompt: the gate is on the claim, on Claude as
+    # on any model. A claim about how the work behaves needs a try of that case.
+    assert "Finished work has been through one check" not in flat
+    assert "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that case in this run" in flat
     # The computer's rules, the Gusto one included, go to a run offered the computer; a routine with
     # none is not sent them (parity round 4).
     assert "When you have a computer and the person asks you" not in flat
