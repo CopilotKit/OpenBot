@@ -95,21 +95,36 @@ export function FileViewer({
   file,
   trigger,
   children,
+  open: openAsked,
+  onOpenChange,
 }: {
   file: ViewedFile;
   /** The button that opens it, as the card draws its other buttons. */
-  trigger: ReactElement;
+  trigger?: ReactElement;
   /** What the button holds: its icon and label. */
-  children: ReactNode;
+  children?: ReactNode;
+  /**
+   * Opened by its caller rather than by a trigger of its own: a list (Files and links) that closes
+   * as it opens a file keeps the viewer open after it.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openOwn, setOpenOwn] = useState(false);
+  const open = openAsked ?? openOwn;
+  const setOpen = (next: boolean) => {
+    setOpenOwn(next);
+    onOpenChange?.(next);
+  };
   const address = attachmentAddress(file.url);
   const kind = kindLabel(file.mimeType, file.name);
   return (
     <Dialog onOpenChange={setOpen} open={open}>
-      <DialogTrigger render={trigger} {...VIEW_ONLY}>
-        {children}
-      </DialogTrigger>
+      {trigger ? (
+        <DialogTrigger render={trigger} {...VIEW_ONLY}>
+          {children}
+        </DialogTrigger>
+      ) : null}
       <DialogContent
         /*
          * The whole screen on a phone, under the notch and over the home bar (the safe areas), as a

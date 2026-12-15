@@ -271,6 +271,36 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
 
 An artifact opens in the panel beside the conversation, with its own download.
 
+## Find a conversation's files and links
+
+Every conversation, with one Bot or several, has a **Files and links** button in its header (the
+files icon, beside the canvas and the Computer). It lists, newest first:
+
+- **Made in this chat**: the artifacts and files the Bots made or sent you. The newest artifact is a
+  larger card with a glimpse of it.
+- **Uploads**: the files you attached.
+- **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
+  how many times it was said.
+- **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
+  of its pages it read. Open a site to see those pages.
+
+On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
+is already there, it drops down from the button instead. On a phone it opens as a sheet.
+
+- A file opens in the file viewer, with its **Download**.
+- An artifact opens in the panel beside the conversation, as its card does.
+- A link or a page opens in a new tab.
+- **Show in chat** (the speech bubble beside each item) takes you to where it was said in the
+  conversation, reading back through older messages if it has to, and marks it until you click,
+  type or scroll. On a phone the sheet closes first.
+
+A Bot can list them too: ask "what files have we shared here?" or "find the link you sent me
+yesterday", and it shows the same list in the chat, with the same buttons. It can look in another
+of your conversations if you name it. Every Bot gets this, the ones you connect included.
+
+The list fills in from the moment your OpenBot has it: a link said, or a site read, before that isn't
+listed. Where your OpenBot doesn't have it yet, the button isn't there.
+
 ## How a Bot answers: in words, drawn, or as an artifact
 
 Every Bot, the ones you connect included, picks one of three ways to answer:

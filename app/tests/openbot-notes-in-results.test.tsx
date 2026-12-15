@@ -502,6 +502,29 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
     tool: "search_openbot_docs",
     result: read(DOCS_ANSWERS.search),
   },
+  // A conversation's Files and links: the listConversationFiles page, as the tool answers it.
+  {
+    tool: "list_conversation_files",
+    result: read({
+      items: [
+        {
+          id: "link-q3-pricing",
+          kind: "link",
+          title: "Q3 pricing announcement",
+          createdAt: "2026-12-14T16:22:40.000Z",
+          messageId: "msg_9c3d",
+          botId: "research-assistant",
+          link: {
+            url: "https://example.com/news/q3-pricing",
+            host: "example.com",
+            count: 2,
+            lastSeenAt: "2026-12-14T16:31:02.000Z",
+          },
+        },
+      ],
+      nextCursor: null,
+    }),
+  },
   {
     tool: "run_routine",
     result: ran(
