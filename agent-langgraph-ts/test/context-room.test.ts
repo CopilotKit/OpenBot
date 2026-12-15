@@ -1019,115 +1019,126 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
  * a long task refused once rewrote the provider's cache on every call for the rest of the turn. Now
  * the turn clears past the largest request the provider took, held between clearings like any other.
  */
-test("A 200-step task refused once: the prefix still changes only when the lower trigger is passed again", async () => {
-  const STEPS = 200;
-  // About 210,000 characters: under where the run first clears, so the provider refuses once.
-  const provider = await fakeProvider(
-    behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
-  );
-  const body = (i: number) =>
-    `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
-  const base = conversation();
-  const thread: Record<string, unknown>[] = [
-    ...(base.messages as Record<string, unknown>[]).slice(0, 2),
-    { id: "u1", role: "user", content: "Read every page of the register." },
-  ];
-  try {
-    await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
-      for (let i = 0; i < STEPS; i += 1) {
-        thread.push(
-          {
-            id: `a${i}`,
-            role: "assistant",
-            content: "",
-            toolCalls: [
-              {
-                id: `call_${i}`,
-                type: "function",
-                function: {
-                  name: "lookup",
-                  arguments: JSON.stringify({ q: `page ${i}` }),
+/*
+ * AND BY CODEX'S RULE (GPT, on any host). FOUND 15 Dec 2026: the room counted a refused request at
+ * the table's 3.0 characters a token and cleared it by Codex's rule at 4, so the lowered trigger and
+ * what the clearing measured were in different units: the harder tries cleared nothing, each was
+ * refused again, and at step 31 the run ended OPENBOT_MODEL_MESSAGE_TOO_LONG. One rate a room now
+ * (`charsPerTokenOf`, shared/one-token-rate.ts).
+ */
+for (const [who, model] of [
+  ["a model of no named family", OPENAI_MODEL],
+  ["GPT, by Codex's rule", GPT_MODEL],
+] as const)
+  test(`A 200-step task refused once (${who}): the prefix still changes only when the lower trigger is passed again`, async () => {
+    const STEPS = 200;
+    // About 210,000 characters: under where the run first clears, so the provider refuses once.
+    const provider = await fakeProvider(
+      behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
+    );
+    const body = (i: number) =>
+      `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
+    const base = conversation();
+    const thread: Record<string, unknown>[] = [
+      ...(base.messages as Record<string, unknown>[]).slice(0, 2),
+      { id: "u1", role: "user", content: "Read every page of the register." },
+    ];
+    try {
+      await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
+        for (let i = 0; i < STEPS; i += 1) {
+          thread.push(
+            {
+              id: `a${i}`,
+              role: "assistant",
+              content: "",
+              toolCalls: [
+                {
+                  id: `call_${i}`,
+                  type: "function",
+                  function: {
+                    name: "lookup",
+                    arguments: JSON.stringify({ q: `page ${i}` }),
+                  },
                 },
-              },
-            ],
-          },
-          {
-            id: `t${i}`,
-            role: "tool",
-            toolCallId: `call_${i}`,
-            content: body(i),
-          },
-        );
-        const result = await run(
-          engine,
-          conversation({
-            // A thread of its own: what a thread's turn learned is kept by thread.
-            threadId: "thread-refused-once",
-            runId: `run-${i}`,
-            messages: [...thread],
-            tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
-          }),
-        );
-        assert.equal(
-          runEnd(result.events).type,
-          "RUN_FINISHED",
-          `step ${i}: ${JSON.stringify(runEnd(result.events)).slice(0, 400)}`,
+              ],
+            },
+            {
+              id: `t${i}`,
+              role: "tool",
+              toolCallId: `call_${i}`,
+              content: body(i),
+            },
+          );
+          const result = await run(
+            engine,
+            conversation({
+              // A thread of its own: what a thread's turn learned is kept by thread.
+              threadId: `thread-refused-once-${model.model}`,
+              runId: `run-${i}`,
+              messages: [...thread],
+              tools: [LOOKUP],
+              forwardedProps: { openbotModel: model, ...WINDOW },
+            }),
+          );
+          assert.equal(
+            runEnd(result.events).type,
+            "RUN_FINISHED",
+            `step ${i}: ${JSON.stringify(runEnd(result.events)).slice(0, 400)}`,
+          );
+        }
+      });
+      const refused = provider.requests.filter(
+        (request) => fakeTokens(request.body) > 70_000,
+      );
+      /*
+       * Refused once, or twice where what fitted before holds more calls and notes than the estimate
+       * counts by now; never once a step.
+       */
+      assert.ok(
+        refused.length >= 1 && refused.length <= 2,
+        `refused ${refused.length} times`,
+      );
+      const sent = provider.requests
+        .filter((request) => fakeTokens(request.body) <= 70_000)
+        .map((request) => request.body.messages as Block[]);
+      assert.equal(sent.length, STEPS);
+      let changed = 0;
+      // A stretch in characters as sent: several results, never one.
+      const chars = (messages: Block[]) => JSON.stringify(messages).length;
+      for (let step = 1; step < STEPS; step += 1) {
+        const before = sent[step - 1]!;
+        const now = sent[step]!;
+        if (
+          before.every(
+            (message, index) =>
+              JSON.stringify(message) === JSON.stringify(now[index]),
+          )
+        )
+          continue;
+        changed += 1;
+        // A step that changes the prefix clears a stretch, never one result: measured on what the
+        // step before sent, so the step's own new result doesn't hide what was cleared.
+        const kept = now.slice(0, before.length);
+        const cleared = before.filter(
+          (message, index) =>
+            JSON.stringify(message) !== JSON.stringify(kept[index]),
+        ).length;
+        assert.ok(
+          cleared >= 2 && chars(kept) < chars(before),
+          `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
         );
       }
-    });
-    const refused = provider.requests.filter(
-      (request) => fakeTokens(request.body) > 70_000,
-    );
-    /*
-     * Refused once, or twice where what fitted before holds more calls and notes than the estimate
-     * counts by now; never once a step.
-     */
-    assert.ok(
-      refused.length >= 1 && refused.length <= 2,
-      `refused ${refused.length} times`,
-    );
-    const sent = provider.requests
-      .filter((request) => fakeTokens(request.body) <= 70_000)
-      .map((request) => request.body.messages as Block[]);
-    assert.equal(sent.length, STEPS);
-    let changed = 0;
-    // A stretch in characters as sent: several results, never one.
-    const chars = (messages: Block[]) => JSON.stringify(messages).length;
-    for (let step = 1; step < STEPS; step += 1) {
-      const before = sent[step - 1]!;
-      const now = sent[step]!;
-      if (
-        before.every(
-          (message, index) =>
-            JSON.stringify(message) === JSON.stringify(now[index]),
-        )
-      )
-        continue;
-      changed += 1;
-      // A step that changes the prefix clears a stretch, never one result: measured on what the
-      // step before sent, so the step's own new result doesn't hide what was cleared.
-      const kept = now.slice(0, before.length);
-      const cleared = before.filter(
-        (message, index) =>
-          JSON.stringify(message) !== JSON.stringify(kept[index]),
-      ).length;
-      assert.ok(
-        cleared >= 2 && chars(kept) < chars(before),
-        `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
-      );
+      /*
+       * The refusal named the window (70,000), so every later run of the turn starts inside it, as on a
+       * model whose window the catalogue lists (shared/learned-window.ts): it clears at 37,000, past
+       * the room an answer takes, and more often than on a larger window. Still a stretch at a time:
+       * the prefix changes on a small share of the steps.
+       */
+      assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
+    } finally {
+      await provider.close();
     }
-    /*
-     * The refusal named the window (70,000), so every later run of the turn starts inside it, as on a
-     * model whose window the catalogue lists (shared/learned-window.ts): it clears at 37,000, past
-     * the room an answer takes, and more often than on a larger window. Still a stretch at a time:
-     * the prefix changes on a small share of the steps.
-     */
-    assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
-  } finally {
-    await provider.close();
-  }
-});
+  });
 
 /*
  * WHERE THE SERVER MADE ROOM, A FIRST TRY GOES AS IT CAME. OpenBot's server makes room in what it

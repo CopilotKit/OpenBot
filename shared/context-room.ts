@@ -56,6 +56,7 @@ import {
 import {
   CONTEXT_ROOM,
   type ContextRoom,
+  charsPerTokenOf,
   compactPoints,
   type RoomRuleKind,
   type RoutePolicy,
@@ -546,7 +547,7 @@ export function roomRule(
      */
     clearAtLeast: nativeClearAtLeast(trigger, table),
     previewChars: table.preview_chars,
-    charsPerToken: table.chars_per_token_fallback,
+    charsPerToken: charsPerTokenOf(),
     holdBoundary: table.hold_boundary,
     clearResults: native !== "clearing",
     recall: true,
@@ -935,10 +936,13 @@ export function sentChars(text: string): number {
   return JSON.stringify(text).length;
 }
 
-function entryChars(entry: RoomEntry, note: string | undefined): number {
-  // A picture, in the characters its tokens come to, so it counts as a picture does.
-  const pictures =
-    (entry.images ?? 0) * IMAGE_TOKENS * CONTEXT_ROOM.chars_per_token_fallback;
+function entryChars(
+  charsPerToken: number,
+  entry: RoomEntry,
+  note: string | undefined,
+): number {
+  // A picture, in the characters its tokens come to at the rule's own rate, so it counts as one.
+  const pictures = (entry.images ?? 0) * IMAGE_TOKENS * charsPerToken;
   if (entry.kind === "other") return entry.chars + pictures;
   return note !== undefined
     ? sentChars(note)
@@ -1032,7 +1036,7 @@ export function planRoom(
         notes.set(entry.callId, note);
         boundary = Math.max(boundary, at);
       }
-      chars += entryChars(entry, note);
+      chars += entryChars(rule.charsPerToken, entry, note);
       return;
     }
     if (
@@ -1040,7 +1044,7 @@ export function planRoom(
       entry.callIds.every((call) => leftOut.has(call))
     )
       return;
-    chars += entryChars(entry, undefined);
+    chars += entryChars(rule.charsPerToken, entry, undefined);
   });
   const last = held?.last;
   /*
@@ -1131,11 +1135,15 @@ export function planRoom(
       holding.add(entry.callId);
       continue;
     }
-    clearable += entryChars(entry, notes.get(entry.callId));
+    clearable += entryChars(rule.charsPerToken, entry, notes.get(entry.callId));
   }
   for (const step of steps.slice(0, -2))
     if (!step.calls.some((call) => holding.has(call)))
-      clearable += entryChars(entries[step.at] as RoomEntry, undefined);
+      clearable += entryChars(
+        rule.charsPerToken,
+        entries[step.at] as RoomEntry,
+        undefined,
+      );
   const keepsTwo =
     rule.keepsTurnAnswers !== false && tokens - clearable / cpt <= rule.ceiling;
   const recentCalls = keepsTwo ? twoSteps : latestCalls;
@@ -1161,7 +1169,8 @@ export function planRoom(
         continue;
       free += Math.max(
         0,
-        entryChars(entry, undefined) - PROVIDER_PLACEHOLDER_CHARS,
+        entryChars(rule.charsPerToken, entry, undefined) -
+          PROVIDER_PLACEHOLDER_CHARS,
       );
     }
     free /= cpt;
@@ -1185,7 +1194,7 @@ export function planRoom(
     for (const at of [...results].reverse()) {
       const entry = entries[at];
       if (entry?.kind !== "result" || keptWhole(entry)) continue;
-      const size = entryChars(entry, undefined);
+      const size = entryChars(rule.charsPerToken, entry, undefined);
       if (used + size > budget && (kept.size > 0 || budget <= 0)) break;
       kept.add(at);
       used += size;
@@ -1227,7 +1236,8 @@ export function planRoom(
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (isRoomNote(entry.text) || keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
@@ -1250,7 +1260,8 @@ export function planRoom(
     if (notes.has(entry.callId) || newNotes.has(entry.callId)) continue;
     if (isRoomNote(entry.text)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
@@ -1304,13 +1315,18 @@ export function planRoom(
         );
       });
       if (!eligible) continue;
-      const own = entryChars(entries[step.at] as RoomEntry, undefined);
+      const own = entryChars(
+        rule.charsPerToken,
+        entries[step.at] as RoomEntry,
+        undefined,
+      );
       let gain = own;
       let ownGain = own;
       for (const at of answers) {
         if (at === undefined) continue;
         const entry = entries[at] as Extract<RoomEntry, { kind: "result" }>;
         const counted = entryChars(
+          rule.charsPerToken,
           entry,
           notes.get(entry.callId) ?? newNotes.get(entry.callId),
         );
@@ -1380,7 +1396,8 @@ export function planRoom(
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (newNotes.has(entry.callId) || !keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);

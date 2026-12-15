@@ -42,6 +42,7 @@ from context_window import (  # noqa: E402
     litellm_price_cliff,
     litellm_route,
 )
+from model_call_policy import WORST_CHARS_PER_TOKEN  # noqa: E402
 
 # AG-UI roles that are not conversation: a reasoning trace or an activity card the browser drew.
 _NOT_CONVERSATION = {"reasoning", "activity"}
@@ -72,13 +73,13 @@ LABELLED_ENTRY = (
 # the window is not known (shared/context_window.py, 100,000), the bound the Claude Agent SDK Bot
 # replays to (`agent-claude-sdk/src/replay.py`), and this when litellm does not know the model.
 REPLAY_BUDGET_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS
-# Characters per token on the most compact current tokenizer (Claude's, "1M tokens is roughly 2.5M
-# Unicode characters", https://platform.claude.com/docs/en/about-claude/models/overview). OpenAI's
-# runs nearer four, so this over-counts there, which errs on the side of fitting. Not the context
-# room's 3.4 (`chars_per_token_fallback` in shared/model-call-policy.json): that is an average, for
-# a count the provider corrects on its next answer, where this bounds a request against the
-# model's window with no count to correct it, and a thread under-counted here is refused as too long.
-CHARS_PER_TOKEN = 2.5
+# Characters per token where a request is bounded against the model's window with no count to
+# correct it, and a thread under-counted here is refused as too long: the worst ratio measured, kept
+# with the table (`chars_per_token_worst`), the same the Claude Agent SDK Bot replays by. It was 2.5
+# here, Claude's average over prose ("1M tokens is roughly 2.5M Unicode characters"): tool results
+# are denser (a CSV of row numbers 1.2 a token), and at 2.5 a thread of CSV results that fitted its
+# budget was refused as too long. Never a rate of this file's own (shared/one-token-rate.ts).
+CHARS_PER_TOKEN = WORST_CHARS_PER_TOKEN
 # The most one image costs on any current model: a 2,576 px long edge on Claude 4.7 and later
 # (https://platform.claude.com/docs/en/build-with-claude/vision). Counted for every attached file.
 MEDIA_TOKENS = 4_784

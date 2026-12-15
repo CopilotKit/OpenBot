@@ -441,6 +441,7 @@ def _load() -> tuple[
         "preview_chars",
         "clear_at_least_tokens",
         "chars_per_token_fallback",
+        "chars_per_token_worst",
     ):
         value = room.get(key)
         if (
@@ -624,6 +625,24 @@ def room_rule_of(route: dict[str, Any] | None, model: str | None = None) -> dict
         or DEFAULT_ROOM_RULE
     )
     return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
+
+
+def chars_per_token_of(rule: Any = None) -> float:
+    """Characters per token, one rate a room: the rule's own (`chars_per_token`, a table row or a
+    room rule that carries it), else the table's own rule's (`chars_per_token_fallback`), where no
+    route's rule is known (`charsPerTokenOf`, which says why). Every place that turns characters into
+    tokens or back reads its rate here; shared/one-token-rate.ts holds every file to it."""
+    own = (
+        rule.get("chars_per_token")
+        if isinstance(rule, dict)
+        else getattr(rule, "chars_per_token", None)
+    )
+    return float(own) if own is not None else float(CONTEXT_ROOM["chars_per_token_fallback"])
+
+
+# Characters per token where a request is bounded against the model's window with no provider count
+# to correct it: the worst ratio measured (`context_room.chars_per_token_worst`, `WORST_CHARS_PER_TOKEN`).
+WORST_CHARS_PER_TOKEN: float = float(CONTEXT_ROOM["chars_per_token_worst"])
 
 
 def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:

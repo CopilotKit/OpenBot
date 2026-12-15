@@ -20,9 +20,9 @@ from harness_contract import conversation, fake_provider, openai_environment, ru
 
 TOKEN = "contract-token"
 # The most the contract model replays, in characters: litellm does not know `contract-model`, so it
-# gets `REPLAY_BUDGET_TOKENS` (100K) at `CHARS_PER_TOKEN` (2.5). Written out so a change to either
-# is a change to this test too.
-BUDGET_CHARS = 250_000
+# gets `REPLAY_BUDGET_TOKENS` (100K) at `CHARS_PER_TOKEN` (the table's worst rate, 1.5). Written
+# out so a change to either is a change to this test too.
+BUDGET_CHARS = 150_000
 
 
 def _runs(monkeypatch, *bodies):
