@@ -776,6 +776,21 @@ class _OneReply:
         return StreamEvent(uuid="openbot-unstreamed", session_id="", event=event)
 
 
+# What one of OpenBot's tools answers inside Claude Code before the client's real result replaces it.
+FORWARDED_TO_CLIENT = "Tool call forwarded to client"
+
+
+def _forwarded_to_client(name, args):
+    """The MCP tool's own answer: a placeholder the PostToolUse hook replaces with the real result.
+
+    Upstream (0.3) can await the client's result inside the tool itself, but it hands the resolver
+    only the tool's name and arguments, which can't tell two parallel calls of one tool apart. The
+    hook is given the call's own id (`client_result` in `build_options`), so the real result is
+    matched there, as before.
+    """
+    return FORWARDED_TO_CLIENT
+
+
 def _results_kept_inline(input_data):
     """The `ag_ui` MCP server upstream builds, with each tool's results kept in the conversation up
     to `INLINE_RESULT_CHARS`.
@@ -787,7 +802,7 @@ def _results_kept_inline(input_data):
     tools = []
     for tool in input_data.tools or []:
         try:
-            converted = convert_agui_tool_to_claude_sdk(tool)
+            converted = convert_agui_tool_to_claude_sdk(tool, _forwarded_to_client)
         except Exception as error:  # Upstream leaves out a tool it cannot convert, and so does this.
             logger.warning("Failed to convert tool: %s", error)
             continue
