@@ -172,7 +172,8 @@ off. Only people they're offered to can be in one.
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
-  is still waiting its turn. What it wrote so far stays, marked as stopped. Its question waits above
+  is still waiting its turn. What it wrote so far stays, with a line saying who stopped it (**Stopped
+  by Ana.**, say). Its question waits above
   the message box (**Atlas is waiting on your answer**, say): type your answer in the box and send it.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
