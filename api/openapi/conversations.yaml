@@ -1037,7 +1037,8 @@ paths:
         - Conversations
       operationId: addConversationMember
       summary: Add a person to a group conversation
-      description: Add somebody who has signed in to this OpenBot to a group
+      description: >-
+        Add somebody who has signed in to this OpenBot to a group
         conversation the caller is in, by their email address. They see the
         whole transcript. Adding somebody already in it changes nothing. A
         shared conversation takes people whatever its number of Bots, and only

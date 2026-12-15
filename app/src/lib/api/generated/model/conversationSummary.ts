@@ -72,4 +72,6 @@ export interface ConversationSummary {
   /** Present and true while a Bot is working in it. */
   busy?: boolean;
   importedFrom?: ConversationImportedFrom;
+  /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
+  shared?: boolean;
 }

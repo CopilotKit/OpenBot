@@ -191,16 +191,10 @@ test("a wait without a line in the transcript is still a valid wait", () => {
 
 test("waits and decisions answer the same shaped approval and question every other operation does", () => {
   const wait = schema("ConversationWait");
-  expect(wait.properties.approval.$ref).toBe(
-    "#/components/schemas/Approval",
-  );
-  expect(wait.properties.question.$ref).toBe(
-    "#/components/schemas/Question",
-  );
-  const decided =
-    operation("decideConversationApproval").responses["200"].content[
-      "application/json"
-    ].schema;
+  expect(wait.properties.approval.$ref).toBe("#/components/schemas/Approval");
+  expect(wait.properties.question.$ref).toBe("#/components/schemas/Question");
+  const decided = operation("decideConversationApproval").responses["200"]
+    .content["application/json"].schema;
   expect(decided.$ref).toBe("#/components/schemas/Approval");
 });
 
@@ -214,9 +208,9 @@ test("the deployment says whether shared conversations are offered, and an admin
   ).toBeUndefined();
   const read = operation("getSharedConversationsSetting");
   expect(read["x-openbot-singleton"]).toBe(true);
-  expect(
-    read.responses["200"].content["application/json"].schema.$ref,
-  ).toBe("#/components/schemas/SharedConversationsSetting");
+  expect(read.responses["200"].content["application/json"].schema.$ref).toBe(
+    "#/components/schemas/SharedConversationsSetting",
+  );
   const write = operation("updateSharedConversationsSetting");
   expect(codes("updateSharedConversationsSetting", "403")).toContain(
     "PERMISSION_DENIED",
