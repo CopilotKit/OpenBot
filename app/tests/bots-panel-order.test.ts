@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import { orderBots, useOpenBot } from "@/lib/bots/panel";
+import { orderBots } from "@/lib/bots/order";
+import { useOpenBot } from "@/lib/bots/panel";
 import {
   deleteChannelMutationOptions,
   markChannelReadMutationOptions,
@@ -13,9 +14,9 @@ import { applyToBotLists } from "@/lib/channels/use-channel-events";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * The Bots panel lists every Bot by its latest conversation, newest first: the server's word for
- * it, or a conversation the live list has heard about since, whichever is later. Every Bot starts
- * closed, and one is open at a time.
+ * The Bots panel lists every Bot pinned first, then newest first: by when it was made, the server's
+ * word for its latest conversation, or a conversation the live list has heard about since, whichever
+ * is latest. Every Bot starts closed, and one is open at a time.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -66,6 +67,37 @@ test("Bots go newest conversation first, and Bots with none go last by name", ()
       ]),
     ),
   ).toEqual(["new", "old", "ada", "zed"]);
+});
+
+/*
+ * Found in dogfooding (14 Dec 2026): a Bot just made has no conversation, so it went to the bottom of
+ * the sidebar. When it was made counts as its time too, and pinned Bots come first.
+ */
+test("a Bot just made, with no conversation yet, comes first, and pinned Bots above it", () => {
+  const made = (
+    id: string,
+    createdAt: string,
+    lastConversationAt: string | null,
+    extra: { pinned?: boolean; assignedToMe?: boolean } = {},
+  ) => ({ ...bot(id, id, lastConversationAt), createdAt, ...extra });
+  const bots = [
+    made("old", "2026-10-01T09:00:00.000Z", "2026-12-14T09:00:00.000Z"),
+    made("pinned", "2026-09-01T09:00:00.000Z", null, { pinned: true }),
+    made("assigned", "2026-09-02T09:00:00.000Z", null, { assignedToMe: true }),
+    made("idle", "2026-11-01T09:00:00.000Z", null),
+    made("fresh", "2026-12-14T17:30:00.000Z", null),
+  ];
+  expect(ids(orderBots(bots))).toEqual([
+    "assigned",
+    "pinned",
+    "fresh",
+    "old",
+    "idle",
+  ]);
+  // Talking to an older Bot after puts it back on top, through the live roster.
+  expect(
+    ids(orderBots(bots, [conversation("x", ["old"], "2026-12-14T18:00:00Z")])),
+  ).toEqual(["assigned", "pinned", "old", "fresh", "idle"]);
 });
 
 test("a conversation the live list heard about since moves its Bot up, group ones for each Bot in it", () => {
