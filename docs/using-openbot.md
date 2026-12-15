@@ -266,6 +266,31 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
 
 An artifact opens in the panel beside the conversation, with its own download.
 
+## How a Bot answers: in words, drawn, or as an artifact
+
+Every Bot, the ones you connect included, picks one of three ways to answer:
+
+- **Drawn**, when the answer has a shape. Figures to compare or follow over time come as a chart,
+  several emails or files as a table or cards, a few options as a card you pick from, a to-do list
+  as a checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
+  with a sentence about it, and doesn't draw for a quick fact or small talk.
+- **In words**, when the answer is only words: a fact, an explanation, advice, how-to steps, code,
+  a thank-you.
+- **As an artifact**, when it's something to keep: you ask it to keep, save or share an answer,
+  you ask for a document or a website, or it writes something you'll come back to and edit.
+
+Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
+an artifact you can edit and share.
+
+### Turn drawings off
+
+Tell the Bot "answer in text". It answers in words for the rest of that conversation.
+
+To keep it for every conversation and every Bot, say "answer in text from now on". The Bot adds
+that to your **Standing instructions** once you approve the change on its card. You can also
+add a line such as "Answer in text, without drawings" yourself in **Settings**, under
+**Standing instructions**. Remove the line to have Bots draw again.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
