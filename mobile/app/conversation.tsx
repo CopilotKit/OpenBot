@@ -11,6 +11,7 @@ import {
 } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
+  createContext,
   memo,
   type ReactElement,
   type ReactNode,
@@ -87,6 +88,7 @@ import {
   MessageWorking,
   Notice,
   RefusalNotice,
+  RunGuardNotice,
   Screen,
   StepsLine,
   Text,
@@ -152,6 +154,11 @@ import {
   NO_CALLS,
   stepLines,
 } from "../src/run-steps";
+import {
+  CONTINUE_STOPPED,
+  continueOn,
+  isRunGuardNotice,
+} from "../src/run-guard-notice";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
@@ -636,6 +643,19 @@ export function Conversation({
   // The app cards that are the latest thing here carry the task on together once their apps are ready (../src/carry-on.ts).
   const [carryOn] = useState(() => new CarryOnGroup());
   const sendAsPerson = useRef<(text: string) => void>(() => {});
+  /*
+   * Continue on OpenBot's note on a run it stopped (../src/run-guard-notice.ts): the reply the note names, sent as the
+   * person through the message box's own path, as the web app's Continue sends it. Offered once: from the press until
+   * the message is on its way, and after that the message is the conversation's last word, not the note.
+   */
+  const sendStopped = useRef<(text: string) => Promise<void>>(async () => {});
+  const [continuing, setContinuing] = useState(false);
+  const continueStopped = useCallback(() => {
+    setContinuing(true);
+    void sendStopped
+      .current(CONTINUE_STOPPED)
+      .finally(() => setContinuing(false));
+  }, []);
   useEffect(() => {
     carryOn.setAsk((said) => sendAsPerson.current(said));
     return () => carryOn.setAsk(null);
@@ -1214,6 +1234,13 @@ export function Conversation({
       orbRef={headerOrb}
     />
   ) : null;
+  // The Bot at work here, owed a reply, or Continue on its way: OpenBot's note on a stopped run offers nothing then.
+  const continueBusy = continuing || working || owed;
+  const canSend = Boolean(conversation?.active && (agentId || isGroup));
+  const stopped = useMemo(
+    () => ({ busy: continueBusy, canSend, onContinue: continueStopped }),
+    [continueBusy, canSend, continueStopped],
+  );
   if (!session && !isPending) return <Redirect href="/" />;
   if (lost === "gone")
     return (
@@ -1235,6 +1262,7 @@ export function Conversation({
       </Screen>
     );
   sendAsPerson.current = (said) => void send(said);
+  sendStopped.current = send;
 
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
@@ -1367,6 +1395,7 @@ export function Conversation({
               }
               scroll={hiding.scroll}
               side={side}
+              stopped={stopped}
             />
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {empty && current ? (
@@ -1514,6 +1543,7 @@ const Transcript = memo(function Transcript({
   speaker,
   scroll,
   side,
+  stopped,
 }: {
   store: LiveStore;
   list: RefObject<FlatList<Item> | null>;
@@ -1549,6 +1579,8 @@ const Transcript = memo(function Transcript({
   scroll: ReturnType<typeof useHidingHeader>["scroll"];
   /** The room at each side on a big screen, so the messages keep a column to read down. */
   side: number;
+  /** Whether OpenBot's note on a stopped run can offer Continue, and what Continue does (../src/run-guard-notice.ts). */
+  stopped: { busy: boolean; canSend: boolean; onContinue: () => void };
 }) {
   const runs = useLive(store, everyRun);
   // The calls these runs carry, added to those kept: the read steps are named from them too.
@@ -1625,6 +1657,16 @@ const Transcript = memo(function Transcript({
     }
     return found;
   }, [items, working, mineItems.length]);
+  // OpenBot's note on a stopped run offers Continue only as the conversation's last word, with the Bot free.
+  const continueId = continueOn(items, {
+    busy: working || stopped.busy,
+    canSend: stopped.canSend,
+  });
+  const onContinue = stopped.onContinue;
+  const stoppedHere = useMemo(
+    () => ({ on: continueId, onContinue }),
+    [continueId, onContinue],
+  );
   const cards = useMemo(
     () => ({
       group: carryOn,
@@ -1639,32 +1681,34 @@ const Transcript = memo(function Transcript({
   );
   return (
     <AppCardsContext.Provider value={cards}>
-      <DrawnContext.Provider value={setting}>
-        <FlatList
-          ref={list}
-          className="flex-1"
-          inverted
-          data={items}
-          // A run of steps is named from the calls, which can change while its messages don't.
-          extraData={known}
-          keyExtractor={keyOf}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          {...scroll}
-          // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
-          // rather than hanging at the bottom over an empty page. On the list itself, so the messages' own margins
-          // stay inside the column.
-          style={side ? { paddingHorizontal: side } : undefined}
-          contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-          ListHeaderComponent={header}
-          // The top of an inverted list: room for the header, and the older messages are read once the person
-          // scrolls near it.
-          ListFooterComponent={footer}
-          onEndReached={onLoadOlder}
-          onEndReachedThreshold={0.5}
-          renderItem={drawRow}
-        />
-      </DrawnContext.Provider>
+      <StoppedContext.Provider value={stoppedHere}>
+        <DrawnContext.Provider value={setting}>
+          <FlatList
+            ref={list}
+            className="flex-1"
+            inverted
+            data={items}
+            // A run of steps is named from the calls, which can change while its messages don't.
+            extraData={known}
+            keyExtractor={keyOf}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            {...scroll}
+            // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
+            // rather than hanging at the bottom over an empty page. On the list itself, so the messages' own margins
+            // stay inside the column.
+            style={side ? { paddingHorizontal: side } : undefined}
+            contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+            ListHeaderComponent={header}
+            // The top of an inverted list: room for the header, and the older messages are read once the person
+            // scrolls near it.
+            ListFooterComponent={footer}
+            onEndReached={onLoadOlder}
+            onEndReachedThreshold={0.5}
+            renderItem={drawRow}
+          />
+        </DrawnContext.Provider>
+      </StoppedContext.Provider>
     </AppCardsContext.Provider>
   );
 });
@@ -1691,6 +1735,28 @@ function NamePill({ children }: { children: ReactNode }) {
     <View className="flex-row items-center gap-0.5 rounded-full bg-fill px-2 py-[3px]">
       {children}
     </View>
+  );
+}
+
+/**
+ * The note on a stopped run that offers Continue (../src/run-guard-notice.ts), by its message's id, and what Continue
+ * does. Null outside a conversation's list.
+ */
+const StoppedContext = createContext<{
+  on: string | null;
+  onContinue: () => void;
+} | null>(null);
+
+/** OpenBot's note on a run it stopped: the app's notice, with Continue where it is the conversation's last word. */
+function StoppedNote({ message }: { message: ConversationMessage }) {
+  const stopped = useContext(StoppedContext);
+  return (
+    <RunGuardNotice
+      text={message.text}
+      {...(stopped && stopped.on === message.id
+        ? { onContinue: stopped.onContinue }
+        : {})}
+    />
   );
 }
 
@@ -1755,6 +1821,9 @@ const MessageLine = memo(function MessageLine({
     ) : (
       <Message from="person" text={message.text} />
     );
+  // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
+  if (message.role === "bot" && isRunGuardNotice(message.id))
+    return message.text ? <StoppedNote message={message} /> : null;
   if (message.role === "bot") {
     const unfinished =
       message.status === "queued" || message.status === "running";
