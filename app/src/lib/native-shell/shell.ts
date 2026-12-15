@@ -21,6 +21,8 @@
  * (`viewport-fit=cover`) only there. `app/tests/native-shell.test.ts` holds the two to one answer.
  */
 
+import { sessionStore } from "@openbot/shared/browser-storage";
+
 /** Which shell: its own platform, or "test" for the query-parameter override. */
 export type NativeShellPlatform = "ios" | "android" | "test";
 
@@ -75,7 +77,7 @@ export type NativeShellEnvironment = {
   hostname: string;
   /** A development build, where the override counts on any host. */
   dev?: boolean;
-  /** The tab's sessionStorage, or null where it can't be read. */
+  /** The tab's sessionStorage (`sessionStore()`), or null for none. */
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 };
 
@@ -123,14 +125,6 @@ export function detectNativeShell(
   }
 }
 
-function pageStorage(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** This page's environment. */
 function pageEnvironment(): NativeShellEnvironment {
   return {
@@ -142,7 +136,8 @@ function pageEnvironment(): NativeShellEnvironment {
     // `import.meta.env` at all where the app is bundled without Vite (the real-browser tests):
     // absent is not a development build.
     dev: String(import.meta.env?.DEV) === "true",
-    storage: pageStorage(),
+    // Memory where the browser refuses its storage: the override then lasts for this page only.
+    storage: sessionStore(),
   };
 }
 
