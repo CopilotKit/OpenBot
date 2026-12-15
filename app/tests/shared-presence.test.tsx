@@ -27,9 +27,23 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   originalFetch = globalThis.fetch;
   originalSetInterval = window.setInterval;
-  window.setInterval = ((handler: TimerHandler, delay?: number) => {
+  /*
+   * Only the heartbeat is held back, so no second say lands mid-test. Every other interval runs as
+   * it would: testing-library's `waitFor` polls on one (every 50 ms), and with it stretched too it
+   * only looked again when the page changed, so a request that changes nothing on screen (leaving,
+   * or reading that presence is off) was never seen.
+   */
+  window.setInterval = ((
+    handler: TimerHandler,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
     intervals.push(delay ?? 0);
-    return originalSetInterval(handler, 60 * 60_000);
+    return originalSetInterval(
+      handler,
+      delay === CONVERSATION_PRESENCE_MS ? 60 * 60_000 : delay,
+      ...args,
+    );
   }) as typeof window.setInterval;
   globalThis.fetch = (async (
     input: Parameters<typeof fetch>[0],
