@@ -158,6 +158,7 @@ import {
   RECONNECTING,
   Retries,
 } from "./retry.ts";
+import { noteRetried, retryMetadataOf } from "./retry-details.ts";
 import {
   type Carry,
   counted,
@@ -641,6 +642,14 @@ async function answer(state: StateType, config: RunnableConfig) {
         await reconnect(run, carry, passing.kind, next, error);
         continue;
       }
+      // What it retried, and the wait it was asked for, go on the RUN_ERROR (retry-details.ts).
+      if (passing)
+        noteRetried(error, {
+          retryCount: tries.count,
+          ...(passing.askedMs !== undefined
+            ? { retryAfterMs: passing.askedMs }
+            : {}),
+        });
       if (passing && tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -965,6 +974,7 @@ export async function runAgent(
   } catch (error) {
     if (options.signal?.aborted) return;
     const failure = runFailure(error, failureContext(env, choice));
+    const retried = retryMetadataOf(error);
     // The failed call in the one shape the gateway and every engine log (shared/model-call-log.ts).
     if (failure.code)
       log.warn(
@@ -985,11 +995,12 @@ export async function runAgent(
       type: "RUN_ERROR",
       message: failure.message,
       ...(failure.code ? { code: failure.code } : {}),
-      ...(failure.category || failure.metadata
+      ...(failure.category || failure.metadata || Object.keys(retried).length
         ? {
             metadata: {
               ...(failure.category ? { errorCategory: failure.category } : {}),
               ...failure.metadata,
+              ...retried,
             },
           }
         : {}),
