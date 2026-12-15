@@ -182,8 +182,12 @@ conversation, **Look at it** opens the conversation so you can see the steps fir
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
 
 Until you answer, the run waits. It never carries on by itself. A run that goes far past its spending
-limit within one turn ends without asking, with a note saying why. Every Bot gets this, built in or
-connected over AG-UI.
+limit within one turn ends without asking. Every Bot gets this, built in or connected over AG-UI.
+
+When OpenBot ends a run at a limit, the Bot writes its answer from what it has, and OpenBot adds a
+note under it that says which limit it reached, such as "The Bot reached its limit for one run." In
+the web app and OpenBot Desktop the note has **Continue**, which sends the reply that carries the work
+on from where it stopped. Anywhere else, reply in the conversation and it carries on the same way.
 
 ## When the model declines to answer
 
@@ -265,6 +269,31 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
   instead, where you can save it to Files, open it in another app, AirDrop it or send it.
 
 An artifact opens in the panel beside the conversation, with its own download.
+
+## How a Bot answers: in words, drawn, or as an artifact
+
+Every Bot, the ones you connect included, picks one of three ways to answer:
+
+- **Drawn**, when the answer has a shape. Figures to compare or follow over time come as a chart,
+  several emails or files as a table or cards, a few options as a card you pick from, a to-do list
+  as a checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
+  with a sentence about it, and doesn't draw for a quick fact or small talk.
+- **In words**, when the answer is only words: a fact, an explanation, advice, how-to steps, code,
+  a thank-you.
+- **As an artifact**, when it's something to keep: you ask it to keep, save or share an answer,
+  you ask for a document or a website, or it writes something you'll come back to and edit.
+
+Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
+an artifact you can edit and share.
+
+### Turn drawings off
+
+Tell the Bot "answer in text". It answers in words for the rest of that conversation.
+
+To keep it for every conversation and every Bot, say "answer in text from now on". The Bot adds
+that to your **Standing instructions** once you approve the change on its card. You can also
+add a line such as "Answer in text, without drawings" yourself in **Settings**, under
+**Standing instructions**. Remove the line to have Bots draw again.
 
 ## Open the canvas again
 

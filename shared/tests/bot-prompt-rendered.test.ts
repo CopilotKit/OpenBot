@@ -32,6 +32,7 @@ import {
   type RunMode,
   runModeGuidance,
   subagentsGuidance,
+  textAnswersGuidance,
   todayGuidance,
   workingGuidance,
 } from "../bot-prompt";
@@ -51,6 +52,9 @@ const TOOLS = [
   SUBAGENT_TOOL,
   DELEGATE_TOOL,
 ] as const;
+
+/** OpenBot settings' tool that changes the person's own instructions, as a run holds it. */
+const SETTINGS_TOOL = "mcp__openbot-settings__update_my_settings";
 
 /** Every subset of `TOOLS`, in a fixed order. */
 const toolSets: string[][] = Array.from(
@@ -136,6 +140,23 @@ function cases(): [string, string[]][] {
           }),
         );
   }
+  // Saving "answer in text" for always, for a run that holds the settings tool, by either name it is
+  // held by; and the working rules of a run that holds it beside everything else. Not one of `TOOLS`,
+  // which would double every combination above for one section.
+  for (const tools of [[], [SETTINGS_TOOL], ["update_my_settings"]])
+    add(
+      `textAnswersGuidance, ${label(tools)}`,
+      textAnswersGuidance(named(tools)),
+    );
+  for (const brought of [false, true])
+    add(
+      `workingGuidance, ${brought ? "connected Bot" : "built-in Bot"}, ${SETTINGS_TOOL}+all`,
+      workingGuidance({
+        brought,
+        untrusted: UNTRUSTED,
+        tools: named([SETTINGS_TOOL, ...TOOLS]),
+      }),
+    );
   for (const tools of toolSets) {
     add(`artifactsGuidance, ${label(tools)}`, artifactsGuidance(named(tools)));
     add(`subagentsGuidance, ${label(tools)}`, subagentsGuidance(named(tools)));
