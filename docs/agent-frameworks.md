@@ -20,10 +20,14 @@ Every run starts `messages` with two system messages:
 1. the Bot's role, id `standing-role:<bot id>`;
 2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
 
-When [Automatic Learning](automatic-learning.md) has Skills for the Bot, a third system message
-follows, id `openbot:learned-skills`, with their catalog, also sent as the context entry
-`OpenBot learned skills`. The run then carries two more tools, `copilotkit_load_skill` and
-`copilotkit_read_skill_file`, which OpenBot answers itself.
+Every skill the Bot can use is listed, by name and description, in the description of one tool in
+`tools`, `openbot_load_skill`, which your agent calls with a skill's name to read its instructions.
+That includes the Skills [Automatic Learning](automatic-learning.md) has for the Bot. When it has
+some, the run also carries `copilotkit_load_skill` and `copilotkit_read_skill_file`, which OpenBot
+answers itself; the second reads a learned Skill's supporting files. Only when
+`openbot_load_skill`'s list doesn't name every learned Skill does a third system message follow, id
+`openbot:learned-skills`, with their catalog, also sent as the context entry
+`OpenBot learned skills`.
 
 The conversation follows. OpenBot's tools arrive in `tools`. When your agent calls one, it ends its
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role

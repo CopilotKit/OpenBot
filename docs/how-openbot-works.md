@@ -68,8 +68,10 @@ A **skill** is a named way of doing a task. Here it is the report you approved l
 columns, the order, the tone of the email. A skill is made in one of three ways: you write it, you
 show the Bot the task once and it records the steps, or OpenBot proposes one from your conversations.
 
-Every Bot sees the title and one-liner of each skill it can use: yours, the ones on the Bot, and the
-ones your admin wrote for everyone. When a task fits one, the Bot reads that skill's instructions and
+Every Bot sees the title and one-liner of each skill it can use: yours, the ones on the Bot, the
+ones your admin wrote for everyone, and the ones [Automatic Learning](automatic-learning.md)
+learned. When two have the same name, yours and the Bot's come before a learned one. When a task
+fits one, the Bot reads that skill's instructions and
 follows them, without being asked, so a skill's one-liner should say when to use it. To pick a skill
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
