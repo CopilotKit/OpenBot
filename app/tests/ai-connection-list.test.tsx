@@ -1166,6 +1166,93 @@ test("a retired provider's Change page offers no way back to it, only Connect an
   expect(writes()).toEqual([]);
 });
 
+/** The organization's Claude plan where several people use OpenBot, as the server lists it. */
+const PERSONAL_PLAN_PROBLEM = {
+  code: "personal-plan",
+  detail:
+    "A Claude plan is one person's sign-in, so it only runs Bots for the person who signed in. Connect an API key so Bots work for everyone.",
+};
+
+/*
+ * A Claude or ChatGPT plan is one person's sign-in, so where several people use OpenBot it runs only
+ * the Bots of the person who signed in. The list says so at the top and leads to an API key; the
+ * plan's own page fixes it with the provider's key, never by signing in to the plan again.
+ */
+test("a plan that runs only for the person who signed in: a notice leads to an API key, and its page changes it to Anthropic's key in place", async () => {
+  // The server no longer offers a plan sign-in for the organization.
+  orgSignIns = ["xai"];
+  orgList = [
+    entry("anthropic", {
+      isDefault: true,
+      ready: false,
+      problem: PERSONAL_PLAN_PROBLEM,
+    }),
+  ];
+  orgConnection = { ...ORG_CONNECTION, ready: false };
+  const user = userEvent.setup({ document });
+  const { view, router } = renderAt("/settings/providers");
+  const connectKey = await view.findByRole("link", {
+    name: "Connect an API key",
+  });
+  expect(connectKey.closest("[role=status]")).not.toBeNull();
+  expect(connectKey.getAttribute("href")).toBe("/settings/providers/new");
+
+  await user.click(view.getByRole("link", { name: /Claude plan/ }));
+  const notice = await view.findByRole("alert");
+  expect(
+    view.queryByRole("link", { name: /Sign in again|Replace key/ }),
+  ).toBeNull();
+  expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
+  await user.click(
+    within(notice).getByRole("button", { name: "Connect an API key" }),
+  );
+  await view.findByRole("heading", { name: "Connect an API key" });
+  expect(at(router)).toBe("/settings/providers/anthropic/change");
+  // Anthropic's key, and no plan to sign in to.
+  expect(view.queryByRole("tab", { name: "Sign in with my plan" })).toBeNull();
+  await user.type(view.getByLabelText(/API key/), "sk-ant-api03-example");
+  await user.click(view.getByRole("button", { name: /Connect/ }));
+  await waitFor(() =>
+    expect(writes()).toEqual([
+      {
+        method: "PUT",
+        path: `${ORG}/ai-connection`,
+        body: {
+          provider: "anthropic",
+          login: "api-key",
+          apiKey: "sk-ant-api03-example",
+        },
+      },
+    ]),
+  );
+});
+
+test("on OpenBot Cloud an admin is never offered their own Claude plan as the organization's AI", async () => {
+  // The admin's own Claude plan, working; the organization's AI an OpenAI key.
+  personal = PERSONAL;
+  orgConnection = {
+    ...ORG_CONNECTION,
+    provider: "openai",
+    login: "api-key",
+    keySet: true,
+  };
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers");
+  await view.findByRole("heading", { name: "Organization's AI" });
+  await user.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  const dialog = await view.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: /^Change$/ }));
+  await within(dialog).findByRole("button", { name: /^Anthropic/ });
+  expect(
+    within(dialog).queryByRole("button", { name: /for everyone/ }),
+  ).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: /^Anthropic/ }));
+  expect(
+    within(dialog).queryByRole("tab", { name: "Sign in with my plan" }),
+  ).toBeNull();
+  expect(within(dialog).getByLabelText(/API key/)).toBeDefined();
+});
+
 test("a stopped key leads with Replace key, a page that opens its provider's key field", async () => {
   orgList = [
     entry("anthropic", { isDefault: true }),
