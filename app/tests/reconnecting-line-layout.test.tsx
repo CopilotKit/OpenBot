@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The retry countdown on a turn's live line, in a real browser.
@@ -181,7 +181,16 @@ async function open(
   return page;
 }
 
-type Step = "dropped" | "back" | "words" | "more" | "step" | "finished";
+type Step =
+  | "dropped"
+  | "outage"
+  | "limited"
+  | "limited-tomorrow"
+  | "back"
+  | "words"
+  | "more"
+  | "step"
+  | "finished";
 const say = (page: Page, step: Step) =>
   page.evaluate(
     (next) =>
@@ -345,6 +354,49 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
               ].every((row) => getComputedStyle(row).opacity === "1"),
             );
             await shoot(page, "5-cleared", name);
+            await say(page, "finished");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * A WAIT BOUNDED BY TIME: an outage waited out in minutes, and a plan's usage limit waited for
+   * until it resets, which says when the Bot continues. The same line, drawn the same as Thinking,
+   * on one line at the narrowest width.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a long wait counts in minutes, and a usage limit says when it continues, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window);
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            const thinking = await liveLine(page);
+            for (const [step, words] of [
+              ["outage", /^Retrying in 4m \d+s$/],
+              ["limited", /^Usage limit · continuing at \d/],
+              // A reset tomorrow names the day, the longest the line gets.
+              [
+                "limited-tomorrow",
+                /^Usage limit · continuing at [A-Z][a-z]{2} /,
+              ],
+            ] as const) {
+              await say(page, step);
+              await page.getByText(words).waitFor();
+              await style(page);
+              const waiting = await liveLine(page);
+              await shoot(page, `8-${step}`, name);
+              expect(waiting.text).toMatch(words);
+              expect(waiting).toEqual({ ...thinking, text: waiting.text });
+              expect(waiting).toMatchObject({ oneLine: true, sideways: false });
+              await say(page, "back");
+              await page.getByText("Thinking", { exact: true }).waitFor();
+            }
             await say(page, "finished");
           } finally {
             await page.close();

@@ -24,7 +24,16 @@ import { WatchedQueryClient } from "./watched-query-client";
  *
  * `?theme=dark` draws it in the dark theme.
  */
-type Step = "dropped" | "back" | "words" | "more" | "step" | "finished";
+type Step =
+  | "dropped"
+  | "outage"
+  | "limited"
+  | "limited-tomorrow"
+  | "back"
+  | "words"
+  | "more"
+  | "step"
+  | "finished";
 type Page = Window & { __say: (step: Step) => void };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
@@ -66,6 +75,25 @@ class DroppingBot extends AbstractAgent {
         type: EventType.CUSTOM,
         name: "openbot.reconnecting",
         value: { attempt: 2, attempts: 10, retryInMs: 8000 },
+      });
+    // A wait bounded by time: an outage waited out, and a plan's usage limit waited for.
+    if (step === "outage")
+      this.say({
+        type: EventType.CUSTOM,
+        name: "openbot.reconnecting",
+        value: { reason: "provider_down", retryInMs: 252_000 },
+      });
+    if (step === "limited")
+      this.say({
+        type: EventType.CUSTOM,
+        name: "openbot.reconnecting",
+        value: { reason: "usage_limit", retryInMs: 165 * 60_000 },
+      });
+    if (step === "limited-tomorrow")
+      this.say({
+        type: EventType.CUSTOM,
+        name: "openbot.reconnecting",
+        value: { reason: "usage_limit", retryInMs: 23 * 60 * 60_000 },
       });
     if (step === "back")
       this.say({
