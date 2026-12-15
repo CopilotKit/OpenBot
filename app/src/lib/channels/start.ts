@@ -346,6 +346,8 @@ export function useStartChannel(
         pick: ConversationModelInput | null;
         notUsed?: () => void;
       }>;
+      /** Told the Bot as soon as it is picked, before the conversation is made, to show it. */
+      onPicked?: (agentId: string) => void;
     }) => {
       const agentId = await pickBotFor({
         text: input.text,
@@ -353,6 +355,7 @@ export function useStartChannel(
         roster: input.roster,
         route: (text, skills) => routeMessage(text, undefined, skills),
       });
+      input.onPicked?.(agentId);
       const { pick, notUsed } = input.pickFor
         ? await input.pickFor(agentId)
         : { pick: null, notUsed: undefined };

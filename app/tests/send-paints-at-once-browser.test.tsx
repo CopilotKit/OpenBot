@@ -974,12 +974,16 @@ describe.skipIf(!asked)("Send paints at once", () => {
   for (const engine of engines)
     test(`sent from home, nothing loads at the top, and the Bot fills in once picked without moving the message, in ${engine}`, async () => {
       reset();
+      const madeBefore = made;
       let releaseCreate = () => {};
       createHeld = new Promise((done) => {
         releaseCreate = done;
       });
-      const page = await open(engine, "/");
+      // Drawn as the default skin draws Bots, with the conversation's intro above the message.
+      const page = await open(engine, "/?look=orb");
       try {
+        // Without the sent message's short rise, so any move the frames see is the layout moving.
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await still(page);
         const box = page.getByRole("textbox", { name: "Message" });
         await box.click();
@@ -1025,7 +1029,10 @@ describe.skipIf(!asked)("Send paints at once", () => {
                 }
               }
               // Where the message stands, on every frame of the placeholder, the Bot's arrival too.
-              if (w.sentAt !== null && location.pathname.startsWith("/start/")) {
+              if (
+                w.sentAt !== null &&
+                location.pathname.startsWith("/start/")
+              ) {
                 const log = document.querySelector("[data-transcript-column]");
                 const words = [...(log?.querySelectorAll("p, div") ?? [])]
                   .reverse()
@@ -1057,7 +1064,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
             12,
         );
         await shoot(page, `bot-fills-in-1-picked-${engine}`);
-        expect(made).toBe(0);
+        expect(made).toBe(madeBefore);
         expect(page.url()).toContain("/start/");
         const seen = await page.evaluate(() => {
           const w = window as unknown as {
@@ -1083,7 +1090,8 @@ describe.skipIf(!asked)("Send paints at once", () => {
         // The message stood still from its first frame to the Bot coming in above it.
         expect(seen.messageTops.length).toBeGreaterThan(0);
         // Within a pixel: a half-pixel hairline rounds differently between engines.
-        expect(moved).toBeLessThanOrEqual(1);
+        // On a failure, where it stood, frame by frame.
+        expect(moved <= 1 ? [] : [...new Set(seen.messageTops)]).toEqual([]);
         releaseCreate();
         await page.waitForURL(/\/channel\/conversation-/);
         await page

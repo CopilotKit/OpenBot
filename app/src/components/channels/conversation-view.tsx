@@ -297,7 +297,7 @@ export function ConversationView({
    */
   composerOpening?: number;
   /**
-   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * The conversation is still being made: the placeholder (`/start`). Its box is live, and what
    * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
    * conversation itself, such as the ask to star OpenBot, is offered until it exists.
    */
@@ -1071,7 +1071,7 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
         {disabled ||
