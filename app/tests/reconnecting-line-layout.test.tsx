@@ -383,7 +383,7 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
               // A reset tomorrow names the day, the longest the line gets.
               [
                 "limited-tomorrow",
-                /^Usage limit · continuing at [A-Z][a-z]{2} /,
+                /^Usage limit · continuing at [A-Z][a-z]{2},?\s/,
               ],
             ] as const) {
               await say(page, step);

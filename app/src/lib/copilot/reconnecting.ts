@@ -1,4 +1,5 @@
 import { type AbstractAgent, EventType } from "@copilotkit/react-core/v2";
+import { formatTime } from "@openbot/shared/time-text";
 import { useEffect, useState } from "react";
 
 /**
@@ -121,7 +122,7 @@ export function waitLeft(ms: number): string {
 export function clockAt(at: number, now: number): string {
   const end = new Date(at);
   const sameDay = end.toDateString() === new Date(now).toDateString();
-  return end.toLocaleTimeString(undefined, {
+  return formatTime(end, {
     ...(sameDay ? {} : { weekday: "short" }),
     hour: "numeric",
     minute: "2-digit",
