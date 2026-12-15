@@ -449,7 +449,7 @@ It is Claude Code, driven through the
 in OpenBot already done: everything in the [checklist below](#claude-code-grade-checklist). Use it
 as it is, or read it as the worked example for your own agent.
 
-Run it with a key of your choosing and your own Claude credential. It never uses OpenBot's model:
+Run it with a key of your choosing and your own Anthropic API key. It never uses OpenBot's model:
 
 ```sh
 docker run -p 4212:4212 \
@@ -458,9 +458,11 @@ docker run -p 4212:4212 \
   ghcr.io/copilotkit/openbot-agent-claude-sdk:<your OpenBot version>
 ```
 
-- **Claude plan instead of a key:** set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` in place
-  of `ANTHROPIC_API_KEY`. Set one or the other: with both, Anthropic bills the key, so the harness
-  refuses to start.
+- **An API key, not a Claude plan:** a Claude plan sign-in is one person's, and a connected Bot can
+  be shared with everyone in your OpenBot. Anthropic doesn't allow a plan to power an agent built
+  on the Claude Agent SDK for others
+  ([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)). So with `BOT_KEY`
+  set, the harness refuses to start on `CLAUDE_CODE_OAUTH_TOKEN`, and asks for `ANTHROPIC_API_KEY`.
 - **Model:** Claude Code's default, unless `ANTHROPIC_MODEL` names another.
 - **Its own model address:** `ANTHROPIC_BASE_URL`, as Claude Code reads it.
 

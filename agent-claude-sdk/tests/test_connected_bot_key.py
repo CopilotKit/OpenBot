@@ -1,4 +1,4 @@
-"""The harness runs as a Bot somebody connects, on the Bot's key, with its own Claude credentials.
+"""The harness runs as a Bot somebody connects, on the Bot's key, with its own Anthropic API key.
 
 Run by an OpenBot deployment, the harness answers only requests carrying the deployment's token
 (`MANAGED_AGENT_TOKEN`, in `x-openbot-agent-token`). Run by a person and connected through "Bring
@@ -17,6 +17,7 @@ import importlib
 import json
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -208,3 +209,45 @@ def test_each_credential_is_honoured_only_when_it_is_set(monkeypatch, tmp_path, 
     app = _app(monkeypatch, tmp_path, "http://127.0.0.1:9", managed=managed, key=key)
     response = asyncio.run(_post(app, "/model/cancel", headers, {"threadId": "never-seen-thread"}))
     assert response.status_code == status
+
+
+PLAN = "sk-ant-oat01-a-persons-plan"
+API_KEY = "sk-ant-api03-a-key"
+
+
+@pytest.mark.parametrize(
+    ("settings", "starts"),
+    [
+        # A Claude plan is one person's, and a connected Bot can be shared with everyone in an
+        # OpenBot: connected, the harness runs on an API key only.
+        ({"BOT_KEY": BOT_KEY, "CLAUDE_CODE_OAUTH_TOKEN": PLAN}, False),
+        ({"BOT_KEY": BOT_KEY, "MANAGED_AGENT_TOKEN": MANAGED, "CLAUDE_CODE_OAUTH_TOKEN": PLAN}, False),
+        ({"BOT_KEY": BOT_KEY, "ANTHROPIC_API_KEY": API_KEY}, True),
+        ({"BOT_KEY": BOT_KEY}, False),
+        # Started by a deployment, it keeps the plan: OpenBot Desktop's own Claude plan.
+        ({"MANAGED_AGENT_TOKEN": MANAGED, "CLAUDE_CODE_OAUTH_TOKEN": PLAN}, True),
+        ({"MANAGED_AGENT_TOKEN": MANAGED, "ANTHROPIC_API_KEY": API_KEY}, True),
+        # Never both: Anthropic would bill the key and ignore the plan.
+        ({"MANAGED_AGENT_TOKEN": MANAGED, "ANTHROPIC_API_KEY": API_KEY, "CLAUDE_CODE_OAUTH_TOKEN": PLAN}, False),
+    ],
+)
+def test_a_connected_bot_starts_on_an_api_key_and_never_on_a_plan(tmp_path, settings, starts):
+    """The harness's start, as its image runs it (`uvicorn src.main:app` imports the app first)."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("BOT_KEY", "MANAGED_AGENT_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+    }
+    env.update(settings, HOME=str(tmp_path))
+    started = subprocess.run(
+        [sys.executable, "-c", "import src.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert (started.returncode == 0) is starts, started.stderr[-2000:]
+    if "BOT_KEY" in settings and "CLAUDE_CODE_OAUTH_TOKEN" in settings and "ANTHROPIC_API_KEY" not in settings:
+        # What the person is told to do instead.
+        assert "ANTHROPIC_API_KEY" in started.stderr
