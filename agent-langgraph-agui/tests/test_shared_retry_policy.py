@@ -25,11 +25,17 @@ SHARED = Path(__file__).resolve().parents[2] / "shared"
 sys.path.insert(0, str(SHARED))
 
 from model_retry import (  # noqa: E402
+    OVERLOADS_BEFORE_FALLBACK,
     RETRIES,
     RETRY_POLICY,
+    OverloadStreak,
     Passing,
     Retries,
     asked_wait_ms,
+    asks_again_on_overload,
+    is_overloaded_answer,
+    is_overloaded_failure,
+    is_overloaded_stream_error,
     passing_failure,
     sort_model_failure,
     sort_provider_answer,
@@ -89,6 +95,42 @@ def test_every_provider_answer_we_have_met_is_sorted_the_same_way(answer):
     # The same answer, as each SDK this engine runs on throws it.
     for build in (openai_error, anthropic_error, google_error):
         assert sort_model_failure(build(answer), NOW).as_dict() == want, build.__name__
+
+
+@pytest.mark.parametrize("answer", FIXTURES, ids=[answer["name"] for answer in FIXTURES])
+def test_every_provider_answer_is_read_as_an_overload_or_not_as_the_typescript_reader_does(answer):
+    # The same fixtures shared/tests/model-overload.test.ts holds the TypeScript reader to.
+    want = answer.get("overloaded") is True
+    assert is_overloaded_answer(answer["status"], answer["body"]) is want
+    for build in (openai_error, anthropic_error, google_error):
+        assert is_overloaded_failure(build(answer)) is want, build.__name__
+
+
+def test_an_overload_in_a_stream_and_a_busy_429():
+    event = (
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error",'
+        '"message":"Overloaded"}}\n\n'
+    )
+    assert is_overloaded_stream_error(event)
+    assert not is_overloaded_stream_error(
+        'data: {"type":"content_block_delta","delta":{"text":"the servers were overloaded"}}'
+    )
+    assert not is_overloaded_answer(429, "the model is overloaded with requests")
+
+
+def test_a_background_call_gives_up_on_an_overload_and_three_in_a_row_are_due_a_fallback():
+    assert asks_again_on_overload("foreground", 9)
+    assert not asks_again_on_overload("background", 0)
+    assert OVERLOADS_BEFORE_FALLBACK == 3
+    streak = OverloadStreak()
+    assert [streak.saw(seen) for seen in (True, True, False, True, True, True)] == [
+        False,
+        False,
+        False,
+        False,
+        False,
+        True,
+    ]
 
 
 def test_a_throttle_is_asked_again_ten_times_from_half_a_second_to_32_seconds_apart():
