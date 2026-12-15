@@ -106,6 +106,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
@@ -193,6 +194,11 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /**
+   * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
+   * transcript's `onContinueStopped`). Sent as Carry on is.
+   */
+  continueStopped?: string;
   /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
   stoppedDismissed?: boolean;
   /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
@@ -747,41 +753,53 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const carryOnWaits =
-    carryOn !== undefined && queued.some((message) => message.text === carryOn);
-  const pressCarryOn =
-    carryOn === undefined || carryOnWaits || carryOnSending
-      ? undefined
-      : () => {
-          if (stopIfNeedsCard()) return;
-          const started = submit(
+  const sendCarryOn = (text: string) => {
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setCarryOnSending(true);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [
             {
-              agentId: null,
               attachments: [],
               commandIds: [],
-              isEmpty: false,
-              text: carryOn,
+              id: newId(),
+              text,
             },
-            inFlight,
-          );
-          if (!started) return;
-          setCarryOnSending(true);
-          void started
-            .catch((error: unknown) => {
-              restoreFailedRun(
-                [
-                  {
-                    attachments: [],
-                    commandIds: [],
-                    id: newId(),
-                    text: carryOn,
-                  },
-                ],
-                error,
-              );
-            })
-            .finally(() => setCarryOnSending(false));
-        };
+          ],
+          error,
+        );
+      })
+      .finally(() => setCarryOnSending(false));
+  };
+  /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
+  const carryOnHeld = (text: string | undefined) =>
+    text === undefined ||
+    carryOnSending ||
+    queued.some((message) => message.text === text);
+  const pressCarryOn =
+    carryOn === undefined || carryOnHeld(carryOn)
+      ? undefined
+      : () => sendCarryOn(carryOn);
+  /**
+   * CONTINUE ON A STOP AT A LIMIT IS THE SAME REPLY, SENT THE SAME WAY (`RunGuardNotice`): OpenBot's
+   * note under the work says a reply carries it on, and Continue is that reply in one press.
+   */
+  const pressContinueStopped =
+    continueStopped === undefined || carryOnHeld(continueStopped)
+      ? undefined
+      : () => sendCarryOn(continueStopped);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -1013,6 +1031,9 @@ export function ConversationView({
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && pressCarryOn && !disabled
             ? { onCarryOn: pressCarryOn }
+            : {})}
+          {...(pressContinueStopped && !disabled && !readOnly
+            ? { onContinueStopped: pressContinueStopped }
             : {})}
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
