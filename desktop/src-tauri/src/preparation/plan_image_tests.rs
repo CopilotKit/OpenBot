@@ -1,10 +1,10 @@
 /*!
-Which sign-in downloads a plan's image.
+No sign-in downloads a plan's image.
 
-- The Claude Agent SDK image (`plan::SIGN_IN_IMAGE`) runs only on a Claude plan, as the plan's
-  model service (`ai_connection::CLAUDE_PLAN_SERVICE`).
-- A ChatGPT plan runs no image of its own: the server carries its model calls. The OpenAI Agents
-  SDK image an earlier release ran for it is never downloaded again.
+- Neither plan runs an image of its own: the server carries a plan's model calls. The Claude Agent
+  SDK image (`plan::SIGN_IN_IMAGE`) an earlier release ran a Claude plan's model service on is
+  downloaded only where it is the Bot the person picked.
+- The OpenAI Agents SDK image an earlier release ran a ChatGPT plan on is never downloaded again.
 
 An install on an API key still downloaded every plan image ahead of Install, pulled them at Install,
 and had its update download the next release's copies, and none ran. Each path that decides what to
@@ -15,7 +15,7 @@ sign-in's Start writes (`env::compose`, `vault::split`, `env::write`, `saved_int
 - Install, and the Install an update makes before its Start (`installation_pull_set_by`);
 - the download an update makes ahead of the Update click (`images_it_runs`, `update_ready`).
 
-A switch to a plan later downloads its image then: see `tests::a_switch_to_a_claude_plan_*` in
+A switch to a plan later downloads nothing either: see `tests::a_switch_to_a_claude_plan_*` in
 `main.rs`, which drives Start.
 */
 
@@ -65,12 +65,10 @@ fn laid_out(label: &str) -> PathBuf {
 }
 
 /// Compose, as far as `config --images` goes: a line for each service it is asked about that has
-/// an image. The picked Bot is answered from `PICKED_HARNESS_IMAGE`, and the Claude plan's model
-/// service with the release's own reference, as Compose reads them.
+/// an image. The picked Bot is answered from `PICKED_HARNESS_IMAGE`, as Compose reads it.
 #[cfg(unix)]
 fn compose_stand_in(root: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let plan = crate::deployment::reference(root, crate::plan::SIGN_IN_IMAGE).unwrap();
     let path = root.join("compose-stand-in");
     std::fs::write(
         &path,
@@ -81,11 +79,9 @@ fn compose_stand_in(root: &Path) -> PathBuf {
              \x20 case \"$service\" in\n\
              \x20   server) echo ghcr.io/copilotkit/openbot-server@sha256:{server} ;;\n\
              \x20   agent-harness) [ -z \"$PICKED_HARNESS_IMAGE\" ] || echo \"$PICKED_HARNESS_IMAGE\" ;;\n\
-             \x20   {service}) echo {plan} ;;\n\
              \x20 esac\n\
              done\n",
             server = "1".repeat(64),
-            service = crate::ai_connection::CLAUDE_PLAN_SERVICE.alone.service,
         ),
     )
     .unwrap();
@@ -147,19 +143,14 @@ fn signed_in(root: &Path, credential: ModelCredential) {
     crate::env::write(&root.join(".env"), &settings, &BTreeMap::new()).unwrap();
 }
 
-/// A sign-in the model screen offers, and whether it runs the Claude plan's image.
+/// A sign-in the model screen offers.
 struct SignIn {
     said: &'static str,
     credential: Option<ModelCredential>,
-    claude_plan: bool,
 }
 
 fn sign_ins() -> Vec<SignIn> {
-    let neither = |said, credential| SignIn {
-        said,
-        credential,
-        claude_plan: false,
-    };
+    let neither = |said, credential| SignIn { said, credential };
     vec![
         neither("nothing yet, a first install", None),
         neither(
@@ -183,13 +174,12 @@ fn sign_ins() -> Vec<SignIn> {
                 model: "gemini-3.1-pro-preview".into(),
             }),
         ),
-        SignIn {
-            said: "a Claude plan",
-            credential: Some(ModelCredential::ClaudePlan {
+        neither(
+            "a Claude plan",
+            Some(ModelCredential::ClaudePlan {
                 token: "sk-ant-oat-test".into(),
             }),
-            claude_plan: true,
-        },
+        ),
         neither(
             "a ChatGPT plan",
             Some(ModelCredential::ChatGptPlan {
@@ -217,12 +207,11 @@ fn the_first_screen_downloads_no_plan_image() {
     let _ = std::fs::remove_dir_all(&release);
 }
 
-/// Install pulls the Claude plan's image only for a Claude plan: API keys, the Gemini sign-in, a
-/// ChatGPT plan and an install nobody has signed in to yet pull none. A sign-in to a Claude plan
-/// pulls it (`main.rs`).
+/// Install pulls no plan image for any sign-in: API keys, the Gemini sign-in, either plan and an
+/// install nobody has signed in to yet pull the Bot the window asked for and nothing of a plan's.
 #[cfg(unix)]
 #[test]
-fn install_pulls_a_plan_image_only_for_a_claude_plan() {
+fn install_pulls_no_plan_image_for_any_sign_in() {
     let default = HarnessChoice {
         id: DEFAULT_HARNESS.into(),
         agent_url: None,
@@ -242,11 +231,7 @@ fn install_pulls_a_plan_image_only_for_a_claude_plan() {
         .unwrap();
         let said = sign_in.said;
         assert!(!names(&images, RETIRED_CHATGPT_PLAN), "{said}: {images:?}");
-        assert_eq!(
-            names(&images, CLAUDE_PLAN),
-            sign_in.claude_plan,
-            "{said}: {images:?}"
-        );
+        assert!(!names(&images, CLAUDE_PLAN), "{said}: {images:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
@@ -291,10 +276,11 @@ fn an_update_over_a_chatgpt_plan_from_an_earlier_release_pulls_no_plan_image() {
 
 /// An update downloads the next release's images ahead of the Update click, by the images the last
 /// install pulled. An installation from when every install pulled both plan images keeps them in
-/// its record: only a Claude plan gets the next release's copy of its image, and nothing gets a
-/// copy of the retired ChatGPT plan engine, which the next release does not publish.
+/// its record: no sign-in gets the next release's copy of the Claude Agent SDK image, a Claude
+/// plan's included, and nothing gets a copy of the retired ChatGPT plan engine, which the next
+/// release does not publish.
 #[test]
-fn an_update_downloads_a_plan_image_only_for_a_claude_plan() {
+fn an_update_downloads_no_plan_image_for_any_sign_in() {
     let next = crate::update_ready::Announced {
         openbot: "v9.9.9".into(),
         intelligence: "0.0.0".into(),
@@ -322,11 +308,7 @@ fn an_update_downloads_a_plan_image_only_for_a_claude_plan() {
         let ahead = crate::update_ready::openbot_images(&runs, &next);
         let said = sign_in.said;
         assert!(!names(&ahead, RETIRED_CHATGPT_PLAN), "{said}: {ahead:?}");
-        assert_eq!(
-            names(&ahead, CLAUDE_PLAN),
-            sign_in.claude_plan,
-            "{said}: {ahead:?}"
-        );
+        assert!(!names(&ahead, CLAUDE_PLAN), "{said}: {ahead:?}");
         assert!(names(&ahead, "openbot-server@"), "{said}: {ahead:?}");
         let _ = std::fs::remove_dir_all(&root);
     }

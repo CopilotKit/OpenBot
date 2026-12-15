@@ -1,21 +1,20 @@
-//! The image a Claude plan's model service runs on.
+//! The plans' images and the services earlier releases ran for them.
 //!
 //! Both plans sign in natively, with nothing in a container: a Claude plan in `claude_sign_in`,
 //! a ChatGPT plan in `chatgpt_sign_in` (OpenAI's Sign in with ChatGPT plan usage). The browser comes
 //! back to a loopback listener of Desktop's own, and nothing is pasted.
 //!
-//! Neither plan picks the Bot: every Bot runs on OpenBot's own engine, whatever the sign-in. A
-//! ChatGPT plan runs nothing of its own, because the server reads its Sign in with ChatGPT record
-//! and calls OpenAI's Responses API itself (`OPENBOT_CHATGPT_SIGN_IN_FILE`), which is how OpenAI
-//! documents the plan token being used. A Claude plan still runs its model service beside the Bot
-//! (`crate::ai_connection::CLAUDE_PLAN_SERVICE`).
+//! Neither plan picks the Bot, and neither runs anything of its own: every Bot runs on the engine
+//! the person picked, and the server carries a plan's model calls through its model gateway, reading
+//! the plan's sign-in from the file Desktop hands it (`OPENBOT_CHATGPT_SIGN_IN_FILE`,
+//! `OPENBOT_CLAUDE_SIGN_IN_FILE`).
 
 /**
-The published name of the Claude Agent SDK harness image: what a Claude plan's model service runs.
+The published name of the Claude Agent SDK harness image: a Bot a person can pick, as any other.
 
 Named for the sign-in it once ran, which no longer needs it: the Claude plan's sign-in is native
-(`claude_sign_in`). Install pulls it only for an installation on a Claude plan
-(`preparation::PLAN_IMAGES`), and Start pulls it when the plan's service runs.
+(`claude_sign_in`), and no plan runs it any more. Install pulls it only for an installation whose
+picked Bot is it (`preparation::PLAN_IMAGES`).
 
 A NAME, NOT A REFERENCE. This was `openbot-harness-claude-sdk:test`, which is what a development
 tree builds: it resolved locally on the machine it was written on and, on a machine that had never
@@ -32,6 +31,17 @@ Named only so Start removes a container of it an earlier release left running
 (`stack::remove_retired_containers`). Nothing starts it.
 */
 pub const RETIRED_CHATGPT_PLAN_SERVICE: &str = "agent-chatgpt-plan";
+
+/**
+The Compose service a Claude plan ran its model service in, in earlier releases: the Claude Agent
+SDK image, holding the plan token, answering every Bot's model calls at `/model`. Retired: the
+server carries a Claude plan's model calls itself, on the sign-in Desktop hands it
+(`crate::ai_connection::CLAUDE_SIGN_IN_FILE`).
+
+Named only so Start removes a container of it an earlier release left running
+(`stack::remove_retired_containers`). Nothing starts it.
+*/
+pub const RETIRED_CLAUDE_PLAN_SERVICE: &str = "agent-claude-plan";
 
 /**
 Let a redirect OpenBot's page asks Desktop to catch (`sign_in_redirect`) have port 1455.
