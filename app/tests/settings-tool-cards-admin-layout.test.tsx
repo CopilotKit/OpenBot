@@ -326,10 +326,8 @@ type Screen = {
 
 /** Each scene's waiting approvals, by title: what the change does, as a person would say it. */
 const APPROVAL_TITLES: Record<string, string[]> = {
-  settings: [
-    "Change your organization's settings",
-    "Change your organization's settings",
-  ],
+  settings: ["Change your organization's settings"],
+  instructions: ["Change your organization's settings"],
   people: ["Change someone's role in your organization"],
   teams: ["Move a team"],
 };
@@ -340,12 +338,21 @@ const SCREENS: Screen[] = [
     path: "/conversation/settings",
     cards: true,
     ready: async (page) => {
-      // Two calls wait here: the settings change and the instructions'.
       await page
         .getByRole("region", { name: "Waiting for your approval" })
-        .first()
         .waitFor();
       await page.getByText("Open Permissions").waitFor();
+    },
+  },
+  {
+    name: "cards-instructions",
+    path: "/conversation/instructions",
+    cards: true,
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.getByRole("region", { name: "Now" }).waitFor();
     },
   },
   {
@@ -560,7 +567,8 @@ describe.skipIf(!asked)(
                     ).toBe(
                       calls.filter((call) => call.state !== "waiting").length,
                     );
-                    // A waiting call's approval card draws the tool's own rows, with its before and after.
+                    // A waiting call's approval card draws the tool's own rows, with its before and after:
+                    // a row each, or the instructions for every Bot whole, before above after.
                     const waiting = page.getByRole("region", {
                       name: "Waiting for your approval",
                     });
@@ -568,7 +576,11 @@ describe.skipIf(!asked)(
                       calls.filter((call) => call.state === "waiting").length,
                     );
                     await expectSettled(() =>
-                      waiting.getByTestId("before-after").count(),
+                      waiting
+                        .locator(
+                          "[data-testid=before-after], [data-slot=organization-instructions-change]",
+                        )
+                        .count(),
                     ).toBeGreaterThan(0);
                     // Titled in plain words, never the tool's name on "OpenBot settings".
                     await expectSettled(() =>

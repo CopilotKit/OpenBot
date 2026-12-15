@@ -21,7 +21,7 @@ export type Change = {
 
 export type Call = {
   id: string;
-  scene: "settings" | "people" | "teams";
+  scene: "settings" | "instructions" | "people" | "teams";
   ask: string;
   tool: "update_organization_settings" | "manage_people" | "manage_teams";
   args: Record<string, unknown>;
@@ -183,7 +183,7 @@ const ran = (call: Omit<Call, "state" | "result">): Call => ({
 export const CALLS: Call[] = [
   {
     id: "call-instructions-waiting",
-    scene: "settings",
+    scene: "instructions",
     ask: "Rewrite what every Bot is told: British English, customers by company name, prices in euros, outside emails as drafts.",
     tool: "update_organization_settings",
     args: { settings: { instructions: INSTRUCTIONS.changes[0]?.after } },
@@ -192,7 +192,7 @@ export const CALLS: Call[] = [
   },
   ran({
     id: "call-instructions-done",
-    scene: "settings",
+    scene: "instructions",
     ask: "Yes, save them.",
     tool: "update_organization_settings",
     args: { settings: { instructions: INSTRUCTIONS.changes[0]?.after } },
