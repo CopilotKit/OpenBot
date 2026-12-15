@@ -44,7 +44,10 @@ import {
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
+  respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
+  sharedFailureSaid,
+  sharedWaitsQueryOptions,
   stopTurnMutationOptions,
 } from "@/lib/groups";
 import type { RunReply } from "@/lib/live/run-reply";
@@ -163,15 +166,42 @@ export function GroupChat({
     working || messages.some((message) => message.status === "waiting");
 
   const inbox = useQuery(approvalQueueOptions());
-  const question = groupQuestion(inbox.data, channelId);
+  /*
+   * In a shared conversation what its Bots wait on comes from its own list, and only the waits for
+   * this person (the one who asked) can be answered: their question waits in the drawer above the
+   * box as in a conversation with one Bot, and their approval on its card.
+   */
+  const sharedWaits =
+    useQuery({
+      ...sharedWaitsQueryOptions(channelId, waitsLive),
+      enabled: shared,
+    }).data ?? [];
+  const myQuestionWait = shared
+    ? sharedWaits.find(
+        (wait) =>
+          wait.askedFor === me?.id &&
+          wait.kind === "question" &&
+          wait.question !== undefined,
+      )
+    : undefined;
+  const question = shared
+    ? myQuestionWait?.question
+    : groupQuestion(inbox.data, channelId);
   // The Bot whose conversation it is: for a hand-off, the one that handed the work on.
-  const askerId = question?.conversationBotId ?? question?.botId;
+  const askerId = shared
+    ? myQuestionWait?.botId
+    : (question?.conversationBotId ?? question?.botId);
   const asker = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === askerId,
   );
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const answerShared = useMutation(
+    respondSharedQuestionMutationOptions(queryClient, channelId),
+  );
   const answerTo = async (text: string, asked: WaitingQuestion) => {
-    await answer.mutateAsync({ id: asked.id, response: text });
+    if (shared)
+      await answerShared.mutateAsync({ questionId: asked.id, response: text });
+    else await answer.mutateAsync({ id: asked.id, response: text });
     // The answer is in the transcript now, and the Bot's turn on it is queued.
     await queryClient.invalidateQueries({
       queryKey: groupKeys.detail(channelId),
@@ -514,25 +544,31 @@ export function GroupChat({
             {failureSaid(answer.error)}
           </p>
         ) : null}
+        {answerShared.error ? (
+          <p className="pb-2 text-sm text-destructive" role="alert">
+            {sharedFailureSaid(answerShared.error)}
+          </p>
+        ) : null}
         {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}
         {stop.error ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
-            {failureSaid(stop.error)}
+            {sharedFailureSaid(stop.error)}
           </p>
         ) : null}
-        {/* In a shared conversation anyone answers what a Bot waits for, on its card. */}
+        {/* A shared conversation's approvals for this person, and who the others' Bots wait on. */}
         {shared ? (
-          <div className="mx-5 mb-2">
+          <div className="mx-5 mb-2 empty:hidden">
             <SharedWaits
               bots={bots}
               channelId={channelId}
-              live={waitsLive}
+              meId={me?.id}
               people={group.data?.people ?? []}
+              waits={sharedWaits}
             />
           </div>
         ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question && !shared ? (
+        {question ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
@@ -563,13 +599,18 @@ export function GroupChat({
           compact
           disabled={bots.length === 0}
           // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
-          pending={send.isPending || answer.isPending || (!shared && working)}
+          pending={
+            send.isPending ||
+            answer.isPending ||
+            answerShared.isPending ||
+            (!shared && working)
+          }
           autoFocus
           // Typing anywhere in the conversation writes here, as ChatGPT's does.
           takesPageTyping
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
-          {...(question && !shared ? ANSWER_PROMPT : {})}
+          {...(question ? ANSWER_PROMPT : {})}
           severalAgents={shared}
           {...(shared ? { onTyping: sayTyping } : {})}
           onSubmit={async (draft) => {
@@ -640,16 +681,18 @@ export function sendInputOf(
 }
 
 /**
- * Whether what was typed answers the Bot's open question. In a group, a message that names no other
- * Bot does. In a shared conversation never: with several people talking the next line is often not
- * the answer, so a question is answered on its card.
+ * Whether what was typed answers the Bot's open question, which waits in the drawer above the box.
+ * In a group, a message that names no other Bot does. In a shared conversation the question is only
+ * ever the person's own (only the asker answers), and a message that names no Bot does; one that
+ * names a Bot with @ is a message to it, so the person can still talk to the room.
  */
 export function answersQuestion(
   shared: boolean,
   question: { asker: string | undefined } | undefined,
-  draft: { agentId: string | null },
+  draft: { agentId: string | null; agentIds?: string[] },
 ): boolean {
-  if (shared || !question) return false;
+  if (!question) return false;
+  if (shared) return !draft.agentIds?.length && !draft.agentId;
   return !draft.agentId || draft.agentId === question.asker;
 }
 
@@ -706,11 +749,15 @@ function SharedBotLine({
       ? live.steps
       : savedSteps,
   );
-  const control =
-    message.status === "queued"
-      ? mine
-        ? "Cancel"
-        : null
+  /*
+   * ONLY THE PERSON WHO ASKED STOPS IT, as in Claude in Slack and Microsoft Teams: everyone else
+   * sees the turn and who it is waiting on, with no control. The server refuses anyone else
+   * (CONVERSATION_ONLY_ASKER).
+   */
+  const control = !mine
+    ? null
+    : message.status === "queued"
+      ? "Cancel"
       : message.status === "running" || message.status === "waiting"
         ? "Stop"
         : null;
@@ -749,7 +796,9 @@ function SharedBotLine({
           </p>
         ) : message.status === "waiting" ? (
           <p className="text-sm text-muted-foreground" role="status">
-            {message.reason ?? "Waiting for an answer."}
+            {mine
+              ? (message.reason ?? "Waiting for your answer.")
+              : `Waiting on ${askedBy}.`}
           </p>
         ) : message.status === "failed" ? (
           <p className="text-sm text-destructive" role="alert">

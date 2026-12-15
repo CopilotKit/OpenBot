@@ -1,55 +1,79 @@
-import { approvalWords } from "@openbot/shared/tool-name";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { ClientError } from "@/lib/client";
+import { approvalPhrase } from "@openbot/shared/tool-name";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { DecisionCard } from "@/components/decisions/decision-card";
 import {
   decideSharedApprovalMutationOptions,
   type GroupBot,
   type GroupPerson,
-  respondSharedQuestionMutationOptions,
   type SharedWait,
-  sharedWaitsQueryOptions,
 } from "@/lib/groups";
 
-/** An answer somebody else gave first: the card goes, and nothing else is said. */
-const answeredFirst = (error: unknown) =>
-  error instanceof ClientError && error.code === "CONVERSATION_WAIT_ANSWERED";
-
 /**
- * What a shared conversation's Bots are waiting for, above the message box, for anyone in it to
- * answer: a question, or one held action to allow once or not. The first answer wins.
+ * What a shared conversation's Bots are waiting for, above the message box.
+ *
+ * ONLY THE PERSON WHO ASKED ANSWERS. As in Claude in Slack and Microsoft Teams, a Bot's question or
+ * approval goes to the person whose turn it was working on. They get the same approval card a
+ * conversation with one Bot draws (and their question waits in the composer's drawer, drawn by the
+ * transcript). Everyone else sees one quiet line saying which Bot is waiting on whom, with nothing
+ * to press: the server refuses them anyway (CONVERSATION_ONLY_ASKER).
  */
 export function SharedWaits({
   channelId,
+  waits,
   bots,
-  live = false,
+  people,
+  meId,
 }: {
   channelId: string;
-  bots: GroupBot[];
-  people: GroupPerson[];
-  live?: boolean;
+  waits: readonly SharedWait[];
+  bots: readonly GroupBot[];
+  people: readonly GroupPerson[];
+  meId: string | undefined;
 }) {
-  const waits = useQuery(sharedWaitsQueryOptions(channelId, live)).data ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
-  if (waits.length === 0) return null;
+  const personName = (userId: string) => {
+    const person = people.find((one) => one.userId === userId);
+    return person ? (person.name ?? person.email) : "someone who left";
+  };
+  const mine = waits.filter(
+    (wait) => wait.askedFor === meId && wait.kind === "approval",
+  );
+  const others = waits.filter(
+    (wait) =>
+      wait.askedFor !== meId &&
+      (wait.kind === "approval" || wait.kind === "question"),
+  );
+  if (mine.length === 0 && others.length === 0) return null;
   return (
-    <div className="flex flex-col gap-2">
-      {waits.map((wait) => (
-        <WaitCard
-          channelId={channelId}
+    <div className="flex flex-col gap-2" data-slot="shared-waits">
+      {mine.map((wait) => (
+        <MyApproval
           botName={names.get(wait.botId) ?? "A Bot"}
-          key={wait.question?.id ?? wait.approval?.id ?? wait.messageId}
+          channelId={channelId}
+          key={wait.approval?.id ?? wait.messageId}
           wait={wait}
         />
+      ))}
+      {others.map((wait) => (
+        <p
+          className="text-muted-foreground text-xs"
+          data-slot="waiting-on"
+          key={wait.question?.id ?? wait.approval?.id ?? wait.messageId}
+          role="status"
+        >
+          <span className="font-medium text-foreground">
+            {names.get(wait.botId) ?? "A Bot"}
+          </span>{" "}
+          is waiting on {personName(wait.askedFor)}
+          {wait.kind === "approval" ? " to approve something." : " to answer."}
+        </p>
       ))}
     </div>
   );
 }
 
-function WaitCard({
+/** The approval card for the person who asked: allow once, or don't. */
+function MyApproval({
   channelId,
   botName,
   wait,
@@ -59,86 +83,30 @@ function WaitCard({
   wait: SharedWait;
 }) {
   const queryClient = useQueryClient();
-  const respond = useMutation(
-    respondSharedQuestionMutationOptions(queryClient, channelId),
-  );
   const decide = useMutation(
     decideSharedApprovalMutationOptions(queryClient, channelId),
   );
-  const box = useRef<HTMLInputElement>(null);
-  const field = useId();
-  const send = () => {
-    const response = box.current?.value.trim() ?? "";
-    const id = wait.question?.id;
-    if (!response || !id) return;
-    respond.mutate({ questionId: id, response });
-  };
-  const failed = [respond.error, decide.error].find(
-    (error) => error && !answeredFirst(error),
-  );
+  const approval = wait.approval;
+  if (!approval) return null;
+  const title = approvalPhrase(approval.action);
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-2">
-        {wait.question ? (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              send();
-            }}
-          >
-            <label className="text-sm" htmlFor={field}>
-              {botName} asks: {wait.question.question}
-            </label>
-            <div className="flex items-center gap-2">
-              <Input aria-label="Your answer" id={field} ref={box} />
-              <Button
-                disabled={respond.isPending}
-                onClick={send}
-                size="sm"
-                type="button"
-              >
-                Answer
-              </Button>
-            </div>
-          </form>
-        ) : wait.approval ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-0 flex-1 text-sm">
-              {botName} wants to {approvalWords(wait.approval.action).action}
-            </p>
-            <Button
-              disabled={decide.isPending}
-              onClick={() => {
-                const id = wait.approval?.id;
-                if (id) decide.mutate({ approvalId: id, decision: "deny" });
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Don't allow
-            </Button>
-            <Button
-              disabled={decide.isPending}
-              onClick={() => {
-                const id = wait.approval?.id;
-                if (id) decide.mutate({ approvalId: id, decision: "allow" });
-              }}
-              size="sm"
-            >
-              Allow once
-            </Button>
-          </div>
-        ) : null}
-        <p className="text-xs text-muted-foreground">
-          Anyone in this conversation can answer.
-        </p>
-        {failed ? (
-          <p className="text-sm text-destructive" role="alert">
-            Couldn't send your answer. Try again.
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+    <section aria-label="Waiting for your approval">
+      <DecisionCard
+        caption={`${botName} asks before it does this. A shared conversation offers no standing answer.`}
+        error={decide.error}
+        onSubmit={(value) =>
+          decide.mutate({
+            approvalId: approval.id,
+            decision: value === "allow" ? "allow" : "deny",
+          })
+        }
+        options={[
+          { value: "allow", label: "Allow once" },
+          { value: "deny", label: "Don't allow" },
+        ]}
+        submitting={decide.isPending}
+        title={title.charAt(0).toUpperCase() + title.slice(1)}
+      />
+    </section>
   );
 }

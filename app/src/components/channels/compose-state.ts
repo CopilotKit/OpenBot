@@ -53,8 +53,8 @@ export type PersonRecipient = { email: string; name: string | null };
 export const MAX_PEOPLE = 50;
 
 /**
- * People make a conversation shared, whatever its number of Bots. With none picked yet, OpenBot picks
- * the Bot from the first message, as it does when To: is empty.
+ * People make a conversation shared, whatever its number of Bots. With no Bot in To: yet, the first
+ * message has to name one with @: in a shared conversation OpenBot never picks a Bot.
  */
 export function startsShared(
   _recipients: readonly Recipient[],

@@ -153,9 +153,12 @@ export async function startSharedWith(input: {
   people: string[];
   text: string;
   named: string[];
+  /** The group or conversation it is started from, which stays as it is. */
+  startedFrom?: string;
   create: (input: {
     agentIds: string[];
     people: string[];
+    startedFrom?: string;
   }) => Promise<{ id: string }>;
   send: (
     channelId: string,
@@ -167,6 +170,7 @@ export async function startSharedWith(input: {
   const made = await input.create({
     agentIds: input.agentIds,
     people: input.people,
+    ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
   });
   try {
     await input.send(made.id, { text: input.text, agentIds: input.named });
@@ -352,12 +356,14 @@ export function useStartChannel(
     people: string[],
     text: string,
     named: string[],
+    startedFrom?: string,
   ) =>
     startSharedWith({
       agentIds,
       people,
       text,
       named,
+      ...(startedFrom ? { startedFrom } : {}),
       create: async (input) => {
         const channel = await new MutationObserver(
           queryClient,

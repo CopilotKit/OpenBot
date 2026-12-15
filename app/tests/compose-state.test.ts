@@ -105,7 +105,7 @@ describe("people make a conversation shared", () => {
       ),
     ).toBe(true);
   });
-  test("a person with no Bot yet does too: OpenBot picks the Bot", () => {
+  test("a person with no Bot yet does too: the message then names its Bot with @", () => {
     expect(startsShared([], [{ email: "ben@example.test", name: "Ben" }])).toBe(
       true,
     );

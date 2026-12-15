@@ -38,6 +38,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid } from "@/lib/load-failure";
+import type { ReactNode } from "react";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -742,7 +743,9 @@ export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
  * A shared conversation's failure in the person's words, by the server's code, never its bare
  * refusal: the refusals that mean "not offered" are a state the person can act on, not an error.
  */
-export function sharedFailureSaid(error: unknown): string {
+export function sharedFailureSaid(
+  error: { readonly message: string } | null | undefined,
+): ReactNode {
   if (error instanceof ClientError) {
     if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
       return "Shared conversations aren't available to that person yet.";

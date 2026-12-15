@@ -379,9 +379,25 @@ test("typing a name in To: finds people too", async () => {
   ).not.toBeNull();
 });
 
-test("a person and no Bot: OpenBot picks the Bot, and the shared conversation starts with both", async () => {
+/*
+ * IN A SHARED CONVERSATION A BOT ANSWERS ONLY WHEN NAMED, as Claude and Copilot do in Slack and
+ * Microsoft Teams. OpenBot never picks a Bot for the room: with people and no Bot, the message has to
+ * name one, and nothing is made until it does.
+ */
+test("a person and no Bot: nothing starts until a Bot is named, and the page says how", async () => {
   routeAnswer = routesTo(GRACE);
   const view = renderApp();
+  await addToTo(view, "Marcus");
+  await write(view, "Plan the offsite");
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toContain("@");
+  expect(created).toEqual([]);
+  expect(view.router.state.location.pathname).toBe("/channel/new");
+});
+
+test("a person and a Bot in To:: the first message goes to that Bot", async () => {
+  const view = renderApp();
+  await addToTo(view, "Grace");
   await addToTo(view, "Marcus");
   await write(view, "Plan the offsite");
   await waitFor(() =>
@@ -391,17 +407,7 @@ test("a person and no Bot: OpenBot picks the Bot, and the shared conversation st
     { botIds: ["grace"], shared: true, people: ["marcus@example.test"] },
   ]);
   expect(sent[0]?.text).toBe("Plan the offsite");
-});
-
-test("when OpenBot can't pick, the shared conversation starts with the usual Bot", async () => {
-  routeAnswer = () => problem(500, "No router.");
-  const view = renderApp();
-  await addToTo(view, "Sam");
-  await write(view, "Plan the offsite");
-  await waitFor(() => expect(created).toHaveLength(1));
-  expect(created[0]?.shared).toBe(true);
-  expect(created[0]?.people).toEqual(["sam@example.test"]);
-  expect(created[0]?.botIds as string[]).toHaveLength(1);
+  expect(sent[0]?.agentIds).toEqual(["grace"]);
 });
 
 test("without shared conversations, To: offers Bots only", async () => {

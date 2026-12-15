@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import {
   canSend,
@@ -33,6 +33,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
+import { useStartedFrom } from "@/lib/channels/started-from";
 import {
   useAttachmentLimits,
   useSharedConversations,
@@ -81,8 +82,14 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { agent?: string; organization?: string } => ({
+  ): { agent?: string; organization?: string; from?: string } => ({
     ...searchTextEntry("agent", search.agent),
+    /*
+     * The group or conversation a shared conversation is started from (its People's Start a shared
+     * conversation, or a conversation's Add people): To: starts with its people and Bots, and it
+     * stays as it is.
+     */
+    ...searchTextEntry("from", search.from),
     /*
      * The organization a Bot's link names, left here by the signed-in gate only when it is not one
      * of the person's (lib/organizations/link-organization.ts), so the page can say so.
@@ -142,6 +149,17 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/** The Bots of these that the person can use, in their order: the roster is permission-filtered. */
+function usableBots(
+  ids: readonly string[],
+  profiles: readonly AgentProfile[] | undefined,
+): AgentProfile[] {
+  return ids.flatMap((id) => {
+    const profile = profiles?.find((one) => one.id === id);
+    return profile ? [profile] : [];
+  });
+}
+
 /** History state marking a navigation as this page's own. */
 function ownedBy(composition: string) {
   return { newConversation: composition };
@@ -153,7 +171,7 @@ function RouteComponent() {
 }
 
 function NewConversation({ composition }: { composition: string }) {
-  const { agent, organization: linkOrganization } = Route.useSearch();
+  const { agent, organization: linkOrganization, from } = Route.useSearch();
   const queryClient = useQueryClient();
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -265,6 +283,22 @@ function NewConversation({ composition }: { composition: string }) {
   /** The person themselves, whom To: never offers. */
   const meId = useQuery(currentUserQueryOptions()).data?.id;
   /*
+   * STARTED FROM A GROUP OR A CONVERSATION (`?from=`): To: begins with its people and the Bots of
+   * its this person can use, once, and the person adds or takes out from there. The source stays as
+   * it is and none of what was said there is copied, as ChatGPT and Microsoft Teams start a new
+   * group chat from one. A Bot this person can't use stays out, and the line under To: says so.
+   */
+  const startedFrom = useStartedFrom(from, meId, offersShared);
+  const prefilled = useRef(false);
+  const usable = usableBots(startedFrom?.botIds ?? [], profiles);
+  const leftOut = startedFrom ? startedFrom.botIds.length - usable.length : 0;
+  useEffect(() => {
+    if (!startedFrom || !profiles || prefilled.current) return;
+    prefilled.current = true;
+    setPicked(usableBots(startedFrom.botIds, profiles));
+    setPeople(startedFrom.people);
+  }, [startedFrom, profiles]);
+  /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
    */
@@ -322,7 +356,10 @@ function NewConversation({ composition }: { composition: string }) {
     setAskedForBot(false);
     void navigate({
       replace: true,
-      search: kept[0] ? { agent: kept[0].id } : {},
+      search: {
+        ...(kept[0] ? { agent: kept[0].id } : {}),
+        ...(from ? { from } : {}),
+      },
       state: ownedBy(composition),
     });
   };
@@ -354,7 +391,8 @@ function NewConversation({ composition }: { composition: string }) {
         botIds,
         people.map((person) => person.email),
         draft.text,
-        draft.agentIds ?? [],
+        botIds,
+        from,
       );
     } catch (caught) {
       setSent(null);
@@ -417,11 +455,15 @@ function NewConversation({ composition }: { composition: string }) {
       setError(null);
       setSent(seedMessage(draft.text, newId()));
       try {
+        // To: is who the first message is to: the Bots in it answer, or only the ones it names.
         await startShared(
           recipients.map((entry) => entry.id),
           people.map((person) => person.email),
           draft.text,
-          draft.agentIds ?? [],
+          draft.agentIds?.length
+            ? draft.agentIds
+            : recipients.map((entry) => entry.id),
+          from,
         );
       } catch (caught) {
         setSent(null);
@@ -512,10 +554,24 @@ function NewConversation({ composition }: { composition: string }) {
           roster={profiles ?? []}
         />
       </div>
+      {startedFrom ? (
+        <p
+          className="border-b border-border px-4 py-2 text-muted-foreground text-xs"
+          data-slot="started-from"
+        >
+          A new shared conversation with the people and Bots from{" "}
+          {startedFrom.name}. {startedFrom.group ? "That group" : "That conversation"}{" "}
+          stays as it is, and nothing said there is copied.
+          {leftOut > 0
+            ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
+            : ""}
+        </p>
+      ) : null}
       {shared ? (
         <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
-          Bots here work for the conversation. They can't use anyone's personal
-          accounts, and everyone here can ask them.
+          Bots here work for the conversation, so they can't use anyone's
+          personal accounts or memory. To ask one, start a message with @ and
+          its name.
         </p>
       ) : null}
       <NewBotSheet

@@ -1,10 +1,5 @@
-<<<<<<< ours
-=======
-import { IconListDetails, IconSettings } from "@/components/icons";
-import { opensAsGroup } from "@/lib/channels/kind";
->>>>>>> theirs
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { z } from "zod";
@@ -39,7 +34,11 @@ import {
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
-import { IconListDetails, IconSettings } from "@/components/icons";
+import {
+  IconListDetails,
+  IconSettings,
+  IconUserPlus,
+} from "@/components/icons";
 import { ImportedFromBadge } from "@/components/imports/imported-from";
 import {
   DetailPanel,
@@ -49,6 +48,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
@@ -58,7 +58,10 @@ import {
   listedChannel,
 } from "@/lib/channels/queries";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
-import { useNoBotComputers } from "@/lib/deployment/queries";
+import {
+  useNoBotComputers,
+  useSharedConversations,
+} from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
@@ -112,6 +115,8 @@ function RouteComponent() {
    */
   const listed = listedChannel(useQueryClient(), channelId);
   const named = channel.data ?? listed;
+  // Add people, for a person the server offers shared conversations to.
+  const sharedOffered = useSharedConversations();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.
@@ -399,6 +404,23 @@ function RouteComponent() {
                     size="icon"
                   >
                     <IconListDetails className="size-4.5" />
+                  </Button>
+                ) : null}
+                {/*
+                 * Add people starts a new shared conversation with this Bot and the people picked,
+                 * as ChatGPT and Microsoft Teams start a group chat from a one-to-one chat. This one
+                 * stays private. Only for a person the server offers shared conversations to.
+                 */}
+                {sharedOffered && channel.data && !task ? (
+                  <Button
+                    aria-label="Add people"
+                    render={
+                      <Link search={{ from: channelId }} to="/channel/new" />
+                    }
+                    size="icon"
+                    variant="ghost"
+                  >
+                    <IconUserPlus className="size-4.5" />
                   </Button>
                 ) : null}
                 <FilesAndLinksButton

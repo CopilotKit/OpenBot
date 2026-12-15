@@ -114,7 +114,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-test("an empty shared conversation says a Bot answers when one is named, or when OpenBot picks one", async () => {
+test("an empty shared conversation says a Bot answers only when it is named with @", async () => {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <GroupChat channelId={CHANNEL} shared />
@@ -122,12 +122,12 @@ test("an empty shared conversation says a Bot answers when one is named, or when
   );
   expect(
     await view.findByText(
-      "Say something to everyone here. Name a Bot with @ to ask it, or OpenBot picks one when your message is for a Bot.",
+      "Say something to everyone here. To ask a Bot, start with @ and its name.",
     ),
   ).not.toBeNull();
 });
 
-test("an empty group conversation says OpenBot picks one Bot to answer, not every Bot", async () => {
+test("an empty plain group keeps today's words: every Bot answers in turn", async () => {
   shared = false;
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -136,7 +136,7 @@ test("an empty group conversation says OpenBot picks one Bot to answer, not ever
   );
   expect(
     await view.findByText(
-      "Say something to Ada and Grace. OpenBot picks one of them to answer, or start with @Name to choose.",
+      "Say something to Ada and Grace. Every Bot answers in turn; start with @Name to ask just one.",
     ),
   ).not.toBeNull();
 });
