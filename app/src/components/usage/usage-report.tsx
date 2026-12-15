@@ -376,22 +376,32 @@ export function UsageTiles({
   scope: UsageScope;
   columns?: "responsive" | "two";
 }) {
+  // The three input counts are apart: uncached, read from the cache, written to it. Only a read is
+  // a hit, as Anthropic's and OpenAI's own docs measure it (read over all input), and writes are
+  // shown on their own line as Claude Code shows them. Counting writes as cached made a route that
+  // wrote a fifth of its input read 100%.
   const input =
     totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
-  const cached = totals.cacheReadTokens + totals.cacheWriteTokens;
-  const tiles: { label: string; value: number; note?: string }[] = [
+  const tiles: { label: string; value: number; notes?: string[] }[] = [
     { label: "Total tokens", value: totals.totalTokens },
     {
       label: "Input tokens",
       value: input,
-      note: `${share(cached, input)} from the cache`,
+      notes: [
+        `${share(totals.cacheReadTokens, input)} read from the cache`,
+        ...(totals.cacheWriteTokens > 0
+          ? [`${share(totals.cacheWriteTokens, input)} written to the cache`]
+          : []),
+      ],
     },
     {
       label: "Output tokens",
       value: totals.outputTokens,
       ...(totals.reasoningTokens > 0
         ? {
-            note: `${share(totals.reasoningTokens, totals.outputTokens)} reasoning`,
+            notes: [
+              `${share(totals.reasoningTokens, totals.outputTokens)} reasoning`,
+            ],
           }
         : {}),
     },
@@ -422,9 +432,11 @@ export function UsageTiles({
                 ? exact(tile.value)
                 : compact(tile.value)}
             </span>
-            {tile.note ? (
-              <span className="text-muted-foreground text-xs">{tile.note}</span>
-            ) : null}
+            {tile.notes?.map((note) => (
+              <span className="text-muted-foreground text-xs" key={note}>
+                {note}
+              </span>
+            ))}
           </Card>
         ))}
       </div>

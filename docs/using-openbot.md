@@ -650,6 +650,11 @@ month, and which Bots and models used them, over the last 7, 30 or 90 days or 12
 UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
 under Admin → Usage, by person, team, Bot or model.
 
+The Input tokens tile says what share of the input was read from the provider's prompt cache, the
+cheap and fast part. Where the provider reports it, a second line says what share was written to
+the cache: those tokens are billed above the normal input price and pay off only when a later call
+reads them. A high read share means caching is working.
+
 You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
