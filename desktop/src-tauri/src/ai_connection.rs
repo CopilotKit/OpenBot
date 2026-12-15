@@ -142,6 +142,10 @@ pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<(), Problem> {
 /**
 At Start: hand the server the sign-in of the connection Start runs on, where that is a Claude plan,
 and nothing otherwise.
+
+And keep the token in the vault, its one home now. An install from before the vault kept it only in
+`.env`, which Start no longer writes it to and empties (`crate::env`, `compose`): without this, the
+Start that empties `.env` would be the last one that could find the sign-in.
 */
 pub fn hand_over_claude_sign_in_at_start(
     root: &Path,
@@ -151,6 +155,11 @@ pub fn hand_over_claude_sign_in_at_start(
         ModelCredential::ClaudePlan { token } => Some(token.as_str()),
         _ => None,
     };
+    if let Some(token) = token {
+        if !crate::vault::stored(root, CLAUDE_PLAN_TOKEN) {
+            crate::vault::remember(root, CLAUDE_PLAN_TOKEN, token)?;
+        }
+    }
     hand_over_claude_sign_in(root, token)
 }
 
@@ -948,6 +957,35 @@ mod tests {
     Start on the plan, and taken back (`{}`) off it. Never before a sign-in: then `prepare` says to
     sign in first and hands nothing over.
     */
+    #[test]
+    fn a_claude_plan_kept_only_in_an_older_settings_file_survives_the_start_that_empties_it() {
+        // An install from before the vault: the token only in `.env`, as Start once wrote it.
+        let root = root(
+            "claude-legacy-token",
+            r#"{"version":1,"categories":["claude-plan"],"model":"claude-plan"}"#,
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-synthetic-legacy\n",
+        );
+        assert!(!crate::vault::stored(&root, CLAUDE_PLAN_TOKEN));
+        let found =
+            crate::vault::already_given_no_ui(&root, &root.join(".env"), &[CLAUDE_PLAN_TOKEN])
+                .unwrap();
+        let token = found.get(CLAUDE_PLAN_TOKEN).cloned().unwrap();
+
+        // Start runs on it: handed over, and kept in the vault before `.env` is emptied.
+        hand_over_claude_sign_in_at_start(&root, &ModelCredential::ClaudePlan { token }).unwrap();
+        std::fs::write(root.join(".env"), "CLAUDE_CODE_OAUTH_TOKEN=\n").unwrap();
+
+        // The next Start still finds it.
+        let again =
+            crate::vault::already_given_no_ui(&root, &root.join(".env"), &[CLAUDE_PLAN_TOKEN])
+                .unwrap();
+        assert_eq!(
+            again.get(CLAUDE_PLAN_TOKEN).map(String::as_str),
+            Some("sk-ant-oat01-synthetic-legacy")
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn a_claude_plan_is_handed_to_the_server_and_taken_back_off_the_plan() {
         let root = root(
