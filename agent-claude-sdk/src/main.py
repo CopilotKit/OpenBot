@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .adapter import OpenBotClaudeAgentAdapter
-from .replay import finish_regardless
+from .replay import CLAUDE_CODE_DEFAULT_MODEL, context_window_for, finish_regardless, run_model_id
 from .run_model_proxy import PROXY_PATH, forward
 from run_model_key import RunModelKey  # On the path run_model_proxy puts shared/ on.
 
@@ -120,6 +120,28 @@ async def refuse_without_the_server_token(request: Request, call_next):
 @app.get("/health")
 async def health():
     return {"ok": True, "harness": "claude-agent-sdk"}
+
+
+@app.get("/capabilities")
+async def capabilities():
+    """What this harness declares in its AG-UI capabilities, where OpenBot reads them, behind the
+    same token as a run (docs/agent-frameworks.md, "Everything OpenBot sends and reads"), so a copy
+    of it anybody connects is treated as OpenBot's own is:
+
+    - Claude Code defers every tool it is sent and finds them with its own `ToolSearch`, under its
+      own names (`mcp__ag_ui__<name>`): `openbot.searchesOwnTools`.
+    - Claude Code compacts its own session: `openbot.contextRoom` `{"self": true}`.
+    - The window of the model it runs when OpenBot names none (`ANTHROPIC_MODEL`, else Claude
+      Code's default), where the shared table knows it: `openbot.contextWindow`.
+    """
+    custom = {
+        "openbot.searchesOwnTools": {"version": 1},
+        "openbot.contextRoom": {"self": True},
+    }
+    window = context_window_for(run_model_id({}) or CLAUDE_CODE_DEFAULT_MODEL)
+    if window is not None:
+        custom["openbot.contextWindow"] = {"tokens": window}
+    return {"custom": custom}
 
 
 @app.api_route(PROXY_PATH + "{path:path}", methods=["GET", "POST"])
