@@ -130,9 +130,10 @@ class Settled extends Error {}
 
 /**
  * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
- * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
- * test's own deadline (TEST_DEADLINE_MS above) ends a wait that never holds, and the wait says what it waited
- * for and the check's last error.
+ * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. A
+ * wait that never holds gives up at nine tenths of the test's own deadline (TEST_DEADLINE_MS above:
+ * a cluster's rollout is minutes, not the shared wait's one), and says what it waited for and the
+ * check's last error.
  */
 function until<T>(
   what: string,
@@ -151,7 +152,7 @@ function until<T>(
       }
     },
     () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
-    { every: 5_000 },
+    { every: 5_000, within: TEST_DEADLINE_MS * 0.9 },
   );
 }
 
@@ -1272,7 +1273,6 @@ run("management agent on a real cluster", () => {
       carriesAnalytics(entry.text),
     );
     expect(before.some((entry) => carriesTokenLabels(entry.text))).toBe(false);
-    const sentBefore = service.metrics.length;
 
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
     // The agent upgraded its own release with the chart the release names, by the Job, and the new
@@ -1362,27 +1362,54 @@ run("management agent on a real cluster", () => {
     expect(latest()?.upgrade.state).not.toBe("recovery-required");
     agentCharts.current = agentCharts.next.archive;
 
+    // ONLY THE NEW COLLECTORS ARE LEFT. While the Deployment and the DaemonSet roll, the previous
+    // chart's collectors run beside the new ones, and a terminating one flushes its last batch, its
+    // labels stripped, as it stops: that export can arrive after the new collector's first one (CI,
+    // 14 Dec 2026: "3 exports: 2 token rows kept, 1 dropped ... missing-dim {}"). Arrival order
+    // says nothing about who sent an export; a pod list does. Once no collector pod of the previous
+    // chart is listed (a terminating pod stays listed until its process has exited), nothing it
+    // sends can still come, so every export counted from here is the new chart's.
+    const newChart = `openbot-agent-${agentCharts.next.version}`.replace(
+      "+",
+      "_",
+    );
+    await until("only the new chart's collectors running", () => {
+      const collectors = json<{
+        items: { metadata: { labels?: Record<string, string> } }[];
+      }>(
+        "-n",
+        SYSTEM,
+        "get",
+        "pods",
+        "-l",
+        "app.kubernetes.io/name=openbot-agent,app.kubernetes.io/component in (otel-cluster,otel-node)",
+      ).items;
+      return (
+        collectors.length > 0 &&
+        collectors.every(
+          (pod) => pod.metadata.labels?.["helm.sh/chart"] === newChart,
+        )
+      );
+    });
+    const sentByNew = service.metrics.length;
+
     // After: the new collector sends the token point with every label it needs.
     await until(
       "a token point with all its labels from the new collector",
       () =>
-        exportsSince(sentBefore).some(
+        exportsSince(sentByNew).some(
           (entry) =>
             carriesAnalytics(entry.text) && carriesTokenLabels(entry.text),
         ),
     );
     // Kept for the management service's own ingest check, which decodes them as the service does
-    // and keeps or drops the token row as it would.
+    // and keeps or drops the token row as it would: every analytics export the new collectors sent,
+    // so one of theirs that strips a label fails that check.
     const out = env.OPENBOT_AGENT_E2E_OTLP_OUT;
     if (out) {
       mkdirSync(out, { recursive: true });
-      // From the new collector's first export on: the old one's last exports, stripped, can still
-      // arrive while its pod is replaced.
-      const analytics = exportsSince(sentBefore).filter((entry) =>
-        carriesAnalytics(entry.text),
-      );
-      analytics
-        .slice(analytics.findIndex((entry) => carriesTokenLabels(entry.text)))
+      exportsSince(sentByNew)
+        .filter((entry) => carriesAnalytics(entry.text))
         .forEach((entry, index) => {
           writeFileSync(join(out, `export-${index}.pb`), entry.bytes);
         });

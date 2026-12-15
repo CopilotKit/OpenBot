@@ -31,7 +31,7 @@
   "notRunEverything": {
     ".gitignore": "Git's own list of untracked files: no build, test or job reads it.",
     ".gitattributes": "Git's line-ending and diff settings: no build, test or job reads it.",
-    ".dockerignore": "Read only by the image builds, which `component dockerfile` runs whenever it changes (scripts/ci-changes.ts, the components rule).",
+    ".dockerignore": "Read only by the image builds, which `component dockerfiles` runs whenever it changes (scripts/ci-changes.ts, the components rule).",
     "desktop/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
     "desktop/src-tauri/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
     "examples/business-intelligence/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",

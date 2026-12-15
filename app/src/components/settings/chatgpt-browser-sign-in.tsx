@@ -2,13 +2,13 @@ import {
   OUTSIDE_STEPS,
   USE_AN_API_KEY_INSTEAD,
 } from "@openbot/shared/outside-steps";
+import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import {
   IconClipboard,
   IconExternalLink,
   IconInfoCircle,
   IconMoodSad,
 } from "@/components/icons";
-import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import { IllustrationFrame } from "@/components/onboarding/illustration-frame";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -78,10 +78,13 @@ export function ChatGptSettingsLink({
  */
 export function ChatGptCodeSteps() {
   return (
-    <ol className="flex flex-col gap-2.5 text-sm">
+    <ol className="flex flex-col gap-5 text-sm leading-relaxed">
       <Step number={1}>
-        <span className="flex flex-col gap-1">
-          <span>{OUTSIDE_STEPS.chatgptDeviceCodeYours.says}</span>
+        <span className="grid gap-1">
+          <strong className="font-semibold">Turn on device code sign-in</strong>
+          <span className="text-muted-foreground">
+            {OUTSIDE_STEPS.chatgptDeviceCodeYours.says}
+          </span>
           <span>
             <ChatGptSettingsLink />
           </span>
@@ -95,9 +98,22 @@ export function ChatGptCodeSteps() {
           </span>
         </span>
       </Step>
-      <Step number={2}>Sign in with ChatGPT below to get a code.</Step>
+      <Step number={2}>
+        <span className="grid gap-1">
+          <strong className="font-semibold">Get a sign-in code</strong>
+          <span className="text-muted-foreground">
+            Click “Sign in with ChatGPT” below to get a code.
+          </span>
+        </span>
+      </Step>
       <Step number={3}>
-        Enter the code on OpenAI's page and approve. It finishes on its own.
+        <span className="grid gap-1">
+          <strong className="font-semibold">Approve in your browser</strong>
+          <span className="text-muted-foreground">
+            Enter the code on OpenAI's page and approve. OpenBot picks up the
+            sign-in automatically.
+          </span>
+        </span>
       </Step>
     </ol>
   );

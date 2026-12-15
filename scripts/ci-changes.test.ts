@@ -2483,6 +2483,19 @@ describe("main's run of a push", () => {
       "steps.decide.outputs.components",
     );
   });
+
+  test("a change to the script that builds the images builds them on its pull request", () => {
+    const components = CI_RULES.find((rule) => rule.output === "components");
+    expect(components?.checks).toEqual([
+      "component list",
+      "component dockerfiles",
+    ]);
+    expect(components?.reads("scripts/component-dockerfiles.sh")).toBe(true);
+    // ci.yml's job runs that script, so the two cannot drift apart.
+    expect(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ).toContain("run: bash scripts/component-dockerfiles.sh");
+  });
 });
 
 /*
