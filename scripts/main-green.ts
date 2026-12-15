@@ -18,7 +18,10 @@
  * break in this one (a fix, a revert). So it names the batch's commit to ship instead. A release cut
  * still goes from it while the batch's run has not failed (cutVerdict), as the release PR runs CI on
  * its tree. A cancelled run without the mark (a time limit, a person) is no batch's, and red as
- * before; so is a mark naming a run that is not a later push run of main's CI.
+ * before; so is a mark naming a run that is not a later push run of main's CI. The run a mark
+ * names is read as it stands now, its latest attempt: if it was run again and that attempt stood
+ * down or was cancelled, the batch did not pass, and a cut stops. Marks are not followed further:
+ * a person ships the later commit that passed, which needs no mark.
  *
  *   bun scripts/main-green.ts <sha>
  *

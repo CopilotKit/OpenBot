@@ -184,6 +184,21 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
     expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(false);
   });
 
+  // Independent review of this change: B tested A and A stood down; then B was run again in full,
+  // and that attempt stood down for C. The guards read B as it stands, cancelled, and block.
+  test("the run it names was run again and stood down itself: a batch that did not pass, and a cut stops, though the next one passed", () => {
+    const rerunB = later(3, {
+      conclusion: "cancelled",
+      run_attempt: 2,
+    } as Partial<Run>);
+    const c = later(6, {});
+    const { jobsOf, runOf } = handedTo(3, rerunB, c);
+    const result = verdict(shaOf(list), list, jobsOf, runOf);
+    expect(result).toMatchObject({ state: "red", batch: "failed" });
+    expect(result.why).toContain(rerunB.html_url);
+    expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(false);
+  });
+
   test("a batch run created the same second as another is read by its ID, not by time", () => {
     const same = later(0, { id: stoodDown.id + 7, conclusion: "success" });
     const { jobsOf, runOf } = handedTo(7, same);
@@ -379,6 +394,8 @@ describe("every job that waits for main-green has time for the whole wait", () =
     "desktop-shell-updates.yml release-tag":
       "dispatched from a release tag only",
     "desktop-signing.yml publish": "a release tag's dispatch only",
+    "publish-release.yml signed-installers":
+      "Publish release's release commit, after its own call of CI passed there",
     "desktop-macos-signing.yml publish":
       "a pushed release tag or a release tag's dispatch only",
   };
@@ -419,11 +436,44 @@ describe("every job that waits for main-green has time for the whole wait", () =
       expect(keys).toContain(key);
   });
 
+  // A main commit's longest path to a verdict, from ci.yml's own limits: its window (20 minutes),
+  // a handoff (15, ending in its own browser jobs), the slowest real-browser job's limit on main's
+  // push, then verify's, and 5 minutes for runners to start. A target, not a promise: a runner's
+  // queue has no limit, and past the wait main-green fails, so nothing ships unchecked.
+  const ciJobs = (
+    Bun.YAML.parse(readFileSync(join(dir, "ci.yml"), "utf8")) as {
+      jobs: Record<
+        string,
+        { name?: string; "timeout-minutes"?: number | string }
+      >;
+    }
+  ).jobs;
+  // On main's push, an expression's last number (`... && 60 || 30`): the same-repository limit.
+  const minutesOf = (limit: number | string | undefined) =>
+    Number(String(limit ?? "").match(/(\d+)\D*$/)?.[1] ?? Number.NaN);
+  const slowestBrowser = Math.max(
+    ...Object.values(ciJobs)
+      .filter((one) => (one.name ?? "").startsWith("app (real browser"))
+      .map((one) => minutesOf(one["timeout-minutes"])),
+  );
+  const LONGEST_PATH =
+    20 +
+    15 +
+    slowestBrowser +
+    minutesOf(ciJobs.verify?.["timeout-minutes"]) +
+    5;
+
+  test("the longest path is read from ci.yml", () => {
+    expect(slowestBrowser).toBe(30);
+    expect(LONGEST_PATH).toBe(85);
+  });
+
   test.each(waiting.map((one) => [one.key, one] as const))("%s", (key, one) => {
     if (RELEASE_TAG_ONLY[key]) return;
-    expect({ key, enough: one.timeout >= one.wait + 15 }).toEqual({
+    expect({
       key,
-      enough: true,
-    });
+      waitsLongEnough: one.wait >= LONGEST_PATH,
+      hasTimeForItsWork: one.timeout >= one.wait + 15,
+    }).toEqual({ key, waitsLongEnough: true, hasTimeForItsWork: true });
   });
 });

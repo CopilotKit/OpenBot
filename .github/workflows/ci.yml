@@ -188,13 +188,13 @@ jobs:
   # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
   # until 20 minutes after it: the end of its window. The window's newest push run tests the batch.
   # An older run in it stands down only once that run is confirmed to have tested it: a descendant
-  # of this commit, each of whose 19 real-browser jobs ran its tests to a result. Then, once every
+  # of this commit, each of whose 19 real-browser jobs passed, its tests with it. Then, once every
   # other job of this run has passed too, so each commit keeps its own result for everything but
   # the browser, it marks itself (`Stood down for main's batch: run <id>`, naming the run that
   # tested it) and cancels itself before its browser jobs start. A push after the window never
-  # takes over, a check of this run that failed keeps the run going to its red end, and if the
-  # newest run loses a browser job (cancelled, skipped, not run to its tests), or nothing is
-  # confirmed in time, this run runs its own.
+  # takes over, a check of this run that failed keeps the run going to its red end, and if any
+  # browser job of the newest run did not pass (a red batch included), its evidence is not clean,
+  # or nothing is confirmed in time, this run runs its own.
   # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
   # release-ci-gate.ts), and only a marked one with no browser job started counts as part of a
   # batch: nothing ships from it, and what ships is the run it names, once that passed
@@ -209,9 +209,10 @@ jobs:
     if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
     # Depot's 2 cores: it sleeps.
     runs-on: depot-ubuntu-24.04
-    # At most 20 minutes to the end of the window, then at most 15 for the batch's run and one
-    # last round of reads (each cut off at a minute), so the commit's browser jobs start within 45
-    # minutes, inside main-green's wait of 60 (.github/actions/main-green).
+    # At most 20 minutes to the end of the window, then the handoff, which ends 15 minutes after
+    # the window whatever happens (each read is cut off at the time left), then the mark and the
+    # cancel. Callers of main-green that ship from main wait 90 minutes for this path
+    # (scripts/main-green.test.ts).
     timeout-minutes: 45
     permissions:
       contents: read
@@ -252,36 +253,44 @@ jobs:
           if (( secs > 0 )); then sleep "$secs"; fi
           # The batch: main's push runs created by the end of the window. Its newest run tests it.
           # A late read changes nothing, as membership is by when a run was created, not by what
-          # main's tip is now. Each read is cut off at a minute, about a minute apart
-          # (scripts/api-polls.test.ts). Unanswered within 3 minutes which run that is, or not
-          # confirmed within 15 that it tested this commit, the browser jobs go ahead.
-          begun=$(date +%s)
-          known_by=$(( begun + 180 ))
-          deadline=$(( begun + 900 ))
+          # main's tip is now. Every time below counts from the end of the window, not from when
+          # this job started: which run tests the batch must be known 3 minutes after it, and its
+          # browser jobs confirmed 15 minutes after it, or this run's browser jobs go ahead. A job
+          # that starts past that goes ahead at once. Each read is cut off at a minute and at the
+          # time left, a read that answers after the time is not trusted, and the reads are about a
+          # minute apart (scripts/api-polls.test.ts).
+          known_by=$(( UNTIL + 180 ))
+          deadline=$(( UNTIL + 900 ))
+          go() { echo "$1"; exit 0; }
+          late() { (( $(date +%s) >= deadline )); }
+          bound() {
+            local left=$(( deadline - $(date +%s) ))
+            if (( left > 60 )); then left=60; fi
+            if (( left < 1 )); then left=1; fi
+            echo "$left"
+          }
+          if late; then go "This run reached the end of its window more than 15 minutes late: its browser jobs go ahead."; fi
           heir=""
           quiet=0
           while :; do
             if [ -z "$heir" ]; then
-              newest="$(timeout 60 bash scripts/gh.sh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+              newest="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
                 --jq "[.workflow_runs[] | select(.id > $RUN_ID and (.created_at | fromdateiso8601) <= $UNTIL)] | sort_by(.created_at, .id) | last | if . == null then \"none\" else \"\(.id) \(.head_sha)\" end")" || newest=""
               if [ "$newest" = "none" ]; then
-                echo "No newer push landed in this run's window: its browser jobs go ahead, and test the batch."
-                exit 0
+                go "No newer push landed in this run's window: its browser jobs go ahead, and test the batch."
               fi
               if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]]; then
                 # Only a commit that descends from this one carries its change.
-                relation="$(timeout 60 bash scripts/gh.sh api "repos/$REPOSITORY/compare/$SHA...${BASH_REMATCH[2]}" --jq .status)" || relation=""
+                relation="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/compare/$SHA...${BASH_REMATCH[2]}" --jq .status)" || relation=""
                 if [ "$relation" = "ahead" ]; then
                   heir=${BASH_REMATCH[1]}
                   echo "Main's run $heir is the newest in this run's window, and tests this commit's change with the rest of the batch: this run waits for it."
                 elif [ -n "$relation" ]; then
-                  echo "The newest run in this run's window is on a commit that does not descend from this one ($relation): its browser jobs go ahead."
-                  exit 0
+                  go "The newest run in this run's window is on a commit that does not descend from this one ($relation): its browser jobs go ahead."
                 fi
               fi
               if [ -z "$heir" ] && (( $(date +%s) >= known_by )); then
-                echo "::warning::Could not tell within 3 minutes which run tests this run's batch, so its browser jobs go ahead."
-                exit 0
+                go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."
               fi
             fi
             # Every job of this run that can finish before this one has, and passed or was skipped:
@@ -290,40 +299,53 @@ jobs:
             # the run going to its red end, browser jobs and all. Two reads in a row with nothing
             # open: a job its needs just let start is listed by the second.
             if [ -n "$heir" ] && (( quiet < 2 )); then
-              counts="$(timeout 60 bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+              counts="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
                 --jq '[.jobs[] | select(.name != "settle" and .name != "verify" and (.name | startswith("app (real browser") | not))] | "\([.[] | select(.status != "completed")] | length) \([.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")] | length)"' \
                 | awk '{ open += $1; failed += $2 } END { if (NR) print open, failed }')" || counts=""
               if [[ "$counts" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
                 if (( BASH_REMATCH[2] > 0 )); then
-                  echo "A check of this run did not pass: its browser jobs go ahead, and the run ends red as it would have."
-                  exit 0
+                  go "A check of this run did not pass: its browser jobs go ahead, and the run ends red as it would have."
                 fi
                 if (( BASH_REMATCH[1] == 0 )); then quiet=$(( quiet + 1 )); else quiet=0; fi
               else
                 quiet=0
               fi
             fi
-            # The batch's run hands the batch over once each job in BROWSER_JOBS is listed, finished,
-            # and ran its tests (the step that lists its test files, then runs them) to a result, passed or
-            # failed. One finished any other way (cancelled, skipped, failed before its tests), or
-            # one never listed in a run that finished: this run runs its own.
+            # The batch's run hands the batch over only once each job in BROWSER_JOBS is listed
+            # once, all from the same attempt, and finished in success, with the step that lists
+            # its test files and runs them passed and no step of it failed or cancelled. That step
+            # also pulls the browser image and starts it, so only a pass shows the tests ran. Any
+            # job finished another way (failed, cancelled, skipped), a name listed twice, jobs from
+            # two attempts, or a job never listed in a run that finished: this run runs its own.
+            # So a red batch is tested again by every run that waited for it.
             if [ -n "$heir" ] && (( quiet >= 2 )); then
-              tally="$(timeout 60 bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$heir/jobs?filter=latest&per_page=100" \
-                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // "")] | @tsv' \
+              tally="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$heir/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), (.run_attempt // 0 | tostring), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // ""), ([.steps[]? | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")] | length | tostring)] | @tsv' \
                 | awk -F '\t' -v expected="$BROWSER_JOBS" '
                     BEGIN { n = split(expected, names, ";"); for (i = 1; i <= n; i++) want[names[i]] = 1 }
-                    ($1 in want) && !($1 in seen) {
+                    ($1 in want) {
+                      if ($1 in seen) { twice++; next }
                       seen[$1] = 1
+                      if (!($4 in attempts)) { attempts[$4] = 1; tries++ }
                       if ($2 != "completed") open++
-                      else if (($3 == "success" || $3 == "failure") && ($4 == "success" || $4 == "failure")) ran++
+                      else if ($3 == "success" && $5 == "success" && $6 == 0) ran++
                       else lost++
                     }
-                    END { for (name in want) { all++; if (!(name in seen)) missing++ } print all + 0, ran + 0, lost + 0, missing + 0 }')" || tally=""
+                    END {
+                      for (name in want) { all++; if (!(name in seen)) missing++ }
+                      if (twice > 0 || tries > 1) lost += 1000
+                      print all + 0, ran + 0, lost + 0, missing + 0
+                    }')" || tally=""
+              if late; then
+                go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
+              fi
               if [[ "$tally" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]]; then
                 all=${BASH_REMATCH[1]} ran=${BASH_REMATCH[2]} lost=${BASH_REMATCH[3]} missing=${BASH_REMATCH[4]}
+                if (( lost >= 1000 )); then
+                  go "::warning::Main's run $heir, the newest in this run's window, lists a browser job twice or from two attempts: this run's browser jobs go ahead."
+                fi
                 if (( lost > 0 )); then
-                  echo "::warning::Main's run $heir, the newest in this run's window, lost $lost of its $all real-browser jobs: this run's browser jobs go ahead."
-                  exit 0
+                  go "::warning::$lost of the $all real-browser jobs of main's run $heir, the newest in this run's window, did not pass with their tests run: this run's browser jobs go ahead."
                 fi
                 if (( all > 0 && ran == all )); then
                   {
@@ -333,21 +355,19 @@ jobs:
                   exit 0
                 fi
                 if (( missing > 0 )); then
-                  state="$(timeout 60 bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$heir" --jq .status)" || state=""
+                  state="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$heir" --jq .status)" || state=""
                   if [ "$state" = "completed" ]; then
-                    echo "::warning::Main's run $heir, the newest in this run's window, finished without $missing of its $all real-browser jobs: this run's browser jobs go ahead."
-                    exit 0
+                    go "::warning::Main's run $heir, the newest in this run's window, finished without $missing of its $all real-browser jobs: this run's browser jobs go ahead."
                   fi
                 fi
               fi
             fi
-            if (( $(date +%s) >= deadline )); then
-              echo "::warning::Could not confirm within 15 minutes that main's batch run tested this commit, so its browser jobs go ahead."
-              exit 0
+            # A minute between reads, and up to half a minute more at random, so the runs of one
+            # batch do not ask together (tests/retry-jitter-guard.test.ts). No time for another
+            # round: the browser jobs go ahead now, never after the deadline.
+            if (( deadline - $(date +%s) < 91 )); then
+              go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
             fi
-            # A minute between reads, as every poll of the API waits (scripts/api-polls.test.ts),
-            # and up to half a minute more at random, so the runs of one batch do not ask together
-            # (tests/retry-jitter-guard.test.ts).
             sleep 60
             sleep "$((RANDOM % 31))"
           done

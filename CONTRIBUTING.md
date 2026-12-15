@@ -92,11 +92,12 @@ request merges, by editing its description before the release is prepared.
 - **It merges when its own run passes.** Once it is approved and CI's `verify` passes, a maintainer
   merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
   released, signed or published from a commit whose CI there is not green. The real-browser tests on
-  `main` run in batches, in Chromium and WebKit, at most once every 20 minutes, on the newest commit
-  pushed in that time: an older commit's run stops before its browser tests only once that newest
-  run has run all of its own (every other check of the older commit still runs, and passed), and
-  runs them itself if that run lost them. A red batch names every commit in it. You don't need to
-  update your branch from `main` for it to merge, unless it changes the database (below).
+  `main` run in batches, in Chromium and WebKit, normally once every 20 minutes, on the newest commit
+  pushed in that time: an older commit's run stops before its browser tests only once every browser
+  test job of that newest run passed (every other check of the older commit still runs, and
+  passed), and runs them itself if any did not pass or nothing is confirmed in time. A red batch
+  names every commit in it. You don't need to update your branch from `main` for it to merge,
+  unless it changes the database (below).
 - **A change to the database must be up to date with `main`.** A pull request that changes
   `compatibility.database` in `release-policy.json` also changes the one line of
   `.github/database-guard` (`bun scripts/database-guard.ts write`). Two such pull requests conflict

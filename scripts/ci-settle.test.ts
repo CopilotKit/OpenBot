@@ -542,6 +542,21 @@ const unfinished = (one: ApiJob): ApiJob => ({
   status: "in_progress",
   conclusion: null,
 });
+const failingStep = (
+  name: string,
+  stepStart: string,
+  conclusion = "failure",
+  job = "failure",
+) =>
+  withJob(name, (one) => ({
+    ...one,
+    conclusion: job,
+    steps: (one.steps ?? []).map((s) =>
+      s.name.startsWith(stepStart) ? { ...s, conclusion } : s,
+    ),
+  }));
+const atAttempt = (jobs: ApiJob[], attempt: number) =>
+  jobs.map((one) => ({ ...one, run_attempt: attempt }) as ApiJob);
 const OWN_PASSED = [
   job("changes", "completed", "success"),
   job("tests (shard 1 of 4)", "completed", "success"),
@@ -563,6 +578,10 @@ type Fakes = {
   batchStatus?: string[];
   /** Requests that fail, by a part of their path. */
   down?: string[];
+  /** How long each API read takes, in seconds; past its bound, `timeout` cuts it off there. */
+  readSeconds?: number;
+  /** The clock moves only for the minute between reads, not its random extra: exact timings. */
+  steadyPolls?: boolean;
 };
 
 /**
@@ -618,9 +637,17 @@ function step(until: string, now: number, fakes: Fakes = {}) {
   script(join(bin, "date"), `cat "${at("clock")}"`);
   script(
     join(bin, "sleep"),
-    `echo "$1" >> "${at("slept")}"; echo $(( $(cat "${at("clock")}") + $1 )) > "${at("clock")}"`,
+    `echo "$1" >> "${at("slept")}"; ${fakes.steadyPolls ? `(( $1 < 60 )) && exit 0; ` : ""}echo $(( $(cat "${at("clock")}") + $1 )) > "${at("clock")}"`,
   );
-  script(join(bin, "timeout"), `shift; exec "$@"`);
+  // A read takes `readSeconds` on the clock; one longer than its bound is cut off at the bound,
+  // as timeout(1) does, and fails with its 124.
+  script(
+    join(bin, "timeout"),
+    `bound=$1; shift; took=${fakes.readSeconds ?? 0}
+if (( took > bound )); then echo $(( $(cat "${at("clock")}") + bound )) > "${at("clock")}"; exit 124; fi
+echo $(( $(cat "${at("clock")}") + took )) > "${at("clock")}"
+exec "$@"`,
+  );
   script(
     join(dir, "scripts/gh.sh"),
     `echo "$*" >> "${at("gh")}"
@@ -704,6 +731,8 @@ done`,
     ),
     output: readFileSync(at("output"), "utf8"),
     summary: readFileSync(at("summary"), "utf8"),
+    /** The clock when the step ended: sleeps and reads both count. */
+    ended: Number(readFileSync(at("clock"), "utf8")),
   };
 }
 
@@ -713,8 +742,6 @@ const STAND_DOWN = [
   MARK_STEP,
   "Cancel this run's real-browser jobs",
 ];
-/** The seconds a run polled for, after the window: each a minute, and up to 30 more at random. */
-const polled = (slept: number[]) => slept.slice(1).reduce((a, b) => a + b, 0);
 
 describe("settle's step on main waits for the end of its window, and hands over only to a run confirmed to have tested it", () => {
   // The window ends at UNTIL; this run (7) was created a minute before NOW.
@@ -756,9 +783,13 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(summary).toContain(`/actions/runs/${HEIR}`);
   });
 
-  test("a batch run whose WebKit shard ran its tests and failed tested it: a red batch still hands over", () => {
+  // Independent review of this change: the step that lists a job's test files also pulls the
+  // browser image, starts it, and runs the tests, so its failing reads the same through the API
+  // whether a test failed or the image never came. Only a pass shows the tests ran, so a red batch
+  // is tested again by every run that waited for it.
+  test("a batch run with a WebKit shard whose tests failed: a red batch is tested again by this run", () => {
     const name = "app (real browser, WebKit) (shard 3 of 8)";
-    const { ran } = step(String(UNTIL), NOW, {
+    const { ran, asked } = step(String(UNTIL), NOW, {
       runs: inWindow,
       batchJobs: [
         withJob(name, (one) => ({
@@ -770,7 +801,8 @@ describe("settle's step on main waits for the end of its window, and hands over 
         })),
       ],
     });
-    expect(ran).toEqual(STAND_DOWN);
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).not.toContain("cancel");
   });
 
   test("a push just after the window never takes over, however late the step reads main", () => {
@@ -909,6 +941,87 @@ describe("settle's step on main waits for the end of its window, and hands over 
     },
   );
 
+  test.each([
+    [
+      "the browser image pull failed on WebKit shard 1, a check beside its tests",
+      failingStep(
+        "app (real browser, WebKit) (shard 1 of 8)",
+        'Run bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"',
+      ),
+    ],
+    [
+      "discovery found no test files (the step that lists them, pulls the image and runs them failed)",
+      failingStep("app (real browser, memory soak)", TEST_STEP),
+    ],
+    [
+      "the browser container did not start (the same step failed)",
+      failingStep("app (real browser, desktop setup window)", TEST_STEP),
+    ],
+    [
+      "the WebKit smoke beside Chromium shard 1 failed",
+      failingStep(
+        "app (real browser, Chromium) (shard 1 of 8)",
+        "WebKit smoke",
+      ),
+    ],
+    [
+      "a step allowed to fail failed, though the job passed",
+      failingStep(
+        "app (real browser, Chromium) (shard 2 of 8)",
+        "Run actions/upload-artifact",
+        "failure",
+        "success",
+      ),
+    ],
+    [
+      "a job listed twice with two answers",
+      [
+        ...REAL_BROWSERS,
+        { ...(REAL_BROWSERS[0] as ApiJob), conclusion: "failure" },
+      ],
+    ],
+    [
+      "jobs from two attempts (failed jobs run again)",
+      [
+        ...atAttempt(REAL_BROWSERS.slice(0, 18), 1),
+        ...atAttempt(REAL_BROWSERS.slice(18), 2),
+      ],
+    ],
+  ] as [string, ApiJob[]][])(
+    "the batch run's evidence is not a clean pass (%s): this run runs its own browser jobs, unmarked",
+    (_why, batchJobs) => {
+      const { ran, asked } = step(String(UNTIL), NOW, {
+        runs: inWindow,
+        batchJobs: [batchJobs],
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked).not.toContain("cancel");
+    },
+  );
+
+  test("a rerun between two pages of the batch run's jobs: the pages disagree on the attempt, so this run runs its own", () => {
+    // Pages of 10: the first from attempt 1, the second from attempt 2.
+    const { ran, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      batchJobs: [
+        [
+          ...atAttempt(REAL_BROWSERS.slice(0, 10), 1),
+          ...atAttempt(REAL_BROWSERS.slice(10), 2),
+        ],
+      ],
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).not.toContain("cancel");
+  });
+
+  test("a batch run run again in full that passed: every job from the new attempt, so it hands over", () => {
+    const { ran } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      batchJobs: [atAttempt(REAL_BROWSERS, 2)],
+    });
+    expect(ran).toEqual(STAND_DOWN);
+  });
+
   test("each poll waits a minute and up to half a minute more at random", () => {
     const { slept } = step(String(UNTIL), NOW, {
       runs: inWindow,
@@ -926,45 +1039,117 @@ describe("settle's step on main waits for the end of its window, and hands over 
     );
   });
 
-  test("the batch run's browser jobs never finishing: after 15 minutes its browser jobs go ahead, unmarked, inside main-green's 60", () => {
-    const { ran, slept, asked } = step(String(UNTIL), NOW, {
+  // Every time counts from the end of the window (UNTIL), on the clock: sleeps and reads alike.
+  test("the batch run's browser jobs never finishing: its browser jobs go ahead, unmarked, by 15 minutes after the window", () => {
+    const { ran, asked, ended } = step(String(UNTIL), NOW, {
       runs: inWindow,
       batchJobs: [REAL_BROWSERS.map(unfinished)],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(asked).not.toContain("cancel");
-    expect(slept[0]).toBe(600);
-    expect(polled(slept)).toBeGreaterThanOrEqual(900);
-    expect(polled(slept)).toBeLessThanOrEqual(900 + 90);
+    expect(ended - UNTIL).toBeGreaterThan(900 - 91);
+    expect(ended - UNTIL).toBeLessThanOrEqual(900);
   });
 
-  test("the API unreadable: within about 3 minutes of the window's end the browser jobs go ahead, unmarked", () => {
+  test("the API unreadable: its browser jobs go ahead about 3 minutes after the window", () => {
     // Review of this change: an outage held the last push 20 minutes and then 45 more before its
-    // browser jobs, past main-green's wait of 60.
-    const { ran, slept, asked } = step(String(UNTIL), NOW, {
+    // browser jobs, past main-green's wait.
+    const { ran, asked, ended } = step(String(UNTIL), NOW, {
       runs: inWindow,
       down: ["/actions/"],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(asked).not.toContain("cancel");
-    expect(polled(slept)).toBeGreaterThanOrEqual(180);
-    expect(polled(slept)).toBeLessThanOrEqual(180 + 90);
+    expect(ended - UNTIL).toBeGreaterThanOrEqual(180);
+    expect(ended - UNTIL).toBeLessThanOrEqual(180 + 91);
   });
 
-  test("from the push to its browser jobs, at most 20 minutes of window and 15 of handoff, and settle's limit holds both", () => {
-    const { slept } = step(String(NOW + 1200), NOW, {
-      runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, NOW + 1100)],
+  test.each([
+    ["each read slow, 45 seconds", 45],
+    ["each read hanging past its cut-off", 600],
+  ])(
+    "%s: the handoff still ends by 15 minutes after the window",
+    (_why, readSeconds) => {
+      const { ran, asked, ended } = step(String(UNTIL), NOW, {
+        runs: inWindow,
+        batchJobs: [REAL_BROWSERS.map(unfinished)],
+        readSeconds,
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked).not.toContain("cancel");
+      expect(ended - UNTIL).toBeLessThanOrEqual(900);
+    },
+  );
+
+  test("a confirmation that answers only at the deadline is not trusted", () => {
+    // Started 540 seconds after the window, reads of a minute each: the run list, the compare and
+    // its own jobs, a minute's wait, its own jobs again, and then the batch run's jobs, which show
+    // every browser job passed, are read from 840 to 900 seconds: the answer comes at the
+    // deadline, too late to stand down on.
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 540, {
+      runs: inWindow,
+      readSeconds: 60,
+      steadyPolls: true,
+    });
+    expect(asked).toEqual([
+      "main's runs",
+      "compare",
+      "own jobs",
+      "own jobs",
+      "batch jobs",
+    ]);
+    expect(ended).toBe(UNTIL + 900);
+    expect(ran).toEqual(["Wait for main's batch"]);
+  });
+
+  test("a runner that starts 5 minutes late with the API down goes ahead at once: the 3 minutes count from the window", () => {
+    const { ran, ended } = step(String(UNTIL), UNTIL + 300, {
+      runs: inWindow,
+      down: ["/actions/"],
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(ended).toBe(UNTIL + 300);
+  });
+
+  test.each([
+    ["a runner that starts 2,000 seconds after the window", 2000, []],
+    ["a runner that starts just past the handoff's 15 minutes", 900, []],
+  ] as [string, number, string[]][])(
+    "%s goes ahead at once, asking nothing",
+    (_why, lateBy, expected) => {
+      const { ran, asked, slept, ended } = step(String(UNTIL), UNTIL + lateBy, {
+        runs: inWindow,
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked).toEqual(expected);
+      expect(slept).toEqual([]);
+      expect(ended).toBe(UNTIL + lateBy);
+    },
+  );
+
+  test("a runner that starts 5 minutes late keeps the window's deadline, not a new one", () => {
+    const { ran, ended } = step(String(UNTIL), UNTIL + 300, {
+      runs: inWindow,
       batchJobs: [REAL_BROWSERS.map(unfinished)],
     });
-    const total = slept.reduce((a, b) => a + b, 0);
-    expect(total).toBeLessThanOrEqual(1200 + 900 + 90);
-    // Each round's reads are cut off at a minute: at most five of them past the deadline.
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(ended - UNTIL).toBeLessThanOrEqual(900);
+  });
+
+  test("from the push, its browser jobs start by 35 minutes, and settle's limit holds that", () => {
+    const { ended } = step(String(NOW + 1200), NOW, {
+      runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, NOW + 1100)],
+      batchJobs: [REAL_BROWSERS.map(unfinished)],
+      readSeconds: 59,
+    });
+    expect(ended - NOW).toBeLessThanOrEqual(1200 + 900);
     const limit = Number(
       (ci.jobs.settle as Job & { "timeout-minutes"?: number })[
         "timeout-minutes"
       ],
     );
-    expect(limit * 60).toBeGreaterThanOrEqual(1200 + 900 + 90 + 5 * 60 + 120);
+    // The handoff, then the mark and a cancel that may take its 60 seconds and 120 more.
+    expect(limit * 60).toBeGreaterThanOrEqual(1200 + 900 + 180);
     expect(limit).toBeLessThanOrEqual(45);
   });
 

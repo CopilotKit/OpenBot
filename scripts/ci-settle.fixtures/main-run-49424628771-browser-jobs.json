@@ -1,9 +1,10 @@
 {
   "jobs": [
     {
-      "name": "app (real browser, memory soak)",
-      "status": "completed",
       "conclusion": "success",
+      "name": "app (real browser, memory soak)",
+      "run_attempt": 1,
+      "status": "completed",
       "steps": [
         {
           "conclusion": "success",
@@ -56,9 +57,10 @@
       ]
     },
     {
-      "name": "app (real browser, desktop setup window)",
-      "status": "completed",
       "conclusion": "success",
+      "name": "app (real browser, desktop setup window)",
+      "run_attempt": 1,
+      "status": "completed",
       "steps": [
         {
           "conclusion": "success",
@@ -115,9 +117,10 @@
       ]
     },
     {
-      "name": "app (real browser)",
-      "status": "completed",
       "conclusion": "success",
+      "name": "app (real browser)",
+      "run_attempt": 1,
+      "status": "completed",
       "steps": [
         {
           "conclusion": "success",
@@ -174,9 +177,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 4 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -241,9 +245,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 5 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -308,9 +313,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 1 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -375,9 +381,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 2 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -442,9 +449,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 7 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -509,9 +517,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 6 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -576,9 +585,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, Chromium) (shard 8 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -643,9 +653,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 7 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -710,9 +721,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 1 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -777,9 +789,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 6 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -844,9 +857,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 3 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -911,9 +925,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 5 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -978,9 +993,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 4 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -1045,9 +1061,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 2 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -1112,9 +1129,10 @@
       ]
     },
     {
+      "conclusion": "success",
       "name": "app (real browser, WebKit) (shard 8 of 8)",
+      "run_attempt": 1,
       "status": "completed",
-      "conclusion": "success",
       "steps": [
         {
           "conclusion": "success",
@@ -1179,9 +1197,10 @@
       ]
     },
     {
-      "name": "app (real browser, Chromium) (shard 3 of 8)",
-      "status": "completed",
       "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 3 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
       "steps": [
         {
           "conclusion": "success",
