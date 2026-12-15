@@ -531,7 +531,7 @@ For a Claude Code agent with nothing to write, run the
 
 With `ag-ui-claude-sdk` 0.3.0 or later, the adapter does it itself, as a preview, from a caller the
 endpoint trusts
-([changelog](https://github.com/ag-ui-protocol/ag-ui/blob/main/integrations/claude-agent-sdk/python/CHANGELOG.md)).
+([changelog](https://github.com/ag-ui-protocol/ag-ui/blob/497efca88695fac56df65d99d1330c1c52670196/integrations/claude-agent-sdk/python/CHANGELOG.md)).
 Turn it on, and have the endpoint check the Bot's key:
 
 ```python
