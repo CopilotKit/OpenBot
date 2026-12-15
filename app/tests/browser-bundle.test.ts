@@ -89,12 +89,14 @@ describe.skipIf(!asked)("a browser test's bundle", () => {
         const before = fetched.length;
         await press.click();
         const status = page.getByRole("status");
+        // One press, counted on the module the entry and the chunk share: one copy of it, not two
+        // (a second copy would read 0, as two Reacts would break every hook).
         await waitUntil(
-          async () => (await status.textContent())?.includes(LAZY_WORDS),
-          "the lazy chunk's words on the page",
+          async () =>
+            (await status.textContent()) === `${LAZY_WORDS} (presses: 1)`,
+          "the lazy chunk's words, with the one press the entry counted",
           { within: 10_000 },
         );
-        expect(await status.textContent()).toBe(`${LAZY_WORDS} (presses: 1)`);
         // The press fetched what the page had not loaded before it.
         expect(fetched.length).toBeGreaterThan(before);
       } finally {
@@ -105,8 +107,14 @@ describe.skipIf(!asked)("a browser test's bundle", () => {
 });
 
 test("a page that would load more than the ceiling with its entry point fails its build, naming what", async () => {
-  const build = browserBuild({ entrypoints: [FIXTURE], target: "browser" }, 1);
-  await expect(build).rejects.toThrow(
+  const failed = await browserBuild(
+    { entrypoints: [FIXTURE], target: "browser" },
+    1,
+  ).then(
+    () => undefined,
+    (error: unknown) => String(error),
+  );
+  expect(failed).toMatch(
     /browser-bundle\.fixture\.ts loads .* MB with its entry point/,
   );
 }, 30_000);

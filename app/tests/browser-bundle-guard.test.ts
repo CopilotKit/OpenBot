@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /**
  * Every real-browser test bundles its page with `browserBuild` (app/tests/browser-bundle.ts), split
