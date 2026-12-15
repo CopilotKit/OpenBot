@@ -29,9 +29,10 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
 /**
  * `manage_shared_conversation`: what a Bot does in a shared conversation for the person it acts as.
  * Start one, add or take out a person or a Bot, and, for the person who asked a Bot only, stop its
- * turn, answer its question or decide its approval. Each is the card every settings change leaves:
- * its before and after from the server, and once made, what is true now, drawn as the conversation
- * draws it (its people with their pictures, its Bots with their orbs, the conversation opening it).
+ * reply, answer its question or allow or deny what it waits on. Each is the card every settings
+ * change leaves: the server's summary, change rows and who it reaches, and once made, what is true
+ * now, drawn as the conversation draws it (its people with their pictures, its Bots with their orbs,
+ * the conversation opening it). A refusal is the server's own sentence, under the call's title.
  *
  * Drawn from the tool's arguments and structured output alone, so it is the same live and after a
  * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
@@ -201,14 +202,15 @@ export function askedTitle(args: Record<string, unknown>): string {
       return bot ? `Add ${bot} to ${which}` : `Add a Bot to ${which}`;
     case "remove_bot":
       return bot ? `Take ${bot} out of ${which}` : `Take a Bot out of ${which}`;
+    // The server's own words for these (shared-conversations-manage.ts): a reply, allowed this once.
     case "stop":
-      return "Stop a Bot's turn";
+      return "Stop a Bot's reply";
     case "answer":
       return "Answer a Bot's question";
     case "approve":
       return args.decision === "deny"
-        ? "Don't allow what a Bot asked to do"
-        : "Allow what a Bot asked to do";
+        ? "Deny what a Bot is waiting on"
+        : "Allow what a Bot is waiting on, this once";
     default:
       return "Shared conversation";
   }
@@ -352,40 +354,46 @@ function AfterRows({
         </ListRows>
       </div>
     );
+  /*
+   * The asker's stop, answer and decision: the server's change rows already say what it was and
+   * what it is (Answering to Stopped, the question and its answer, Waiting on you to Allowed once),
+   * so the line under them says what comes of it, from the fields the server sends.
+   */
   if (action === "stop" && result.stopped)
     return (
       <OutcomeLine icon={IconHandStop}>
-        Stopped {result.stopped.botName}'s turn.
+        What {result.stopped.botName} wrote so far stays.
       </OutcomeLine>
     );
-  if (action === "answer" && result.question)
+  if (action === "answer" && result.question && result.answered)
     return (
-      <div className="space-y-2">
-        <CardLabel>{result.question.botName} asked</CardLabel>
-        <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
-          {result.question.question}
-        </p>
-        {result.answered ? (
-          <OutcomeLine icon={IconCircleCheck}>Answered.</OutcomeLine>
-        ) : null}
-      </div>
+      <OutcomeLine icon={IconCircleCheck}>
+        {result.question.botName} carries on with your answer.
+      </OutcomeLine>
     );
-  if (action === "approve" && result.approval)
-    return (
-      <div className="space-y-2">
-        <CardLabel>{result.approval.botName} asked to</CardLabel>
-        <p className="text-sm [overflow-wrap:anywhere]">
-          {result.approval.summary}
-        </p>
-        <OutcomeLine icon={IconCircleCheck}>
-          {result.approval.status === "denied" ||
-          result.approval.status === "deny"
-            ? "Not allowed."
-            : "Allowed once."}
-        </OutcomeLine>
-      </div>
-    );
+  if (action === "approve" && result.approval) {
+    const decided = decisionOf(result.approval.status);
+    return decided ? (
+      <OutcomeLine icon={decided === "denied" ? IconHandStop : IconCircleCheck}>
+        {decided === "denied"
+          ? `Denied. ${result.approval.botName} won't do it.`
+          : `Allowed once. ${result.approval.botName} carries on.`}
+      </OutcomeLine>
+    ) : null;
+  }
   return null;
+}
+
+/**
+ * Where a decided approval stands, from its status as the approvals API says it: approved, then
+ * consumed and completed as the Bot carries on, or denied. Still pending (or a status this app
+ * doesn't know) says nothing.
+ */
+function decisionOf(status: string): "allowed" | "denied" | undefined {
+  if (status === "denied") return "denied";
+  if (status === "approved" || status === "consumed" || status === "completed")
+    return "allowed";
+  return undefined;
 }
 
 function OutcomeLine({

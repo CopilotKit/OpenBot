@@ -13,15 +13,27 @@ import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { ranResult } from "./settings-tool-cards-admin.calls";
+import {
+  DANA,
+  NOT_ITS_OWN,
+  RAJ,
+  SHARED_CALLS,
+  SHARED_REFUSAL,
+  type SharedCall,
+  type SharedScene,
+  START_UNATTENDED,
+  sharedWaitingRequests,
+} from "./settings-tool-cards-shared-conversations.calls";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * `manage_shared_conversation`'s card in the conversation, drawn from history as after a reload (the
- * live transcript draws the same calls the same way): a shared conversation started, a person added,
- * and the asker's stop, answer and approve, each with what is true now, and a refusal in the
- * server's own words. Every Bot gets the card, built-in or connected over AG-UI: it is drawn from the
- * tool's arguments and output alone.
+ * `manage_shared_conversation`'s card in the conversation, for every action the server takes (start,
+ * add and take out a person, add and take out a Bot, and the asker's stop, answer and allow or deny),
+ * each drawn from the server's real answer: the approval card's before and after while it waits,
+ * what is true once it's made, and every refusal in the server's own words. Then the organization's
+ * Shared conversations switch, read and changed with its before and after. Drawn from history, as
+ * after a reload; the live transcript draws the same calls the same way, from the same arguments and
+ * output, so every Bot gets the card, built-in or connected over AG-UI.
  */
 
 const originalFetch = globalThis.fetch;
@@ -38,7 +50,9 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
-      const approvals = approvalInboxResponse(url.pathname, { requests: [] });
+      const approvals = approvalInboxResponse(url.pathname, {
+        requests: sharedWaitingRequests(),
+      });
       if (approvals) return approvals;
       return Response.json({ error: "not served" }, { status: 404 });
     },
@@ -57,104 +71,9 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-const MARA = { id: "user-mara", name: "Mara Lind", email: "mara@example.test" };
-const SAM = { id: "user-sam", name: "Sam Ortiz", email: "sam@example.test" };
-
-type Call = {
-  id: string;
-  args: Record<string, unknown>;
-  result: string;
-};
-
-const change = (
-  summary: string,
-  label: string,
-  before: string,
-  after: string,
-) => ({
-  before: {},
-  after: {},
-  summary,
-  changes: [{ label, before, after }],
-});
-
-const CALLS: Call[] = [
-  {
-    id: "call-start",
-    args: { action: "start", bots: ["Planner"], people: [MARA.email] },
-    result: ranResult({
-      action: "start",
-      conversation: {
-        id: "conv-offsite",
-        title: "Offsite plan",
-        botIds: ["bot-planner"],
-        bots: ["Planner"],
-        people: [MARA],
-      },
-      ...change(
-        "Started a shared conversation with Planner and Mara Lind",
-        "Shared conversation",
-        "None",
-        "Offsite plan",
-      ),
-    }),
-  },
-  {
-    id: "call-add",
-    args: { action: "add_person", person: SAM.email },
-    result: ranResult({
-      action: "add_person",
-      person: SAM,
-      people: [MARA, SAM],
-      ...change("Added Sam Ortiz", "Sam Ortiz", "Not in it", "In it"),
-    }),
-  },
-  {
-    id: "call-stop",
-    args: { action: "stop" },
-    result: ranResult({
-      action: "stop",
-      stopped: { messageId: "m-1", botId: "bot-planner", botName: "Planner" },
-    }),
-  },
-  {
-    id: "call-answer",
-    args: { action: "answer", question: "q-1", response: "Lisbon" },
-    result: ranResult({
-      action: "answer",
-      question: {
-        id: "q-1",
-        botId: "bot-planner",
-        botName: "Planner",
-        question: "Which city should I look at first?",
-      },
-      answered: true,
-    }),
-  },
-  {
-    id: "call-approve",
-    args: { action: "approve", approval: "a-1", decision: "allow" },
-    result: ranResult({
-      action: "approve",
-      approval: {
-        id: "a-1",
-        botId: "bot-planner",
-        botName: "Planner",
-        summary: "Send the venue shortlist to Mara Lind",
-        status: "allowed",
-      },
-    }),
-  },
-  {
-    id: "call-refused",
-    args: { action: "stop" },
-    result: "Refused. Only the person who asked that Bot can do this.",
-  },
-];
-
-function messagesOf(calls: readonly Call[]): Message[] {
+function messagesOf(calls: readonly SharedCall[]): Message[] {
   return calls.flatMap((call): Message[] => [
-    { id: `${call.id}-ask`, role: "user", content: "Go on." },
+    { id: `${call.id}-ask`, role: "user", content: call.ask },
     {
       id: `${call.id}-call`,
       role: "assistant",
@@ -164,27 +83,33 @@ function messagesOf(calls: readonly Call[]): Message[] {
           id: call.id,
           type: "function",
           function: {
-            name: "mcp__openbot-settings__manage_shared_conversation",
+            name: `mcp__openbot-settings__${call.tool}`,
             arguments: JSON.stringify(call.args),
           },
         },
       ],
     },
-    {
-      id: `${call.id}-result`,
-      role: "tool" as const,
-      toolCallId: call.id,
-      content: call.result,
-    },
+    ...(call.result === undefined
+      ? []
+      : [
+          {
+            id: `${call.id}-result`,
+            role: "tool" as const,
+            toolCallId: call.id,
+            content: call.result,
+          },
+        ]),
   ]);
 }
 
-function draw() {
+function draw(scene: SharedScene) {
   const root = createRootRoute({
     component: () => (
       <ChatTranscript
         busy={false}
-        messages={messagesOf(CALLS)}
+        messages={messagesOf(
+          SHARED_CALLS.filter((call) => call.scene === scene),
+        )}
         restoring={false}
       />
     ),
@@ -206,43 +131,124 @@ const cardsOf = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-settings-card]"),
 ];
 
-test("each shared conversation job draws its own card with what is true now, and a refusal in the server's words", async () => {
-  const view = draw();
-  await view.findByText("The new conversation");
-  const [started, added, stopped, answered, approved, refused] = cardsOf(
+const waitingCards = async (view: ReturnType<typeof draw>) =>
+  await view.findAllByRole("region", { name: "Waiting for your approval" });
+
+const peopleIn = (card: HTMLElement) =>
+  [...card.querySelectorAll<HTMLElement>("[data-person]")].map(
+    (row) => row.dataset.person,
+  );
+
+test("starting one waits with its Bots, its people and who joins; then the new conversation opens at its address; in a routine it's refused in the server's words", async () => {
+  const view = draw("shared-start");
+  const [waiting] = await waitingCards(view);
+  if (!waiting) throw new Error("no approval");
+  const asked = within(waiting);
+  expect(asked.getAllByTestId("before-after").length).toBe(2);
+  expect(asked.getByText("Joins")).toBeTruthy();
+
+  const link = await view.findByRole("link", {
+    name: /Shared conversation with Atlas/,
+  });
+  const [started, refused] = cardsOf(view.container).filter(
+    (card) => card.dataset.state !== "waiting",
+  );
+  if (!started || !refused) throw new Error("no cards");
+  expect(started.dataset.state).toBe("done");
+  expect(started.contains(link)).toBe(true);
+  expect(link.getAttribute("href")).toBe("/group/conv-shared");
+  expect(peopleIn(started)).toContain(RAJ.email);
+
+  expect(refused.dataset.state).toBe("refused");
+  expect(within(refused).getByRole("alert").textContent).toBe(START_UNATTENDED);
+});
+
+test("adding someone waits with who joins, then shows who's in it now; taking someone out leaves the rest; refusals are the route's sentences", async () => {
+  const view = draw("shared-people");
+  const [waiting] = await waitingCards(view);
+  if (!waiting) throw new Error("no approval");
+  expect(within(waiting).getByTestId("before-after")).toBeTruthy();
+  expect(within(waiting).getByText("Joins")).toBeTruthy();
+
+  await view.findAllByText("Who's in it now");
+  const [added, removed, notStarter, unavailable] = cardsOf(
     view.container,
+  ).filter((card) => card.dataset.state !== "waiting");
+  if (!added || !removed || !notStarter || !unavailable)
+    throw new Error("no cards");
+  expect(peopleIn(added)).toContain(DANA.email);
+  expect(peopleIn(removed)).not.toContain(RAJ.email);
+  expect(within(removed).getByText("Leaves")).toBeTruthy();
+  expect(within(notStarter).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.notStarter,
   );
-  if (!started || !added || !stopped || !answered || !approved || !refused)
-    throw new Error("missing cards");
-
-  // Started: the new conversation opens at its group address, with its people.
-  const link = started.querySelector<HTMLAnchorElement>("[data-conversation]");
-  expect(link?.getAttribute("href")).toBe("/group/conv-offsite");
-  expect(started.querySelector(`[data-person="${MARA.email}"]`)).toBeTruthy();
-
-  // Added: who is in it now.
-  expect(within(added).getByText("Who's in it now")).toBeTruthy();
-  expect(added.querySelector(`[data-person="${SAM.email}"]`)).toBeTruthy();
-
-  // The asker's stop, answer and approve say what came of them.
-  expect(within(stopped).getByRole("status").textContent).toContain(
-    "Stopped Planner's turn",
+  expect(within(unavailable).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.personUnavailable,
   );
+});
+
+test("adding a Bot shows its Bots now and who can ask it; the last Bot can't come out", async () => {
+  const view = draw("shared-bots");
+  await view.findByText("Bots in it now");
+  const [added, lastBot] = cardsOf(view.container);
+  if (!added || !lastBot) throw new Error("no cards");
   expect(
-    within(answered).getByText("Which city should I look at first?"),
-  ).toBeTruthy();
-  expect(within(answered).getByRole("status").textContent).toContain(
-    "Answered",
+    [...added.querySelectorAll<HTMLElement>("[data-bot]")].map(
+      (row) => row.dataset.bot,
+    ),
+  ).toEqual(["bot-atlas", "bot-scout"]);
+  expect(within(added).getAllByText("Gains access").length).toBe(2);
+  expect(within(lastBot).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.lastBot,
   );
-  expect(within(approved).getByRole("status").textContent).toContain(
+});
+
+test("the asker's stop, answer, allow and deny each say what comes of them; allowing waits on its own card; anyone else, and the Bot itself, are refused", async () => {
+  const view = draw("shared-asker");
+  const [waiting] = await waitingCards(view);
+  if (!waiting) throw new Error("no approval");
+  expect(within(waiting).getByTestId("before-after")).toBeTruthy();
+
+  await view.findAllByRole("status");
+  const [stopped, notAsker, answered, allowed, denied, itsOwn] = cardsOf(
+    view.container,
+  ).filter((card) => card.dataset.state !== "waiting");
+  if (!stopped || !notAsker || !answered || !allowed || !denied || !itsOwn)
+    throw new Error("no cards");
+  for (const card of [stopped, answered, allowed, denied]) {
+    expect(card.dataset.state).toBe("done");
+    // The server's change row, then the line saying what comes of it.
+    expect(within(card).getByTestId("before-after")).toBeTruthy();
+    expect(within(card).getByRole("status")).toBeTruthy();
+  }
+  expect(within(allowed).getByRole("status").textContent).toContain(
     "Allowed once",
   );
+  expect(within(denied).getByRole("status").textContent).toContain("Denied");
+  expect(within(notAsker).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.onlyAskerStop,
+  );
+  expect(within(itsOwn).getByRole("alert").textContent).toBe(NOT_ITS_OWN);
+});
 
-  // Refused, the card is not changed and says why in the server's own words.
-  expect(refused.dataset.state).toBe("refused");
-  expect(
-    within(refused).getByText(
-      "Only the person who asked that Bot can do this.",
-    ),
-  ).toBeTruthy();
+test("the organization's Shared conversations switch reads on, waits with On to Off, then is changed", async () => {
+  const view = draw("shared-switch");
+  const [waiting] = await waitingCards(view);
+  if (!waiting) throw new Error("no approval");
+  const row = within(waiting).getByTestId("before-after");
+  expect(row.textContent).toContain("On");
+  expect(row.textContent).toContain("Off");
+  expect(within(waiting).getByText("Shared conversations")).toBeTruthy();
+
+  // The waiting card's headline and the changed card's title say the same.
+  await view.findAllByText("Shared conversations: Off");
+  const [read, changed] = cardsOf(view.container).filter(
+    (card) => card.dataset.state !== "waiting",
+  );
+  if (!read || !changed) throw new Error("no cards");
+  expect(within(read).getByText("Shared conversations")).toBeTruthy();
+  expect(changed.dataset.state).toBe("done");
+  expect(within(changed).getByTestId("before-after").textContent).toContain(
+    "Off",
+  );
 });
