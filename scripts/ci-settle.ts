@@ -1,20 +1,22 @@
 /**
  * MAIN'S FULL RUN IN BATCHES. Every push to main ran everything, about 130 a day at $1.36 each,
  * and 64% of them landed less than 10 minutes after the one before. Now main's real-browser jobs
- * (about 80% of a main run's cost) run at most once in BATCH_MS, on the newest commit, as Google's
- * TAP and Chromium's builders batch post-submit testing: a push that lands less than BATCH_MS
- * after the last run that went ahead waits until BATCH_MS after it (`mainBatch`). If main moves
- * on while it waits, it stands down, but only to a run that is confirmed to have tested it (ci.yml,
- * `settle`): the newest push run created by the end of the same wait (its window), on a commit that
- * descends from this one, whose real-browser jobs all ran to a result. Until then it waits; once
- * every other job of its own run has passed, it marks the run (scripts/main-batch.ts) and cancels
- * it before its real-browser jobs start. A push after the window never takes over a run in it, and
- * if the window's newest run loses its browser jobs (cancelled, skipped, or never started), the
- * runs that waited for it run their own. So the newest push of each window goes ahead at the end
- * of its wait, and every commit is tested at most BATCH_MS and one run after it landed.
+ * (about 80% of a main run's cost) run in batches, as Google's TAP and Chromium's builders batch
+ * post-submit testing: a push that lands less than BATCH_MS after the last run that went ahead
+ * waits until BATCH_MS after it, the end of its window (`mainBatch`). The window's newest push run
+ * tests the batch. An older run in the window is only eligible to stand down: it does so only once
+ * that run is confirmed to have tested it (ci.yml, `settle`), a descendant of this commit whose
+ * real-browser jobs, and the WebKit checks beside them, all passed, and once every other job of its
+ * own run has passed too. Then it marks the run (scripts/main-batch.ts) and cancels it before its
+ * real-browser jobs start. A push after the window never takes over a run in it. Anything else (a
+ * browser job of the newest run that did not pass, a red batch included; evidence that is missing,
+ * inconsistent or late; the API unreadable) makes the older run run its own browser jobs, at its
+ * own commit. So on the healthy path the browser jobs run about once in BATCH_MS; a failure or a
+ * slow answer costs a duplicate run, never a missed test, except that a cancelled newest run is
+ * tested again only by a re-run or a later push.
  *
- * A stood-down run ends `cancelled` (or red, if one of its other jobs failed), which every guard
- * already reads as untested, not as a verdict: main is green (scripts/main-is-green.ts) and the culprit search
+ * A stood-down run ends `cancelled`, which every guard already reads as untested, not as a
+ * verdict: main is green (scripts/main-is-green.ts) and the culprit search
  * (scripts/main-red-revert.ts) pass over it, and a red batch names every commit in it as a
  * suspect, from the last green run up to the red one. Nothing ships from a commit that stood down:
  * a later commit in its batch can hide a break in it, so what ships is the batch's own commit, once
@@ -47,7 +49,7 @@ export const MAIN_PAGE = 100;
  */
 export const MAIN_PAGES = 5;
 
-/** Main's real-browser jobs go ahead at most once in this long. */
+/** The length of a batch's window: on the healthy path, main's real-browser jobs go ahead about once in this long. */
 export const BATCH_MS = 20 * 60_000;
 
 /** A run, as the runs API lists it. */

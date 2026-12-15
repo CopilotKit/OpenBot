@@ -518,6 +518,24 @@ const job = (
 ): ApiJob => ({ name, status, conclusion, steps: [] });
 // The real-browser jobs of main's run 49424628771 (14 December 2026), as the jobs API listed them:
 // all 19, each of which ran its tests (the step that runs scripts/browser-files.ts) and passed.
+// The two WebKit checks this change names (ci.yml, REQUIRED_STEPS) ran unnamed in that run, so
+// the API listed each by its first line; here they carry the names they now get.
+const REQUIRED: Record<string, string> = {
+  "app (real browser, WebKit) (shard 1 of 8)": "WebKit clipboard check",
+  "app (real browser, desktop setup window)": "Desktop window in WebKit",
+};
+const UNNAMED = 'Run bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"';
+function named(one: ApiJob): ApiJob {
+  const name = REQUIRED[one.name];
+  return name
+    ? {
+        ...one,
+        steps: (one.steps ?? []).map((s) =>
+          s.name === UNNAMED ? { ...s, name } : s,
+        ),
+      }
+    : one;
+}
 const REAL_BROWSERS = (
   JSON.parse(
     readFileSync(
@@ -529,7 +547,7 @@ const REAL_BROWSERS = (
       "utf8",
     ),
   ) as { jobs: ApiJob[] }
-).jobs;
+).jobs.map(named);
 // The start of the name the API gives the step that lists each browser job's test files and runs
 // them (`mapfile -t files < <(bun scripts/browser-files.ts <job>)`).
 const TEST_STEP = "Run mapfile -t files < <(bun scripts/browser-";
@@ -696,6 +714,7 @@ done`,
         BATCH: String(HEIR),
         // The list exactly as ci.yml sets it.
         ...(env.BROWSER_JOBS ? { BROWSER_JOBS: env.BROWSER_JOBS } : {}),
+        ...(env.REQUIRED_STEPS ? { REQUIRED_STEPS: env.REQUIRED_STEPS } : {}),
         GITHUB_OUTPUT: at("output"),
         GITHUB_STEP_SUMMARY: at("summary"),
       },
@@ -809,7 +828,7 @@ describe("settle's step on main waits for the end of its window, and hands over 
     // Review of this change: pushes at 00:00, 01:00, 19:50 and 20:05. The 19:50 run's window ends
     // at 20:00; its first read after 20:05 saw main's new tip and stood down, and nothing ran the
     // browser jobs until 40:00. The window is now read by when each run was created.
-    const late = UNTIL + 300;
+    const late = UNTIL + 60;
     const { ran, asked } = step(String(UNTIL), late, {
       runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, UNTIL + 5)],
     });
@@ -999,6 +1018,125 @@ describe("settle's step on main waits for the end of its window, and hands over 
     },
   );
 
+  // Independent review of this change: the WebKit clipboard check skipped, the desktop window's
+  // WebKit step absent, or every attempt number missing, each still stood the older run down.
+  const withSteps = (
+    name: string,
+    change: (steps: NonNullable<ApiJob["steps"]>) => ApiJob["steps"],
+  ) => withJob(name, (one) => ({ ...one, steps: change(one.steps ?? []) }));
+  const WEBKIT_1 = "app (real browser, WebKit) (shard 1 of 8)";
+  const DESKTOP = "app (real browser, desktop setup window)";
+  test.each([
+    [
+      "the WebKit clipboard check skipped",
+      withSteps(WEBKIT_1, (steps) =>
+        steps.map((s) =>
+          s.name === "WebKit clipboard check"
+            ? { ...s, conclusion: "skipped" }
+            : s,
+        ),
+      ),
+    ],
+    [
+      "the desktop window's WebKit step absent",
+      withSteps(DESKTOP, (steps) =>
+        steps.filter((s) => s.name !== "Desktop window in WebKit"),
+      ),
+    ],
+    [
+      "the desktop window's WebKit step with no conclusion",
+      withSteps(DESKTOP, (steps) =>
+        steps.map((s) =>
+          s.name === "Desktop window in WebKit"
+            ? { ...s, conclusion: null }
+            : s,
+        ),
+      ),
+    ],
+    [
+      "the step that runs the tests absent",
+      withSteps("app (real browser)", (steps) =>
+        steps.filter((s) => !s.name.startsWith(TEST_STEP)),
+      ),
+    ],
+    [
+      "a step with no conclusion in a finished job",
+      withSteps("app (real browser, memory soak)", (steps) =>
+        steps.map((s, i) => (i === 1 ? { ...s, conclusion: null } : s)),
+      ),
+    ],
+    [
+      "a finished job with no conclusion",
+      withJob("app (real browser, Chromium) (shard 6 of 8)", (one) => ({
+        ...one,
+        conclusion: null,
+      })),
+    ],
+    [
+      "no attempt number on any job",
+      REAL_BROWSERS.map((one) => {
+        const { run_attempt: _, ...rest } = one as ApiJob & {
+          run_attempt?: number;
+        };
+        return rest as ApiJob;
+      }),
+    ],
+    ["attempt number 0 on every job", atAttempt(REAL_BROWSERS, 0)],
+    [
+      "one job with no attempt number",
+      withJob("app (real browser, WebKit) (shard 8 of 8)", (one) => {
+        const { run_attempt: _, ...rest } = one as ApiJob & {
+          run_attempt?: number;
+        };
+        return rest as ApiJob;
+      }),
+    ],
+  ] as [string, ApiJob[]][])(
+    "evidence missing or unclear (%s): this run runs its own browser jobs, unmarked",
+    (_why, batchJobs) => {
+      const { ran, asked } = step(String(UNTIL), NOW, {
+        runs: inWindow,
+        batchJobs: [batchJobs],
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked).not.toContain("cancel");
+    },
+  );
+
+  test("the steps skipped by their own condition on main's push (the WebKit smoke, the WebKit image pull on other shards) still hand over", () => {
+    const skipped = REAL_BROWSERS.flatMap((one) =>
+      (one.steps ?? [])
+        .filter((s) => s.conclusion === "skipped")
+        .map((s) => `${one.name}: ${s.name}`),
+    );
+    expect(skipped.some((one) => one.endsWith(": WebKit smoke"))).toBe(true);
+    expect(skipped.length).toBeGreaterThan(10);
+    const { ran } = step(String(UNTIL), NOW, { runs: inWindow });
+    expect(ran).toEqual(STAND_DOWN);
+  });
+
+  test("each required step is a named step of the job it is required on, and the jobs are among the 19", () => {
+    const wait = settleSteps.find(
+      (one) => one.name === "Wait for main's batch",
+    ) as Step & { env?: Record<string, string> };
+    const pairs = (wait.env?.REQUIRED_STEPS ?? "")
+      .split(";")
+      .map((pair) => pair.split(">") as [string, string]);
+    expect(Object.fromEntries(pairs)).toEqual(REQUIRED);
+    const jobs = ci.jobs as Record<
+      string,
+      Job & { name?: string; steps?: { name?: string }[] }
+    >;
+    const stepsOf = (id: string) =>
+      (jobs[id]?.steps ?? []).map((one) => one.name);
+    expect(stepsOf("app-browser-webkit")).toContain("WebKit clipboard check");
+    expect(stepsOf("app-browser-desktop")).toContain(
+      "Desktop window in WebKit",
+    );
+    for (const [job] of pairs)
+      expect((wait.env?.BROWSER_JOBS ?? "").split(";")).toContain(job);
+  });
+
   test("a rerun between two pages of the batch run's jobs: the pages disagree on the attempt, so this run runs its own", () => {
     // Pages of 10: the first from attempt 1, the second from attempt 2.
     const { ran, asked } = step(String(UNTIL), NOW, {
@@ -1051,7 +1189,7 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(ended - UNTIL).toBeLessThanOrEqual(900);
   });
 
-  test("the API unreadable: its browser jobs go ahead about 3 minutes after the window", () => {
+  test("the API unreadable: its browser jobs go ahead within 3 minutes of the window", () => {
     // Review of this change: an outage held the last push 20 minutes and then 45 more before its
     // browser jobs, past main-green's wait.
     const { ran, asked, ended } = step(String(UNTIL), NOW, {
@@ -1060,8 +1198,53 @@ describe("settle's step on main waits for the end of its window, and hands over 
     });
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(asked).not.toContain("cancel");
-    expect(ended - UNTIL).toBeGreaterThanOrEqual(180);
-    expect(ended - UNTIL).toBeLessThanOrEqual(180 + 91);
+    expect(ended - UNTIL).toBeGreaterThanOrEqual(60);
+    expect(ended - UNTIL).toBeLessThanOrEqual(180);
+  });
+
+  // Independent review of this change: the 3 minutes were checked only after the run list and
+  // the compare had answered, and only against the 15: a late answer stood the run down.
+  test("a slow outage, each failing read taking 59 seconds: its browser jobs go ahead by 3 minutes after the window", () => {
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL, {
+      runs: inWindow,
+      down: ["/actions/"],
+      readSeconds: 59,
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).not.toContain("cancel");
+    expect(ended - UNTIL).toBeLessThanOrEqual(180);
+  });
+
+  test("a descendant found only as the 3 minutes end is not trusted: its browser jobs go ahead", () => {
+    // Started 70 seconds after the window, reads of 55: the run list answers at 125, the compare
+    // says `ahead` at exactly 180.
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 70, {
+      runs: inWindow,
+      readSeconds: 55,
+    });
+    expect(asked).toEqual(["main's runs", "compare"]);
+    expect(ended).toBe(UNTIL + 180);
+    expect(ran).toEqual(["Wait for main's batch"]);
+  });
+
+  test("a runner that starts 175 seconds after the window with slow reads: the run list is cut off at 3 minutes, and nothing is taken over", () => {
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 175, {
+      runs: inWindow,
+      readSeconds: 55,
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    // Its 5 seconds left cut the run list off before it answered.
+    expect(asked).toEqual([]);
+    expect(ended).toBe(UNTIL + 180);
+  });
+
+  test("a runner that starts after the 3 minutes asks nothing and goes ahead", () => {
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 181, {
+      runs: inWindow,
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).toEqual([]);
+    expect(ended).toBe(UNTIL + 181);
   });
 
   test.each([
@@ -1082,24 +1265,42 @@ describe("settle's step on main waits for the end of its window, and hands over 
   );
 
   test("a confirmation that answers only at the deadline is not trusted", () => {
-    // Started 540 seconds after the window, reads of a minute each: the run list, the compare and
-    // its own jobs, a minute's wait, its own jobs again, and then the batch run's jobs, which show
-    // every browser job passed, are read from 840 to 900 seconds: the answer comes at the
-    // deadline, too late to stand down on.
-    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 540, {
+    // Started 40 seconds after the window, reads of 40 seconds and a minute between: the run list
+    // and the compare answer by 120 seconds, its own jobs twice, then the batch run's jobs from
+    // 260 seconds every 100. The seventh read, from 860 to 900, is the first to show every browser
+    // job passed: it answers at the deadline, too late to stand down on.
+    const { ran, asked, ended } = step(String(UNTIL), UNTIL + 40, {
       runs: inWindow,
-      readSeconds: 60,
+      readSeconds: 40,
       steadyPolls: true,
+      batchJobs: [
+        ...Array(6).fill(REAL_BROWSERS.map(unfinished)),
+        REAL_BROWSERS,
+      ],
     });
     expect(asked).toEqual([
       "main's runs",
       "compare",
       "own jobs",
       "own jobs",
-      "batch jobs",
+      ...Array(7).fill("batch jobs"),
     ]);
     expect(ended).toBe(UNTIL + 900);
     expect(ran).toEqual(["Wait for main's batch"]);
+  });
+
+  test("the same evidence a round earlier, inside the deadline, hands over", () => {
+    const { ran, ended } = step(String(UNTIL), UNTIL + 40, {
+      runs: inWindow,
+      readSeconds: 40,
+      steadyPolls: true,
+      batchJobs: [
+        ...Array(5).fill(REAL_BROWSERS.map(unfinished)),
+        REAL_BROWSERS,
+      ],
+    });
+    expect(ran).toEqual(STAND_DOWN);
+    expect(ended).toBeLessThan(UNTIL + 900 + 60 + 120);
   });
 
   test("a runner that starts 5 minutes late with the API down goes ahead at once: the 3 minutes count from the window", () => {

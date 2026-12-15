@@ -7,7 +7,7 @@ on:
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
   # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
-  # real-browser jobs run in batches, at most once in 20 minutes on the newest commit (`settle`).
+  # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
   push:
@@ -184,17 +184,17 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): at most once in 20 minutes, on
+  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): about once in 20 minutes, on
   # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
   # until 20 minutes after it: the end of its window. The window's newest push run tests the batch.
   # An older run in it stands down only once that run is confirmed to have tested it: a descendant
-  # of this commit, each of whose 19 real-browser jobs passed, its tests with it. Then, once every
-  # other job of this run has passed too, so each commit keeps its own result for everything but
-  # the browser, it marks itself (`Stood down for main's batch: run <id>`, naming the run that
-  # tested it) and cancels itself before its browser jobs start. A push after the window never
-  # takes over, a check of this run that failed keeps the run going to its red end, and if any
-  # browser job of the newest run did not pass (a red batch included), its evidence is not clean,
-  # or nothing is confirmed in time, this run runs its own.
+  # of this commit, each of whose 19 real-browser jobs passed, with its tests and WebKit checks.
+  # Then, once every other job of this run has passed too, so each commit keeps its own result for
+  # everything but the browser, it marks itself (`Stood down for main's batch: run <id>`, naming
+  # the run that tested it) and cancels itself before its browser jobs start. A push after the
+  # window never takes over, a check of this run that failed keeps the run going to its red end,
+  # and if any browser job of the newest run did not pass (a red batch included), its evidence is
+  # not clean, or nothing is confirmed in time, this run runs its own.
   # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
   # release-ci-gate.ts), and only a marked one with no browser job started counts as part of a
   # batch: nothing ships from it, and what ships is the run it names, once that passed
@@ -240,6 +240,11 @@ jobs:
           # batch's run (scripts/ci-settle.test.ts holds this list to the jobs below).
           BROWSER_JOBS: >-
             app (real browser);app (real browser, desktop setup window);app (real browser, memory soak);app (real browser, Chromium) (shard 1 of 8);app (real browser, Chromium) (shard 2 of 8);app (real browser, Chromium) (shard 3 of 8);app (real browser, Chromium) (shard 4 of 8);app (real browser, Chromium) (shard 5 of 8);app (real browser, Chromium) (shard 6 of 8);app (real browser, Chromium) (shard 7 of 8);app (real browser, Chromium) (shard 8 of 8);app (real browser, WebKit) (shard 1 of 8);app (real browser, WebKit) (shard 2 of 8);app (real browser, WebKit) (shard 3 of 8);app (real browser, WebKit) (shard 4 of 8);app (real browser, WebKit) (shard 5 of 8);app (real browser, WebKit) (shard 6 of 8);app (real browser, WebKit) (shard 7 of 8);app (real browser, WebKit) (shard 8 of 8)
+          # Steps beyond each job's tests that must have passed in the batch's run, as `job>step`:
+          # WebKit checks that run only on these jobs (scripts/ci-settle.test.ts holds them to the
+          # jobs below). Any other step may be skipped by its own condition.
+          REQUIRED_STEPS: >-
+            app (real browser, WebKit) (shard 1 of 8)>WebKit clipboard check;app (real browser, desktop setup window)>Desktop window in WebKit
         run: |
           set -euo pipefail
           [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
@@ -263,35 +268,46 @@ jobs:
           deadline=$(( UNTIL + 900 ))
           go() { echo "$1"; exit 0; }
           late() { (( $(date +%s) >= deadline )); }
+          # Until which run tests the batch is known, every read, every wait and every answer is
+          # held to the 3 minutes; after, to the 15.
+          until_now() { if [ -z "$heir" ]; then echo "$known_by"; else echo "$deadline"; fi; }
           bound() {
-            local left=$(( deadline - $(date +%s) ))
+            local left=$(( $(until_now) - $(date +%s) ))
             if (( left > 60 )); then left=60; fi
             if (( left < 1 )); then left=1; fi
             echo "$left"
           }
-          if late; then go "This run reached the end of its window more than 15 minutes late: its browser jobs go ahead."; fi
+          undiscovered() {
+            if [ -z "$heir" ] && (( $(date +%s) >= known_by )); then
+              go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."
+            fi
+          }
           heir=""
+          if late; then go "This run reached the end of its window more than 15 minutes late: its browser jobs go ahead."; fi
           quiet=0
           while :; do
             if [ -z "$heir" ]; then
+              undiscovered
               newest="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
                 --jq "[.workflow_runs[] | select(.id > $RUN_ID and (.created_at | fromdateiso8601) <= $UNTIL)] | sort_by(.created_at, .id) | last | if . == null then \"none\" else \"\(.id) \(.head_sha)\" end")" || newest=""
               if [ "$newest" = "none" ]; then
                 go "No newer push landed in this run's window: its browser jobs go ahead, and test the batch."
               fi
+              # An answer that comes after the 3 minutes is not trusted.
+              undiscovered
               if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]]; then
                 # Only a commit that descends from this one carries its change.
+                candidate=${BASH_REMATCH[1]}
                 relation="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/compare/$SHA...${BASH_REMATCH[2]}" --jq .status)" || relation=""
+                undiscovered
                 if [ "$relation" = "ahead" ]; then
-                  heir=${BASH_REMATCH[1]}
+                  heir=$candidate
                   echo "Main's run $heir is the newest in this run's window, and tests this commit's change with the rest of the batch: this run waits for it."
                 elif [ -n "$relation" ]; then
                   go "The newest run in this run's window is on a commit that does not descend from this one ($relation): its browser jobs go ahead."
                 fi
               fi
-              if [ -z "$heir" ] && (( $(date +%s) >= known_by )); then
-                go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."
-              fi
+              undiscovered
             fi
             # Every job of this run that can finish before this one has, and passed or was skipped:
             # the real-browser jobs and verify wait for this one, so they are not counted
@@ -312,24 +328,36 @@ jobs:
               fi
             fi
             # The batch's run hands the batch over only once each job in BROWSER_JOBS is listed
-            # once, all from the same attempt, and finished in success, with the step that lists
-            # its test files and runs them passed and no step of it failed or cancelled. That step
-            # also pulls the browser image and starts it, so only a pass shows the tests ran. Any
-            # job finished another way (failed, cancelled, skipped), a name listed twice, jobs from
-            # two attempts, or a job never listed in a run that finished: this run runs its own.
-            # So a red batch is tested again by every run that waited for it.
+            # once, all from the same attempt (a positive number), and finished in success, with the
+            # step that lists its test files, starts the browser and runs them passed, each step in
+            # REQUIRED_STEPS for it passed, and every step of it either passed or skipped by its own
+            # condition (none failed, cancelled or without a conclusion). That step also pulls the
+            # browser image, so only a pass shows the tests ran. Anything else (a job that did not
+            # pass, a red batch included; a required step absent or skipped; a name listed twice;
+            # jobs from two attempts or with no attempt; a job never listed in a run that finished)
+            # means this run runs its own. A step allowed to fail that failed may still read as
+            # passed (the runner keeps that only as its outcome), so such steps prove nothing here.
             if [ -n "$heir" ] && (( quiet >= 2 )); then
               tally="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$heir/jobs?filter=latest&per_page=100" \
-                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), (.run_attempt // 0 | tostring), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // ""), ([.steps[]? | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")] | length | tostring)] | @tsv' \
-                | awk -F '\t' -v expected="$BROWSER_JOBS" '
-                    BEGIN { n = split(expected, names, ";"); for (i = 1; i <= n; i++) want[names[i]] = 1 }
+                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), (.run_attempt // "" | tostring), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // ""), ([.steps[]? | select(.conclusion != "success" and .conclusion != "skipped")] | length | tostring), ([.steps[]? | "\(.name)=\(.conclusion // "")"] | join("\u001f"))] | @tsv' \
+                | awk -F '\t' -v expected="$BROWSER_JOBS" -v required="$REQUIRED_STEPS" '
+                    BEGIN {
+                      n = split(expected, names, ";"); for (i = 1; i <= n; i++) want[names[i]] = 1
+                      n = split(required, pairs, ";"); for (i = 1; i <= n; i++) { split(pairs[i], pair, ">"); needs[pair[1]] = pair[2] }
+                    }
                     ($1 in want) {
                       if ($1 in seen) { twice++; next }
                       seen[$1] = 1
+                      if ($4 !~ /^[1-9][0-9]*$/) { tries += 2; next }
                       if (!($4 in attempts)) { attempts[$4] = 1; tries++ }
-                      if ($2 != "completed") open++
-                      else if ($3 == "success" && $5 == "success" && $6 == 0) ran++
-                      else lost++
+                      if ($2 != "completed") { open++; next }
+                      passed = ($3 == "success" && $5 == "success" && $6 == 0)
+                      if (passed && ($1 in needs)) {
+                        found = 0; m = split($7, steps, "\037")
+                        for (i = 1; i <= m; i++) if (steps[i] == needs[$1] "=success") found = 1
+                        passed = found
+                      }
+                      if (passed) ran++; else lost++
                     }
                     END {
                       for (name in want) { all++; if (!(name in seen)) missing++ }
@@ -342,7 +370,7 @@ jobs:
               if [[ "$tally" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]]; then
                 all=${BASH_REMATCH[1]} ran=${BASH_REMATCH[2]} lost=${BASH_REMATCH[3]} missing=${BASH_REMATCH[4]}
                 if (( lost >= 1000 )); then
-                  go "::warning::Main's run $heir, the newest in this run's window, lists a browser job twice or from two attempts: this run's browser jobs go ahead."
+                  go "::warning::Main's run $heir, the newest in this run's window, lists a browser job twice, or from two attempts or none: this run's browser jobs go ahead."
                 fi
                 if (( lost > 0 )); then
                   go "::warning::$lost of the $all real-browser jobs of main's run $heir, the newest in this run's window, did not pass with their tests run: this run's browser jobs go ahead."
@@ -365,7 +393,9 @@ jobs:
             # A minute between reads, and up to half a minute more at random, so the runs of one
             # batch do not ask together (tests/retry-jitter-guard.test.ts). No time for another
             # round: the browser jobs go ahead now, never after the deadline.
-            if (( deadline - $(date +%s) < 91 )); then
+            if (( $(until_now) - $(date +%s) < 91 )); then
+              undiscovered
+              if [ -z "$heir" ]; then go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."; fi
               go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
             fi
             sleep 60
@@ -1119,7 +1149,9 @@ jobs:
           if-no-files-found: ignore
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
+        name: WebKit clipboard check
         run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
@@ -1216,7 +1248,9 @@ jobs:
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
-      - run: |
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
+      - name: Desktop window in WebKit
+        run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
