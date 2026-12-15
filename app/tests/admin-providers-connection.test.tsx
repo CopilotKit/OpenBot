@@ -1386,8 +1386,8 @@ describe.concurrent.skipIf(!asked)(
                 has: page.getByRole("link", { name: "Connect an API key" }),
               });
               await notice.waitFor();
-              expect(
-                await notice
+              await expectSettled(() =>
+                notice
                   .getByRole("link", { name: "Connect an API key" })
                   .getAttribute("href"),
               ).toBe("/admin/providers/new");
