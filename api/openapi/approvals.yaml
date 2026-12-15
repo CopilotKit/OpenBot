@@ -4164,8 +4164,9 @@ components:
         defaultMode:
           description: >-
             The approval mode of a member who hasn't chosen one: what the
-            administrator set, else OpenBot's own default. Missing from a
-            server without approval modes.
+            administrator set, else OpenBot's own default: auto for one
+            person or a team, manual for an organization on an enterprise
+            plan. Missing from a server without approval modes.
           allOf:
             - $ref: '#/components/schemas/ApprovalModeAnswer'
         defaultModeSet:
@@ -6921,7 +6922,7 @@ components:
         hostCommandsCap: allow
         actionKinds:
           payments: hand_off
-        defaultMode: manual
+        defaultMode: auto
         defaultModeSet: false
         autoModeAvailable: true
 

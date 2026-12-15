@@ -24,7 +24,7 @@ export const getGetApprovalSettingsResponseMock = (): ApprovalSettings => ({
   customRulesEnabled: true,
   hostCommandsCap: "allow",
   actionKinds: { payments: "hand_off" },
-  defaultMode: "manual",
+  defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
 });
@@ -34,7 +34,7 @@ export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
   customRulesEnabled: true,
   hostCommandsCap: "allow",
   actionKinds: { payments: "hand_off" },
-  defaultMode: "manual",
+  defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
 });

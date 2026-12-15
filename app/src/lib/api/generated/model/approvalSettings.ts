@@ -16,7 +16,7 @@ export interface ApprovalSettings {
   /** The most a person may allow for commands on their own computer. */
   hostCommandsCap: HostCommandPolicy;
   actionKinds: ApprovalActionKinds;
-  /** The approval mode of a member who hasn't chosen one: what the administrator set, else OpenBot's own default. Missing from a server without approval modes. */
+  /** The approval mode of a member who hasn't chosen one: what the administrator set, else OpenBot's own default: auto for one person or a team, manual for an organization on an enterprise plan. Missing from a server without approval modes. */
   defaultMode?: ApprovalModeAnswer;
   /** Whether an administrator set defaultMode. False means it is OpenBot's own default, which a later release may change. */
   defaultModeSet?: boolean;
