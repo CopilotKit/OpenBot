@@ -12,6 +12,8 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+
+import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 import {
   errorFieldsOf,
   type ModelCallFailure,
@@ -23,8 +25,6 @@ import {
   isUnreachedStatus,
   quotaOf,
 } from "../../shared/model-retry.ts";
-
-import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";

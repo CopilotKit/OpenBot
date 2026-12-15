@@ -144,7 +144,13 @@ export function scanTypeScript(file: string, text: string): Finding[] {
     ) {
       const said = node.getText(source);
       if (RETRY_WORDS.test(said) && !POLICY_NAMES.test(said) && catches(node)) {
-        const flagged = finding(file, lines, lineOf(node), "retry-loop", MARKER_TS);
+        const flagged = finding(
+          file,
+          lines,
+          lineOf(node),
+          "retry-loop",
+          MARKER_TS,
+        );
         if (flagged) found.push(flagged);
       }
     }
@@ -152,7 +158,10 @@ export function scanTypeScript(file: string, text: string): Finding[] {
     if (
       ts.isPropertyAssignment(node) &&
       /^(?:maxRetries|max_retries)$/.test(node.name.getText(source)) &&
-      !(ts.isNumericLiteral(node.initializer) && Number(node.initializer.text) === 0)
+      !(
+        ts.isNumericLiteral(node.initializer) &&
+        Number(node.initializer.text) === 0
+      )
     ) {
       const flagged = finding(
         file,
@@ -206,7 +215,9 @@ export function scanPython(file: string, text: string): Finding[] {
 }
 
 export function scanFile(file: string, text: string): Finding[] {
-  return file.endsWith(".py") ? scanPython(file, text) : scanTypeScript(file, text);
+  return file.endsWith(".py")
+    ? scanPython(file, text)
+    : scanTypeScript(file, text);
 }
 
 /** Every finding in the tracked files of a checkout, under `folders`. */
@@ -230,7 +241,8 @@ export function scanRepository(root: string, folders: RegExp[]): Finding[] {
 
 if (import.meta.main) {
   const root = process.argv[2] ?? new URL("..", import.meta.url).pathname;
-  const folders = process.argv[3] === "backend" ? BACKEND_FOLDERS : OPENBOT_FOLDERS;
+  const folders =
+    process.argv[3] === "backend" ? BACKEND_FOLDERS : OPENBOT_FOLDERS;
   const found = scanRepository(root, folders);
   for (const { file, line, kind, text } of found)
     console.log(`${file}:${line} ${kind}: ${text}`);

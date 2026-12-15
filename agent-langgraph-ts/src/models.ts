@@ -46,15 +46,15 @@ import {
   routePolicy,
 } from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
+// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
+// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
+// json-modules.ts (see there for why and how).
+import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import {
   openAIApiOn,
   responsesByRoute,
   statelessFields,
 } from "../../shared/openai-api.ts";
-// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
-// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
-// json-modules.ts (see there for why and how).
-import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import {
   anthropicRoute,
@@ -406,14 +406,7 @@ function openAIModel(
     model,
     apiKey,
     maxRetries: 0,
-    ...(baseURL || fetch
-      ? {
-          configuration: {
-            ...(baseURL ? { baseURL } : {}),
-            ...(fetch ? { fetch } : {}),
-          },
-        }
-      : {}),
+    configuration: { ...(baseURL ? { baseURL } : {}), fetch },
   };
   // The provider's row: the one the server named for the gateway's calls, else the address's.
   const route = openAIRouteOf(run, env, model);

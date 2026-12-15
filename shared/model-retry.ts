@@ -543,7 +543,8 @@ export function sortModelFailure(
     // Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
     const mustFix = personMustFix(text, kinds);
     if (mustFix) return { class: "needs_person", reason: mustFix };
-    if (THROTTLE_KINDS.test(kinds)) return { class: "temporary", kind: "throttled" };
+    if (THROTTLE_KINDS.test(kinds))
+      return { class: "temporary", kind: "throttled" };
     if (/authentication|permission|invalid_api_key/.test(kinds))
       return { class: "needs_person", reason: "key" };
     if (SERVER_KINDS.test(kinds)) return { class: "temporary", kind: "server" };
