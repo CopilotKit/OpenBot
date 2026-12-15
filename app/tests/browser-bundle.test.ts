@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type { Browser, BrowserContext, Page } from "playwright-core";
 import { waitUntil } from "../../tests/support/wait-until";
 import { BUNDLE_ORIGIN, browserBuild } from "./browser-bundle";
 import { LAZY_WORDS } from "./browser-bundle-lazy";
@@ -56,7 +58,7 @@ afterAll(async () => {
 
 /** The fixture's page, and every address it has asked the bundle's origin for. */
 async function open(
-  browser: Browser,
+  browser: Browser | BrowserContext,
 ): Promise<{ page: Page; asked: string[] }> {
   const page = await browser.newPage();
   const fetched: string[] = [];
@@ -81,30 +83,64 @@ describe.skipIf(!asked)("a browser test's bundle", () => {
   test("holds what loads at once, and leaves what loads on a press to its own chunk", async () => {
     // Bundled whole, as before, the entry point held them (red before browserBuild split it).
     expect(script).not.toContain(LAZY_WORDS);
-    for (const [, browser] of engines) {
-      const { page, asked: fetched } = await open(browser);
+    for (const [, browser] of engines) await pressAndDraw(browser);
+  }, 60_000);
+
+  // FOUND IN CI (15 December 2026): live-turn-memory's browser comes from launchServer and connect,
+  // not launch, so its pages were never given the bundle's origin and the page drew nothing.
+  test("loads its chunks in a browser reached any way a test reaches one: connected, or a persistent context", async () => {
+    const playwright = await import("playwright-core");
+    const server = await playwright.chromium.launchServer({
+      host: "127.0.0.1",
+      // CI installs full Chromium without the headless shell.
+      channel: "chromium",
+    });
+    const profile = mkdtempSync(join(tmpdir(), "browser-bundle-"));
+    try {
+      const connected = await playwright.chromium.connect(server.wsEndpoint());
       try {
-        const press = page.getByRole("button", { name: "Load the rest" });
-        await press.waitFor();
-        const before = fetched.length;
-        await press.click();
-        const status = page.getByRole("status");
-        // One press, counted on the module the entry and the chunk share: one copy of it, not two
-        // (a second copy would read 0, as two Reacts would break every hook).
-        await waitUntil(
-          async () =>
-            (await status.textContent()) === `${LAZY_WORDS} (presses: 1)`,
-          "the lazy chunk's words, with the one press the entry counted",
-          { within: 10_000 },
-        );
-        // The press fetched what the page had not loaded before it.
-        expect(fetched.length).toBeGreaterThan(before);
+        await pressAndDraw(connected);
       } finally {
-        await page.close();
+        await connected.close();
       }
+      const persistent = await playwright.chromium.launchPersistentContext(
+        profile,
+        { channel: "chromium" },
+      );
+      try {
+        await pressAndDraw(persistent);
+      } finally {
+        await persistent.close();
+      }
+    } finally {
+      await server.close();
+      rmSync(profile, { recursive: true, force: true });
     }
   }, 60_000);
 });
+
+/** Press the fixture's button and see the lazily loaded chunk draw, fetched on the press. */
+async function pressAndDraw(browser: Browser | BrowserContext) {
+  const { page, asked: fetched } = await open(browser);
+  try {
+    const press = page.getByRole("button", { name: "Load the rest" });
+    await press.waitFor();
+    const before = fetched.length;
+    await press.click();
+    const status = page.getByRole("status");
+    // One press, counted on the module the entry and the chunk share: one copy of it, not two
+    // (a second copy would read 0, as two Reacts would break every hook).
+    await waitUntil(
+      async () => (await status.textContent()) === `${LAZY_WORDS} (presses: 1)`,
+      "the lazy chunk's words, with the one press the entry counted",
+      { within: 10_000 },
+    );
+    // The press fetched what the page had not loaded before it.
+    expect(fetched.length).toBeGreaterThan(before);
+  } finally {
+    await page.close();
+  }
+}
 
 test("a page that would load more than the ceiling with its entry point fails its build, naming what", async () => {
   const failed = await browserBuild(
