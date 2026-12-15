@@ -245,7 +245,7 @@ export const PUBLISHED_IMAGES = JSON.parse(
   ),
 ) as string[];
 
-/** The harnesses ci.yml's `python-harness` matrix tests, one job each. */
+/** The harnesses ci.yml's `python harnesses` job tests, side by side (its HARNESSES). */
 export const PYTHON_HARNESSES = [
   "agent-crewai",
   "agent-claude-sdk",
@@ -317,10 +317,7 @@ export const CI_RULES: Rule[] = [
   },
   {
     output: "python_harness",
-    checks: [
-      ...PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-      "compose config",
-    ],
+    checks: ["python harnesses", "compose config"],
     // Of the tests, only the harnesses' own: the suite's and the TypeScript engine's run elsewhere.
     reads: (path) =>
       (!isDocs(path) &&

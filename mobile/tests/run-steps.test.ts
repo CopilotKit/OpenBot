@@ -174,6 +174,56 @@ test("a live run's steps keep their words, and say what they were done to once t
   ]);
 });
 
+/*
+ * A LIVE STEP SAYS HOW IT ENDED, NOT ONLY WHAT IT WAS (review of OpenBot PR 3985): while a run was still going, a step
+ * that was over took its words from the tool's name alone, so a Windows step with no computer read "Opened program"
+ * and a refused send read "Send email" until the run ended and the steps were read back. Read now as a step read back
+ * is: by its answer.
+ */
+test("a live step that didn't happen says so before its run ends, as one read back does", () => {
+  const going = play([
+    { type: "RUN_STARTED", runId: "r6" },
+    ...call(
+      "c7",
+      "desktop_launch_app",
+      { path: "notepad.exe" },
+      {
+        messageId: "t7",
+        content:
+          '{"ok":false,"notPerformed":true,"reason":"The person has no Windows computer yet, so nothing was done."}',
+      },
+    ),
+    ...call(
+      "c8",
+      "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+      { to: "a@b.c" },
+      {
+        messageId: "t8",
+        content: "Refused. Sending email is off for this Bot.",
+      },
+    ),
+    ...call(
+      "c9",
+      "desktop_launch_app",
+      { path: "notepad.exe" },
+      { messageId: "t9", content: '{"ok":true,"outcome":"confirmed"}' },
+    ),
+  ]);
+  const row = asMessages(going, [])
+    .filter((m) => m.role === "tool" && m.status !== "running")
+    .reverse();
+  expect(
+    stepLines(row, knownCalls(NO_CALLS, going)).map(({ label, outcome }) => ({
+      label,
+      outcome,
+    })),
+  ).toEqual([
+    { label: "Didn't open program", outcome: "failed" },
+    { label: "Blocked: Send email", outcome: "refused" },
+    { label: "Opened program", outcome: undefined },
+  ]);
+});
+
 test("a question's answer is no step: its card is drawn", () => {
   const asked = knownCalls(
     NO_CALLS,

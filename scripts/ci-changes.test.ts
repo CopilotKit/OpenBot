@@ -1540,7 +1540,7 @@ describe("a pull request push", () => {
       deps({
         // c2 skipped the harnesses; they last passed on m0, and the harness changed since.
         passed: {
-          c2: ALL_CI.filter((name) => !name.startsWith("python harness (")),
+          c2: ALL_CI.filter((name) => name !== "python harnesses"),
           m0: ALL_CI,
         },
         changes: { c2: [], m0: ["agent-crewai/src/agent.py"] },
@@ -2932,8 +2932,7 @@ describe("the rules name the jobs the workflows run", () => {
     ).toHaveLength(SHARDS);
   });
 
-  test("ci.yml: the harness matrix is every harness with tests, and the rule waits on each", () => {
-    const names = jobNames("ci.yml");
+  test("ci.yml: the harness job tests every harness with tests, and the rule waits on it", () => {
     const withTests = readdirSync(ROOT)
       .filter(
         (dir) =>
@@ -2942,9 +2941,29 @@ describe("the rules name the jobs the workflows run", () => {
       )
       .sort();
     expect([...PYTHON_HARNESSES].sort()).toEqual(withTests);
-    expect(names.filter((name) => name.startsWith("python harness ("))).toEqual(
-      PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-    );
+    const job = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as {
+        jobs: Record<
+          string,
+          {
+            name?: string;
+            steps?: { run?: string; env?: Record<string, string> }[];
+          }
+        >;
+      }
+    ).jobs["python-harness"];
+    expect(job?.name).toBe("python harnesses");
+    const step = job?.steps?.find((each) => each.env?.HARNESSES);
+    expect(step?.env?.HARNESSES?.trim().split(/\s+/)).toEqual([
+      ...PYTHON_HARNESSES,
+    ]);
+    // Each harness to its end, and each that failed named in an error of its own.
+    expect(step?.run).toContain(`wait "\${pids[$harness]}"`);
+    expect(step?.run).toContain("::error title=python harness ($harness)::");
+    const rule = CI_RULES.find((each) => each.output === "python_harness");
+    expect(rule?.checks).toContain("python harnesses");
   });
 
   test("ci.yml: each real-browser job's Playwright image is the playwright-core the root pins", () => {

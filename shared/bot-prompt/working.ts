@@ -3,7 +3,7 @@
  * this one. Adding, removing or reordering a section happens here.
  */
 
-import { COMPONENT_GUIDANCE } from "./answer-format";
+import { COMPONENT_GUIDANCE, textAnswersGuidance } from "./answer-format";
 import { artifactsGuidance } from "./artifacts";
 import { ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE } from "./asking";
 import { DATES_AND_STATE_GUIDANCE } from "./dates-and-state";
@@ -31,8 +31,8 @@ export function workingGuidance(options: {
   brought?: boolean;
   untrusted: string;
   /**
-   * The tools the run holds, for the sections that depend on them (`artifactsGuidance`,
-   * `subagentsGuidance`), when this text is made for one run. Absent where it is one text for every
+   * The tools the run holds, for the sections that depend on them (`textAnswersGuidance`,
+   * `artifactsGuidance`, `subagentsGuidance`), when this text is made for one run. Absent where it is one text for every
    * run (a brought Bot's standing role), which is told those sections per run beside it instead.
    */
   tools?: readonly { name: string }[];
@@ -57,6 +57,8 @@ export function workingGuidance(options: {
     ...promptSection("grounding", groundingGuidance({ gpt })),
     ...promptSection("sources", provenanceGuidance({ gpt })),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
+    // Saving "answer in text" for always, for a run that holds the settings tool (answer-format.ts).
+    ...textAnswersGuidance(options.tools ?? []),
     ...artifactsGuidance(options.tools ?? []),
     ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...promptSection("replies", REPLY_GUIDANCE),
