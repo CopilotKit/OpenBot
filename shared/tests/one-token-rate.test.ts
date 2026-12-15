@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { secondRatesIn } from "../one-token-rate";
+
+// It reads the repository's whole source tree, which a busy CI runner can take past bun's 5 seconds
+// (scripts/test-timeouts.test.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..", "..");
 
