@@ -402,18 +402,23 @@ Bots run for them.
 
 ### A plan is one person's sign-in
 
-A Claude or ChatGPT plan belongs to the person who signed in, and the providers' terms don't let it
-be shared. So it can be the organization's AI only where OpenBot is just for one person: OpenBot
-Desktop and the personal edition. Where several people use OpenBot, the organization's AI is an API
-key, and each person may still sign in to their own plan for their own Bots (above).
+A Claude or ChatGPT plan, or a sign-in to a provider's account such as Grok, belongs to the person
+who signed in, and the providers' terms don't let it be shared. So it can be the organization's AI
+only where OpenBot is just for one person: OpenBot Desktop and the personal edition. Where several
+people use OpenBot, the organization's AI is an API key, and each person may still sign in to their
+own plan or account for their own Bots (above).
 
-- Admin → AI providers doesn't offer a plan for the organization there, and the API refuses one
+- Admin → AI providers doesn't offer a sign-in for the organization there, and the API refuses one
   with `AI_CONNECTION_PLAN_PERSONAL`.
-- A plan connected for the organization before this keeps working, but only for the person who
-  signed in, never for anybody else's Bots or for work with nobody in it. The connection reads
-  `personal-plan`, and Admin → AI providers shows a notice with **Connect an API key**.
-- `CLAUDE_CODE_OAUTH_TOKEN` or `CHATGPT_AUTH_FILE` on a team OpenBot can't run Bots for everyone
-  either. Admin → AI providers says so: whoever runs OpenBot sets an API key instead.
+- A sign-in connected for the organization before this keeps working, but only for the person who
+  signed in. Everybody else's Bots, and work with nobody in it, run on the organization's other
+  connection with an API key, on their own, with nothing for an admin to do. With no such
+  connection they don't run: the sign-in reads `personal-plan`, and Admin → AI providers shows a
+  notice with **Connect an API key**.
+- A plan set where OpenBot runs (`CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, or
+  `OPENBOT_AI_CONNECTION` naming a sign-in) on a team OpenBot can't run Bots for everyone either.
+  Admin → AI providers shows the same notice, saying whoever runs OpenBot has to set an API key
+  instead, and the server logs it at start.
 
 ## The provider spec file
 

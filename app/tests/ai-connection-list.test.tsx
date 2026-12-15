@@ -71,6 +71,9 @@ const {
   ProviderPage,
   ProvidersSettingsPage,
 } = await import("@/components/settings/provider-pages");
+const { ProviderSection } = await import(
+  "@/components/admin/controls/model-sections"
+);
 const { providerSearch, scopeOf } = await import("@/lib/ai-connection/paths");
 const { reconnectPath } = await import(
   "@/components/channels/stopped-connection-notice"
@@ -427,9 +430,15 @@ function renderAt(path: string) {
       );
     },
   });
+  // Admin → AI providers' section for the organization's AI.
+  const admin = createRoute({
+    getParentRoute: () => root,
+    path: "/admin/providers",
+    component: ProviderSection,
+  });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
-    routeTree: root.addChildren([list, connect, one, change]),
+    routeTree: root.addChildren([list, connect, one, change, admin]),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -1251,6 +1260,84 @@ test("on OpenBot Cloud an admin is never offered their own Claude plan as the or
     within(dialog).queryByRole("tab", { name: "Sign in with my plan" }),
   ).toBeNull();
   expect(within(dialog).getByLabelText(/API key/)).toBeDefined();
+});
+
+test("on OpenBot Cloud an admin is never offered their own Grok account as the organization's AI", async () => {
+  // The admin's own Grok sign-in, working; the organization's AI an OpenAI key.
+  personal = {
+    ...PERSONAL,
+    connection: {
+      ...ORG_CONNECTION,
+      provider: "xai",
+      login: "oauth",
+      model: "grok-4.7",
+      editable: true,
+    },
+    signIns: ["xai"],
+  };
+  orgConnection = {
+    ...ORG_CONNECTION,
+    provider: "openai",
+    login: "api-key",
+    keySet: true,
+  };
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers");
+  await view.findByRole("heading", { name: "Organization's AI" });
+  await user.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  const dialog = await view.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: /^Change$/ }));
+  await within(dialog).findByRole("button", { name: /^Grok/ });
+  expect(
+    within(dialog).queryByRole("button", { name: /for everyone/ }),
+  ).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: /^Grok/ }));
+  expect(
+    within(dialog).queryByRole("button", { name: "Sign in with Grok" }),
+  ).toBeNull();
+  expect(within(dialog).getByLabelText(/API key/)).toBeDefined();
+});
+
+test("a plan the organization's API key already covers: no notice, and its row says everyone else's Bots use the key", async () => {
+  const covered =
+    "A Claude plan is one person's sign-in, so it only runs Bots for the person who signed in. Everyone else's Bots use your organization's API key.";
+  orgList = [
+    entry("anthropic", {
+      isDefault: true,
+      ready: false,
+      problem: { code: "personal-plan", detail: covered },
+    }),
+    entry("openai", { login: "api-key", ready: true }),
+  ];
+  orgConnection = { ...ORG_CONNECTION, ready: false };
+  const { view } = renderAt("/settings/providers");
+  await view.findByText(covered);
+  expect(view.queryByRole("link", { name: "Connect an API key" })).toBeNull();
+});
+
+test("a plan set where OpenBot runs, in a self-hosted team OpenBot: the notice says who sets a key, with no button", async () => {
+  const fixed =
+    "A Claude plan is one person's sign-in, so it can't run Bots for everyone. Whoever runs OpenBot has to set an API key instead.";
+  orgList = [
+    entry("anthropic", {
+      isDefault: true,
+      ready: false,
+      problem: { code: "personal-plan", detail: fixed },
+    }),
+  ];
+  orgConnection = {
+    ...ORG_CONNECTION,
+    ready: false,
+    source: "environment",
+    editable: false,
+  };
+  // Admin → AI providers, where an admin reads the organization's AI that OpenBot's settings set.
+  const { view } = renderAt("/admin/providers");
+  const notice = await view.findByText(fixed, {
+    selector: "[data-personal-plan] *",
+  });
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(view.queryByRole("link", { name: "Connect an API key" })).toBeNull();
 });
 
 test("a stopped key leads with Replace key, a page that opens its provider's key field", async () => {

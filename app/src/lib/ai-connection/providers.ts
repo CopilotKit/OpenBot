@@ -220,11 +220,11 @@ export function personalLogins(
 }
 
 /**
- * The providers whose sign-in an admin on OpenBot Cloud may share as the organization's AI: an xAI
- * sign-in (replaceAiConnection with `oauth`). A ChatGPT or Claude plan is one person's sign-in, so
- * it is never the organization's AI there (AI_CONNECTION_PLAN_PERSONAL): an API key is.
+ * The providers whose sign-in an admin on OpenBot Cloud may share as the organization's AI: none. A
+ * ChatGPT or Claude plan and a Grok account are each one person's sign-in, so none is ever the
+ * organization's AI there (AI_CONNECTION_PLAN_PERSONAL): an API key is.
  */
-const SHAREABLE: readonly AiConnectionProvider[] = ["xai"];
+const SHAREABLE: readonly AiConnectionProvider[] = [];
 
 /**
  * A Google sign-in for Gemini saved before Gemini took an API key only: listed with its problem
