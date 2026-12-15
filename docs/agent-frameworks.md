@@ -108,7 +108,8 @@ with `{}` once the call answers. The app shows "Retrying in 4s · attempt 2/10" 
 down, the line Claude Code shows while it retries. If your agent moves the rest of a turn to another
 model because its own was at capacity, send `CUSTOM` named `openbot.model-fallback` with
 `{ "from": "<model>", "to": "<model>", "category": "overloaded" }` before the answer, and the app
-draws a note above it. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
+draws a note above it. Both show wherever the run is shown: in a conversation, and on the Bot's
+own page. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
 
 When a run ends because your model's answer reached its output limit, OpenBot carries the turn on,
 as it does for its own Bots and as Claude Code does. It sends one more run in the same turn with
