@@ -39,7 +39,10 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
-import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
+import {
+  CALLS as ADMIN_CALLS,
+  ranResult,
+} from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
@@ -299,6 +302,22 @@ const GITHUB_SOURCE = {
 };
 
 const MORE_ANSWERS: { tool: string; result: string }[] = [
+  // A shared conversation: a person added, as settings-tool-cards-shared-conversations.test.tsx draws.
+  {
+    tool: "manage_shared_conversation",
+    result: ranResult({
+      action: "add_person",
+      person: { id: "user-sam", name: "Sam Ortiz", email: "sam@example.test" },
+      people: [
+        { id: "user-mara", name: "Mara Lind", email: "mara@example.test" },
+        { id: "user-sam", name: "Sam Ortiz", email: "sam@example.test" },
+      ],
+      before: {},
+      after: {},
+      summary: "Added Sam Ortiz",
+      changes: [{ label: "Sam Ortiz", before: "Not in it", after: "In it" }],
+    }),
+  },
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
     tool: "get_usage",
