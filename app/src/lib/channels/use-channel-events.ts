@@ -1,5 +1,4 @@
 import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
-import { groupKeys } from "@/lib/groups";
 import {
   type Query,
   type QueryClient,
@@ -18,6 +17,7 @@ import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
+import { groupKeys } from "@/lib/groups";
 import {
   applyEveryHint,
   applyHint,

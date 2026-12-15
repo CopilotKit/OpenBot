@@ -29,6 +29,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
+import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   type ChatPlace,
@@ -36,7 +37,6 @@ import {
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
@@ -60,6 +60,7 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
+import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
 import { ChannelAvatar } from "./avatar";
 import { RestoringTranscript } from "./chat-transcript";
@@ -124,6 +125,24 @@ export function GroupChat({
     ]),
   );
   /*
+   * In a shared conversation `@` lists its Bots and its people together, as Slack's and Teams' do:
+   * naming a Bot asks it, naming a person tells them (the server notifies them).
+   */
+  const mentionable = shared
+    ? [
+        ...toAgentOptions(bots),
+        ...(group.data?.people ?? [])
+          .filter((person) => person.userId !== me?.id)
+          .map((person) => ({
+            id: person.userId,
+            name: person.name || person.email,
+            description: person.name ? person.email : undefined,
+            avatarSeed: person.userId,
+            person: { email: person.email },
+          })),
+      ]
+    : toAgentOptions(bots);
+  /*
    * THE MESSAGE BEING SENT IS DRAWN AT ONCE, with "Thinking" under it: the send writes it into the
    * transcript as it starts (`sendGroupMessageMutationOptions`). And from the send's own words while
    * it goes, too, so a read of the transcript that lands before the server has taken it (the page
@@ -157,7 +176,10 @@ export function GroupChat({
   // In a shared conversation a Bot answers only when named, so a send naming none owes no reply.
   const sendOwesReply =
     sending !== undefined &&
-    (!shared || (sending.agentIds !== undefined && sending.agentIds.length > 0));
+    (!shared ||
+      (sending.agentIds !== undefined && sending.agentIds.length > 0));
+  // Membership lines, back-to-back ones by the same person merged into one, as Slack merges joins.
+  const membership = membershipRuns(messages);
   const working = read.some(
     (message) => message.status === "running" || message.status === "queued",
   );
@@ -370,6 +392,30 @@ export function GroupChat({
    * or it went away) is not kept on screen from what was read before: it is gone for them.
    */
   const gone = group.error instanceof ClientError && group.error.status === 404;
+  /*
+   * ACCESS LOST, AS SLACK AND GOOGLE DOCS SAY IT: in a shared conversation, not an error in red but a
+   * plain statement that the person no longer has it, why that may be, and the one way back (someone
+   * in it adds them again), with a way on to their own conversations.
+   */
+  if (shared && gone)
+    return (
+      <div
+        className={cn("flex flex-col items-start gap-3 py-8", transcriptColumn)}
+        data-slot="access-lost"
+        role="status"
+      >
+        <p className="font-medium text-sm">
+          You no longer have access to this conversation
+        </p>
+        <p className="text-muted-foreground text-sm">
+          Someone took you out of it, or it was deleted. To get back in, ask
+          someone in it to add you again.
+        </p>
+        <Button render={<Link to="/" />} size="sm" variant="outline">
+          Go to your conversations
+        </Button>
+      </div>
+    );
   if (group.data === undefined || gone)
     return (
       <div
@@ -459,59 +505,77 @@ export function GroupChat({
                     : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                 </p>
               ) : null}
-              {messages.map((message) => (
-                <MessageScrollerItem key={message.id} messageId={message.id}>
-                  {shared && message.agentId ? (
-                    <SharedBotLine
-                      message={message}
-                      name={
-                        names.get(message.agentId) ?? "A Bot no longer here"
-                      }
-                      askedBy={
-                        message.ownerUserId === me?.id
-                          ? "you"
-                          : people.get(message.ownerUserId) ||
-                            "someone who left"
-                      }
-                      stoppedBy={
-                        message.stoppedBy === undefined
-                          ? undefined
-                          : message.stoppedBy === me?.id
+              {messages.map((message) =>
+                message.event ? (
+                  shared && membership.heads.has(message.id) ? (
+                    <MessageScrollerItem
+                      key={message.id}
+                      messageId={message.id}
+                    >
+                      <MembershipLine
+                        line={membershipSaid(
+                          membership.heads.get(message.id) ?? [],
+                          { me: me?.id, people, bots: names },
+                        )}
+                      />
+                    </MessageScrollerItem>
+                  ) : null
+                ) : (
+                  <MessageScrollerItem key={message.id} messageId={message.id}>
+                    {shared && message.agentId ? (
+                      <SharedBotLine
+                        message={message}
+                        name={
+                          names.get(message.agentId) ?? "A Bot no longer here"
+                        }
+                        askedBy={
+                          askerOf(message) === me?.id
                             ? "you"
-                            : people.get(message.stoppedBy) ||
-                              "someone who left"
-                      }
-                      mine={message.ownerUserId === me?.id}
-                      live={live.replies.get(message.id)}
-                      onStop={() => stop.mutate(message.id)}
-                      stopping={stop.isPending && stop.variables === message.id}
-                    />
-                  ) : (
-                  <GroupLine
-                    message={message}
-                    name={
-                      message.agentId
-                        ? (names.get(message.agentId) ?? "A Bot no longer here")
-                        : message.ownerUserId === me?.id
-                          ? "You"
-                          : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                            !message.ownerUserId ||
-                              isDeletedUser(message.ownerUserId)
-                            ? DELETED_USER
-                            : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                              people.get(message.ownerUserId) ||
-                              "Someone who left"
-                    }
-                    answeredBy={
-                      message.answeredBy
-                        ? (names.get(message.answeredBy) ?? "another Bot")
-                        : undefined
-                    }
-                    mine={message.ownerUserId === me?.id}
-                  />
-                  )}
-                </MessageScrollerItem>
-              ))}
+                            : people.get(askerOf(message)) || "someone who left"
+                        }
+                        stoppedBy={
+                          message.stoppedBy === undefined
+                            ? undefined
+                            : message.stoppedBy === me?.id
+                              ? "you"
+                              : people.get(message.stoppedBy) ||
+                                "someone who left"
+                        }
+                        mine={askerOf(message) === me?.id}
+                        live={live.replies.get(message.id)}
+                        onStop={() => stop.mutate(message.id)}
+                        stopping={
+                          stop.isPending && stop.variables === message.id
+                        }
+                      />
+                    ) : (
+                      <GroupLine
+                        message={message}
+                        name={
+                          message.agentId
+                            ? (names.get(message.agentId) ??
+                              "A Bot no longer here")
+                            : message.ownerUserId === me?.id
+                              ? "You"
+                              : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+                                !message.ownerUserId ||
+                                  isDeletedUser(message.ownerUserId)
+                                ? DELETED_USER
+                                : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+                                  people.get(message.ownerUserId) ||
+                                  "Someone who left"
+                        }
+                        answeredBy={
+                          message.answeredBy
+                            ? (names.get(message.answeredBy) ?? "another Bot")
+                            : undefined
+                        }
+                        mine={message.ownerUserId === me?.id}
+                      />
+                    )}
+                  </MessageScrollerItem>
+                ),
+              )}
               {/*
                * A person's message the server has taken and no Bot has started on yet. Each Bot's
                * line says "Thinking" once its run starts, but the page only learns that on its next
@@ -593,7 +657,7 @@ export function GroupChat({
           </p>
         ) : null}
         <Composer
-          agents={toAgentOptions(bots)}
+          agents={mentionable}
           className="relative mt-auto w-full"
           commands={[]}
           compact
@@ -630,6 +694,115 @@ export function GroupChat({
   );
 }
 
+/**
+ * Back-to-back membership lines with the same action by the same person, as one: the first line of
+ * each run, with every event in it. Slack merges "Ada and Grace joined" the same way. A line whose
+ * action the app doesn't know stands alone, in the server's own words.
+ */
+export function membershipRuns(messages: readonly GroupMessage[]): {
+  heads: Map<string, MembershipEvent[]>;
+} {
+  const heads = new Map<string, MembershipEvent[]>();
+  let run: { id: string; action: string; actorId?: string } | null = null;
+  for (const message of messages) {
+    const event = message.event;
+    if (!event) {
+      run = null;
+      continue;
+    }
+    if (
+      run &&
+      MERGED_ACTIONS.has(event.action) &&
+      run.action === event.action &&
+      run.actorId === event.actorId
+    ) {
+      heads.get(run.id)?.push(event);
+      continue;
+    }
+    run = { id: message.id, action: event.action, actorId: event.actorId };
+    heads.set(message.id, [event]);
+  }
+  return { heads };
+}
+
+/** The actions whose back-to-back lines are said as one. */
+const MERGED_ACTIONS = new Set([
+  "added",
+  "removed",
+  "left",
+  "bot_added",
+  "bot_removed",
+]);
+
+/** A list of names as a sentence says it: "Ada", "Ada and Grace", "Ada, Grace and Lin". */
+function listSaid(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/**
+ * One run of membership events in words, naming the reader "you": "Ada added Grace and Lin",
+ * "You removed Planner", "Grace left". An action the app doesn't know is the server's sentence.
+ */
+export function membershipSaid(
+  run: readonly MembershipEvent[],
+  who: {
+    me: string | undefined;
+    people: ReadonlyMap<string, string>;
+    bots: ReadonlyMap<string, string>;
+  },
+): string {
+  const first = run[0];
+  if (!first) return "";
+  const person = (id: string | undefined, capital: boolean) =>
+    id !== undefined && id === who.me
+      ? capital
+        ? "You"
+        : "you"
+      : (id && who.people.get(id)) || (capital ? "Someone" : "someone");
+  const bot = (id: string | undefined) =>
+    (id && who.bots.get(id)) || "a Bot no longer here";
+  const actor = person(first.actorId, true);
+  const people = (capital: boolean) =>
+    listSaid(run.map((event) => person(event.personId, capital)));
+  const bots = listSaid(run.map((event) => bot(event.botId)));
+  switch (first.action) {
+    case "added":
+      return `${actor} added ${people(false)}`;
+    case "removed":
+      return `${actor} removed ${people(false)}`;
+    case "left":
+      return `${listSaid(run.map((event) => person(event.actorId ?? event.personId, true)))} left`;
+    case "bot_added":
+      return `${actor} added ${bots}`;
+    case "bot_removed":
+      return `${actor} removed ${bots}`;
+    case "started_from":
+      return first.actorId
+        ? `${actor} started this conversation from another one. Nothing said there is copied here.`
+        : first.text;
+    default:
+      return first.text;
+  }
+}
+
+/** A membership line: small, muted and centred, as Slack and Teams draw who joined and left. */
+function MembershipLine({ line }: { line: string }) {
+  return (
+    <p
+      className="text-center text-muted-foreground text-xs"
+      data-slot="membership-line"
+    >
+      {line}
+    </p>
+  );
+}
+
+/** Who asked a shared Bot line: the server says (`askedBy`); an older one, whose run it was. */
+function askerOf(message: GroupMessage): string {
+  return message.askedBy ?? message.ownerUserId;
+}
+
 /** The line over a group's lines while older ones are still to come: reading them, or Try again. */
 function OlderLinesRow({
   state,
@@ -663,36 +836,53 @@ function OlderLinesRow({
 
 /**
  * What a message sends. In a shared conversation every Bot the person named with a chip, in the
- * order written, and none for a message with no chip, whatever its text says; in a group, the one
- * Bot named, as always.
+ * order written, and none for a message with no chip, whatever its text says, plus the people it
+ * mentions; in a group, the one Bot named, as always.
  */
 export function sendInputOf(
   shared: boolean,
   id: string,
-  draft: { text: string; agentId: string | null; agentIds?: string[] },
-): { id: string; text: string; agentId: string | null; agentIds?: string[] } {
+  draft: {
+    text: string;
+    agentId: string | null;
+    agentIds?: string[];
+    personIds?: string[];
+  },
+): {
+  id: string;
+  text: string;
+  agentId: string | null;
+  agentIds?: string[];
+  personIds?: string[];
+} {
   if (!shared) return { id, text: draft.text, agentId: draft.agentId };
   return {
     id,
     text: draft.text,
     agentId: null,
     ...(draft.agentIds?.length ? { agentIds: draft.agentIds } : {}),
+    // The people it @-mentions, whom the server tells (Slack's and Teams' @ for a person).
+    ...(draft.personIds?.length ? { personIds: draft.personIds } : {}),
   };
 }
 
 /**
  * Whether what was typed answers the Bot's open question, which waits in the drawer above the box.
  * In a group, a message that names no other Bot does. In a shared conversation the question is only
- * ever the person's own (only the asker answers), and a message that names no Bot does; one that
- * names a Bot with @ is a message to it, so the person can still talk to the room.
+ * ever the person's own (only the asker answers), and a message that names nobody does; one that
+ * names a Bot or a person with @ is a message to them, so the person can still talk to the room.
  */
 export function answersQuestion(
   shared: boolean,
   question: { asker: string | undefined } | undefined,
-  draft: { agentId: string | null; agentIds?: string[] },
+  draft: { agentId: string | null; agentIds?: string[]; personIds?: string[] },
 ): boolean {
   if (!question) return false;
-  if (shared) return !draft.agentIds?.length && !draft.agentId;
+  // Naming a Bot or a person with @ makes it a message to them, not the answer.
+  if (shared)
+    return (
+      !draft.agentIds?.length && !draft.agentId && !draft.personIds?.length
+    );
   return !draft.agentId || draft.agentId === question.asker;
 }
 
@@ -707,11 +897,9 @@ export function groupQuestion(
   return inbox?.questions.find((question) => question.channelId === channelId);
 }
 
-/** One attributed line: a person's bubble, and a Bot's named reply on the left. */
 /**
- * A Bot's line in a shared conversation: whose turn it is, and what anyone in it can do about it.
- * Waiting for its Bot, its asker can cancel it; running or waiting for an answer, anyone can stop
- * it; stopped, it keeps its words and says who stopped it.
+ * A Bot's line in a shared conversation: who asked it, and, for that person only, its Cancel or
+ * Stop. Everyone else sees whom it is waiting on. Stopped, it keeps its words and says who stopped it.
  */
 function SharedBotLine({
   message,
@@ -867,6 +1055,7 @@ function toolsOf(
   };
 }
 
+/** One attributed line: a person's bubble, and a Bot's named reply on the left. */
 function GroupLine({
   message,
   name,

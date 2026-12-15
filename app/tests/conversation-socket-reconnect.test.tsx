@@ -13,12 +13,12 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { channelListQueryOptions } from "@/lib/channels/queries";
-import { groupKeys } from "@/lib/groups";
 import {
   RECOVERY_READ_SPREAD_MS,
   reconnectDelayMs,
   useChannelEvents,
 } from "@/lib/channels/use-channel-events";
+import { groupKeys } from "@/lib/groups";
 import { type Hint, onHint } from "@/lib/live/hinted";
 import {
   currentOrganizationId,

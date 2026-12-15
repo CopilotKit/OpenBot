@@ -47,8 +47,8 @@ import {
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
-import { newId } from "@/lib/new-id";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
+import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";

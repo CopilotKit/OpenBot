@@ -1,7 +1,7 @@
-import { opensAsGroup } from "@/lib/channels/kind";
 import { defaultAgentProfile } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { underConnections } from "@/lib/moves/moved-apps";
 

@@ -11,15 +11,15 @@ import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewe
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
-  ConversationGone,
-  type ConversationNotHere,
-  useConversationElsewhere,
-} from "@/components/channels/conversation-gone";
-import {
   FILES_AND_LINKS,
   FilesAndLinksButton,
   FilesAndLinksPanel,
 } from "@/components/channels/conversation-files";
+import {
+  ConversationGone,
+  type ConversationNotHere,
+  useConversationElsewhere,
+} from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { HereNow } from "@/components/channels/here-now";
@@ -29,8 +29,8 @@ import {
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";

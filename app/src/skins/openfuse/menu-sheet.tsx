@@ -1,4 +1,3 @@
-import { opensAsGroup } from "@/lib/channels/kind";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -41,6 +40,7 @@ import {
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";

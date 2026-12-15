@@ -51,12 +51,12 @@ import { agentQueryOptions } from "@/lib/agents/queries";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import {
   type AgentChannel,
   channelQueryOptions,
   listedChannel,
 } from "@/lib/channels/queries";
+import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   useNoBotComputers,

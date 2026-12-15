@@ -184,13 +184,8 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const {
-    startChosen,
-    startGroup,
-    startShared,
-    startPicked,
-    pending,
-  } = useStartChannel(draftKey);
+  const { startChosen, startGroup, startShared, startPicked, pending } =
+    useStartChannel(draftKey);
   const {
     data: profiles,
     isError: rosterError,
@@ -560,8 +555,9 @@ function NewConversation({ composition }: { composition: string }) {
           data-slot="started-from"
         >
           A new shared conversation with the people and Bots from{" "}
-          {startedFrom.name}. {startedFrom.group ? "That group" : "That conversation"}{" "}
-          stays as it is, and nothing said there is copied.
+          {startedFrom.name}.{" "}
+          {startedFrom.group ? "That group" : "That conversation"} stays as it
+          is, and nothing said there is copied.
           {leftOut > 0
             ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
             : ""}

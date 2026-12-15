@@ -11,7 +11,6 @@ import { MoveConversationDialog } from "@/components/channels/move-conversation-
 import { useNeedsYouCount } from "@/components/chief-of-staff/needs-you-count";
 import { BrandName } from "@/components/edition/brand-name";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
-import { opensAsGroup } from "@/lib/channels/kind";
 import {
   IconArrowsExchange,
   IconChevronRight,
@@ -51,6 +50,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";

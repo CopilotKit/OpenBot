@@ -1,5 +1,5 @@
-import { opensAsGroup } from "@/lib/channels/kind";
 import type { LinkOptions } from "@tanstack/react-router";
+import { opensAsGroup } from "@/lib/channels/kind";
 
 /*
  * The skin's own places: its tabs, the column each path gets, and its Tasks screen. Where else a

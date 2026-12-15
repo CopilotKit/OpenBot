@@ -17,8 +17,8 @@ import {
 } from "@/components/channels/use-shared-turn-streams";
 import { groupKeys } from "@/lib/groups";
 import type { AgUiFrameEvent } from "@/lib/live/run-reply";
-import { deliverSharedLive } from "@/lib/live/shared-live";
 import type { followRun, RunEnd } from "@/lib/live/run-stream";
+import { deliverSharedLive } from "@/lib/live/shared-live";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";

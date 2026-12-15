@@ -11,13 +11,13 @@ import {
   IconPinnedOff,
   IconTrash,
 } from "@/components/icons";
-import { opensAsGroup } from "@/lib/channels/kind";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { useChangesConversationBots } from "@/lib/deployment/queries";

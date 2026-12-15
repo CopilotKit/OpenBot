@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { opensAsGroup } from "@/lib/channels/kind";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { buttonVariants } from "@/components/ui/button";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { untitledLine } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 

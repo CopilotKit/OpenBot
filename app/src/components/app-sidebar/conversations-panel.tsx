@@ -25,11 +25,6 @@ import {
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
 import {
-  getHotkey,
-  hotkeyAriaShortcuts,
-  hotkeyHint,
-} from "@/lib/hotkeys/hotkeys";
-import {
   type ChannelSummary,
   CONVERSATION_MAX_PAGES,
   channelKeys,
@@ -40,6 +35,11 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import {
+  getHotkey,
+  hotkeyAriaShortcuts,
+  hotkeyHint,
+} from "@/lib/hotkeys/hotkeys";
 import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";

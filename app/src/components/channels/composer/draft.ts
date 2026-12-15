@@ -13,6 +13,12 @@ import {
  */
 
 export const AGENT_TRIGGER = "@";
+
+/**
+ * What an `@` chip's value starts with when it names a person, in a shared conversation's one list
+ * of Bots and people (Slack's and Teams' `@`): the rest is their user id. A Bot's chip is its id.
+ */
+export const PERSON_MENTION = "person:";
 export const COMMAND_TRIGGER = "/";
 
 export type ComposerDraft = {
@@ -34,6 +40,8 @@ export type ComposerDraft = {
   /** Commands that survive into the sent message, in the order they were typed. */
   /** Every Bot named with a chip, in the order written, each once (a shared conversation's ask). */
   agentIds?: string[];
+  /** Every person named with a chip, each once: a shared conversation notifies them. */
+  personIds?: string[];
   commandIds: string[];
   isEmpty: boolean;
   attachments: Attachment[];
@@ -43,7 +51,19 @@ export function toDraft(
   segments: Segment[],
   attachments: Attachment[] = [],
 ): ComposerDraft {
-  const agentChips = getChipsByTrigger(segments, AGENT_TRIGGER);
+  const mentionChips = getChipsByTrigger(segments, AGENT_TRIGGER);
+  const agentChips = mentionChips.filter(
+    (chip) => !chip.value.startsWith(PERSON_MENTION),
+  );
+  const personIds = [
+    ...new Set(
+      mentionChips.flatMap((chip) =>
+        chip.value.startsWith(PERSON_MENTION)
+          ? [chip.value.slice(PERSON_MENTION.length)]
+          : [],
+      ),
+    ),
+  ];
   const commandChips = getChipsByTrigger(segments, COMMAND_TRIGGER);
 
   return {
@@ -56,6 +76,7 @@ export function toDraft(
     ).trim(),
     agentId: agentChips.at(-1)?.value ?? null,
     agentIds: [...new Set(agentChips.map((chip) => chip.value))],
+    ...(personIds.length > 0 ? { personIds } : {}),
     commandIds: commandChips.map((chip) => chip.value),
     isEmpty: isSegmentsEmpty(segments),
     attachments,

@@ -8,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { InviteField } from "@/components/channels/invite-field";
-import { IconUser, IconUsers, IconUserPlus } from "@/components/icons";
+import { IconUser, IconUserPlus, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { Button } from "@/components/ui/button";
@@ -226,10 +226,7 @@ function GroupPeople({ channelId }: { channelId: string }) {
               <ItemActions>
                 <Button
                   render={
-                    <Link
-                      search={{ from: channelId }}
-                      to="/channel/new"
-                    />
+                    <Link search={{ from: channelId }} to="/channel/new" />
                   }
                   size="sm"
                   variant="outline"
@@ -400,7 +397,9 @@ function SharedPeople({ channelId }: { channelId: string }) {
                   email: person.email,
                   name: person.name ?? null,
                 },
-                { onSuccess: () => setAdded(`${personName(person)} was added.`) },
+                {
+                  onSuccess: () => setAdded(`${personName(person)} was added.`),
+                },
               );
             }}
             pending={add.isPending || addBot.isPending}

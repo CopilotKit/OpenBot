@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgUiFrameEvent } from "@/lib/live/run-reply";
 import {
+  followRun,
   type LiveChannel,
   type LivePush,
   type LiveSocket,
-  followRun,
   type SocketFactory,
 } from "@/lib/live/run-stream";
 

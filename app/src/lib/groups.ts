@@ -4,6 +4,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import {
   addConversationBot,
   addConversationMember,
@@ -38,7 +39,11 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid } from "@/lib/load-failure";
-import type { ReactNode } from "react";
+import {
+  type MembershipEvent,
+  membershipEventOf,
+  mentionsBody,
+} from "@/lib/shared-conversations/wire";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -69,6 +74,11 @@ async function everyMember(channelId: string): Promise<ConversationMember[]> {
   return members;
 }
 
+/** A membership line's event, for the spread above: nothing on an ordinary line. */
+function withEvent(event: MembershipEvent | null): { event?: MembershipEvent } {
+  return event ? { event } : {};
+}
+
 /** A line as the API answers it, in the names the transcript draws. */
 function groupMessageOf(
   channelId: string,
@@ -85,6 +95,8 @@ function groupMessageOf(
     ...(message.reason === undefined ? {} : { reason: message.reason }),
     ...(message.declined ? { declined: true } : {}),
     ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}),
+    ...(message.askedBy ? { askedBy: message.askedBy } : {}),
+    ...withEvent(membershipEventOf(message)),
     ...(message.answeredBy === undefined
       ? {}
       : { answeredBy: message.answeredBy }),
@@ -127,6 +139,13 @@ export type GroupMessage = {
   declined?: true;
   /** On a stopped reply in a shared conversation: who stopped it. */
   stoppedBy?: string;
+  /**
+   * On a Bot's reply in a shared conversation: the person who asked it, the only one who may stop
+   * it or answer what it waits on. Absent from an older server, where whose run it was stands in.
+   */
+  askedBy?: string;
+  /** A line the server wrote about who joined, was added, was taken out or left. */
+  event?: MembershipEvent;
   /** For an answer relayed from another Bot through `message_bot`: which Bot answered. */
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
@@ -469,13 +488,25 @@ export function sendGroupMessageMutationOptions(
       agentId: string | null;
       /** In a shared conversation, every Bot the person named; sent in place of one botId. */
       agentIds?: string[];
+      /** In a shared conversation, the people the message @-mentions, whom the server notifies. */
+      personIds?: string[];
     }) => {
       await sendConversationMessage(
         organizationId(),
         channelId,
         input.agentIds && input.agentIds.length > 0
-          ? { id: input.id, text: input.text, botIds: input.agentIds }
-          : { id: input.id, text: input.text, botId: input.agentId },
+          ? {
+              id: input.id,
+              text: input.text,
+              botIds: input.agentIds,
+              ...mentionsBody(input.personIds),
+            }
+          : {
+              id: input.id,
+              text: input.text,
+              botId: input.agentId,
+              ...mentionsBody(input.personIds),
+            },
         once(),
         {
           fallback: "Your message could not be sent to the group.",

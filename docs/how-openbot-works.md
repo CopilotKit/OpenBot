@@ -150,7 +150,8 @@ A shared conversation holds people from your organization and the Bots they brin
 the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
 saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
 suggests a conversation of your own. Shared conversations are offered to some people only, as the
-person who runs your OpenBot chooses, and an admin can turn them off for the organization.
+person who runs your OpenBot chooses. An admin can turn them off for the whole organization in
+**Admin → People → Working together → Shared conversations**.
 
 - **Starting one.** In **New conversation**, add people to **To:** as well as Bots. From a group, open
   its **People** and choose **Start a shared conversation**. From a conversation with one Bot, choose
@@ -159,6 +160,8 @@ person who runs your OpenBot chooses, and an admin can turn them off for the org
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message.
+- **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
+  them about the message.
 - **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. The
   header shows who has the conversation open, and a line above the box says who is typing.
 - **Stopping, answering, approving.** The person who asked a Bot can stop its answer, answer its
@@ -167,7 +170,10 @@ person who runs your OpenBot chooses, and an admin can turn them off for the org
 - **People and Bots.** Open **People** in the header to see everyone in it. Anyone in it can add a
   person or one of their own Bots. Adding a Bot first says what it will share. The person who started
   it, or a Bot's owner, can take a Bot out while another remains. A person taken out loses the
-  conversation at once.
+  conversation at once. The conversation says who added or took out whom, and who left, in a short
+  line between the messages.
+- **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
+  longer have access. To get back in, ask someone in it to add you again.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or remove a person or a Bot, and stop, answer or approve a turn you
   asked for. Each shows a card, and a change waits for you to approve it on the card.

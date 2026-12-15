@@ -2,8 +2,8 @@ import { answerBotsList, botPath } from "./bots-api";
 import {
   attachmentPath,
   CONVERSATIONS_PATH,
-  conversationPage,
   conversationOf,
+  conversationPage,
   conversationPath,
   problem,
   ROUTE_PATH,

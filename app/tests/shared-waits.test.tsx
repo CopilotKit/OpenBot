@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { queryClient } from "@/query-client";
 import { conversationPath, problem } from "./conversations-api";
@@ -96,49 +102,55 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-const open = () =>
+const open = (meId: string) =>
   render(
     <QueryClientProvider client={queryClient}>
-      <SharedWaits bots={bots} channelId={CHANNEL} people={people} />
+      <SharedWaits
+        bots={bots}
+        channelId={CHANNEL}
+        meId={meId}
+        people={people}
+        waits={waits as never}
+      />
     </QueryClientProvider>,
   );
 
-test("a member who did not ask can answer a Bot's question", async () => {
-  waits = [questionWait];
-  const view = open();
-  fireEvent.input(await view.findByRole("textbox", { name: /answer/i }), {
-    target: { value: "Q3" },
-  });
-  const button = view.getByRole("button", {
-    name: "Answer",
-  }) as HTMLButtonElement;
-  fireEvent.click(button);
-  await waitFor(() =>
-    expect(sent.find((one) => one.path.endsWith("/respond"))?.body).toEqual({
-      response: "Q3",
-    }),
-  );
-  expect(sent.at(-1)?.path).toBe(
-    conversationPath(CHANNEL, "/questions/q1/respond"),
-  );
-  expect(
-    view.getByText("Anyone in this conversation can answer."),
-  ).not.toBeNull();
+/*
+ * ONLY THE PERSON WHO ASKED ANSWERS, as in Claude in Slack and Microsoft Teams. Everyone else sees
+ * which Bot is waiting on whom, and nothing to press.
+ */
+test("a member who did not ask sees whom the Bot is waiting on, and nothing to press", async () => {
+  waits = [questionWait, approvalWait];
+  const view = open("marcus");
+  const lines = await view.findAllByRole("status");
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "Ada is waiting on Priya to answer.",
+    "Ada is waiting on Priya to approve something.",
+  ]);
+  expect(view.queryByRole("button")).toBeNull();
+  expect(view.queryByRole("textbox")).toBeNull();
 });
 
-test("an approval offers once or no, and nothing that lasts", async () => {
+test("the person who asked gets the approval card: once or no, and nothing that lasts", async () => {
   waits = [approvalWait];
-  const view = open();
-  expect(
-    await view.findByRole("button", { name: "Allow once" }),
-  ).not.toBeNull();
-  expect(view.getByRole("button", { name: "Don't allow" })).not.toBeNull();
+  const view = open("priya");
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(within(card).getByRole("radio", { name: /Allow once/ })).toBeTruthy();
+  expect(within(card).getByRole("radio", { name: /Don't allow/ })).toBeTruthy();
   expect(view.queryByText(/always/i)).toBeNull();
   expect(view.queryByText(/for this conversation/i)).toBeNull();
-  expect(view.getByText(/^Ada wants to/)).not.toBeNull();
+  fireEvent.click(within(card).getByRole("button", { name: /Allow once/ }));
+  await waitFor(() =>
+    expect(sent.at(-1)?.path).toBe(
+      conversationPath(CHANNEL, "/approvals/a1/decide"),
+    ),
+  );
+  expect(sent.at(-1)?.body).toEqual({ decision: "allow" });
 });
 
-test("an answer somebody else gave first just removes the card", async () => {
+test("an answer already given elsewhere is taken as done, not an error", async () => {
   waits = [approvalWait];
   answerWith = () => {
     waits = [];
@@ -148,10 +160,12 @@ test("an answer somebody else gave first just removes the card", async () => {
       "CONVERSATION_WAIT_ANSWERED",
     );
   };
-  const view = open();
-  fireEvent.click(await view.findByRole("button", { name: "Allow once" }));
-  await waitFor(() =>
-    expect(view.queryByRole("button", { name: "Allow once" })).toBeNull(),
-  );
+  const view = open("priya");
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  fireEvent.click(within(card).getByRole("button", { name: /Allow once/ }));
+  await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  await settleReactWork();
   expect(view.queryByRole("alert")).toBeNull();
 });

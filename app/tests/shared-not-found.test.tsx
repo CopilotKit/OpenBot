@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
 import { queryClient } from "@/query-client";
@@ -58,18 +64,25 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-test("a conversation the server does not find says so, offers no Retry, and nothing throws", async () => {
+test("a shared conversation the person lost access to says so plainly, with the way back and no Retry", async () => {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => <GroupChat channelId={CHANNEL} shared />,
+    }),
+  });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <GroupChat channelId={CHANNEL} shared />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  expect(
-    await view.findByText(
-      "Couldn't find this conversation. It may have been deleted.",
-      undefined,
-      { timeout: 3000 },
-    ),
-  ).toBeDefined();
+  const lost = await view.findByRole("status", undefined, { timeout: 3000 });
+  expect(lost.dataset.slot).toBe("access-lost");
   expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(
+    view
+      .getByRole("link", { name: "Go to your conversations" })
+      .getAttribute("href"),
+  ).toBe("/");
 });

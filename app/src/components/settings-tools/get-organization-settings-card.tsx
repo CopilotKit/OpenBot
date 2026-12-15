@@ -20,6 +20,8 @@ type Output = {
     actionRecording?: boolean;
     inactiveComputerDays?: number;
     skillSharing?: boolean;
+    /** Absent from a server that offers shared conversations to nobody here: no row then. */
+    sharedConversations?: boolean;
     checkInsPerDay?: number;
     modelAllowlist?: { enabled?: boolean; models?: string[] };
     appAllowlist?: { enabled?: boolean; apps?: string[] };
@@ -99,6 +101,11 @@ export function GetOrganizationSettingsCard({
         <SettingsRow label="Skill sharing">
           {onOff(settings.skillSharing)}
         </SettingsRow>
+        {typeof settings.sharedConversations === "boolean" ? (
+          <SettingsRow label="Shared conversations">
+            {onOff(settings.sharedConversations)}
+          </SettingsRow>
+        ) : null}
         {typeof settings.checkInsPerDay === "number" ? (
           <SettingsRow label="Proactivity daily limit">
             {`Up to ${settings.checkInsPerDay} looks a day for each person`}
