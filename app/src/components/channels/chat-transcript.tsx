@@ -405,6 +405,11 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Carry on work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
+   * it is the conversation's last word. Absent where nothing can be sent.
+   */
+  onContinueStopped?: () => void;
+  /**
    * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
    * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
    * sent: no button is drawn.
@@ -934,8 +939,22 @@ function Stopped({
  * in the foreground. A raised hand in muted ink, not the warning in red: nothing failed, the answer
  * is above, and the way on is the composer the note names. (A stop square in its tile read as a
  * checkbox.)
+ *
+ * CONTINUE, AS THE LEADERS OFFER IT AT A LIMIT. Claude's "Claude reached its tool-use limit for this
+ * turn." comes with Continue (platform.claude.com/docs/en/build-with-claude/handling-stop-reasons,
+ * `pause_turn`), Cursor's 25-call stop with its resume, ChatGPT's cut-off answer with Continue
+ * generating. The note already says a reply carries the work on; Continue is that reply in one
+ * press, sent as the person, as Carry on is for a cut-off turn, so any Bot, built-in or connected
+ * over plain AG-UI, picks the work up from what it did.
  */
-function RunGuardNotice({ text }: { text: string }) {
+function RunGuardNotice({
+  text,
+  onContinue,
+}: {
+  text: string;
+  /** Sends the reply that carries the stopped work on. Absent on an older stop, or while busy. */
+  onContinue?: () => void;
+}) {
   return (
     <Item
       aria-label="Note from OpenBot"
@@ -953,6 +972,14 @@ function RunGuardNotice({ text }: { text: string }) {
           {text}
         </ItemDescription>
       </ItemContent>
+      {onContinue ? (
+        // On a phone the button drops to a line of its own, as Carry on's does.
+        <ItemActions className="max-sm:order-last max-sm:basis-full">
+          <Button onClick={onContinue} size="sm" variant="outline">
+            Continue
+          </Button>
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
@@ -3658,6 +3685,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onContinueStopped,
   onMakeArtifact,
   stoppedDismissed = false,
   onDismissStopped,
@@ -4482,7 +4510,14 @@ export function ChatTranscript({
     ) : item.kind === "text" &&
       item.role === "assistant" &&
       isRunGuardNotice(item.id) ? (
-      <RunGuardNotice text={item.text} />
+      <RunGuardNotice
+        text={item.text}
+        // Only the conversation's last word, and only while the Bot is free: an older stop has
+        // already been carried on or answered.
+        {...(onContinueStopped && !busy && index === items.length - 1
+          ? { onContinue: onContinueStopped }
+          : {})}
+      />
     ) : item.kind === "text" ? (
       <TranscriptMessage
         threadId={threadId}
