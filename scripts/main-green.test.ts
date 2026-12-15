@@ -111,25 +111,35 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
     ...change,
   });
 
-  // Its `settle` job's mark, as the jobs API lists it (scripts/main-batch.ts).
-  const marked = (run: Run): Job[] =>
-    run.id === stoodDown.id
-      ? [
-          {
-            name: "settle",
-            status: "completed",
-            conclusion: "cancelled",
-            steps: [
-              { name: "Wait for main's batch", conclusion: "success" },
-              { name: "Stood down for main's batch", conclusion: "success" },
-              {
-                name: "Cancel this run's real-browser jobs",
-                conclusion: "cancelled",
-              },
-            ],
-          },
-        ]
-      : [];
+  // A stood-down run's jobs, as the jobs API lists them (scripts/main-batch.ts): `settle` marked
+  // and cancelled, its real-browser jobs cancelled before they started.
+  const MARK: Job[] = [
+    {
+      name: "settle",
+      status: "completed",
+      conclusion: "cancelled",
+      steps: [
+        { name: "Wait for main's batch", conclusion: "success" },
+        { name: "Stood down for main's batch", conclusion: "success" },
+        {
+          name: "Cancel this run's real-browser jobs",
+          conclusion: "cancelled",
+        },
+      ],
+    },
+    {
+      name: "app (real browser, WebKit) (shard 1 of 8)",
+      status: "completed",
+      conclusion: "cancelled",
+      steps: [],
+    },
+  ];
+  // The fixture's run, and a later one (2 minutes on) where a test says so, stood down.
+  const markedOf =
+    (...ids: number[]) =>
+    (run: Run): Job[] =>
+      ids.includes(run.id) ? MARK : [];
+  const marked = markedOf(stoodDown.id, stoodDown.id + 2);
 
   test("the fixture's run has the time it was created", () => {
     expect(stoodDown.created_at).toBeTruthy();
@@ -191,6 +201,62 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
       cutVerdict(shaOf(list), list, timedOut, () => [later(3, {})]).go,
     ).toBe(false);
   });
+
+  // Review of this change: a marked run, then a run cancelled by its time limit, was read as one
+  // batch still running, or hidden by a green run after it, and a release cut went on.
+  test("the next run cancelled without the mark is the batch's, and a batch that failed, though a later run passed", () => {
+    const timedOut = later(2, { conclusion: "cancelled" });
+    const onlyFirst = markedOf(stoodDown.id);
+    for (const after of [[], [later(5, {})]]) {
+      const result = verdict(shaOf(list), list, onlyFirst, () => [
+        timedOut,
+        ...after,
+      ]);
+      expect(result).toMatchObject({ state: "red", batch: "failed" });
+      expect(result.why).toContain(timedOut.html_url);
+      expect(
+        cutVerdict(shaOf(list), list, onlyFirst, () => [timedOut, ...after]).go,
+      ).toBe(false);
+    }
+  });
+
+  test.each([
+    [
+      "its cancel failed, so settle passed and its browser jobs went ahead, then one hit its time limit",
+      [
+        { ...MARK[0], conclusion: "success" },
+        {
+          name: "app (real browser, Chromium) (shard 3 of 8)",
+          status: "completed",
+          conclusion: "cancelled",
+          steps: [{ name: "Run the tests", conclusion: "cancelled" }],
+        },
+      ],
+    ],
+    [
+      "a browser job of it started, though settle was cancelled",
+      [
+        MARK[0],
+        {
+          name: "app (real browser)",
+          status: "completed",
+          conclusion: "cancelled",
+          steps: [{ name: "Set up job", conclusion: "success" }],
+        },
+      ],
+    ],
+  ] as [string, Job[]][])(
+    "a mark with no stand-down after it (%s): red, and stops a release cut",
+    (_why, jobsOfIt) => {
+      const jobsOf = (run: Run) => (run.id === stoodDown.id ? jobsOfIt : []);
+      const result = verdict(shaOf(list), list, jobsOf, () => [later(3, {})]);
+      expect(result.state).toBe("red");
+      expect("batch" in result).toBe(false);
+      expect(
+        cutVerdict(shaOf(list), list, jobsOf, () => [later(3, {})]).go,
+      ).toBe(false);
+    },
+  );
 
   test("an earlier run never covers it", () => {
     expect(
@@ -279,5 +345,64 @@ describe("a release cut waits for nothing, and refuses a commit already red", ()
       "utf8",
     );
     expect(action).toMatch(/MAIN_GREEN_MODE: \$\{\{ inputs\.mode \}\}/);
+  });
+});
+
+describe("every job that waits for main-green has time for the whole wait", () => {
+  // Review of this change: main's browser jobs run in batches (scripts/ci-settle.ts), up to 20
+  // minutes after a push and then their own time, so a dispatch right after a push waits longer
+  // for CI than the 15 and 20 minutes security-floor, mobile-build and mobile-update gave the job.
+  // A job that ships only a release tag finds CI's answer there already (Publish release's own
+  // gate), and waits for nothing.
+  const RELEASE_TAG_ONLY: Record<string, string> = {
+    "desktop-shell-updates.yml release-tag":
+      "dispatched from a release tag only",
+    "desktop-signing.yml publish": "a release tag's dispatch only",
+    "desktop-macos-signing.yml publish":
+      "a pushed release tag or a release tag's dispatch only",
+  };
+  type Step = { uses?: string; with?: Record<string, string> };
+  type WorkflowJob = { "timeout-minutes"?: number | string; steps?: Step[] };
+  const dir = join(import.meta.dir, "..", ".github", "workflows");
+  const waiting = readdirSync(dir)
+    .filter((file) => file.endsWith(".yml"))
+    .flatMap((file) =>
+      Object.entries(
+        (
+          Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as {
+            jobs?: Record<string, WorkflowJob>;
+          }
+        ).jobs ?? {},
+      ).flatMap(([id, job]) =>
+        (job.steps ?? [])
+          .filter(
+            (step) =>
+              step.uses === "$/.github/actions/main-green" &&
+              (step.with?.mode ?? "wait") === "wait",
+          )
+          .map((step) => ({
+            key: `${file} ${id}`,
+            timeout: Number(job["timeout-minutes"]),
+            wait: Number(step.with?.["wait-minutes"] ?? 60),
+          })),
+      ),
+    );
+
+  test("the workflows that dispatch from main are among them", () => {
+    const keys = waiting.map((one) => one.key);
+    for (const key of [
+      "security-floor.yml sign",
+      "mobile-build.yml build",
+      "mobile-update.yml update",
+    ])
+      expect(keys).toContain(key);
+  });
+
+  test.each(waiting.map((one) => [one.key, one] as const))("%s", (key, one) => {
+    if (RELEASE_TAG_ONLY[key]) return;
+    expect({ key, enough: one.timeout >= one.wait + 15 }).toEqual({
+      key,
+      enough: true,
+    });
   });
 });

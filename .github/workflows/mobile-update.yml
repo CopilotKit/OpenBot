@@ -44,7 +44,10 @@ jobs:
     name: Publish the update on Expo
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 20
+    # main-green waits up to 60 minutes for CI at the commit: main's browser jobs run in batches,
+    # up to 20 minutes after a push and then their own time (scripts/ci-settle.ts).
+    # Then 20 minutes for the work.
+    timeout-minutes: 80
     environment: ${{ inputs.channel == 'production' && 'mobile-release' || 'mobile-preview' }}
     permissions:
       contents: read

@@ -2213,17 +2213,21 @@ if (import.meta.main) {
   let settleUntil = "";
   if (
     // Main's own run of a push, not the release's call of these checks (scripts/ci-settle.ts,
-    // mainBatch). One request; unreadable, nothing waits.
+    // mainBatch). One request, more only in a burst (mainRuns); unreadable, nothing waits.
     workflow === "ci" &&
     eventName === "push" &&
     process.env.GITHUB_REF === "refs/heads/main" &&
     process.env.WORKFLOW_NAME === "CI"
   ) {
-    const runs = mainRuns(repository, "ci.yml", (cmd, timeoutMs) =>
-      exec(cmd, undefined, timeoutMs),
+    const self = Number(process.env.GITHUB_RUN_ID ?? 0);
+    const listed = mainRuns(
+      repository,
+      "ci.yml",
+      (cmd, timeoutMs) => exec(cmd, undefined, timeoutMs),
+      self,
     );
-    if (runs) {
-      const wait = mainBatch(runs, Number(process.env.GITHUB_RUN_ID ?? 0));
+    if (listed) {
+      const wait = mainBatch(listed.runs, self, listed.page);
       decision.reasons.push(`settle: ${wait.why}`);
       if (wait.untilMs > 0)
         settleUntil = String(Math.ceil(wait.untilMs / 1000));

@@ -191,11 +191,11 @@ describe("every caller declares its cost", () => {
       },
       "settle: Wait for main's batch": {
         rest: 0,
-        why: "never on a pull request; on main's push, only when main moved on, it reads the run's jobs once a minute until the others finished, for 10 minutes at most",
+        why: "never on a pull request; on main's push that waited, at the end of its window it lists main's runs and compares commits once, then, only when a newer push landed in the window, reads its own jobs and that run's once a minute until that run finished, for 45 minutes at most",
       },
       "settle: Cancel this run's real-browser jobs": {
         rest: 0,
-        why: "never on a pull request; on main's push, only when main moved on, one request",
+        why: "never on a pull request; on main's push, only once a newer run in its window tested it, one request",
       },
       "changes: $/.github/actions/flaky-tests-list": {
         rest: rest("flaky-tests list per run"),

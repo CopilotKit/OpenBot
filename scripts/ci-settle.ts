@@ -4,11 +4,14 @@
  * (about 80% of a main run's cost) run at most once in BATCH_MS, on the newest commit, as Google's
  * TAP and Chromium's builders batch post-submit testing: a push that lands less than BATCH_MS
  * after the last run that went ahead waits until BATCH_MS after it (`mainBatch`). If main moves
- * on while it waits, it stands down: once every other job of its run has finished, so the commit
- * keeps its own result for everything but the browser, it marks the run (scripts/main-batch.ts)
- * and cancels it before its real-browser jobs start, and the newer commit's run tests its change
- * with the rest of the batch. The newest push always goes ahead at the end of its wait, so
- * every commit is tested at most BATCH_MS and one run after it landed.
+ * on while it waits, it stands down, but only to a run that is confirmed to have tested it (ci.yml,
+ * `settle`): the newest push run created by the end of the same wait (its window), on a commit that
+ * descends from this one, whose real-browser jobs all ran to a result. Until then it waits; once
+ * every other job of its own run has passed, it marks the run (scripts/main-batch.ts) and cancels
+ * it before its real-browser jobs start. A push after the window never takes over a run in it, and
+ * if the window's newest run loses its browser jobs (cancelled, skipped, or never started), the
+ * runs that waited for it run their own. So the newest push of each window goes ahead at the end
+ * of its wait, and every commit is tested at most BATCH_MS and one run after it landed.
  *
  * A stood-down run ends `cancelled` (or red, if one of its other jobs failed), which every guard
  * already reads as untested, not as a verdict: main is green (scripts/main-is-green.ts) and the culprit search
@@ -22,8 +25,9 @@
  * it has no batching. A pull request's newer push already cancels its older run, so pull requests
  * are left as they are.
  *
- * The decision is made in `changes` (scripts/ci-changes.ts), from one request: this workflow's
- * push runs on main. Anything it cannot read waits for nothing, as before.
+ * The decision is made in `changes` (scripts/ci-changes.ts), from this workflow's push runs on
+ * main: one request, more only in a burst with no quiet gap on the first page (`mainRuns`).
+ * Anything it cannot read waits for nothing, as before.
  */
 import { GH } from "./gh";
 
@@ -35,6 +39,13 @@ export const LISTING_MS = 15_000;
 
 /** How many of main's push runs one request lists. */
 export const MAIN_PAGE = 100;
+
+/**
+ * The most pages `mainRuns` reads to find a quiet gap to replay from. One page held no gap of
+ * 2 × BATCH_MS for 130 of 459 pushes from 9 to 13 December 2026 (review of this change); five
+ * reach back days.
+ */
+export const MAIN_PAGES = 5;
 
 /** Main's real-browser jobs go ahead at most once in this long. */
 export const BATCH_MS = 20 * 60_000;
@@ -68,9 +79,11 @@ const minutes = (ms: number) => `${(ms / 60_000).toFixed(1)} min`;
  * The replay starts at the newest quiet gap of 2 × BATCH_MS between two pushes: the run before such
  * a gap went ahead less than BATCH_MS after it landed, so the run after it goes ahead at once,
  * whatever came before. Every run that replays across the same gap gets the same answer however the
- * page has slid, so a deadline never moves. A full page with no such gap (a burst of more than
- * `page` pushes) has no fixed start: the run goes ahead at once, which costs a run and never
- * postpones one.
+ * page has slid, so a deadline never moves. A listing of `page` runs or more with no such gap has no
+ * fixed start: the run waits for the end of its clock window instead (the next multiple of BATCH_MS
+ * since the epoch), which every run in that window works out alike. Two runs that work their
+ * windows out differently cost a run, never a test: a run stands down only to one confirmed to have
+ * tested it (ci.yml, `settle`).
  */
 export function mainBatch(runs: Run[], self: number, page = MAIN_PAGE): Settle {
   const me = runs.find((run) => run.id === self);
@@ -86,11 +99,18 @@ export function mainBatch(runs: Run[], self: number, page = MAIN_PAGE): Settle {
       index > 0 && push.at - (listed[index - 1]?.at ?? 0) >= 2 * BATCH_MS,
   );
   if (start < 0) {
-    if (runs.length >= page)
-      return {
-        untilMs: 0,
-        why: `Main has had no quiet ${minutes(2 * BATCH_MS)} in its last ${page} pushes, so no batch can be worked out: this one goes ahead at once.`,
-      };
+    if (runs.length >= page) {
+      const window = Math.ceil(at / BATCH_MS) * BATCH_MS;
+      return window <= at
+        ? {
+            untilMs: 0,
+            why: `Main has had no quiet ${minutes(2 * BATCH_MS)} in its last ${runs.length} pushes, and this one landed at the turn of its ${minutes(BATCH_MS)} clock window: it goes ahead at once.`,
+          }
+        : {
+            untilMs: window,
+            why: `Main has had no quiet ${minutes(2 * BATCH_MS)} in its last ${runs.length} pushes, so its batches follow the clock: this run's real-browser jobs wait for the end of its ${minutes(BATCH_MS)} window. If a newer push lands in the window, this run stands down once that one's run has tested it.`,
+          };
+    }
     start = 0;
   }
   const pushes = listed.slice(start);
@@ -109,7 +129,7 @@ export function mainBatch(runs: Run[], self: number, page = MAIN_PAGE): Settle {
         };
       return {
         untilMs: wake,
-        why: `The last run on main that went ahead started ${minutes(push.at - (last ?? push.at))} before this push, so its real-browser jobs wait until ${minutes(BATCH_MS)} after that. If main moves on first, this run stands down and the newer commit's run tests it.`,
+        why: `The last run on main that went ahead started ${minutes(push.at - (last ?? push.at))} before this push, so its real-browser jobs wait until ${minutes(BATCH_MS)} after that. If a newer push lands by then, this run stands down once that one's run has tested it.`,
       };
     }
     const next = pushes[index + 1];
@@ -118,29 +138,61 @@ export function mainBatch(runs: Run[], self: number, page = MAIN_PAGE): Settle {
   return { untilMs: 0, why: "This run is not among main's pushes: no wait." };
 }
 
-/** The workflow's push runs on main, newest first: one request. Undefined when unreadable. */
+/** Whether pushes (any order) hold a quiet gap of 2 × BATCH_MS at or before `self`'s. */
+function quietGap(runs: Run[], self: number): boolean {
+  const me = runs.find((run) => run.id === self);
+  if (!me) return false;
+  const at = Date.parse(me.created_at);
+  const times = runs
+    .filter((run) => run.event === "push" && Date.parse(run.created_at) <= at)
+    .map((run) => Date.parse(run.created_at))
+    .sort((a, b) => a - b);
+  return times.some(
+    (time, index) =>
+      index > 0 && time - (times[index - 1] ?? 0) >= 2 * BATCH_MS,
+  );
+}
+
+/**
+ * The workflow's push runs on main, newest first, and the `page` to pass `mainBatch`: one request,
+ * and another page while the runs read hold no quiet gap to replay from, up to MAIN_PAGES. Each
+ * request is cut off at `timeoutMs`. Undefined when the first page is unreadable; a later page
+ * that is not read leaves the listing as it stands.
+ */
 export function mainRuns(
   repository: string,
   workflowFile: string,
   command: (cmd: string[], timeoutMs: number) => string,
+  self: number,
   timeoutMs = LISTING_MS,
-): Run[] | undefined {
-  try {
-    const listed = JSON.parse(
-      command(
-        [
-          ...GH,
-          "api",
-          `repos/${repository}/actions/workflows/${workflowFile}/runs?branch=main&event=push&per_page=${MAIN_PAGE}`,
-        ],
-        timeoutMs,
-      ),
-    ) as { workflow_runs?: Run[] };
-    return listed.workflow_runs;
-  } catch (error) {
-    console.log(
-      `Could not read main's runs, so nothing waits: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return undefined;
+): { runs: Run[]; page: number } | undefined {
+  const runs: Run[] = [];
+  for (let page = 1; page <= MAIN_PAGES; page++) {
+    let listed: Run[];
+    try {
+      listed =
+        (
+          JSON.parse(
+            command(
+              [
+                ...GH,
+                "api",
+                `repos/${repository}/actions/workflows/${workflowFile}/runs?branch=main&event=push&per_page=${MAIN_PAGE}${page > 1 ? `&page=${page}` : ""}`,
+              ],
+              timeoutMs,
+            ),
+          ) as { workflow_runs?: Run[] }
+        ).workflow_runs ?? [];
+    } catch (error) {
+      console.log(
+        `Could not read page ${page} of main's runs${page === 1 ? ", so nothing waits" : ""}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (page === 1) return undefined;
+      return { runs, page: MAIN_PAGE * (page - 1) };
+    }
+    runs.push(...listed);
+    if (listed.length < MAIN_PAGE || quietGap(runs, self))
+      return { runs, page: Number.POSITIVE_INFINITY };
   }
+  return { runs, page: MAIN_PAGE * MAIN_PAGES };
 }

@@ -12,6 +12,7 @@ import {
   BATCH_MS,
   LISTING_MS,
   MAIN_PAGE,
+  MAIN_PAGES,
   mainBatch,
   mainRuns,
   type Run,
@@ -195,22 +196,129 @@ describe("main's real-browser jobs run at most once in 20 minutes, on the newest
     expect(paged.filter((run) => run.ahead).length).toBeGreaterThanOrEqual(5);
   });
 
-  test("main's push runs are read in one request", () => {
-    const calls: string[][] = [];
+  const PAGE_URL =
+    "repos/CopilotKit/OpenBot/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100";
+  /** A `gh` that answers each page of `runs` (newest first), and records what it was asked. */
+  const pages = (runs: Run[], calls: string[]) => (cmd: string[]) => {
+    const url = cmd.at(-1) ?? "";
+    calls.push(url);
+    const page = Number(/&page=(\d+)/.exec(url)?.[1] ?? "1");
+    return JSON.stringify({
+      workflow_runs: runs.slice((page - 1) * MAIN_PAGE, page * MAIN_PAGE),
+    });
+  };
+  const newestFirst = (runs: Run[]) =>
+    [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  test("main's push runs are read in one request when the first page holds a quiet gap", () => {
+    const calls: string[] = [];
+    const listed = mainRuns(
+      "CopilotKit/OpenBot",
+      "ci.yml",
+      pages(newestFirst(MAIN), calls),
+      48842079294,
+    );
+    expect(listed?.runs).toEqual(newestFirst(MAIN));
+    expect(calls).toEqual([PAGE_URL]);
     expect(
-      mainRuns("CopilotKit/OpenBot", "ci.yml", (cmd) => {
-        calls.push(cmd);
-        return JSON.stringify({ workflow_runs: MAIN });
-      }),
-    ).toEqual(MAIN);
-    expect(calls.map((cmd) => cmd.at(-1))).toEqual([
-      "repos/CopilotKit/OpenBot/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100",
-    ]);
-    expect(
-      mainRuns("CopilotKit/OpenBot", "ci.yml", () => {
-        throw new Error("HTTP 502");
-      }),
+      mainRuns(
+        "CopilotKit/OpenBot",
+        "ci.yml",
+        () => {
+          throw new Error("HTTP 502");
+        },
+        1,
+      ),
     ).toBeUndefined();
+  });
+
+  test("a burst longer than a page is read back to its quiet gap, and every run gets the whole history's answer", () => {
+    // Review of this change: from 9 to 13 December 2026 one page held no quiet 40 minutes for 130
+    // of 459 pushes, which then all went ahead at once, so the batch saved 152 runs, not 221. A
+    // push a minute for 50 minutes, 45 quiet, then a push every 2 minutes for 7 hours: 210 runs
+    // after the gap, three pages.
+    const start = Date.parse("2026-12-11T08:00:00Z");
+    const runs = [
+      ...Array.from({ length: 50 }, (_, i) => push(i + 1, start + i * 60_000)),
+      ...Array.from({ length: 210 }, (_, i) =>
+        push(100 + i, start + (95 + 2 * i) * 60_000),
+      ),
+    ];
+    let reads = 0;
+    for (const [index, run] of runs.entries()) {
+      const calls: string[] = [];
+      const listed = mainRuns(
+        "CopilotKit/OpenBot",
+        "ci.yml",
+        pages(newestFirst(runs.slice(0, index + 1)), calls),
+        run.id,
+      );
+      reads += calls.length;
+      expect(calls.length).toBeLessThanOrEqual(MAIN_PAGES);
+      if (!listed) throw new Error("unread");
+      expect(mainBatch(listed.runs, run.id, listed.page).untilMs).toBe(
+        mainBatch(runs, run.id, Number.POSITIVE_INFINITY).untilMs,
+      );
+    }
+    // Most runs read one page; only the burst's late runs read more.
+    expect(reads).toBeLessThan(runs.length * 2);
+  });
+
+  test("with no quiet gap in five pages, each run waits for the end of its clock window, alike for every run in it", () => {
+    // A push a minute for 10 hours: 600 runs, the last 60 of which read five full pages and no gap.
+    const start = Date.parse("2026-12-11T08:03:00Z");
+    const runs = Array.from({ length: 600 }, (_, i) =>
+      push(i + 1, start + i * 60_000),
+    );
+    const decided = runs.slice(-60).map((run) => {
+      const calls: string[] = [];
+      const listed = mainRuns(
+        "CopilotKit/OpenBot",
+        "ci.yml",
+        pages(newestFirst(runs.slice(0, run.id)), calls),
+        run.id,
+      );
+      expect(calls).toHaveLength(MAIN_PAGES);
+      if (!listed) throw new Error("unread");
+      return {
+        at: Date.parse(run.created_at),
+        until: mainBatch(listed.runs, run.id, listed.page).untilMs,
+      };
+    });
+    for (const { at, until } of decided) {
+      const window = Math.ceil(at / BATCH_MS) * BATCH_MS;
+      expect(until).toBe(window === at ? 0 : window);
+      expect(until === 0 || until - at <= BATCH_MS).toBe(true);
+    }
+    // So the last push of each window, and one landing on its turn, go ahead: about one in 20.
+    const ahead = decided.filter(
+      ({ until }, i) =>
+        until === 0 || (decided[i + 1]?.at ?? Number.POSITIVE_INFINITY) > until,
+    );
+    expect(ahead.length).toBeGreaterThanOrEqual(3);
+    expect(ahead.length).toBeLessThanOrEqual(4);
+  });
+
+  test("a later page that cannot be read leaves the runs read so far, and the clock's window", () => {
+    const start = Date.parse("2026-12-11T08:03:00Z");
+    const runs = Array.from({ length: 150 }, (_, i) =>
+      push(i + 1, start + i * 60_000),
+    );
+    const listed = mainRuns(
+      "CopilotKit/OpenBot",
+      "ci.yml",
+      (cmd) => {
+        if ((cmd.at(-1) ?? "").includes("&page=2")) throw new Error("HTTP 502");
+        return pages(newestFirst(runs), [])(cmd);
+      },
+      150,
+    );
+    expect(listed?.runs).toHaveLength(MAIN_PAGE);
+    if (!listed) throw new Error("unread");
+    const at = Date.parse(runs[149]?.created_at ?? "");
+    expect(mainBatch(listed.runs, 150, listed.page).untilMs).toBe(
+      Math.ceil(at / BATCH_MS) * BATCH_MS,
+    );
   });
 
   test("a listing that hangs is cut off at its time, and gives no runs", () => {
@@ -227,11 +335,38 @@ describe("main's real-browser jobs run at most once in 20 minutes, on the newest
         if (result.exitCode !== 0) throw new Error("timed out");
         return result.stdout.toString();
       },
+      1,
       300,
     );
     expect(runs).toBeUndefined();
     expect(asked).toEqual([300]);
     expect(LISTING_MS).toBeLessThanOrEqual(15_000);
+  });
+
+  test("the review's boundary: a push just after a window's end starts the next window, and the window's newest push goes ahead", () => {
+    // Pushes at 00:00, 01:00, 19:50 and 20:05 after a quiet hour. 00:00 goes at once; 01:00 and
+    // 19:50 share the window to 20:00, and 19:50, its newest, goes ahead then; 20:05 waits for
+    // 40:00 because 19:50's browser jobs started at 20:00 (settle hands over by when runs were
+    // created, so a late read of main's tip no longer stands 19:50 down for 20:05).
+    const base = Date.parse("2026-12-11T10:00:00Z");
+    const at = (minutes: number) => base + minutes * 60_000;
+    const runs = [
+      push(1, at(-90)),
+      push(2, at(0)),
+      push(3, at(1)),
+      push(4, at(19 + 50 / 60)),
+      push(5, at(20 + 5 / 60)),
+    ];
+    expect(runs.map((run) => mainBatch(runs, run.id).untilMs)).toEqual([
+      0,
+      0,
+      at(20),
+      at(20),
+      at(40),
+    ]);
+    expect(
+      runs.filter((run) => goesAhead(runs, run.id)).map((run) => run.id),
+    ).toEqual([1, 2, 4, 5]);
   });
 });
 
@@ -351,54 +486,133 @@ describe("ci.yml: only the real-browser jobs wait, and only on main's push", () 
 type Step = { name?: string; run?: string; if?: string };
 const settleSteps = ((ci.jobs.settle as Job).steps as Step[] | undefined) ?? [];
 
+const SELF = 7;
+const HEIR = 9;
+const SHA = "a".repeat(40);
+const iso = (seconds: number) =>
+  new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
+/** A push run on main, as the runs API lists it. */
+const pushRun = (
+  id: number,
+  createdSeconds: number,
+  sha = `${id}`.padEnd(40, "b"),
+) => ({
+  id,
+  event: "push",
+  head_sha: sha,
+  created_at: iso(createdSeconds),
+});
+/** A job as the jobs API lists it. */
+const job = (
+  name: string,
+  status: string,
+  conclusion: string | null = null,
+) => ({
+  name,
+  status,
+  conclusion,
+});
+// The batch run's real-browser jobs, all run to a result: one passed, one failed, as a red batch.
+const BROWSERS_RAN = [
+  job("app (real browser)", "completed", "success"),
+  job("app (real browser, WebKit) (shard 1 of 8)", "completed", "failure"),
+  job("app (real browser, memory soak)", "completed", "success"),
+];
+const OWN_PASSED = [
+  job("changes", "completed", "success"),
+  job("tests (shard 1 of 4)", "completed", "success"),
+  job("settle", "in_progress"),
+  job("app (real browser)", "queued"),
+  job("verify", "queued"),
+];
+
+type Fakes = {
+  /** Main's push runs of CI, as listed whenever the step reads them. */
+  runs?: unknown[];
+  /** How the newest run in the window relates to this commit (the compare API's `status`). */
+  relation?: string;
+  /** This run's jobs at each read, the last repeated. */
+  own?: unknown[][];
+  /** The batch run's status at each read, the last repeated. */
+  heirStatus?: string[];
+  /** The batch run's jobs, once it finished. */
+  heirJobs?: unknown[];
+  /** Requests that fail, by a part of their path. */
+  down?: string[];
+};
+
 /**
  * Runs settle's steps in order, as GitHub does: each with a `run`, a step whose `if` reads
  * `steps.wait.outputs.stood_down` only when the wait step wrote `stood_down=true`. Fakes on PATH:
- * `date` (each call 30 seconds on, from `now`), `sleep` (records its seconds), `timeout` (records
- * its bound; with `hang`, a read of main's tip runs out of it, as a hung one would), `git` (main's
- * tip, from a list the test gives), and scripts/gh.sh (records its arguments; a listing of the
- * run's jobs answers the next of `open`, "<not finished> <did not pass>", then "0 0", or fails
- * with `down`) and scripts/retry.sh
- * (runs its command) in the steps' working directory.
+ * `date` (a clock the fake `sleep` moves on, from `now`, and records), `timeout` (runs its command),
+ * and scripts/gh.sh, which records each request and answers it from `fakes`, through the step's
+ * own `--jq` filter run by jq: so the filters the step really sends are the ones under test.
  */
-function step(
-  until: string,
-  now: number,
-  tips: string[] = [],
-  options: { open?: string[]; hang?: boolean; down?: boolean } = {},
-) {
+function step(until: string, now: number, fakes: Fakes = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ci-settle-"));
   const bin = join(dir, "bin");
   const at = (name: string) => join(dir, name);
-  Bun.spawnSync(["mkdir", "-p", bin, join(dir, "scripts")]);
+  Bun.spawnSync(["mkdir", "-p", bin, join(dir, "scripts"), at("q")]);
   writeFileSync(at("clock"), String(now));
-  for (const name of ["slept", "gh", "bounds", "output", "summary"])
+  for (const name of ["slept", "gh", "output", "summary"])
     writeFileSync(at(name), "");
-  writeFileSync(at("tips"), tips.join("\n"));
-  writeFileSync(at("open"), (options.open ?? []).join("\n"));
+  const queue = (name: string, bodies: unknown[]) => {
+    for (const [index, body] of bodies.entries())
+      writeFileSync(at(`q/${name}.${index + 1}`), JSON.stringify(body));
+  };
+  queue("runs", [
+    { workflow_runs: fakes.runs ?? [pushRun(SELF, now - 60, SHA)] },
+  ]);
+  queue("compare", [{ status: fakes.relation ?? "ahead" }]);
+  queue(
+    "own",
+    (fakes.own ?? [OWN_PASSED]).map((jobs) => ({ jobs })),
+  );
+  queue(
+    "heir",
+    (fakes.heirStatus ?? ["completed"]).map((status) => ({ status })),
+  );
+  queue("heirjobs", [{ jobs: fakes.heirJobs ?? BROWSERS_RAN }]);
+  writeFileSync(
+    at("down"),
+    (fakes.down ?? []).map((part) => `${part}\n`).join(""),
+  );
   const script = (name: string, body: string) => {
     writeFileSync(name, `#!/bin/bash\n${body}\n`);
     chmodSync(name, 0o755);
   };
+  script(join(bin, "date"), `cat "${at("clock")}"`);
   script(
-    join(bin, "date"),
-    `t=$(cat "${at("clock")}"); echo "$t"; echo $((t + 30)) > "${at("clock")}"`,
+    join(bin, "sleep"),
+    `echo "$1" >> "${at("slept")}"; echo $(( $(cat "${at("clock")}") + $1 )) > "${at("clock")}"`,
   );
-  script(join(bin, "sleep"), `echo "$1" >> "${at("slept")}"`);
-  script(
-    join(bin, "timeout"),
-    `echo "$1" >> "${at("bounds")}"; shift; ${options.hang ? `[[ "$*" == *"git ls-remote"* ]] && exit 124; ` : ""}exec "$@"`,
-  );
-  // Each call reads main's next tip; the last stays.
-  script(
-    join(bin, "git"),
-    `tip=$(head -n1 "${at("tips")}"); [ "$(wc -l < "${at("tips")}")" -gt 0 ] && sed -i.bak 1d "${at("tips")}"; [ -n "$tip" ] && printf '%s\trefs/heads/main\n' "$tip"; exit 0`,
-  );
+  script(join(bin, "timeout"), `shift; exec "$@"`);
   script(
     join(dir, "scripts/gh.sh"),
-    `echo "$*" >> "${at("gh")}"; if [[ "$*" == *"/jobs?"* ]]; then ${options.down ? "exit 1; " : ""}n=$(head -n1 "${at("open")}"); sed -i.bak 1d "${at("open")}"; echo "\${n:-0 0}"; fi`,
+    `echo "$*" >> "${at("gh")}"
+path=""; filter="."
+while (( $# )); do
+  case "$1" in
+    --jq) filter="$2"; shift ;;
+    repos/*) path="$1" ;;
+  esac
+  shift
+done
+while read -r part; do [ -n "$part" ] && [[ "$path" == *"$part"* ]] && exit 1; done < "${at("down")}"
+case "$path" in
+  */actions/workflows/ci.yml/runs\\?*) name=runs ;;
+  */compare/*) name=compare ;;
+  */actions/runs/${SELF}/jobs\\?*) name=own ;;
+  */actions/runs/${HEIR}/jobs\\?*) name=heirjobs ;;
+  */actions/runs/${HEIR}) name=heir ;;
+  *) exit 0 ;;
+esac
+n=$(( $(cat "${at("q")}/$name.count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${at("q")}/$name.count"
+file="${at("q")}/$name.$n"
+[ -f "$file" ] || file=$(ls "${at("q")}/$name".[0-9]* | sort -t. -k2 -n | tail -n1)
+jq -r "$filter" "$file"`,
   );
-  script(join(dir, "scripts/retry.sh"), `exec "$@"`);
   const ran: string[] = [];
   for (const one of settleSteps) {
     if (!one.run) continue;
@@ -413,99 +627,227 @@ function step(
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         UNTIL: until,
-        SHA: "a".repeat(40),
+        SHA,
         REPOSITORY: "CopilotKit/OpenBot",
-        RUN_ID: "7",
+        RUN_ID: String(SELF),
+        BATCH: String(HEIR),
         GITHUB_OUTPUT: at("output"),
         GITHUB_STEP_SUMMARY: at("summary"),
       },
     });
-    expect({ step: one.name, exit: result.exitCode }).toEqual({
+    expect({
       step: one.name,
-      exit: 0,
-    });
+      exit: result.exitCode,
+      stderr: result.exitCode ? result.stderr.toString() : "",
+    }).toEqual({ step: one.name, exit: 0, stderr: "" });
     ran.push(one.name ?? "");
   }
   const lines = (name: string) =>
     readFileSync(at(name), "utf8").split("\n").filter(Boolean);
+  const gh = lines("gh");
   return {
     ran,
-    slept: lines("slept"),
-    gh: lines("gh"),
-    bounds: lines("bounds").map(Number),
+    slept: lines("slept").map(Number),
+    gh,
+    asked: gh.map((call) =>
+      call.includes("/cancel")
+        ? "cancel"
+        : call.includes("/compare/")
+          ? "compare"
+          : call.includes(`/runs/${SELF}/jobs`)
+            ? "own jobs"
+            : call.includes(`/runs/${HEIR}/jobs`)
+              ? "batch jobs"
+              : call.includes(`/runs/${HEIR}`)
+                ? "batch run"
+                : call.includes("/workflows/ci.yml/runs")
+                  ? "main's runs"
+                  : call,
+    ),
+    output: readFileSync(at("output"), "utf8"),
     summary: readFileSync(at("summary"), "utf8"),
   };
 }
 
-const listsJobs = (call: string) =>
-  call.startsWith(
-    "api --paginate repos/CopilotKit/OpenBot/actions/runs/7/jobs?filter=latest&per_page=100 ",
-  );
-const CANCEL = "api -X POST repos/CopilotKit/OpenBot/actions/runs/7/cancel";
+const STAND_DOWN = [
+  "Wait for main's batch",
+  "Stood down for main's batch",
+  "Cancel this run's real-browser jobs",
+];
 
-describe("settle's step on main waits for its batch, and stands down if main moves on", () => {
-  const self = "a".repeat(40);
-  const newer = "b".repeat(40);
+describe("settle's step on main waits for the end of its window, and hands over only to a run confirmed to have tested it", () => {
+  // The window ends at UNTIL; this run (7) was created a minute before NOW.
+  const NOW = 1765600000;
+  const UNTIL = NOW + 600;
+  const inWindow = [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, UNTIL - 30)];
 
-  test("main still at this commit when the wait ends: it goes ahead, and asks nothing", () => {
-    const { ran, slept, gh } = step("1765600090", 1765600000, [self]);
-    // Main's tip read every 30 seconds until the wait is over.
-    expect(slept).toEqual(["30", "30"]);
-    expect(gh).toEqual([]);
+  test("no newer push in its window: it waits out the window, and its browser jobs go ahead", () => {
+    const { ran, slept, asked } = step(String(UNTIL), NOW);
+    expect(slept).toEqual([600]);
     expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).toEqual(["main's runs"]);
   });
 
-  test("main moves on: every other job of the run finishes and passes first, then the run is marked and cancels itself", () => {
-    // Review of this change: a stand-down that cancelled at once cut off the commit's other checks.
-    // Two jobs still running, then none, twice: the mark, then one cancel.
-    const { ran, gh, summary } = step(
-      "1765601000",
-      1765600000,
-      [self, self, newer],
-      { open: ["2 0", "0 0", "0 0"] },
-    );
-    expect(ran).toEqual([
-      "Wait for main's batch",
-      "Stood down for main's batch",
-      "Cancel this run's real-browser jobs",
-    ]);
-    expect(gh.map((call) => (listsJobs(call) ? "jobs" : call))).toEqual([
-      "jobs",
-      "jobs",
-      "jobs",
-      CANCEL,
-    ]);
-    expect(summary).toContain("Stood down");
-  });
-
-  test("a job that starts between two reads is waited for too", () => {
-    const { gh } = step("1765601000", 1765600000, [newer], {
-      open: ["0 0", "1 0", "0 0", "0 0"],
+  test("a newer push in its window that tested it: once every other check passed, the run is marked and cancels itself", () => {
+    const { ran, asked, output, summary } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      own: [
+        [...OWN_PASSED.slice(0, 1), job("tests (shard 1 of 4)", "in_progress")],
+        OWN_PASSED,
+      ],
+      heirStatus: ["in_progress", "completed"],
     });
-    expect(gh.filter(listsJobs)).toHaveLength(4);
-    expect(gh).toContain(CANCEL);
+    expect(ran).toEqual(STAND_DOWN);
+    expect(asked).toEqual([
+      "main's runs",
+      "compare",
+      "own jobs",
+      "own jobs",
+      "own jobs",
+      "batch run",
+      "batch run",
+      "batch jobs",
+      "cancel",
+    ]);
+    expect(output).toContain(`batch=${HEIR}`);
+    expect(summary).toContain(`/actions/runs/${HEIR}`);
+  });
+
+  test("a push just after the window never takes over, however late the step reads main", () => {
+    // Review of this change: pushes at 00:00, 01:00, 19:50 and 20:05. The 19:50 run's window ends
+    // at 20:00; its first read after 20:05 saw main's new tip and stood down, and nothing ran the
+    // browser jobs until 40:00. The window is now read by when each run was created.
+    const late = UNTIL + 300;
+    const { ran, asked } = step(String(UNTIL), late, {
+      runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, UNTIL + 5)],
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).toEqual(["main's runs"]);
+  });
+
+  test("the newest run in the window is the one it waits for, not a later one", () => {
+    const { ran, gh } = step(String(UNTIL), NOW, {
+      runs: [...inWindow, pushRun(11, UNTIL + 1)],
+    });
+    expect(ran).toEqual(STAND_DOWN);
+    expect(gh.some((call) => call.includes("/runs/11"))).toBe(false);
+  });
+
+  test("a newer run on a commit that does not descend from this one takes nothing over", () => {
+    const { ran, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      relation: "diverged",
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).toEqual(["main's runs", "compare"]);
   });
 
   test("a failed shard on a superseded push keeps the run going: no mark, no cancel, and its browser jobs run", () => {
-    // Review of this change: on main a failed shard does not stop the run
-    // (.github/actions/stop-on-failure stops pull requests' runs only), and a stand-down then would
-    // have ended the run cancelled, its failure read as a batch's.
-    const { ran, gh } = step("1765601000", 1765600000, [newer], {
-      open: ["1 0", "0 1"],
+    // On main a failed shard does not stop the run (.github/actions/stop-on-failure stops pull
+    // requests' runs only), and a stand-down would have ended it cancelled, its failure read as a
+    // batch's.
+    const { ran, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      own: [
+        [job("tests (shard 1 of 4)", "in_progress")],
+        [job("tests (shard 1 of 4)", "completed", "failure")],
+      ],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
-    expect(gh.filter(listsJobs)).toHaveLength(2);
-    expect(gh).not.toContain(CANCEL);
+    expect(asked).not.toContain("cancel");
+    expect(asked).not.toContain("batch run");
   });
 
-  test("the run's jobs unreadable: after 10 minutes the browser jobs go ahead, unmarked", () => {
-    const { ran, gh, slept } = step("1765601000", 1765600000, [newer], {
-      down: true,
+  test("a job that starts between two reads is waited for too", () => {
+    const { ran, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      own: [
+        OWN_PASSED,
+        [job("tests (shard 2 of 4)", "queued")],
+        OWN_PASSED,
+        OWN_PASSED,
+      ],
+    });
+    expect(ran).toEqual(STAND_DOWN);
+    expect(asked.filter((one) => one === "own jobs")).toHaveLength(4);
+  });
+
+  test.each([
+    [
+      "cancelled before its browser jobs ran",
+      [job("app (real browser)", "completed", "cancelled")],
+    ],
+    [
+      "its browser jobs skipped, as when its `changes` failed",
+      [job("app (real browser)", "completed", "skipped")],
+    ],
+    [
+      "none of its browser jobs ever listed",
+      [job("changes", "completed", "failure")],
+    ],
+    [
+      "one browser job lost among those that ran",
+      [
+        ...BROWSERS_RAN,
+        job(
+          "app (real browser, WebKit) (shard 2 of 8)",
+          "completed",
+          "cancelled",
+        ),
+      ],
+    ],
+  ])(
+    "the batch run %s: this run runs its own browser jobs, unmarked",
+    (_why, heirJobs) => {
+      // Review of this change: a run that stood down for a newer one that then lost its browser jobs
+      // left the batch untested, the final WebKit run with it, and idle main never ran it again.
+      const { ran, asked } = step(String(UNTIL), NOW, {
+        runs: inWindow,
+        heirJobs,
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked.at(-1)).toBe("batch jobs");
+      expect(asked).not.toContain("cancel");
+    },
+  );
+
+  test("the batch run still going after 45 minutes: the browser jobs go ahead, unmarked", () => {
+    const { ran, slept, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      heirStatus: ["in_progress"],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
-    expect(gh.filter(listsJobs).length).toBeGreaterThan(1);
-    expect(gh).not.toContain(CANCEL);
-    expect(slept.filter((one) => one === "60").length).toBeLessThanOrEqual(20);
+    expect(asked).not.toContain("cancel");
+    // The window's 600 seconds, then a read a minute for 45 minutes.
+    expect(slept[0]).toBe(600);
+    expect(slept.slice(1).every((one) => one === 60)).toBe(true);
+    expect(slept.slice(1).reduce((a, b) => a + b, 0)).toBe(2700);
+  });
+
+  test("the API unreadable: after 45 minutes the browser jobs go ahead, unmarked", () => {
+    const { ran, asked } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      down: ["/actions/"],
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked.length).toBeGreaterThan(40);
+    expect(asked).not.toContain("cancel");
+  });
+
+  test("never more than 20 minutes, whatever the clock says, and the window ends then too", () => {
+    const { ran, slept, asked } = step("1765699999", NOW, {
+      runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, NOW + 1300)],
+    });
+    expect(slept).toEqual([1200]);
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(asked).toEqual(["main's runs"]);
+  });
+
+  test("no time waits not at all", () => {
+    const { ran, slept, gh } = step("", NOW);
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(slept).toEqual([]);
+    expect(gh).toEqual([]);
   });
 
   test("the jobs a stand-down waits for are every job that can finish before settle", () => {
@@ -536,34 +878,5 @@ describe("settle's step on main waits for its batch, and stands down if main mov
     expect(run).toContain('.name != "verify"');
     expect(run).toContain('startswith("app (real browser")');
     expect(run).toContain("--paginate");
-  });
-
-  test("main's tip unreadable: it waits out its time and goes ahead", () => {
-    const { slept, gh } = step("1765600060", 1765600000, []);
-    expect(slept).toEqual(["30"]);
-    expect(gh).toEqual([]);
-  });
-
-  test("a read of main's tip that hangs ends by the end of the wait, and the browser jobs go ahead", () => {
-    // Review of this change: an unbounded read could hold `settle` to its time limit, and the
-    // browser jobs, which need it to succeed, then never ran.
-    const { ran, bounds, gh } = step("1765600300", 1765600000, [newer], {
-      hang: true,
-    });
-    expect(ran).toEqual(["Wait for main's batch"]);
-    expect(gh).toEqual([]);
-    expect(bounds.length).toBeGreaterThan(0);
-    for (const bound of bounds) expect(bound).toBeLessThanOrEqual(300);
-  });
-
-  test("no time waits not at all", () => {
-    expect(step("", 1765600000, [self]).slept).toEqual([]);
-  });
-
-  test("never more than 20 minutes, whatever the clock says", () => {
-    const { slept } = step("1765699999", 1765600000, [self]);
-    expect(slept.reduce((sum, seconds) => sum + Number(seconds), 0)).toBe(
-      1200 - 30,
-    );
   });
 });

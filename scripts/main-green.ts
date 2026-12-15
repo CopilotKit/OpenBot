@@ -13,11 +13,13 @@
  * what it found.
  *
  * A commit whose run stood down for a batch (cancelled, with the mark scripts/main-batch.ts reads:
- * scripts/ci-settle.ts, mainBatch) is never green on its own. The batch run that covers it, main's next push run that was not cancelled,
- * tested its change only together with the later commits, and a later commit can hide a break in
- * this one (a fix, a revert). So it names the batch's commit to ship instead. A release cut still
- * goes from it while the batch has not failed (cutVerdict), as the release PR runs CI on its tree.
- * A cancelled run without the mark (a time limit, a person) is no batch's, and red as before.
+ * scripts/ci-settle.ts, mainBatch) is never green on its own. The batch run that covers it, main's
+ * next push run that did not stand down too, tested its change only together with the later
+ * commits, and a later commit can hide a break in this one (a fix, a revert). So it names the
+ * batch's commit to ship instead. A release cut still goes from it while the batch has not failed
+ * (cutVerdict), as the release PR runs CI on its tree. A cancelled run without the mark (a time
+ * limit, a person) is no batch's, and red as before: on its own commit, and as the run that covers
+ * an earlier stand-down, where it is a batch that failed.
  *
  *   bun scripts/main-green.ts <sha>
  *
@@ -106,7 +108,7 @@ export function verdict(
     done.created_at &&
     stoodDown(jobsOf(done))
   ) {
-    const batch = coveringRun(done, pushRuns());
+    const batch = coveringRun(done, pushRuns(), jobsOf);
     const alone = `main's CI at ${sha} stood down for a batch, so this commit was never tested on its own: a later commit in the batch can hide a break in it.`;
     if (batch?.status !== "completed")
       return {
@@ -138,21 +140,27 @@ export function verdict(
 }
 
 /**
- * The run that tested a stood-down run's commit: main's first CI push run created after it that
- * was not cancelled itself (a run in between that stood down too is part of the same batch).
+ * The run that tested a stood-down run's commit: main's first CI push run created after it that did
+ * not stand down too (a run in between that did is part of the same batch). Only a confirmed
+ * stand-down is passed over: a run cancelled for any other reason, such as a time limit, is the
+ * batch's run, and a batch that did not pass. Reads the jobs of each cancelled run it passes.
  */
-export function coveringRun(stoodDown: Run, pushRuns: Run[]): Run | undefined {
-  const after = stoodDown.created_at ?? "";
+export function coveringRun(
+  stoodDownRun: Run,
+  pushRuns: Run[],
+  jobsOf: (run: Run) => Job[],
+): Run | undefined {
+  const after = stoodDownRun.created_at ?? "";
   return pushRuns
     .filter(
       (run) =>
         run.path === CI &&
         run.event === "push" &&
         run.head_branch === "main" &&
-        (run.created_at ?? "") > after &&
-        run.conclusion !== "cancelled",
+        (run.created_at ?? "") > after,
     )
-    .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""))[0];
+    .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""))
+    .find((run) => !(run.conclusion === "cancelled" && stoodDown(jobsOf(run))));
 }
 
 /**

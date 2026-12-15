@@ -59,7 +59,10 @@ jobs:
     name: Sign the security floor
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    # main-green waits up to 60 minutes for CI at the commit: main's browser jobs run in batches,
+    # up to 20 minutes after a push and then their own time (scripts/ci-settle.ts).
+    # Then 15 minutes for the work.
+    timeout-minutes: 75
     environment: security-floor
     permissions:
       contents: read # read the Latest release and its current floor
