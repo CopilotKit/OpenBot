@@ -59,10 +59,15 @@ const ALLOWED = new Set([
   "workspace-snapshots-layout.test.tsx",
 ]);
 
-/** The source without its comments, so a comment that names the clock is not counted. */
+/**
+ * The source without its comments, so a comment that names the clock is not counted. A block
+ * comment is one that opens a line: a route's glob in a string (`${ORIGIN}/**`) also reads `/*`,
+ * and taken for a comment it hid the clock pinned after it (reconnecting-line-layout.test.tsx,
+ * 15 Dec 2026).
+ */
 function code(text: string): string {
   return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
@@ -108,4 +113,21 @@ test("the rule finds a page on the real clock, and not one pinned", () => {
   );
   expect(PINNED.test(code(pinned))).toBe(true);
   expect(PINNED.test(code(pinned.replaceAll("setFixedTime", "x")))).toBe(false);
+});
+
+test("a glob in a string is not a comment: the clock pinned after it is seen", () => {
+  const routed = [
+    "/** The page. */",
+    "async function open() {",
+    '  await page.route("http://openbot.test/**", (route) => route.fulfill({}));',
+    "  await page.clock.setFixedTime(at);",
+    "}",
+    // A later comment's close, which the glob's `/*` used to run to.
+    "/** The next. */",
+  ].join("\n");
+  expect(PINNED.test(code(routed))).toBe(true);
+  // A comment that only names the pin still doesn't count.
+  expect(
+    PINNED.test(code("  /*\n   * page.clock.setFixedTime(at)\n   */\n")),
+  ).toBe(false);
 });
