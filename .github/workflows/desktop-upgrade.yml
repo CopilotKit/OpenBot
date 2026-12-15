@@ -210,6 +210,14 @@ jobs:
           set -euo pipefail
           export OPENBOT_UPGRADE_TO_IMAGES="$RUNNER_TEMP/container-images.json"
           cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1 --nocapture
+      # The database's health check as this tree's docker-compose.yml gives it, while the database
+      # stalls past the check's timeout: it must leave nothing behind that Postgres takes for a
+      # crashed server process (desktop/src-tauri/src/health_check_tests.rs). It reads this tree's
+      # file, not a release's, so one leg runs it: the pull request's, or the window's first.
+      - name: The database's health check while the database stalls
+        if: steps.from.outputs.release != '' && (github.event_name == 'pull_request' || strategy.job-index == 0)
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --lib stack::real_health_check -- --ignored --nocapture
       # On a failure of its own, stops the pull request's checks at once
       # (.github/actions/stop-on-failure). It runs after `legs` did not succeed too (off a pull
       # request), and failure() counts that: no failure of this head's.
