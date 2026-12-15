@@ -119,6 +119,7 @@ const APPROVAL_TITLE: Record<string, string> = {
   enabled: "Extra vigilant",
   autoReview: "Auto-review",
   hostCommands: "Commands on your computer",
+  mode: "Approval mode",
 };
 
 const keysOf = (value: unknown) =>

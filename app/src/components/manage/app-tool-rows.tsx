@@ -1,7 +1,8 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useState } from "react";
+import { LabelSelect } from "@/components/approvals/rules";
 import { IconChevronRight, IconSearch } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
@@ -17,7 +18,13 @@ import {
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { appToolsQueryOptions, TOOLS_PAGE } from "@/lib/apps/queries";
-import { loadFailure } from "@/lib/load-failure";
+import {
+  approvalSettingsOptions,
+  setToolPermissionMutationOptions,
+  type ToolLevel,
+  toolPermissionsQueryOptions,
+} from "@/lib/approvals";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
 import {
@@ -25,6 +32,7 @@ import {
   toolInWords,
   toolMatches,
 } from "@/lib/plugins/tool-words";
+import { queryClient } from "@/query-client";
 
 /** What a row of the Tools list shows of one tool. */
 type ToolRow = {
@@ -70,9 +78,11 @@ export function AppToolRows({
     const timer = setTimeout(() => setQuery(search.trim()), 250);
     return () => clearTimeout(timer);
   }, [search]);
+  const levels = useToolLevels();
 
   return (
-    <>
+    <ToolLevelsContext.Provider value={levels}>
+      <ToolLevelsNotice />
       <SearchInput
         aria-label="Search tools"
         className="mt-2"
@@ -97,7 +107,7 @@ export function AppToolRows({
           query={query}
         />
       )}
-    </>
+    </ToolLevelsContext.Provider>
   );
 }
 
@@ -145,13 +155,21 @@ function TeamTools({
           // In words and what it does, as every list of tools says them; the stored name is on its page.
           const { label, summary } = toolInWords(appId, tool);
           return (
-            <Item
-              // A real link with no children: children passed to `render` replace the row's own.
-              render={<Link {...paths.pluginTool(appId, tool.name)} />}
-              size="sm"
-            >
+            /*
+             * The whole row opens the tool's page, but it holds a select of its own, and a control
+             * can't sit inside a link. So the title is the link, its box stretched over the row,
+             * and the select sits above it (the stretched-link pattern the Artifacts tiles use).
+             */
+            <Item className="relative has-[a:hover]:bg-muted" size="sm">
               <ItemContent>
-                <ItemTitle>{label}</ItemTitle>
+                <ItemTitle>
+                  <Link
+                    {...paths.pluginTool(appId, tool.name)}
+                    className="outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring"
+                  >
+                    {label}
+                  </Link>
+                </ItemTitle>
                 {summary ? <ItemDescription>{summary}</ItemDescription> : null}
               </ItemContent>
               <ItemActions>
@@ -161,6 +179,7 @@ function TeamTools({
                   </span>
                 )}
                 <Effect effect={tool.effect} />
+                <ToolLevelSelect appId={appId} label={label} tool={tool} />
                 <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </ItemActions>
             </Item>
@@ -210,6 +229,7 @@ function PersonalTools({
               </ItemContent>
               <ItemActions>
                 <Effect effect={tool.effect} />
+                <ToolLevelSelect appId={appId} label={label} tool={tool} />
               </ItemActions>
             </Item>
           );
@@ -222,6 +242,87 @@ function PersonalTools({
         shown={Math.min(shown, matching.length)}
         total={matching.length}
       />
+    </>
+  );
+}
+
+/** The per-action levels, as Claude Cowork's connector tool permissions name them. */
+const TOOL_LEVEL_LABELS: Record<ToolLevel, string> = {
+  always_allow: "Always allow",
+  needs_approval: "Needs approval",
+  always_ask: "Always ask",
+  blocked: "Blocked",
+};
+
+/**
+ * What the signed-in person set for each of this app's actions, for every one of their Bots, and
+ * the one write that changes one. Offered only by a server with approval modes, which is the one
+ * that serves tool permissions too: an older server is never asked.
+ */
+function useToolLevels() {
+  const settings = useQuery(approvalSettingsOptions());
+  const offered = settings.data?.preferences?.effectiveMode !== undefined;
+  const levels = useQuery({
+    ...toolPermissionsQueryOptions(),
+    enabled: offered,
+  });
+  const write = useMutation(setToolPermissionMutationOptions(queryClient));
+  return {
+    offered: offered && levels.data !== undefined,
+    // The server refuses a change while the organization has people's own rules off.
+    locked: settings.data?.team?.customRulesEnabled === false,
+    levels: levels.data ?? {},
+    write,
+  };
+}
+
+type ToolLevelsState = ReturnType<typeof useToolLevels>;
+
+const ToolLevelsContext = React.createContext<ToolLevelsState | null>(null);
+
+/** One action's level: a select in its row, writing for the signed-in person. */
+function ToolLevelSelect({
+  appId,
+  tool,
+  label,
+}: {
+  appId: string;
+  tool: { name: string; ref: string };
+  label: string;
+}) {
+  const levels = React.useContext(ToolLevelsContext);
+  if (!levels?.offered) return null;
+  return (
+    <LabelSelect
+      // Above the row's stretched link, so pressing it opens the select and not the tool's page.
+      className="relative z-10"
+      disabled={levels.locked}
+      label={`${label}: permission`}
+      labels={TOOL_LEVEL_LABELS}
+      onChange={(level) =>
+        levels.write.mutate({ appId, toolName: tool.name, level })
+      }
+      value={levels.levels[tool.ref] ?? "needs_approval"}
+    />
+  );
+}
+
+/** What the levels mean, and why they can't be changed or a change didn't save, over the list. */
+function ToolLevelsNotice() {
+  const levels = React.useContext(ToolLevelsContext);
+  if (!levels?.offered) return null;
+  return (
+    <>
+      <p className="mt-2 text-muted-foreground text-sm">
+        {levels.locked
+          ? "An admin has turned off personal rules, so you can't change these here."
+          : "Needs approval follows your approval mode. Always ask asks every time, and Blocked stops your Bots using the action."}
+      </p>
+      {levels.write.error ? (
+        <p className="mt-2 text-destructive text-sm" role="alert">
+          {failureSaid(levels.write.error)}
+        </p>
+      ) : null}
     </>
   );
 }

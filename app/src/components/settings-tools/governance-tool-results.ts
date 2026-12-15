@@ -59,7 +59,16 @@ export type ApprovalRulesResult = {
     enforceAutoReview: boolean;
     customRulesEnabled: boolean;
     hostCommandsCap: "ask" | "allow" | "never";
+    /** Members' mode until they choose one. Null from a server without approval modes. */
+    defaultMode: "manual" | "auto" | null;
+    /** Whether members may use Auto. Null from a server without approval modes. */
+    autoModeAvailable: boolean | null;
   } | null;
+  /**
+   * What the person set for single app actions (list_tool_permissions), or the one set
+   * (set_tool_permission). Empty from an older server.
+   */
+  toolPermissions: ToolPermissionRow[];
   /** Undefined when the result doesn't say; null when there is none. */
   guidance: string | null | undefined;
   draft: {
@@ -93,6 +102,15 @@ export type ApprovalRulesResult = {
   everywhere: boolean;
   screens: GovernanceScreen[];
   change: GovernanceChange | null;
+};
+
+/** One app action and what the person set for it, as the app's page lists it. */
+export type ToolPermissionRow = {
+  /** The action as rules name it: `app/ACTION`. */
+  tool: string;
+  level: string;
+  /** The level as the app's page names it ("Always ask"). */
+  words: string;
 };
 
 /** An "Allow for this conversation" answer still in force, as its conversation's line says it. */
@@ -479,8 +497,27 @@ function approvalRulesOf(parsed: Loose): ApprovalRulesResult {
           enforceAutoReview: settings.enforceAutoReview === true,
           customRulesEnabled: settings.customRulesEnabled === true,
           hostCommandsCap: cap === "allow" || cap === "never" ? cap : "ask",
+          defaultMode:
+            settings.defaultMode === undefined
+              ? null
+              : settings.defaultMode === "auto"
+                ? "auto"
+                : "manual",
+          autoModeAvailable:
+            typeof settings.autoModeAvailable === "boolean"
+              ? settings.autoModeAvailable
+              : null,
         }
       : null,
+    toolPermissions: rows(parsed.toolPermissions, (row) =>
+      typeof row.tool === "string"
+        ? {
+            tool: row.tool,
+            level: text(row.level) ?? "needs_approval",
+            words: text(row.words) ?? "",
+          }
+        : null,
+    ),
     guidance: parsed.guidance === undefined ? undefined : text(parsed.guidance),
     draft: draft
       ? {

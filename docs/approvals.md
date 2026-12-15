@@ -16,6 +16,58 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
 
 A task started from something proactivity found asks before every change, whatever the above says.
 
+Around these sit two settings of your own: your [approval mode](#approval-mode-manual-or-auto),
+which decides who gives the go-ahead for what would ask, and [what you set for one
+action](#one-action-at-a-time), which holds for every one of your Bots.
+
+## Approval mode: Manual or Auto
+
+**Settings → Approvals → Approval mode** chooses who gives a Bot the go-ahead when a step would ask:
+
+| Mode | What happens |
+| --- | --- |
+| **Manual** | The Bot asks you on a card, as this page describes. |
+| **Auto** | OpenBot's safety check decides instead. What it finds safe goes ahead without a card. What it doesn't is held back: the Bot is told why, and carries on with what doesn't depend on it, or tells you what it needs. |
+| **Default** | You follow the mode your organization set for members who haven't chosen. The row says so. |
+
+Auto only decides sending, posting, and the ordinary changes Ask before or Auto-review would ask
+about. Deleting, sharing, paying, sign-in details and security settings ask you on a card in
+every mode, and so does a kind an admin closed, a rule that asks, and an action you set to
+**Always ask**. After three steps held back in a row, or twenty in one conversation, Auto asks you
+again on a card, as Claude Code's auto mode does.
+
+Auto is off until you or an admin turn it on. In the team edition, **Admin → Approvals** sets the
+**Default mode for members**, and **Let members use Auto mode** turns Auto off for everybody. While
+it is off, everybody's Bots ask on a card, your own Approval mode row is greyed out and says an
+admin turned Auto off, and choosing Auto is refused.
+
+A Bot can read and change these for you: `update_my_settings` (`approvals.mode`) for your own mode,
+and, for an admin, `manage_approval_rules` with `settings` (`defaultMode`, `autoModeAvailable`).
+
+## One action at a time
+
+On an app's page (**Apps**, then the app), each action in **Tools** has a select of its own. It
+holds for every one of your Bots, as Claude Cowork's tool permissions do:
+
+| Setting | What it does |
+| --- | --- |
+| **Always allow** | Your Bots use it without asking, and without Auto's safety check. It never lifts deleting, sharing, paying, sign-in details or security settings: those still ask. |
+| **Needs approval** (the default) | Follows your approval mode, as above. |
+| **Always ask** | Asks on a card every time, in every mode, with Allow once and Deny only. |
+| **Blocked** | Your Bots never use it. A Bot that tries is told you blocked it. |
+
+While an admin has **Let members set personal rules** off, the selects are greyed out: an action
+you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
+personal rules are back on.
+
+A Bot can list and set these for you with `manage_approval_rules` (`list_tool_permissions`,
+`set_tool_permission`), one action at a time. A change that loosens what asks shows before and
+after on a card first.
+
+On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
+mode**, **Always allowed for this action**, **Blocked for this action**, or **Asked a person first:
+set to always ask**.
+
 ## Answering a card
 
 The card says what the Bot is about to do and where it goes: for an app's action, the recipients,
