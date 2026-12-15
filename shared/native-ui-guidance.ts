@@ -14,8 +14,17 @@
  * This is a prompt, written for a model, not copy a person reads.
  */
 
-/** When to draw, and where. Sent on every run offered the catalog. */
-export const NATIVE_UI_WHEN = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
+/**
+ * When to draw, and where. Sent on every run offered the catalog.
+ *
+ * DRAWING IS THE DEFAULT FOR AN ANSWER WITH A SHAPE (14 Dec 2026, David). It said "choose the
+ * presentation that makes the answer clearer or more useful", which made text the default as the
+ * rule about components did. Now it says that rule's flip in a sentence (`COMPONENT_GUIDANCE`: the
+ * shapes, text for what is only words or once the person asks for it, one piece per reply), so the
+ * three texts that say when to draw (that rule, the artifacts section's quick line, and this) agree.
+ * The full shape list rides once, in the rule about components; this names the shapes in a few words.
+ */
+export const NATIVE_UI_WHEN = `Draw an answer that has a shape (figures, items with the same fields, items to pick from, tasks to tick off, one thing such as a meeting, a plan over time, a trade-off, a status, information you need from the person) without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Answer in text what is only words, advice about a decision included, and everything once the person asks for text. Draw an answer here in this conversation, research and analysis included: one piece per reply, the smallest that fits. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
 
 When an interface is useful, draw native A2UI in this conversation with render_ui and target chat, using only the catalog's components and functions. Once you decide to draw, read how with read_ui_guide, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.`;
 
