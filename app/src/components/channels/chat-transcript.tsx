@@ -54,6 +54,7 @@ import {
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
@@ -142,14 +143,14 @@ import {
 } from "@/lib/channels/attachments";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import { readFiring } from "@/lib/channels/routine-firing";
+import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import {
   type ChatPlace,
   findChatPlace,
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { readFiring } from "@/lib/channels/routine-firing";
-import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -161,10 +162,7 @@ import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { useFittedArguments } from "@/lib/copilot/fitted-arguments";
 import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
-import {
-  type ModelFallback,
-  modelFallbackLine,
-} from "@/lib/copilot/model-fallback";
+import type { ModelFallback } from "@/lib/copilot/model-fallback";
 import {
   type Retrying,
   retryingAnnouncement,
@@ -192,7 +190,6 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
@@ -200,7 +197,6 @@ import {
   readResearchSources,
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
-import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import {
   asText,
   CUT_OFF_SENTENCE,
@@ -266,6 +262,7 @@ import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
+import { ModelFallbackNotice, RunStatusLine } from "./run-status";
 import { AttachedDiffButton } from "./sent-file-card";
 import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -669,53 +666,6 @@ export function RestoringTranscript() {
 }
 
 /**
- * The Bot has the turn and has produced nothing yet.
- *
- * THE GAP THIS FILLS IS THE WORST ONE IN THE CONVERSATION. Between pressing send and the first token
- * there was `aria-busy` and nothing else: announced to a screen reader, invisible to everybody else.
- * A person who has just asked something watches their own message sit there, and a Bot that is
- * thinking is indistinguishable from a Bot that failed silently — which this app has shipped before.
- *
- * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
- * work is a tool call or a model that has not spoken yet.
- *
- * While the Bot waits to ask its model again, the same line counts the wait down, "Retrying in 8s ·
- * attempt 2/10" (`reconnecting` on the transcript, `retryingLine`). Same line and same shimmer: the
- * Bot is still on it, and the person sees how long until it tries. Only if the tries run out does
- * the turn's notice say so.
- */
-function Thinking({
-  saying = "Thinking",
-  announced,
-}: {
-  saying?: string;
-  /**
-   * What a screen reader is told instead of `saying`, where `saying` ticks: a retry's countdown is
-   * told once per attempt (`retryingAnnouncement`), not every second.
-   */
-  announced?: string;
-}) {
-  return (
-    <p
-      // Even figures, so the countdown's seconds don't shift the words after them as they change.
-      className="tool-line-running text-muted-foreground text-sm tabular-nums"
-      // `status` rather than `alert`: this is progress, not something that interrupts what somebody
-      // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
-      role="status"
-    >
-      {announced === undefined ? (
-        saying
-      ) : (
-        <>
-          <span aria-hidden="true">{saying}</span>
-          <span className="sr-only">{announced}</span>
-        </>
-      )}
-    </p>
-  );
-}
-
-/**
  * Whether the whole conversation is in view (`conversationFitsInView`), measured again whenever the
  * view's size changes or a row is drawn, grows or goes, at most once a frame. A streamed reply
  * changes its text many times a second; the frame keeps that to one measure per paint.
@@ -991,45 +941,6 @@ function RunGuardNotice({
           </Button>
         </ItemActions>
       ) : null}
-    </Item>
-  );
-}
-
-/**
- * OpenBot's note above an answer the Bot gave on another model, because the model it runs on
- * declined the turn (`lib/copilot/model-fallback.ts`): "Claude Opus 5.5 couldn't answer this, so
- * Claude Opus 4.8 answered instead." Claude Code shows the same notice in its transcript when it
- * switches a declined request to Anthropic's recommended fallback model
- * (https://code.claude.com/docs/en/model-config#automatic-model-fallback).
- *
- * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
- * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
- *
- * A model its provider retired is said as retired: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra
- * answered instead." Both models are named as the model picker names them, from the same catalogue
- * (already read for the picker, so no new request), and by the catalogue's own rule for a model it
- * no longer offers.
- */
-function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
-  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
-  return (
-    <Item
-      aria-label="Note from OpenBot"
-      className="w-full bg-card"
-      data-row="model-fallback"
-      data-testid="model-fallback-notice"
-      role="note"
-      size="sm"
-      variant="outline"
-    >
-      <ItemMedia variant="icon">
-        <IconArrowsExchange className="text-muted-foreground" />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {modelFallbackLine(fallback, catalogue)}
-        </ItemDescription>
-      </ItemContent>
     </Item>
   );
 }
@@ -4914,7 +4825,7 @@ export function ChatTranscript({
                           lastItem !== undefined &&
                           taskWork.folds.inside.has(lastItem.id)
                         ) ? (
-                        <Thinking
+                        <RunStatusLine
                           saying={retryingWords ?? "Thinking"}
                           {...(retryingWords !== null && reconnecting
                             ? {

@@ -45,6 +45,7 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useRunStatus } from "@/components/channels/run-status";
 import {
   openComposerModelPicker,
   StoppedConnectionNotice,
@@ -76,6 +77,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   carryOnInConversation,
@@ -90,7 +92,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { useCatchUp } from "@/lib/channels/catch-up";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
@@ -157,7 +158,6 @@ import {
   settleOlderPage,
   withSettled,
 } from "@/lib/copilot/live-window";
-import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
   askRunGoing,
@@ -176,7 +176,6 @@ import {
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
-import { useReconnecting } from "@/lib/copilot/reconnecting";
 import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -916,17 +915,19 @@ export function ChannelChat({
   useEffect(() => {
     void factsFor(queries, runtimeAgentId);
   }, [runtimeAgentId, queries]);
-  // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
-  const reconnecting = useReconnecting(agent);
-  // A turn the model declined that the Bot answered on another model, said above that answer.
-  // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
-  // holds for the conversation is read again by the picker, so it shows the model the next message
-  // runs on, and picking any other puts the conversation back on it.
-  const modelFallbacks = useModelFallbacks(agent, () => {
-    void queryClient.invalidateQueries({
-      queryKey: conversationModelQueryOptions(channel.id).queryKey,
-    });
-  });
+  // What the run says about itself, as every screen showing a run hears it (`run-status.tsx`): the
+  // Bot waiting to try its model again, said on the turn's live line, and a turn answered on another
+  // model, said above that answer. Subscribed here, before the join below starts, so a reload's
+  // replay draws a move again. A move that holds for the conversation is read again by the picker,
+  // so it shows the model the next message runs on, and picking any other puts it back.
+  const { reconnecting, fallbacks: modelFallbacks } = useRunStatus(
+    agent,
+    () => {
+      void queryClient.invalidateQueries({
+        queryKey: conversationModelQueryOptions(channel.id).queryKey,
+      });
+    },
+  );
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
