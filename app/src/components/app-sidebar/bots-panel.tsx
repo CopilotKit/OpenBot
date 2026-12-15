@@ -37,11 +37,8 @@ import { SidebarContent } from "@/components/ui/sidebar";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useBotsConversationSearch } from "@/lib/bots/conversation-search";
-import {
-  BOT_CONVERSATIONS_PAGE,
-  orderBots,
-  useOpenBot,
-} from "@/lib/bots/panel";
+import { orderBots } from "@/lib/bots/order";
+import { BOT_CONVERSATIONS_PAGE, useOpenBot } from "@/lib/bots/panel";
 import { untitledLine } from "@/lib/channels/label";
 import {
   botConversationsInfiniteQueryOptions,
@@ -427,7 +424,8 @@ function TemplatesRow() {
 }
 
 /**
- * The Bots section's panel: every Bot, newest conversation first (`orderBots`), all of them closed
+ * The Bots section's panel: every Bot, pinned first, then the newest made or talked to first
+ * (`orderBots`), so a Bot just made heads it, all of them closed
  * until one is pressed, and only one open at a time (`useOpenBot`). The search narrows the Bots by
  * name and, where OpenBot offers it, lists the conversations it finds by their own words under them
  * (`BotsPanelConversations`); New Bot is in the header, and Browse templates above the Bots.
