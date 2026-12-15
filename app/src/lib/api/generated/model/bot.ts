@@ -73,6 +73,8 @@ export interface Bot {
    * @nullable
    */
   lastTalkedToAt?: string | null;
+  /** When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field. */
+  readonly createdAt?: string;
   /** Whether it runs at the deployment's own managed address, so it needs no callback credential of its own. */
   builtIn: boolean;
   /** Whether it runs on OpenBot's model, so a person can pick the model per conversation. */
