@@ -9,12 +9,16 @@ import { desktopShell } from "@/lib/desktop/shell";
  *
  * Browsers reserve their own combos. Cmd/Ctrl+N — the obvious key for "new chat" — opens a new
  * browser window before the page ever sees the keystroke, and `preventDefault` is ignored for
- * reserved shortcuts, so shortcuts shared with the browser cannot use them. Plain Shift+letter combos work everywhere,
- * at the cost that they are also just how capital letters are typed — which is why `useHotkey`
- * ignores them while focus is in anything editable.
+ * reserved shortcuts, so shortcuts shared with the browser cannot use them.
  *
- * OpenBot Desktop is no browser, so it has the platform's own keys too (`desktopCombos`): ⌘N and
- * Ctrl+N for New conversation, as File → New Chat has them in Claude's and ChatGPT's desktop apps.
+ * NO SHORTCUT IS A LETTER ON ITS OWN, OR SHIFT AND A LETTER. Those are how a person types, and typing
+ * anywhere in a conversation writes in its message box (`type-to-focus.ts`), as ChatGPT's does. New
+ * conversation was Shift+N until December 2026, and it took the capital N of anybody who started a
+ * message with one before clicking the box (Jordan, #openbot-dogfooding). A browser has no key for
+ * it now: the sidebar's button, and ⌘K's New conversation.
+ *
+ * OpenBot Desktop is no browser, so it has the platform's own keys too: ⌘N and Ctrl+N for New
+ * conversation, as File → New Chat has them in Claude's and ChatGPT's desktop apps.
  * On a Mac the shell's menu bar names the same keys (File → New Conversation, OpenBot → Settings…,
  * `install_menus` in desktop/src-tauri). The page answers them first and the menu never fires
  * twice: WebKit offers a keystroke to the page, and only one the page leaves goes on to the menu.
@@ -43,9 +47,9 @@ export type Hotkey = {
    */
   mac?: HotkeyCombo;
   /**
-   * The same thing on more keys, in OpenBot Desktop only, shown before `combo` there: keys a browser
-   * keeps for itself (Cmd/Ctrl+N opens a browser window, Ctrl+Shift+O Chrome's bookmarks), which
-   * Claude's and ChatGPT's desktop apps use.
+   * The same thing on more keys, in OpenBot Desktop only, shown after `combo` there: keys a browser
+   * keeps for itself (Ctrl+Shift+O opens Chrome's bookmarks), which Claude's and ChatGPT's desktop
+   * apps use.
    */
   desktopCombos?: readonly HotkeyCombo[];
   desktopOnly?: boolean;
@@ -56,11 +60,9 @@ export const HOTKEYS = [
     id: "new-chat",
     label: "New conversation",
     description: "Start a new conversation from anywhere in OpenBot.",
-    combo: { key: "n", shift: true },
-    desktopCombos: [
-      { key: "n", mod: true },
-      { key: "o", mod: true, shift: true },
-    ],
+    combo: { key: "n", mod: true },
+    desktopCombos: [{ key: "o", mod: true, shift: true }],
+    desktopOnly: true,
   },
   {
     id: "command-menu",
@@ -128,21 +130,21 @@ export function getHotkey(id: HotkeyId): Hotkey {
 
 /**
  * The keys that do it here, the one to show first: on this platform, and in OpenBot Desktop or a
- * browser. Empty where the shortcut is not offered at all. In OpenBot Desktop the platform's own
- * keys come first (⌘N before ⇧N), as a desktop app's menu shows them.
+ * browser. Empty where the shortcut is not offered at all. The main keys come first (⌘N before
+ * ⌘⇧O), as a desktop app's menu shows them.
  */
 export function hotkeyCombos(hotkey: Hotkey): HotkeyCombo[] {
   const desktop = desktopShell() !== null;
   if (hotkey.desktopOnly && !desktop) return [];
   const main = isMac() && hotkey.mac ? hotkey.mac : hotkey.combo;
   return desktop && hotkey.desktopCombos
-    ? [...hotkey.desktopCombos, main]
+    ? [main, ...hotkey.desktopCombos]
     : [main];
 }
 
 /**
  * The keys as `aria-keyshortcuts` names them (WAI-ARIA 1.2): "Meta+N" on a Mac, "Control+N"
- * elsewhere, "Shift+N", one per combo that does it here, space between.
+ * elsewhere, "Meta+Shift+O", one per combo that does it here, space between.
  */
 export function hotkeyAriaShortcuts(hotkey: Hotkey): string | undefined {
   const mac = isMac();
@@ -233,8 +235,8 @@ export function keyOf(event: KeyboardEvent): string {
 /**
  * Whether this keystroke is this combo — exactly, not at-least.
  *
- * Every modifier is compared, including the ones the combo does not ask for: Shift+N must not
- * fire on Cmd+Shift+N, or the combo would shadow whatever that means to the browser. `mod` is
+ * Every modifier is compared, including the ones the combo does not ask for: ⌘N must not fire on
+ * ⌘⇧N, or the combo would shadow whatever that means to the browser. `mod` is
  * Cmd on a Mac and Ctrl elsewhere, and the one it is not still has to be up.
  */
 export function matchesHotkey(
