@@ -1078,14 +1078,18 @@ test("a run the person stopped is said once as stopped, never as a failure, live
 const LIMITED = "You've hit your usage limit. It resets soon.";
 
 test("a turn stopped by a usage limit that says when it resets says when it goes on, with Stop and no Carry on, live and after a reload", async () => {
-  const resumesAt = Date.now() + 60 * 60 * 1000;
+  // The clock is read once, when the limit is set: what the line says is then fixed, however slow the run.
+  const setAt = Date.now();
+  const resumesAt = setAt + 60 * 60 * 1000;
+  const clock = clockAt(resumesAt, setAt);
   plans = [{ kind: "limited", message: LIMITED, resumesAt }];
   const live = open();
   await send(live, "Summarise my inbox");
   const said = await live.findByRole("group", { name: "How the turn ended" });
   await waitFor(() => expect(said.getAttribute("data-ending")).toBe("resumes"));
-  const line = `Usage limit · continuing at ${clockAt(resumesAt, Date.now())}`;
-  expect(within(said).getByRole("status").textContent).toBe(line);
+  expect(within(said).getByRole("status").textContent).toBe(
+    `Usage limit · continuing at ${clock}`,
+  );
   expect(within(said).queryByRole("alert")).toBeNull();
   within(said).getByRole("button", { name: "Stop" });
   expect(within(said).queryByRole("button", { name: "Carry on" })).toBeNull();
@@ -1097,7 +1101,9 @@ test("a turn stopped by a usage limit that says when it resets says when it goes
   await waitFor(() =>
     expect(again.getAttribute("data-ending")).toBe("resumes"),
   );
-  expect(within(again).getByRole("status").textContent).toBe(line);
+  expect(within(again).getByRole("status").textContent).toBe(
+    `Usage limit · continuing at ${clock}`,
+  );
   expect(within(again).queryByRole("button", { name: "Carry on" })).toBeNull();
 
   // Stop: the server's stop for the thread, and the turn is said as stopped.
