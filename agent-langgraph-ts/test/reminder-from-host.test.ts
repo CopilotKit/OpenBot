@@ -53,7 +53,11 @@ function envFor(provider: Provider, base: string): Record<string, string> {
 function silentStep(step: number): Turn {
   return {
     calls: [
-      { id: `call_${step}`, name: "get_weather", args: { city: `City ${step}` } },
+      {
+        id: `call_${step}`,
+        name: "get_weather",
+        args: { city: `City ${step}` },
+      },
     ],
   };
 }
