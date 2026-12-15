@@ -1,3 +1,4 @@
+import { opensAsGroup } from "@/lib/channels/kind";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -246,7 +247,7 @@ function ConversationRow({
     task: channel.task,
   });
   const botId = channel.agentIds[0];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
   const title =

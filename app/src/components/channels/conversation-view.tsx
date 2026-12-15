@@ -96,6 +96,7 @@ export function ConversationView({
   commands,
   channelId,
   holdsFilesUntilSent = false,
+  severalAgents = false,
   attachmentLimits,
   disabled = false,
   onSendHeld,
@@ -163,6 +164,8 @@ export function ConversationView({
    * creates the conversation. See `Composer`.
    */
   holdsFilesUntilSent?: boolean;
+  /** One message may name several Bots, each answering in turn: a shared conversation's first one. */
+  severalAgents?: boolean;
   /** How large a picked file may be, forwarded to the composer (`useAttachmentLimits`). */
   attachmentLimits?: ComposerAttachmentLimits;
   disabled?: boolean;
@@ -1113,6 +1116,7 @@ export function ConversationView({
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
           startsConversation={channelId === undefined}
           dropArea={dropArea}
+          severalAgents={severalAgents}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"

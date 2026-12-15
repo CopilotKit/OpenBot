@@ -2,6 +2,7 @@ import { answerBotsList, botPath } from "./bots-api";
 import {
   attachmentPath,
   CONVERSATIONS_PATH,
+  conversationPage,
   conversationOf,
   conversationPath,
   problem,
@@ -37,6 +38,7 @@ import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { queryClient } from "@/query-client";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { ME_PATH, meResponse } from "./accounts-api";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
@@ -219,6 +221,13 @@ beforeAll(() => {
         return new NativeResponse(null, { status: 204 });
       if (/\/threads\/[^/]+(\/messages)?$/.test(url.pathname))
         return NativeResponse.json({ messages: [] });
+      // The new conversation's card orders its Bots as the sidebar does, from the conversation list.
+      if (url.pathname === CONVERSATIONS_PATH && method === "GET")
+        return NativeResponse.json(conversationPage([]));
+      if (url.pathname === ME_PATH)
+        return meResponse({
+          user: { id: "me", role: "user", email: "me@example.test" },
+        });
       throw new Error(`Unexpected fixture request: ${method} ${url.pathname}`);
     },
     {

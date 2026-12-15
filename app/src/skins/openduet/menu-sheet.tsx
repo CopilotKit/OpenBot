@@ -11,6 +11,7 @@ import { MoveConversationDialog } from "@/components/channels/move-conversation-
 import { useNeedsYouCount } from "@/components/chief-of-staff/needs-you-count";
 import { BrandName } from "@/components/edition/brand-name";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
+import { opensAsGroup } from "@/lib/channels/kind";
 import {
   IconArrowsExchange,
   IconChevronRight,
@@ -451,7 +452,7 @@ function ConversationRow({
     emphasis === "agent"
       ? [channel.name, title]
       : [title, when ? `${channel.name} · ${when}` : channel.name];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
 
   return (
     <>

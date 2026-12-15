@@ -6,6 +6,7 @@ import {
   QuestionNotice,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import { SharedWaits } from "@/components/channels/shared-waits";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +36,8 @@ import {
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -42,7 +45,9 @@ import {
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
   sendGroupMessageMutationOptions,
+  stopTurnMutationOptions,
 } from "@/lib/groups";
+import type { RunReply } from "@/lib/live/run-reply";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   BotMarkdown,
@@ -61,6 +66,12 @@ import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
+import { ToolActivity, type ToolGroup } from "./tool-activity";
+import { useSharedTurnStreams } from "./use-shared-turn-streams";
+import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
+
+/** A conversation that is not shared follows no run. */
+const NO_LINES: readonly GroupMessage[] = [];
 
 /**
  * One conversation with several Bots, read from the server's shared transcript.
@@ -81,9 +92,21 @@ export const OLDER_LINES_MARGIN_PX = 800;
 /** Where a line a group opens on sits under the top of the view: the lines' own top padding (`py-6`). */
 const LINE_INSET_PX = 24;
 
-export function GroupChat({ channelId }: { channelId: string }) {
+export function GroupChat({
+  channelId,
+  shared = false,
+}: {
+  channelId: string;
+  /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
+  shared?: boolean;
+}) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId));
+  // The lines followed live: the transcript is not read every second and a half for their words.
+  const streamed = useRef<ReadonlySet<string>>(new Set());
+  const group = useQuery(
+    groupQueryOptions(channelId, { shared, streamed: () => streamed.current }),
+  );
+  const stop = useMutation(stopTurnMutationOptions(queryClient, channelId));
   const me = useQuery(currentUserQueryOptions()).data;
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
@@ -122,9 +145,22 @@ export function GroupChat({ channelId }: { channelId: string }) {
           },
         ]
       : read;
+  // A shared conversation follows each running Bot line live, from its run on the gateway.
+  const live = useSharedTurnStreams(channelId, shared ? read : NO_LINES);
+  streamed.current = live.streamed;
+  // Who else is typing, and saying so as the person types: a shared conversation only.
+  const sayTyping = useSayTyping(channelId);
+  const typing = typingLine(useWhoIsTyping(channelId, me?.id));
+  // In a shared conversation a Bot answers only when named, so a send naming none owes no reply.
+  const sendOwesReply =
+    sending !== undefined &&
+    (!shared || (sending.agentIds !== undefined && sending.agentIds.length > 0));
   const working = read.some(
     (message) => message.status === "running" || message.status === "queued",
   );
+  // A Bot waiting for an answer has asked for something: read what it waits for until it shows.
+  const waitsLive =
+    working || messages.some((message) => message.status === "waiting");
 
   const inbox = useQuery(approvalQueueOptions());
   const question = groupQuestion(inbox.data, channelId);
@@ -299,26 +335,36 @@ export function GroupChat({ channelId }: { channelId: string }) {
       </div>
     );
   // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen.
-  if (group.data === undefined)
+  /*
+   * A conversation the server no longer finds for this person (they were taken out of a shared one,
+   * or it went away) is not kept on screen from what was read before: it is gone for them.
+   */
+  const gone = group.error instanceof ClientError && group.error.status === 404;
+  if (group.data === undefined || gone)
     return (
       <div
         className={cn("flex flex-col items-start gap-3 py-8", transcriptColumn)}
         role="alert"
       >
         <p className="text-sm text-destructive">
-          {loadFailure(
-            group.error,
-            "Couldn't load this conversation. Try again.",
-          )}
+          {gone
+            ? // Trying again does not bring back a conversation that is not there.
+              conversationLoadFailure(group.error)
+            : loadFailure(
+                group.error,
+                "Couldn't load this conversation. Try again.",
+              )}
         </p>
-        <Button
-          disabled={group.isFetching}
-          onClick={() => void group.refetch()}
-          size="sm"
-          variant="outline"
-        >
-          {group.isFetching ? "Retrying…" : "Retry"}
-        </Button>
+        {gone ? null : (
+          <Button
+            disabled={group.isFetching}
+            onClick={() => void group.refetch()}
+            size="sm"
+            variant="outline"
+          >
+            {group.isFetching ? "Retrying…" : "Retry"}
+          </Button>
+        )}
       </div>
     );
 
@@ -377,12 +423,40 @@ export function GroupChat({ channelId }: { channelId: string }) {
             >
               {messages.length === 0 && olderCursor === null ? (
                 <p className="text-sm text-muted-foreground">
-                  Say something to {bots.map((bot) => bot.name).join(" and ")}.
-                  Every Bot answers in turn; start with @Name to ask just one.
+                  {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
+                  {shared
+                    ? "Say something to everyone here. To ask a Bot, start with @ and its name."
+                    : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                 </p>
               ) : null}
               {messages.map((message) => (
                 <MessageScrollerItem key={message.id} messageId={message.id}>
+                  {shared && message.agentId ? (
+                    <SharedBotLine
+                      message={message}
+                      name={
+                        names.get(message.agentId) ?? "A Bot no longer here"
+                      }
+                      askedBy={
+                        message.ownerUserId === me?.id
+                          ? "you"
+                          : people.get(message.ownerUserId) ||
+                            "someone who left"
+                      }
+                      stoppedBy={
+                        message.stoppedBy === undefined
+                          ? undefined
+                          : message.stoppedBy === me?.id
+                            ? "you"
+                            : people.get(message.stoppedBy) ||
+                              "someone who left"
+                      }
+                      mine={message.ownerUserId === me?.id}
+                      live={live.replies.get(message.id)}
+                      onStop={() => stop.mutate(message.id)}
+                      stopping={stop.isPending && stop.variables === message.id}
+                    />
+                  ) : (
                   <GroupLine
                     message={message}
                     name={
@@ -405,6 +479,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
                     }
                     mine={message.ownerUserId === me?.id}
                   />
+                  )}
                 </MessageScrollerItem>
               ))}
               {/*
@@ -414,7 +489,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
                * that long, and read as broken. Which Bot goes first is the server's to say, so the
                * line names none.
                */}
-              {sending !== undefined || awaitingFirstReply(group.data) ? (
+              {sendOwesReply ||
+              awaitingFirstReply(group.data, Date.now(), shared) ? (
                 <p
                   className="tool-line-running text-sm text-muted-foreground"
                   role="status"
@@ -438,8 +514,25 @@ export function GroupChat({ channelId }: { channelId: string }) {
             {failureSaid(answer.error)}
           </p>
         ) : null}
+        {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}
+        {stop.error ? (
+          <p className="pb-2 text-sm text-destructive" role="alert">
+            {failureSaid(stop.error)}
+          </p>
+        ) : null}
+        {/* In a shared conversation anyone answers what a Bot waits for, on its card. */}
+        {shared ? (
+          <div className="mx-5 mb-2">
+            <SharedWaits
+              bots={bots}
+              channelId={channelId}
+              live={waitsLive}
+              people={group.data?.people ?? []}
+            />
+          </div>
+        ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question ? (
+        {question && !shared ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
@@ -454,30 +547,41 @@ export function GroupChat({ channelId }: { channelId: string }) {
             />
           </div>
         ) : null}
+        {shared && typing ? (
+          <p
+            aria-live="polite"
+            className="mx-5 mb-1 text-xs text-muted-foreground"
+            data-slot="typing-line"
+          >
+            {typing}
+          </p>
+        ) : null}
         <Composer
           agents={toAgentOptions(bots)}
           className="relative mt-auto w-full"
           commands={[]}
           compact
           disabled={bots.length === 0}
-          pending={send.isPending || answer.isPending || working}
+          // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
+          pending={send.isPending || answer.isPending || (!shared && working)}
           autoFocus
           // Typing anywhere in the conversation writes here, as ChatGPT's does.
           takesPageTyping
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
-          {...(question ? ANSWER_PROMPT : {})}
+          {...(question && !shared ? ANSWER_PROMPT : {})}
+          severalAgents={shared}
+          {...(shared ? { onTyping: sayTyping } : {})}
           onSubmit={async (draft) => {
             if (!draft.text) return;
-            if (question && (!draft.agentId || draft.agentId === askerId)) {
+            if (
+              question &&
+              answersQuestion(shared, { asker: askerId }, draft)
+            ) {
               await answerTo(draft.text, question);
               return;
             }
-            await send.mutateAsync({
-              id: newId(),
-              text: draft.text,
-              agentId: draft.agentId,
-            });
+            await send.mutateAsync(sendInputOf(shared, newId(), draft));
           }}
         />
       </ComposerColumn>
@@ -517,6 +621,39 @@ function OlderLinesRow({
 }
 
 /**
+ * What a message sends. In a shared conversation every Bot the person named with a chip, in the
+ * order written, and none for a message with no chip, whatever its text says; in a group, the one
+ * Bot named, as always.
+ */
+export function sendInputOf(
+  shared: boolean,
+  id: string,
+  draft: { text: string; agentId: string | null; agentIds?: string[] },
+): { id: string; text: string; agentId: string | null; agentIds?: string[] } {
+  if (!shared) return { id, text: draft.text, agentId: draft.agentId };
+  return {
+    id,
+    text: draft.text,
+    agentId: null,
+    ...(draft.agentIds?.length ? { agentIds: draft.agentIds } : {}),
+  };
+}
+
+/**
+ * Whether what was typed answers the Bot's open question. In a group, a message that names no other
+ * Bot does. In a shared conversation never: with several people talking the next line is often not
+ * the answer, so a question is answered on its card.
+ */
+export function answersQuestion(
+  shared: boolean,
+  question: { asker: string | undefined } | undefined,
+  draft: { agentId: string | null },
+): boolean {
+  if (shared || !question) return false;
+  return !draft.agentId || draft.agentId === question.asker;
+}
+
+/**
  * The newest open question a Bot asked in this group, from an inbox read. Each Bot here asks from a
  * thread of its own, so it is found by the conversation, not by a thread.
  */
@@ -528,6 +665,159 @@ export function groupQuestion(
 }
 
 /** One attributed line: a person's bubble, and a Bot's named reply on the left. */
+/**
+ * A Bot's line in a shared conversation: whose turn it is, and what anyone in it can do about it.
+ * Waiting for its Bot, its asker can cancel it; running or waiting for an answer, anyone can stop
+ * it; stopped, it keeps its words and says who stopped it.
+ */
+function SharedBotLine({
+  message,
+  name,
+  askedBy,
+  stoppedBy,
+  mine,
+  live,
+  onStop,
+  stopping,
+}: {
+  message: GroupMessage;
+  name: string;
+  askedBy: string;
+  stoppedBy?: string;
+  mine: boolean;
+  /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
+  live?: RunReply;
+  onStop: () => void;
+  stopping: boolean;
+}) {
+  const agentId = message.agentId ?? "";
+  const running = message.status === "running";
+  // Running and followed, the stream's words: from the run's own start, so they outgrow the saved
+  // ones. While the stream is down the refresh may bring more: the longer of the two is drawn.
+  const streamText = running ? (live?.text ?? "") : "";
+  const text =
+    streamText && streamText.length >= message.text.length
+      ? streamText
+      : message.text;
+  const savedSteps = message.steps ?? [];
+  const tools = toolsOf(
+    message.id,
+    running && live && live.steps.length >= Math.max(savedSteps.length, 1)
+      ? live.steps
+      : savedSteps,
+  );
+  const control =
+    message.status === "queued"
+      ? mine
+        ? "Cancel"
+        : null
+      : message.status === "running" || message.status === "waiting"
+        ? "Stop"
+        : null;
+  return (
+    <MessageRow align="start" data-speaker={agentId}>
+      <div className="shrink-0 pt-0.5">
+        <ChannelAvatar participantIds={[agentId]} size={24} />
+      </div>
+      <MessageContent>
+        <MessageHeader className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span>
+            {name} · asked by {askedBy}
+          </span>
+          {control ? (
+            <Button
+              className="ml-auto"
+              disabled={stopping}
+              onClick={onStop}
+              size="xs"
+              variant="ghost"
+            >
+              {control}
+            </Button>
+          ) : null}
+        </MessageHeader>
+        {message.status === "queued" ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Waiting for its turn
+          </p>
+        ) : running && !text && !tools ? (
+          <p
+            className="tool-line-running text-sm text-muted-foreground"
+            role="status"
+          >
+            Thinking
+          </p>
+        ) : message.status === "waiting" ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {message.reason ?? "Waiting for an answer."}
+          </p>
+        ) : message.status === "failed" ? (
+          <p className="text-sm text-destructive" role="alert">
+            {message.text || "This Bot couldn't answer."}
+          </p>
+        ) : (
+          <>
+            {tools ? <ToolActivity active={running} group={tools} /> : null}
+            {text ? (
+              <Bubble
+                align="start"
+                aria-busy={running}
+                variant="ghost"
+                className="w-full"
+              >
+                <BubbleContent className="w-full">
+                  <BotMarkdown
+                    components={markdownComponents}
+                    files={message.files}
+                    plugins={markdownPlugins}
+                    remarkPlugins={replyRemarkPlugins}
+                  >
+                    {text}
+                  </BotMarkdown>
+                </BubbleContent>
+              </Bubble>
+            ) : null}
+            {message.status === "stopped" && stoppedBy ? (
+              <p className="text-xs text-muted-foreground">
+                Stopped by {stoppedBy}.
+              </p>
+            ) : null}
+          </>
+        )}
+      </MessageContent>
+    </MessageRow>
+  );
+}
+
+/**
+ * A shared line's tools as the one-to-one transcript draws a turn's tools (`ToolActivity`): the run's
+ * steps while it streams, each done once its result came; the saved names once the turn is over.
+ */
+function toolsOf(
+  messageId: string,
+  steps: readonly { name: string; id?: string; done?: boolean }[],
+): ToolGroup | null {
+  if (steps.length === 0) return null;
+  return {
+    kind: "tools",
+    id: `${messageId}:tools`,
+    steps: steps.map((step, at) => {
+      const id = step.id ?? `${messageId}:tool:${at}`;
+      return {
+        kind: "tool" as const,
+        id,
+        toolCall: {
+          id,
+          type: "function" as const,
+          function: { name: step.name, arguments: "{}" },
+        },
+        // A saved step is over; a streamed one is over once its result came.
+        ...(step.done === false ? {} : { result: "" }),
+      };
+    }),
+  };
+}
+
 function GroupLine({
   message,
   name,

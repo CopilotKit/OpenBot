@@ -1,3 +1,4 @@
+import { opensAsGroup } from "@/lib/channels/kind";
 import type { LinkOptions } from "@tanstack/react-router";
 
 /*
@@ -68,8 +69,12 @@ export const TASKS_LINK = {
 } satisfies LinkOptions;
 
 /** The conversation a roster row opens: a group has its own shared transcript. */
-export function conversationPath(channel: { id: string; agentIds: string[] }) {
-  return channel.agentIds.length > 1
+export function conversationPath(channel: {
+  id: string;
+  agentIds: string[];
+  shared?: boolean;
+}) {
+  return opensAsGroup(channel)
     ? (`/group/${channel.id}` as const)
     : (`/channel/${channel.id}` as const);
 }

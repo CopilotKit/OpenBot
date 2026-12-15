@@ -46,17 +46,34 @@ export function canSend(
   );
 }
 
+/** A person picked to start a shared conversation with, by their email. */
+export type PersonRecipient = { email: string; name: string | null };
+
+/** The most people one start may add, as the API takes them. */
+export const MAX_PEOPLE = 50;
+
+/**
+ * People make a conversation shared, whatever its number of Bots. With none picked yet, OpenBot picks
+ * the Bot from the first message, as it does when To: is empty.
+ */
+export function startsShared(
+  _recipients: readonly Recipient[],
+  people: readonly PersonRecipient[],
+): boolean {
+  return people.length >= 1;
+}
+
 /** Whether these recipients make a group rather than a conversation with one Bot. */
 export function startsGroup(recipients: readonly Recipient[]): boolean {
   return recipients.length > 1;
 }
 
 /**
- * What the To: field holds after the picker reports a change.
+ * What the To: field holds after the picker reports a change, before each kind's limit.
  *
  * The picker clears every selection on Escape once its list is closed, which would throw away a
  * group someone spent a while choosing in the moment they meant to dismiss a list. That one kind of
- * change is ignored; picks and removals are kept, at most `MAX_RECIPIENTS` of them.
+ * change is ignored; picks and removals are kept. The limits are per kind (`toFieldPicks`).
  */
 export function toFieldChange<T>(
   current: readonly T[],
@@ -64,5 +81,5 @@ export function toFieldChange<T>(
   reason: string,
 ): T[] {
   if (reason === "escape-key") return [...current];
-  return next.slice(-MAX_RECIPIENTS);
+  return [...next];
 }

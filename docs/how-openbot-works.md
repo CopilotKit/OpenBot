@@ -29,7 +29,8 @@ You write to your Bot:
 
 A **conversation** is where you give a Bot work and where it reports back. You can write, talk, or
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
-its job.
+its job. A conversation can also be shared with other people: then its Bots work for the conversation,
+everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 ### 2. It becomes a routine
 
@@ -142,6 +143,34 @@ work: the chat keeps its history and takes on the project's instructions and fil
   keeps its files to itself.
 - **On the record.** Every move is on the audit trail (`conversation.bot_changed`), with the
   routines that went with it and the proactive checks and goals that now report to the first Bot.
+
+## Working with other people
+
+A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
+the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
+saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
+suggests a conversation of your own. Shared conversations are offered to some people only, as the
+person who runs your OpenBot chooses, and an admin can turn them off for the organization.
+
+- **Starting one.** In **New conversation**, add people to **To:** as well as Bots. From a group, open
+  its **People** and choose **Start a shared conversation**. From a conversation with one Bot, choose
+  **Add people** in its header. Either way a new conversation starts with everyone there plus the
+  people you add, and the one you started from stays as it was. Nothing said before is copied in.
+- **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
+  it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
+  can name several Bots in one message.
+- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. The
+  header shows who has the conversation open, and a line above the box says who is typing.
+- **Stopping, answering, approving.** The person who asked a Bot can stop its answer, answer its
+  question and approve what it asks to do. Everyone else sees that it is waiting, and on whom, as in
+  Claude in Slack and Microsoft Teams.
+- **People and Bots.** Open **People** in the header to see everyone in it. Anyone in it can add a
+  person or one of their own Bots. Adding a Bot first says what it will share. The person who started
+  it, or a Bot's owner, can take a Bot out while another remains. A person taken out loses the
+  conversation at once.
+- **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
+  conversation for you, add or remove a person or a Bot, and stop, answer or approve a turn you
+  asked for. Each shows a card, and a change waits for you to approve it on the card.
 
 ## Your vault
 

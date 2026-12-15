@@ -258,6 +258,7 @@ function ChannelRow({
         emphasis={emphasis}
         channelId={channel.id}
         participantIds={channel.agentIds}
+        shared={channel.shared === true}
         name={channel.name}
         summary={channel.summary ?? undefined}
         untitled={untitledLine(channel)}

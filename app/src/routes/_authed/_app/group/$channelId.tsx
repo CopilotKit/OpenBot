@@ -22,6 +22,7 @@ import {
 } from "@/components/channels/conversation-files";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
+import { HereNow } from "@/components/channels/here-now";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -30,6 +31,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { useSharedConversations } from "@/lib/deployment/queries";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -55,6 +57,9 @@ function RouteComponent() {
   const { artifact, artifactVersion, files } = Route.useSearch();
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
+  // A shared conversation draws its people, who's here and its live turns only for a person the
+  // server offers them to. Anyone else, and any older server, gets today's group screen.
+  const shared = useSharedConversations() && channel.data?.shared === true;
   // Not where the person works: opened in their organization that has it, or said to be gone.
   const notHere = useConversationElsewhere(channelId, channel.error);
   useMarkOpenChannelRead(channelId);
@@ -132,6 +137,7 @@ function RouteComponent() {
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
           notHere={notHere}
+          shared={shared}
           filesButton={
             <FilesAndLinksButton
               actions={filesActions}
@@ -153,6 +159,7 @@ function GroupBody({
   agentIds,
   notHere,
   filesButton,
+  shared,
 }: {
   channelId: string;
   name: string | undefined;
@@ -160,6 +167,8 @@ function GroupBody({
   notHere: ConversationNotHere | undefined;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
+  /** A shared conversation, offered to this person: its people, who's here, and live turns. */
+  shared: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -172,8 +181,10 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
-        <GroupPeopleButton channelId={channelId} />
-        <div className="ml-auto flex shrink-0 flex-row gap-1.5">
+        <GroupPeopleButton channelId={channelId} shared={shared} />
+        <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
+          {/* Who else has it open: a shared conversation's people only. */}
+          <HereNow channelId={channelId} enabled={shared} />
           {filesButton}
         </div>
       </div>
@@ -184,7 +195,7 @@ function GroupBody({
         <ConversationGone />
       ) : (
         // Remounted per channel so one group's transcript never flashes in another.
-        <GroupChat channelId={channelId} key={channelId} />
+        <GroupChat channelId={channelId} key={channelId} shared={shared} />
       )}
     </div>
   );

@@ -1,3 +1,8 @@
+<<<<<<< ours
+=======
+import { IconListDetails, IconSettings } from "@/components/icons";
+import { opensAsGroup } from "@/lib/channels/kind";
+>>>>>>> theirs
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -495,9 +500,10 @@ function ChannelBody({
     );
   }
 
-  const runtimeAgentId =
-    channel.agentIds.length === 1 ? channel.agentIds[0] : undefined;
-  // Two or more Bots is a group conversation, with its own shared transcript. Every link to a
+  const runtimeAgentId = opensAsGroup(channel)
+    ? undefined
+    : channel.agentIds[0];
+  // Two or more Bots, or a shared conversation, has its own shared transcript. Every link to a
   // channel lands here, so this is the one redirect they all need.
   if (!runtimeAgentId) {
     return (

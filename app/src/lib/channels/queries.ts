@@ -60,6 +60,8 @@ export type AgentChannel = {
    * ChatGPT"). Absent from one started in OpenBot, and from a server that predates imports.
    */
   importedFrom?: ConversationImportedFrom;
+  /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
+  shared?: boolean;
 };
 
 /**

@@ -1,3 +1,4 @@
+import { opensAsGroup } from "@/lib/channels/kind";
 import { defaultAgentProfile } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
@@ -46,6 +47,7 @@ export function mainChannel(
   return channels?.find(
     (channel) =>
       channel.active !== false &&
+      !opensAsGroup(channel) &&
       channel.agentIds.length === 1 &&
       channel.agentIds[0] === agentId,
   );
