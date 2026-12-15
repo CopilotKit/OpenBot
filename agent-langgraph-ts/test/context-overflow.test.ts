@@ -14,7 +14,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SUMMARY_INSTRUCTIONS } from "../../shared/context-summary.ts";
+import {
+  forgetSummaries,
+  MOST_FAILED_SUMMARIES,
+  SUMMARY_INSTRUCTIONS,
+  useSummaryTiming,
+} from "../../shared/context-summary.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import { conversation, type Event, run, withEngine } from "./helpers.ts";
 
@@ -279,6 +284,109 @@ test("A summary the model won't make: each earlier message is cut to its start i
       ),
     );
     assert.ok(sent.includes("LATEST_ASK"));
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
+ * A SUMMARY THAT NEVER COMES, OR FAILS AGAIN AND AGAIN, NEVER HOLDS THE PERSON'S STEP. Claude Code
+ * ends a request that sends no response headers within its watchdog (code.claude.com/docs/en/
+ * network-config, "Streaming idle watchdogs", read 15 Dec 2026) and, after three failed compactions
+ * in a row, stops trying (code.claude.com/docs/en/troubleshooting, read 14 Dec 2026). The same here,
+ * on every summary path (shared/context-summary.ts): one try per attempt within one bound, the step
+ * goes on cut, and after three failures in a row the conversation asks for no more.
+ */
+const llamaEnv = (base: string) => ({
+  BOT_PROVIDER: "openai",
+  OPENAI_API_KEY: "no-key-needed",
+  OPENAI_BASE_URL: `${base}/v1`,
+});
+
+test("A summarizer that never answers holds the step no longer than the summary's bound, asked once, and the run finishes cut instead", {
+  timeout: 30_000,
+}, async () => {
+  forgetSummaries();
+  const restore = useSummaryTiming({ attemptMs: 1_000 });
+  const WINDOW = 12_000;
+  const provider = await fakeProvider((request) => {
+    if (isSummary(request)) return { silent: true };
+    const tokens = fakeTokens(request.body);
+    if (tokens > WINDOW) return llamaTooLong(WINDOW, tokens);
+    return { text: "Answered. FINAL_WORDS" };
+  });
+  try {
+    const input = { ...longChat(6, 200), threadId: "thread-silent" };
+    const started = Date.now();
+    const result = await withEngine({ env: llamaEnv(provider.base) }, (base) =>
+      run(base, input),
+    );
+    const took = Date.now() - started;
+    assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+    // Asked once, never again inside the step, and the step moved on at the bound.
+    assert.equal(provider.requests.filter(isSummary).length, 1);
+    assert.ok(took < 6_000, `the step waited ${took} ms`);
+    const sent = JSON.stringify(
+      provider.requests.filter((request) => !isSummary(request)).at(-1)!.body,
+    );
+    assert.ok(
+      sent.includes(
+        "The rest of this message was cut to make room in the conversation.",
+      ),
+    );
+  } finally {
+    restore();
+    await provider.close();
+  }
+});
+
+test("Three failed summaries in a row and the conversation asks for no more, with one log line; each failure asked once", async () => {
+  forgetSummaries();
+  const WINDOW = 12_000;
+  const provider = await fakeProvider((request) => {
+    if (isSummary(request))
+      return {
+        status: 529,
+        body: { type: "error", error: { type: "overloaded_error" } },
+      };
+    const tokens = fakeTokens(request.body);
+    if (tokens > WINDOW) return llamaTooLong(WINDOW, tokens);
+    return { text: "Answered. FINAL_WORDS" };
+  });
+  const warned: Record<string, unknown>[] = [];
+  const log = {
+    warn: (line: unknown) => {
+      try {
+        warned.push(JSON.parse(String(line)) as Record<string, unknown>);
+      } catch {
+        // Not a JSON line.
+      }
+    },
+    error: () => {},
+  };
+  try {
+    await withEngine({ env: llamaEnv(provider.base), log }, async (base) => {
+      const asked: number[] = [];
+      // Each turn one more exchange long, so each asks for a summary of a different earlier part.
+      for (let turn = 0; turn < MOST_FAILED_SUMMARIES + 2; turn += 1) {
+        const before = provider.requests.filter(isSummary).length;
+        const input = longChat(6 + turn, 200);
+        const result = await run(base, {
+          ...input,
+          threadId: "thread-breaker",
+          runId: `run-${turn}`,
+        });
+        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+        asked.push(provider.requests.filter(isSummary).length - before);
+      }
+      // One try per failed summary (overloaded is not asked again), three in all, then none.
+      assert.deepEqual(asked, [1, 1, 1, 0, 0]);
+    });
+    const stopped = warned.filter(
+      (line) => line.type === "context-summary-stopped",
+    );
+    assert.equal(stopped.length, 1);
+    assert.equal(stopped[0]!.failures, MOST_FAILED_SUMMARIES);
   } finally {
     await provider.close();
   }

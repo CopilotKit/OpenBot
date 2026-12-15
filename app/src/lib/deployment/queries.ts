@@ -210,6 +210,12 @@ export type DeploymentCapabilities = {
    */
   tokenUsage?: boolean;
   /**
+   * Whether an organization's admins can write instructions every Bot in it follows
+   * (`getOrganizationInstructions`): Admin's screen for them, and the person's own instructions
+   * showing them, are drawn only then. False from a server that doesn't say, which answers 404.
+   */
+  organizationInstructions?: boolean;
+  /**
    * Whether a person can report a bug, which goes to CopilotKit. False only where whoever runs this
    * OpenBot switched bug reporting off: then no screen offers Report a bug. A server that doesn't
    * say takes reports, as every one did before the switch.
@@ -687,6 +693,7 @@ export function deploymentCapabilitiesQueryOptions() {
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
+        organizationInstructions: body.organizationInstructions === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,

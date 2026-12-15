@@ -36,7 +36,11 @@ import {
   UNDER_LIMIT_SHARE,
 } from "../../shared/context-overflow.ts";
 import { refusedFrom } from "../../shared/context-room.ts";
-import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
+import {
+  cachedSummary,
+  MOST_FAILED_SUMMARIES,
+  transcriptOf,
+} from "../../shared/context-summary.ts";
 import { startingFor } from "../../shared/learned-window.ts";
 import {
   CHARS_PER_TOKEN,
@@ -351,15 +355,17 @@ async function summaryFor(
   try {
     return await cachedSummary(
       transcript,
-      async (instructions, text) => {
+      async (instructions, text, signal) => {
         // Streamed, as every step is: the way every provider and OpenBot's gateway answer this engine.
+        // One try within the attempt's bound (`signal`): the model asks nothing again (maxRetries 0),
+        // and the gateway passes its answer through (`x-openbot-retries: own`).
         let reply: AIMessageChunk | undefined;
         for await (const chunk of await run.model.stream(
           [
             new SystemMessage({ content: instructions }),
             new HumanMessage({ content: text }),
           ],
-          { signal: run.signal },
+          { signal },
         ))
           reply = reply ? reply.concat(chunk) : chunk;
         if (!reply) return "";
@@ -381,6 +387,17 @@ async function summaryFor(
       // its room, where a refusal or the server said it.
       startingFor(run.at, undefined).window ??
         Math.max(run.room.trigger, 25_000),
+      {
+        ...(run.threadId ? { conversation: run.threadId } : {}),
+        ...(run.signal ? { signal: run.signal } : {}),
+        onStopped: () =>
+          run.log.warn(
+            JSON.stringify({
+              type: "context-summary-stopped",
+              failures: MOST_FAILED_SUMMARIES,
+            }),
+          ),
+      },
     );
   } catch (error) {
     if (run.signal?.aborted) throw error;
