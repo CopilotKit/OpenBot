@@ -59,6 +59,7 @@ import type {
   CreateConversationRequest,
   CreateConversationThreadHeaders,
   CreateTranscriptionHeaders,
+  CreatedConversation,
   DeleteAttachmentHeaders,
   DeleteConversationHeaders,
   DeleteConversationParams,
@@ -548,7 +549,7 @@ export const getCreateConversationUrl = (organizationId: string) => {
 };
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
  * @summary Start a conversation
  */
 export const createConversation = async (
@@ -556,7 +557,7 @@ export const createConversation = async (
   createConversationRequest: CreateConversationRequest,
   headers: CreateConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationResponse> => {
+): Promise<CreatedConversation> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -578,7 +579,7 @@ export const createConversation = async (
     }
     return headers;
   };
-  return apiRequest<ConversationResponse>(
+  return apiRequest<CreatedConversation>(
     getCreateConversationUrl(organizationId),
     {
       ...options,
