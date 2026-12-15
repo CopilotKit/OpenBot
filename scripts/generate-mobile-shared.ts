@@ -32,6 +32,9 @@
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
+ * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
+ *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
+ *   one sentence, which went stale the day the sentence changed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
@@ -58,6 +61,7 @@ export const COPIED = [
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
+  "approval-outcomes.ts",
   "outside-steps.ts",
   "retry-wait.ts",
 ] as const;

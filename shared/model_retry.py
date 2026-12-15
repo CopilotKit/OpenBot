@@ -37,6 +37,7 @@ MODES: tuple[str, ...] = ("attended", "unattended")
 _PATTERNS: tuple[str, ...] = (
     "silent",
     "spent",
+    "spentKinds",
     "notSpent",
     "tooLarge",
     "wrongKey",
@@ -87,12 +88,17 @@ def _load() -> dict[str, Any]:
         codes = policy.get(key)
         if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
             raise RuntimeError(f"{_WHERE}: {key} must be a list of strings.")
+    statuses = policy.get("unreachedStatuses")
+    if not isinstance(statuses, list) or not all(
+        isinstance(status, int) and not isinstance(status, bool) for status in statuses
+    ):
+        raise RuntimeError(f"{_WHERE}: unreachedStatuses must be a list of HTTP statuses.")
     overload = policy.get("overload")
     if not isinstance(overload, dict):
         raise RuntimeError(f"{_WHERE}: overload must be an object.")
-    statuses = overload.get("statuses")
-    if not isinstance(statuses, list) or not all(
-        isinstance(status, int) and not isinstance(status, bool) for status in statuses
+    overload_statuses = overload.get("statuses")
+    if not isinstance(overload_statuses, list) or not all(
+        isinstance(status, int) and not isinstance(status, bool) for status in overload_statuses
     ):
         raise RuntimeError(f"{_WHERE}: overload.statuses must be a list of numbers.")
     if not isinstance(overload.get("words"), str) or not overload["words"]:
@@ -114,6 +120,7 @@ def _pattern(name: str) -> re.Pattern[str]:
 
 SILENT = _pattern("silent")
 SPENT = _pattern("spent")
+SPENT_KINDS = _pattern("spentKinds")
 NOT_SPENT = _pattern("notSpent")
 TOO_LARGE = _pattern("tooLarge")
 WRONG_KEY = _pattern("wrongKey")
@@ -124,7 +131,14 @@ GOOGLE_QUOTA = _pattern("googleQuota")
 GOOGLE_NO_QUOTA = _pattern("googleNoQuota")
 BROKEN_WORDS = _pattern("brokenWords")
 BROKEN_CODES = frozenset(RETRY_POLICY["brokenCodes"])
+UNREACHED_STATUSES = frozenset(RETRY_POLICY["unreachedStatuses"])
 UNREACHED_CODES = frozenset(RETRY_POLICY["unreachedCodes"])
+
+
+def is_unreached_status(status: int | None) -> bool:
+    """Whether a status is a proxy in front of the model's address saying nothing is there
+    (Cloudflare's 521, 522, 523 and 530): the address is down or gone."""
+    return status is not None and status in UNREACHED_STATUSES
 
 
 @dataclass(frozen=True)
@@ -283,7 +297,7 @@ def quota_of(text: str, kinds: str = "") -> str | None:
         if DAILY.search(text):
             return "daily_quota"
         return None
-    if re.search(r"insufficient_quota|billing|enforced_spend_limit", kinds) or SPENT.search(text):
+    if SPENT_KINDS.search(kinds) or SPENT.search(text):
         return "spend"
     if DAILY.search(text):
         return "daily_quota"
@@ -325,8 +339,18 @@ def sort_provider_answer(
         if status in (401, 403) or WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
             return _needs_person("key")
         return OTHER
+    # A 408, a 409 or a 5xx: what it says decides before its status. OpenAI's ChatGPT plan answers
+    # its usage limit with a 500 (OpenBot Cloud, 2026-12-14). Why, with sources: model-retry.ts.
+    quota = quota_of(text, kinds)
+    if quota:
+        return _needs_person(quota)
+    if WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
+        return _needs_person("key")
     if told_not_to:
         return OTHER
+    # A proxy in front of the model's address saying nothing is there (Cloudflare's 530).
+    if is_unreached_status(status):
+        return _temporary("unreached")
     if status in (408, 409) or status >= 500:
         return _temporary("server", asked_wait_ms(headers, text, now))
     return OTHER
@@ -479,8 +503,10 @@ def sort_model_failure(error: BaseException, now: Callable[[], float] = time.tim
         if THROTTLE_KINDS.search(kinds):
             quota = quota_of(text, kinds)
             return _needs_person(quota) if quota else _temporary("throttled")
-        if re.search(r"billing|insufficient_quota", kinds):
-            return _needs_person("spend")
+        # Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
+        quota = quota_of(text, kinds)
+        if quota:
+            return _needs_person(quota)
         if re.search(r"authentication|permission|invalid_api_key", kinds):
             return _needs_person("key")
         if SERVER_KINDS.search(kinds):

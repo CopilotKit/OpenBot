@@ -294,6 +294,28 @@ export function ChiefOfStaffTabs({ tab }: { tab: ChiefOfStaffTab }) {
   );
 }
 
+/**
+ * Where routine runs are, said on each Chief of Staff list a person might look for one in (Made,
+ * and Done on Tasks), as a link to Routines. Neither list has them: a run is on its routine's page,
+ * as ChatGPT keeps a task's runs on Scheduled. FOUND IN DOGFOODING (14 Dec 2026): Made read "what
+ * your Chief of Staff and its Bots finished for you" beside Tasks, and a person looked there for that
+ * morning's routine run.
+ */
+export function RoutineRunsAreOnRoutines() {
+  return (
+    <>
+      Routine runs are on{" "}
+      <Link
+        className="text-foreground underline underline-offset-4 hover:text-primary"
+        to="/routines"
+      >
+        Routines
+      </Link>
+      .
+    </>
+  );
+}
+
 /** Said while the Chief of Staff is being made, or when it couldn't be. */
 function SetUpNote({
   settingUp,

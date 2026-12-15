@@ -356,6 +356,48 @@ test("A customer's own quota (a 429 that is not a throttle) is said at once, nev
   assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
 });
 
+test("A plan's usage limit said as a 500 is said at once, never asked again", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-14: OpenAI's ChatGPT plan answers its usage limit with a 500.
+   * Read by its status, it was asked again ten times, in 135 runs in six hours.
+   */
+  const result = await runOn(
+    "openai",
+    always({
+      status: 500,
+      body: {
+        error: {
+          message: "The usage limit has been reached",
+          type: "server_error",
+        },
+      },
+    }),
+  );
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.events.at(-1)!.type, "RUN_ERROR");
+  assert.equal(result.events.at(-1)!.code, "OPENBOT_MODEL_BILLING");
+  assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
+});
+
+test("A model address whose Cloudflare Tunnel is down (a 530 page) is tried twice, then said as unreachable", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-14: a person's own model address behind a Cloudflare Tunnel that
+   * was down answered 530 with Cloudflare's HTML page, and was asked again as a server error until the
+   * run's fifteen-minute stall check ended it. Now asked again as briefly as a refused connection.
+   */
+  const result = await runOn(
+    "openai",
+    always({
+      status: 530,
+      headers: { "content-type": "text/html; charset=UTF-8" },
+      body: "<!doctype html>\n<html><head><title>Cloudflare Tunnel error | model.example.com | Cloudflare</title></head><body>Error 1033</body></html>",
+    }),
+  );
+  assert.equal(result.requests.length, 3, "the call and two tries");
+  assert.equal(result.events.at(-1)!.type, "RUN_ERROR");
+  assert.equal(result.events.at(-1)!.code, "OPENBOT_MODEL_UNREACHABLE");
+});
+
 test("A 429 asking for a longer wait than a minute is said, not waited out", async () => {
   const result = await runOn(
     "openai",
