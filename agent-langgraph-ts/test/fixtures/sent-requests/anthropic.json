@@ -4,7 +4,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -118,7 +118,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -260,7 +260,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -444,7 +444,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -656,7 +656,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -896,7 +896,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -1164,7 +1164,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -1460,7 +1460,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
@@ -1774,7 +1774,7 @@
     "body": {
       "model": "claude-sonnet-5-5",
       "stream": true,
-      "max_tokens": 16384,
+      "max_tokens": 128000,
       "tools": [
         {
           "name": "get_weather",
