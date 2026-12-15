@@ -110,6 +110,13 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## See where a Bot is on a long job
+
+On a long job, one of many parts such as working through a list one by one or research across many
+sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
+the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
+something done in a few steps, even across several apps) has no checklist: the Bot just does it.
+
 ## When a Bot goes round in circles
 
 A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
