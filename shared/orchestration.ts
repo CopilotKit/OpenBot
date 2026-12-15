@@ -346,7 +346,7 @@ export function readTaskReport(
  */
 const BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
-  "When the answer has a shape, draw it with a component, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
+  "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
   "Your last message is your report. It alone is posted back in that conversation, with the components you drew; everything you say before it stays in this thread, where the person can open it. The person reads that conversation, not this thread, so the report must stand on its own: give the answer itself in words, with the facts, figures, dates and quotes they asked for, never only that you found them. A component goes with those words, never in place of them: when you drew one, say in a sentence or two what it shows and what stands out. Size it to the question: what you found, or what you did and its link, in a sentence or two when the ask was simple, then anything you could not confirm, a sentence each. Leave out how you got there: no account of what you searched, read, checked, resolved or chose, no list of steps, and no offer of more work.",
   "Write it to the person: never mention this brief, and never say where a component sits, such as 'the chart above'. Name people and channels the way the person would, never by an app's id or its markup for one.",
   "The task:",
@@ -371,16 +371,16 @@ const POSTED_BACK =
  * it; then the answer was asked not to name the brief ("not the 25.8% in the brief") or say a chart
  * was "above" when the conversation draws it below the words; then the report was asked to be the
  * result alone, standing on its own; then a component was drawn when it makes the answer clearer,
- * not for a list of kinds of answer; then, with the answer-format rule, when the answer has a shape.
+ * not for a list of kinds of answer.
+ *
+ * THE FRAME'S DRAWING LINE STAYS AS IT WAS WHEN DRAWING BECAME THE DEFAULT (14 Dec 2026). The frame is
+ * the first message of every task thread, and recorded end-to-end replays key each model answer on
+ * that message: rewording it to "when the answer has a shape" left every task thread's recorded calls
+ * unanswered. The thread's own instructions carry the draw-by-default rule; the frame's line moves to
+ * the new words together with a re-recording of those replays.
  */
 const BRIEF_PREFIXES = [
   BRIEF_FRAME,
-  // Before drawing became the default for an answer with a shape (14 Dec 2026).
-  [
-    BRIEF_FRAME[0],
-    "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
-    ...BRIEF_FRAME.slice(2),
-  ],
   [
     BRIEF_FRAME[0],
     "When the answer has structure (figures, a comparison, a list of items, a plan, a record), draw it with a component, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
