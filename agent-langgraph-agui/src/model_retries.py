@@ -29,6 +29,13 @@ what the next try said. A call the broken try was still writing is closed on the
 (`ToolAwareAgent`), never run, and the step is asked again for it: a call only runs once its step is
 whole, so none is ever run twice.
 
+AN ANSWER THAT REACHES ITS OUTPUT LIMIT is carried on here too, by the rule every engine shares
+(`shared/output_limit.py`, Claude Code's): sent once more with the model's largest answer where its
+request named less, then carried on up to three times with `CARRY_ON` after its words so far, which
+stay open on the person's screen (`ToolAwareAgent`) and are joined under the same message. A call
+the cap cut off part way is left out of the step and never run. Only once all of that is used up
+does the run end, with `OutputLimitError`.
+
 ONE OWNER OF RETRIES. The provider SDKs' own retries are switched off where the client is built
 (`main._retries`), so a failure is asked again here and nowhere else: ten tries, not ten times three.
 A run the server retries itself (`openbotSendOnce`) is asked once, as before.
@@ -44,8 +51,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
+from typing import Any
 
 # `shared/` sits beside this engine's directory in the repository, and at /shared in the image.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
@@ -65,6 +74,15 @@ from model_retry import (  # noqa: E402,F401  (the policy, re-exported for this 
     status_of,
     tries_for,
     use_retry_timing,
+)
+from output_limit import (  # noqa: E402  (the output-limit rule, shared with every engine)
+    CARRY_ON,
+    Escalate,
+    OutputLimitError,
+    OutputRecovery,
+    capped_answer,
+    operator_output_cap,
+    whole_arguments,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,7 +145,8 @@ def carried_on(answer, before: str, message_id: str | None):
 
 
 def _heard():
-    """A listener for one try: the words it streamed, whether it began a call, and its message id.
+    """A listener for one try: the words it streamed, whether it began a call, its message id, and
+    each call's arguments as they were written.
 
     A plain callback handler, not a streaming one: it makes no call stream that would not have, and
     hears every chunk of one that does (the AG-UI endpoint streams every call).
@@ -139,6 +158,8 @@ def _heard():
             self.words = ""
             self.calling = False
             self.message_id = None
+            # Each call's id and the arguments written for it, by its place in the answer.
+            self.calls: dict[Any, list] = {}
 
         async def on_llm_new_token(self, token, *, chunk=None, **kwargs):
             message = getattr(chunk, "message", None)
@@ -147,10 +168,83 @@ def _heard():
             if self.message_id is None and isinstance(getattr(message, "id", None), str):
                 self.message_id = message.id
             self.words += _words(message.content)
-            if getattr(message, "tool_call_chunks", None):
+            for part in getattr(message, "tool_call_chunks", None) or []:
                 self.calling = True
+                slot = self.calls.setdefault(part.get("index", part.get("id")), [None, ""])
+                slot[0] = slot[0] or part.get("id")
+                slot[1] += part.get("args") or ""
+
+        def cut_calls(self, answer) -> set:
+            """The calls of a capped answer whose arguments the cap cut off part way.
+
+            The integrations read a streamed call's arguments leniently, closing an unfinished JSON
+            object themselves, so a cut call reaches `tool_calls` looking whole, its last argument
+            cut short. Only the arguments as written say whether it is.
+            """
+            cut = {slot[0] for slot in self.calls.values() if slot[0] and not whole_arguments(slot[1])}
+            cut |= {call.get("id") for call in getattr(answer, "invalid_tool_calls", None) or []}
+            return cut
 
     return Heard()
+
+
+def _chat_model(model):
+    """The chat model under a binding (its tools, a cache mark, a larger cap)."""
+    while hasattr(model, "bound"):
+        model = model.bound
+    return model
+
+
+def _cap_field(model) -> str:
+    """The integration's name for the cap: Gemini's `max_output_tokens`, everyone else's `max_tokens`."""
+    return "max_output_tokens" if type(_chat_model(model)).__name__.startswith("ChatGoogle") else "max_tokens"
+
+
+def _sent_cap(model) -> int | None:
+    """The cap this model's requests name, if they name one: a binding's own over the client's."""
+    field = _cap_field(model)
+    while hasattr(model, "bound"):
+        bound = (getattr(model, "kwargs", None) or {}).get(field)
+        if isinstance(bound, int):
+            return bound
+        model = model.bound
+    value = getattr(model, field, None)
+    return value if isinstance(value, int) else None
+
+
+def _model_name(model) -> str | None:
+    chat = _chat_model(model)
+    name = getattr(chat, "model", None) or getattr(chat, "model_name", None)
+    return name if isinstance(name, str) else None
+
+
+def without_calls(answer, cut: set):
+    """A capped answer without the calls its cap cut off: never run, never sent back."""
+    if not cut:
+        return answer
+    content = answer.content
+    if isinstance(content, list):
+        # Anthropic's `tool_use` block, the Responses API's `function_call` item, LangChain's own.
+        content = [
+            block
+            for block in content
+            if not (
+                isinstance(block, dict)
+                and block.get("type") in ("tool_use", "function_call", "tool_call")
+                and (block.get("id") in cut or block.get("call_id") in cut)
+            )
+        ]
+    extra = dict(answer.additional_kwargs or {})
+    if isinstance(extra.get("tool_calls"), list):
+        extra["tool_calls"] = [call for call in extra["tool_calls"] if call.get("id") not in cut]
+    return answer.model_copy(
+        update={
+            "content": content,
+            "tool_calls": [call for call in answer.tool_calls if call.get("id") not in cut],
+            "invalid_tool_calls": [],
+            "additional_kwargs": extra,
+        }
+    )
 
 
 async def _tell(name: str, value: dict) -> None:
@@ -215,15 +309,20 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
     from langchain_core.runnables.config import ensure_config, merge_configs
 
     tries = Retries(mode or _run_mode())
+    capped = OutputRecovery()
+    # An operator's own cap is never sent larger (`BOT_MAX_OUTPUT_TOKENS`, output_limit.py).
+    fixed = operator_output_cap(os.environ) is not None
     said = ""
+    note = None
     message_id = None
     while True:
         heard = _heard()
-        asked = (
-            [*messages, AIMessage(content=said), HumanMessage(content=CONTINUE)]
-            if said.strip()
-            else messages
-        )
+        if said.strip():
+            asked = [*messages, AIMessage(content=said), HumanMessage(content=note or CONTINUE)]
+        elif note:
+            asked = [*messages, HumanMessage(content=note)]
+        else:
+            asked = messages
         try:
             answer = await model.ainvoke(
                 asked, config=merge_configs(ensure_config(), {"callbacks": [heard]})
@@ -252,6 +351,7 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
             if heard.words and message_id is None:
                 message_id = heard.message_id
             said += heard.words
+            note = None
             await _tell(
                 RECONNECTING,
                 {
@@ -279,6 +379,43 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
             # provider's own retry-after is waited as asked, as the Anthropic and OpenAI SDKs do.
             await asyncio.sleep(following.wait_ms / 1000)
             continue
+        if capped_answer(answer):
+            # The answer reached its output limit (output_limit.py). A call the cap cut off part way
+            # is never run; the step's whole calls go on as they are.
+            cut = heard.cut_calls(answer)
+            answer = without_calls(answer, cut)
+            if cut:
+                logger.warning(json.dumps({"type": "output-limit-call-left-out", "calls": len(cut)}))
+            if answer.tool_calls:
+                logger.warning(json.dumps({"type": "output-limit-calls-handed-back"}))
+            else:
+                following = capped.next(model=_model_name(model), sent=_sent_cap(model), fixed=fixed)
+                if following is None:
+                    logger.warning(
+                        json.dumps({"type": "output-limit-used-up", "tries": capped.count})
+                    )
+                    raise OutputLimitError(_sent_cap(model))
+                if heard.words and message_id is None:
+                    message_id = heard.message_id
+                said += heard.words
+                if isinstance(following, Escalate):
+                    # The same request with the model's largest answer. Words already on the
+                    # person's screen can't be taken back, so they go with it, and the note.
+                    model = model.bind(**{_cap_field(model): following.cap})
+                    note = CARRY_ON if said.strip() else None
+                else:
+                    note = CARRY_ON
+                logger.warning(
+                    json.dumps(
+                        {
+                            "type": "output-limit-recovering",
+                            "kind": "escalate" if isinstance(following, Escalate) else "carry_on",
+                            "attempt": capped.count,
+                            "said": bool(said),
+                        }
+                    )
+                )
+                continue
         if tries.count:
             logger.warning(json.dumps({"type": "model-call-recovered", "retries": tries.count}))
         return carried_on(answer, said, message_id)

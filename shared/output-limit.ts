@@ -30,6 +30,7 @@ type Policy = {
   max_output_tokens: { model: string; tokens: number }[];
   stops: Record<string, string[]>;
   carry_on: string;
+  message: string;
 };
 
 export const OUTPUT_LIMIT = policyJson as unknown as Policy;
@@ -133,8 +134,7 @@ export class OutputRecovery {
 }
 
 /** What the person reads once every recovery is used up. */
-export const OUTPUT_LIMIT_MESSAGE =
-  "The answer kept reaching the model's output limit and couldn't be finished, even in smaller pieces. Ask for it in smaller parts, such as one section at a time.";
+export const OUTPUT_LIMIT_MESSAGE = OUTPUT_LIMIT.message;
 
 /** A step still capped after its larger resend and every carry-on note. */
 export class OutputLimitError extends Error {
