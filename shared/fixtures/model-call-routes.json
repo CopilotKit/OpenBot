@@ -1110,6 +1110,25 @@
       }
     },
     {
+      "name": "Claude on Databricks, reading: its top-level cache_read_input_tokens is a hit, not a miss",
+      "source": "docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference: usage cache_read_input_tokens 'Number of input tokens read from the prompt cache' and cache_creation_input_tokens 'Number of input tokens written to the prompt cache', 'Returned as a top-level usage field for Databricks-hosted Claude endpoints when caching is active'; no prompt_tokens_details (read 2026-12-15)",
+      "route": "compat-claude",
+      "usage": {
+        "prompt_tokens": 8050,
+        "completion_tokens": 22,
+        "total_tokens": 8072,
+        "cache_read_input_tokens": 7117,
+        "cache_creation_input_tokens": 930
+      },
+      "expect": {
+        "input_tokens": 3,
+        "output_tokens": 22,
+        "cache_read_input_tokens": 7117,
+        "cache_write_input_tokens": 930,
+        "reasoning_tokens": null
+      }
+    },
+    {
       "name": "An AG-UI run's usage entry from a Claude Bot: inputTokens includes the read",
       "source": "docs.ag-ui.com/spec/draft/events/lifecycle (read 2026-12-12)",
       "route": "anthropic-api",

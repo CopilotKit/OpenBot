@@ -278,6 +278,20 @@ describe("what every route says, once its extends are merged", () => {
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
+  test("only a Claude plan's main conversation asks the hour: an API key and every cloud stay at five minutes", () => {
+    // An hour re-writes the whole conversation at 2x base input, against 1.25x for five minutes, and
+    // Claude Code asks it only on a subscription within its plan (code.claude.com/docs/en/prompt-caching,
+    // "Which TTL each request gets"). Before 15 Dec 2026 the Anthropic and Bedrock rows also asked it
+    // ahead of a wait they expected to be long.
+    const askingTheHour = ROUTE_IDS.filter(
+      (id) => MODEL_CALL_ROUTES[id].cache.long_lifetime_when !== undefined,
+    );
+    expect(askingTheHour).toEqual(["claude-plan"]);
+    expect(MODEL_CALL_ROUTES["claude-plan"].cache.long_lifetime_when).toBe(
+      "main_thread_on_plan",
+    );
+  });
+
   test("a hint the gateway sends comes from the row: no row names a field it never sends", () => {
     for (const id of ROUTE_IDS) {
       const { cache } = MODEL_CALL_ROUTES[id];

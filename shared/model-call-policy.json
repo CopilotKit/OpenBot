@@ -599,7 +599,6 @@
         "instructions_placement": "system",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": 3600,
-        "long_lifetime_when": "before_known_long_wait",
         "long_lifetime_trial": {
           "places": ["tools", "system"],
           "verified": false
@@ -706,7 +705,8 @@
         "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
         "platform.claude.com/docs/en/about-claude/pricing: Haiku 5.5 prompts over 100,000 tokens pay higher prices for the whole request; other 4.6+ models have one price across the window (read 2026-12-11; read again 2026-12-12: 'a request whose prompt is over 100,000 tokens pays higher prices ... Each request is priced on its own')",
         "code.claude.com/docs/en/env-vars: CLAUDE_CODE_MAX_OUTPUT_TOKENS defaults to 32000 for a model it can't resolve (read 2026-12-11)",
-        "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default"
+        "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default",
+        "No long_lifetime_when on an API key (nor on Bedrock, which extends this row): a call asked for the hour re-writes the whole conversation at 2x base input against 1.25x (platform.claude.com/docs/en/build-with-claude/prompt-caching, pricing, read 2026-12-15), and Claude Code gives an API key and cloud providers five minutes on every request ('Usage credits past your plan's limit, API key, or cloud provider: Main conversation Five minutes', code.claude.com/docs/en/prompt-caching, 'Which TTL each request gets', read 2026-12-15). Only a Claude plan's main conversation asks the hour (claude-plan)"
       ]
     },
     "claude-plan": {
@@ -748,7 +748,6 @@
         "instructions_placement": "system",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": 3600,
-        "long_lifetime_when": "before_known_long_wait",
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
@@ -1304,13 +1303,14 @@
         "cache_read": [
           "prompt_tokens_details.cached_tokens",
           "prompt_cache_hit_tokens",
-          "cached_tokens"
+          "cached_tokens",
+          "cache_read_input_tokens"
         ],
         "cache_write": ["prompt_tokens_details.cache_write_tokens"],
         "absent_cache_read": "unknown",
         "reports_cache": true,
         "sources": [
-          "cache_read, in order: OpenAI's prompt_tokens_details.cached_tokens, which Azure OpenAI (learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching, updated 2026-11-06), Groq (console.groq.com/docs/prompt-caching), Mistral, Fireworks, llama.cpp's server and Ollama all send; then DeepSeek's prompt_cache_hit_tokens (api-docs.deepseek.com/guides/kv_cache: 'Same as prompt_cache_hit_tokens'); then Together's top-level usage.cached_tokens 'for some models' (docs.together.ai/docs/inference/chat/prompt-caching). All read 2026-12-12",
+          "cache_read, in order: OpenAI's prompt_tokens_details.cached_tokens, which Azure OpenAI (learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching, updated 2026-11-06), Groq (console.groq.com/docs/prompt-caching), Mistral, Fireworks, llama.cpp's server and Ollama all send; then DeepSeek's prompt_cache_hit_tokens (api-docs.deepseek.com/guides/kv_cache: 'Same as prompt_cache_hit_tokens'); then Together's top-level usage.cached_tokens 'for some models' (docs.together.ai/docs/inference/chat/prompt-caching). All read 2026-12-12. Last, Anthropic's own name at the top level: Databricks-hosted Claude answers Chat Completions with cache_read_input_tokens, 'Number of input tokens read from the prompt cache ... Returned as a top-level usage field for Databricks-hosted Claude endpoints when caching is active', and no prompt_tokens_details (docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference, read 2026-12-15); without it a Claude row read its hits as 0",
           "cache_write: prompt_tokens_details.cache_write_tokens, Azure's on GPT-5.6 and later Standard deployments ('\"cached_tokens\": 1408, \"cache_write_tokens\": 0') and OpenRouter's (openrouter.ai/docs/guides/guides/usage-accounting) (read 2026-12-12)",
           "absent_cache_read unknown, NOT the leaders' zero, for a stated reason: the AI SDK's openai-compatible provider reads a missing cached_tokens as 0 (@ai-sdk/openai-compatible 3.0.105 convert-openai-compatible-chat-usage.ts), but an address no row names may be a server that never counts: vLLM sends prompt_tokens_details only with --enable-prompt-tokens-details, off by default (docs.vllm.ai/en/latest/cli/serve), LM Studio counts cached tokens on /v1/responses only (lmstudio.ai changelog 0.3.39), Ollama leaves the field out where it has no count (github.com/ollama/ollama openai/openai.go). Read as 0, such a server would read as a 0% cache forever; read as unknown, its calls are counted apart, unmeasured. Rows for named providers say their own (all read 2026-12-12)",
           "reports_cache true: most servers here count; one that doesn't sends no count, which reads as unknown above"

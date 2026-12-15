@@ -388,9 +388,9 @@ export function UsageTiles({
       label: "Input tokens",
       value: input,
       notes: [
-        `${share(totals.cacheReadTokens, input)} read from the cache`,
+        `${share(totals.cacheReadTokens, input)} cache reads`,
         ...(totals.cacheWriteTokens > 0
-          ? [`${share(totals.cacheWriteTokens, input)} written to the cache`]
+          ? [`${share(totals.cacheWriteTokens, input)} cache writes`]
           : []),
       ],
     },
