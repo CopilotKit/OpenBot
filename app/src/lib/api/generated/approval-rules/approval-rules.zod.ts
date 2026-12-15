@@ -295,6 +295,169 @@ export const UpdateApprovalSettingsResponse = zod
   .describe("What the organization decides about asking, for everybody.");
 
 /**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+
+export const ListOrganizationToolPermissionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listOrganizationToolPermissionsQueryLimitDefault = 50;
+export const listOrganizationToolPermissionsQueryLimitMax = 100;
+
+export const listOrganizationToolPermissionsQueryCursorMax = 4096;
+
+export const listOrganizationToolPermissionsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListOrganizationToolPermissionsQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listOrganizationToolPermissionsQueryLimitMax)
+    .default(listOrganizationToolPermissionsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listOrganizationToolPermissionsQueryCursorMax)
+    .regex(listOrganizationToolPermissionsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listOrganizationToolPermissionsResponseNextCursorMax = 4096;
+
+export const listOrganizationToolPermissionsResponseNextCursorRegExp =
+  new RegExp("^[A-Za-z0-9_-]+$");
+
+export const ListOrganizationToolPermissionsResponse = zod.object({
+  toolPermissions: zod
+    .array(
+      zod
+        .object({
+          toolRef: zod
+            .string()
+            .describe(
+              "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+            ),
+          appId: zod.string(),
+          toolName: zod.string(),
+          level: zod
+            .string()
+            .describe(
+              "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+            ),
+          updatedAt: zod.iso.datetime({ offset: true }),
+        })
+        .describe(
+          "One app action an administrator set a permission for, for everybody.",
+        ),
+    )
+    .describe(
+      "Every action an administrator set to anything but members_choose, newest first.",
+    ),
+  nextCursor: zod
+    .string()
+    .max(listOrganizationToolPermissionsResponseNextCursorMax)
+    .regex(listOrganizationToolPermissionsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+
+export const setOrganizationToolPermissionPathAppIdMax = 200;
+
+export const setOrganizationToolPermissionPathAppIdRegExp = new RegExp(
+  "^[^/]+$",
+);
+export const setOrganizationToolPermissionPathToolNameMax = 200;
+
+export const setOrganizationToolPermissionPathToolNameRegExp = new RegExp(
+  "^[^/]+$",
+);
+
+export const SetOrganizationToolPermissionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  appId: zod
+    .string()
+    .min(1)
+    .max(setOrganizationToolPermissionPathAppIdMax)
+    .regex(setOrganizationToolPermissionPathAppIdRegExp)
+    .describe(
+      "The app's id, as listApps answers it. Percent-encode it in the path.",
+    ),
+  toolName: zod
+    .string()
+    .min(1)
+    .max(setOrganizationToolPermissionPathToolNameMax)
+    .regex(setOrganizationToolPermissionPathToolNameRegExp)
+    .describe(
+      "The action's name, as AppTool's name. Percent-encode it in the path.",
+    ),
+});
+
+export const setOrganizationToolPermissionHeaderIdempotencyKeyMax = 128;
+
+export const SetOrganizationToolPermissionHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(setOrganizationToolPermissionHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const SetOrganizationToolPermissionBody = zod.object({
+  level: zod
+    .enum(["members_choose", "always_ask", "blocked"])
+    .describe(
+      "What an administrator set for one app action, for everybody in the organization. members_choose, the default, leaves it to each person's own permission (ToolPermissionLevel). always_ask asks on a card every time, in every mode, with allow once and deny only, whatever the person set. blocked refuses it for every Bot: the Bot is told it may not use it. Never stored as members_choose.",
+    ),
+});
+
+export const SetOrganizationToolPermissionResponse = zod
+  .object({
+    toolRef: zod
+      .string()
+      .describe(
+        "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+      ),
+    appId: zod.string(),
+    toolName: zod.string(),
+    level: zod
+      .string()
+      .describe(
+        "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+      ),
+    updatedAt: zod.iso.datetime({ offset: true }),
+  })
+  .describe(
+    "One app action an administrator set a permission for, for everybody.",
+  );
+
+/**
  * Return one page of the rules the organization set for everybody's Bots' actions, newest first. They come ahead of a person's own rules. Everybody in the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the organization's approval rules
  */

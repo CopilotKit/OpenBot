@@ -349,7 +349,7 @@ export const getDecideApprovalUrl = (
 };
 
 /**
- * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 export const decideApproval = async (
@@ -2944,7 +2944,7 @@ export const getSetToolPermissionUrl = (
 };
 
 /**
- * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
+ * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
  * @summary Set a person's permission for one app action
  */
 export const setToolPermission = async (
