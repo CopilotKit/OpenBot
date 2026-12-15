@@ -12425,8 +12425,14 @@ fn main() {
                 "{log}"
             );
             // Its `migrate` and `worker` containers are Compose's own under this file: never looked
-            // for, never removed.
-            assert!(!log.contains("\tps --all --quiet "), "{log}");
+            // for, never removed. (A ChatGPT plan's own engine, which this file does not define
+            // either, is looked for, and there is none.)
+            for service in [MIGRATE, WORKER] {
+                assert!(
+                    !log.contains(&format!("label=com.docker.compose.service={service}\n")),
+                    "{log}"
+                );
+            }
             assert!(!log.contains("\trm "), "{log}");
             assert_eq!(
                 std::fs::read_to_string(root.join(".fixture-containers")).unwrap(),
@@ -12533,16 +12539,19 @@ fn main() {
             Some(previous_start),
             "{listing}"
         );
-        // The update's own Stop, under this release's file, is the last to look for left-overs;
-        // the previous version's Start, under its own file, does not.
+        // The update's own Stop, under this release's file, is the last to look for a `migrate` or
+        // `worker` left over; the previous version's Start, under its own file, does not.
         let last_down = commands
             .iter()
             .rposition(|command| command.ends_with(" down"))
             .unwrap();
         assert!(
-            !commands[last_down..]
-                .iter()
-                .any(|command| command.starts_with("ps --all --quiet")),
+            !commands[last_down..].iter().any(|command| {
+                command.starts_with("ps --all --quiet")
+                    && [MIGRATE, WORKER].iter().any(|service| {
+                        command.ends_with(&format!("label=com.docker.compose.service={service}"))
+                    })
+            }),
             "{listing}"
         );
         assert!(

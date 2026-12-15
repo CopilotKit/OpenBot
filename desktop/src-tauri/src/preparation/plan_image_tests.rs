@@ -65,8 +65,8 @@ fn laid_out(label: &str) -> PathBuf {
 }
 
 /// Compose, as far as `config --images` goes: a line for each service it is asked about that has
-/// an image. The Claude plan's model service is answered with the release's own reference, as
-/// Compose reads it from `CLAUDE_PLAN_IMAGE`.
+/// an image. The picked Bot is answered from `PICKED_HARNESS_IMAGE`, and the Claude plan's model
+/// service with the release's own reference, as Compose reads them.
 #[cfg(unix)]
 fn compose_stand_in(root: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -80,6 +80,7 @@ fn compose_stand_in(root: &Path) -> PathBuf {
              for service in \"$@\"; do\n\
              \x20 case \"$service\" in\n\
              \x20   server) echo ghcr.io/copilotkit/openbot-server@sha256:{server} ;;\n\
+             \x20   agent-harness) [ -z \"$PICKED_HARNESS_IMAGE\" ] || echo \"$PICKED_HARNESS_IMAGE\" ;;\n\
              \x20   {service}) echo {plan} ;;\n\
              \x20 esac\n\
              done\n",
