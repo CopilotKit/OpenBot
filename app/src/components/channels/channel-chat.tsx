@@ -4984,6 +4984,8 @@ export function ChannelChat({
                 ? CARRY_ON
                 : undefined
             }
+            // Work OpenBot stopped at a limit is carried on the same way, from its note's Continue.
+            continueStopped={CARRY_ON}
             stoppedDismissed={stoppedDismissal.dismissed}
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting ?? unheard}

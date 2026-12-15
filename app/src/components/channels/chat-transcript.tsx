@@ -142,6 +142,12 @@ import {
 } from "@/lib/channels/attachments";
 import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import {
+  type ChatPlace,
+  findChatPlace,
+  landOn,
+  useShowInChat,
+} from "@/lib/channels/show-in-chat";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
 import { readOutcome } from "@/lib/computers/activity";
@@ -314,6 +320,11 @@ import { VoiceChatCard } from "./voice-chat-card";
 type ChatTranscriptProps = {
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
+  /**
+   * The conversation this is the transcript of: what its Files and links' Show in chat asks for
+   * (`lib/channels/show-in-chat.ts`). Absent, nothing is asked of it.
+   */
+  conversationId?: string;
   busy?: boolean;
   /**
    * The `/` commands, as JSON from each command to its name: tells a skill chip from a leading
@@ -404,6 +415,11 @@ type ChatTranscriptProps = {
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * Carry on work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
+   * it is the conversation's last word. Absent where nothing can be sent.
+   */
+  onContinueStopped?: () => void;
   /**
    * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
    * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
@@ -934,8 +950,22 @@ function Stopped({
  * in the foreground. A raised hand in muted ink, not the warning in red: nothing failed, the answer
  * is above, and the way on is the composer the note names. (A stop square in its tile read as a
  * checkbox.)
+ *
+ * CONTINUE, AS THE LEADERS OFFER IT AT A LIMIT. Claude's "Claude reached its tool-use limit for this
+ * turn." comes with Continue (platform.claude.com/docs/en/build-with-claude/handling-stop-reasons,
+ * `pause_turn`), Cursor's 25-call stop with its resume, ChatGPT's cut-off answer with Continue
+ * generating. The note already says a reply carries the work on; Continue is that reply in one
+ * press, sent as the person, as Carry on is for a cut-off turn, so any Bot, built-in or connected
+ * over plain AG-UI, picks the work up from what it did.
  */
-function RunGuardNotice({ text }: { text: string }) {
+function RunGuardNotice({
+  text,
+  onContinue,
+}: {
+  text: string;
+  /** Sends the reply that carries the stopped work on. Absent on an older stop, or while busy. */
+  onContinue?: () => void;
+}) {
   return (
     <Item
       aria-label="Note from OpenBot"
@@ -953,6 +983,14 @@ function RunGuardNotice({ text }: { text: string }) {
           {text}
         </ItemDescription>
       </ItemContent>
+      {onContinue ? (
+        // On a phone the button drops to a line of its own, as Carry on's does.
+        <ItemActions className="max-sm:order-last max-sm:basis-full">
+          <Button onClick={onContinue} size="sm" variant="outline">
+            Continue
+          </Button>
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
@@ -2258,7 +2296,8 @@ function AttachmentTiles({
       )}
     >
       {attachments.map((attachment) => (
-        <li key={attachment.id}>
+        // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+        <li data-attachment-id={attachment.attachmentId} key={attachment.id}>
           <SentAttachmentTile attachment={attachment} />
         </li>
       ))}
@@ -3639,6 +3678,7 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
 
 export function ChatTranscript({
   threadId,
+  conversationId,
   busy = false,
   commandLabels = "",
   intro,
@@ -3658,6 +3698,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onContinueStopped,
   onMakeArtifact,
   stoppedDismissed = false,
   onDismissStopped,
@@ -4234,6 +4275,48 @@ export function ChatTranscript({
   }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
 
   /*
+   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`): every row
+   * held is drawn, the item looked for on the page, and older pages read one at a time until it is
+   * found or there are none, as Slack's and iMessage's "Show in chat" go back through a long
+   * conversation. Found, it is put in the middle of the view and ringed for a moment, and the view
+   * stops following the end, as after a jump from the rail.
+   */
+  const showingRef = useRef<ChatPlace | null>(null);
+  const [showAsked, setShowAsked] = useState(0);
+  useShowInChat(conversationId, (place) => {
+    showingRef.current = place;
+    setShowAsked((asked) => asked + 1);
+  });
+  const olderLoading = older?.reading ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
+  useLayoutEffect(() => {
+    const place = showingRef.current;
+    if (place === null || restoring) return;
+    if (pagesFrom > 0) {
+      drawTo(0);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const viewport = viewportRef.current;
+      if (viewport === null || showingRef.current !== place) return;
+      const found = findChatPlace(viewport, place);
+      if (found) {
+        showingRef.current = null;
+        landOn(viewport, found);
+        dispatchFollow({ type: "jump" });
+        return;
+      }
+      if (older !== undefined && !older.failed) {
+        if (!older.reading) older.load();
+        return;
+      }
+      // Not in this conversation's transcript any more: nothing to go to.
+      showingRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showAsked, items.length, pagesFrom, restoring, olderLoading]);
+
+  /*
    * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's
    * newest answer starts when the person had not read it, or it is still being written, and at the
    * end otherwise. Whether it was unread is asked once per opening.
@@ -4482,7 +4565,14 @@ export function ChatTranscript({
     ) : item.kind === "text" &&
       item.role === "assistant" &&
       isRunGuardNotice(item.id) ? (
-      <RunGuardNotice text={item.text} />
+      <RunGuardNotice
+        text={item.text}
+        // Only the conversation's last word, and only while the Bot is free: an older stop has
+        // already been carried on or answered.
+        {...(onContinueStopped && !busy && index === items.length - 1
+          ? { onContinue: onContinueStopped }
+          : {})}
+      />
     ) : item.kind === "text" ? (
       <TranscriptMessage
         threadId={threadId}

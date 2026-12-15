@@ -1,9 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { equalJitter } from "@openbot/shared/retry-wait";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -43,6 +45,7 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   canHandToBot,
@@ -103,6 +106,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
@@ -190,6 +194,11 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /**
+   * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
+   * transcript's `onContinueStopped`). Sent as Carry on is.
+   */
+  continueStopped?: string;
   /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
   stoppedDismissed?: boolean;
   /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
@@ -353,6 +362,18 @@ export function ConversationView({
   const [running, setRunning] = useState(false);
   const notificationPermission = useNotificationPermission();
   const inFlight = pending || running;
+  /*
+   * A Bot's turn ended: what it made, sent, said and read is read again for the conversation's Files
+   * and links, as the transcript reads its own history again then.
+   */
+  // Read without requiring one: a conversation drawn on its own (a test, a preview) has no cache.
+  const queryClient = useContext(QueryClientContext);
+  const wasInFlight = useRef(inFlight);
+  useEffect(() => {
+    if (wasInFlight.current && !inFlight && channelId !== undefined)
+      refreshConversationFiles(queryClient, channelId);
+    wasInFlight.current = inFlight;
+  }, [inFlight, channelId, queryClient]);
   /**
    * Where a parked message of words goes to the Bot for its next step (`lib/channels/mid-turn.ts`):
    * a conversation that keeps its queue, on a server that takes them.
@@ -535,6 +556,9 @@ export function ConversationView({
     try {
       await onSubmit(draft);
       busyTries.current = 0;
+      // The person's files are in the conversation now: its Files and links list them.
+      if (draft.attachments.length > 0 && channelId !== undefined)
+        refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
     }
@@ -729,41 +753,53 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const carryOnWaits =
-    carryOn !== undefined && queued.some((message) => message.text === carryOn);
-  const pressCarryOn =
-    carryOn === undefined || carryOnWaits || carryOnSending
-      ? undefined
-      : () => {
-          if (stopIfNeedsCard()) return;
-          const started = submit(
+  const sendCarryOn = (text: string) => {
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setCarryOnSending(true);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [
             {
-              agentId: null,
               attachments: [],
               commandIds: [],
-              isEmpty: false,
-              text: carryOn,
+              id: newId(),
+              text,
             },
-            inFlight,
-          );
-          if (!started) return;
-          setCarryOnSending(true);
-          void started
-            .catch((error: unknown) => {
-              restoreFailedRun(
-                [
-                  {
-                    attachments: [],
-                    commandIds: [],
-                    id: newId(),
-                    text: carryOn,
-                  },
-                ],
-                error,
-              );
-            })
-            .finally(() => setCarryOnSending(false));
-        };
+          ],
+          error,
+        );
+      })
+      .finally(() => setCarryOnSending(false));
+  };
+  /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
+  const carryOnHeld = (text: string | undefined) =>
+    text === undefined ||
+    carryOnSending ||
+    queued.some((message) => message.text === text);
+  const pressCarryOn =
+    carryOn === undefined || carryOnHeld(carryOn)
+      ? undefined
+      : () => sendCarryOn(carryOn);
+  /**
+   * CONTINUE ON A STOP AT A LIMIT IS THE SAME REPLY, SENT THE SAME WAY (`RunGuardNotice`): OpenBot's
+   * note under the work says a reply carries it on, and Continue is that reply in one press.
+   */
+  const pressContinueStopped =
+    continueStopped === undefined || carryOnHeld(continueStopped)
+      ? undefined
+      : () => sendCarryOn(continueStopped);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -974,6 +1010,7 @@ export function ConversationView({
          */}
         <ChatTranscript
           threadId={threadId}
+          {...(channelId ? { conversationId: channelId } : {})}
           busy={busy}
           commandLabels={skillLabels(commands ?? [])}
           {...(orbs && intro ? { intro } : {})}
@@ -994,6 +1031,9 @@ export function ConversationView({
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && pressCarryOn && !disabled
             ? { onCarryOn: pressCarryOn }
+            : {})}
+          {...(pressContinueStopped && !disabled && !readOnly
+            ? { onContinueStopped: pressContinueStopped }
             : {})}
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
