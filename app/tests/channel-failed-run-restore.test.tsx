@@ -1083,9 +1083,7 @@ test("a turn stopped by a usage limit that says when it resets says when it goes
   const live = open();
   await send(live, "Summarise my inbox");
   const said = await live.findByRole("group", { name: "How the turn ended" });
-  await waitFor(() =>
-    expect(said.getAttribute("data-ending")).toBe("resumes"),
-  );
+  await waitFor(() => expect(said.getAttribute("data-ending")).toBe("resumes"));
   const line = `Usage limit · continuing at ${clockAt(resumesAt, Date.now())}`;
   expect(within(said).getByRole("status").textContent).toBe(line);
   expect(within(said).queryByRole("alert")).toBeNull();
@@ -1121,9 +1119,7 @@ test("a usage limit whose time to go on has passed is said as the limit it was",
   const live = open();
   await send(live, "Summarise my inbox");
   const said = await live.findByRole("group", { name: "How the turn ended" });
-  await waitFor(() =>
-    expect(said.getAttribute("data-ending")).toBe("resumes"),
-  );
+  await waitFor(() => expect(said.getAttribute("data-ending")).toBe("resumes"));
   await waitFor(
     () =>
       expect(
