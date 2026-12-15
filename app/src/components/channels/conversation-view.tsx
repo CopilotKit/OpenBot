@@ -1066,6 +1066,8 @@ export function ConversationView({
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}
+          // Typing anywhere in the conversation writes here, as ChatGPT's does.
+          takesPageTyping
           {...(channelId ? { channelId } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
           // No channel yet: this box's Send makes the conversation (`/channel/new`).

@@ -68,6 +68,12 @@ const MAX_ANIMATED_ROWS = 60;
 /** No conversations loaded yet, as one array so a render with none hands nothing new on. */
 const NO_CHANNELS: ChannelSummary[] = [];
 
+/** New conversation's tooltip, with its keys where it has any here: "New conversation (⌘N)". */
+function newConversationTitle(): string {
+  const keys = hotkeyHint(getHotkey("new-chat"));
+  return keys ? `New conversation (${keys})` : "New conversation";
+}
+
 /**
  * The loaded roster, narrowed to what the person typed.
  *
@@ -526,11 +532,11 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
         // Its keys from the shortcuts registry, so the button says what the keys do here: ⌘N in
-        // OpenBot Desktop on a Mac, Shift+N in a browser.
+        // OpenBot Desktop on a Mac, and none in a browser, which keeps ⌘N for itself.
         <Button
           aria-label="New conversation"
           aria-keyshortcuts={hotkeyAriaShortcuts(getHotkey("new-chat"))}
-          title={`New conversation (${hotkeyHint(getHotkey("new-chat"))})`}
+          title={newConversationTitle()}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"
