@@ -144,11 +144,26 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
+/**
+ * The moment the page is drawn at, on its own clock, never the real one (browser-clock-pinned.test.ts).
+ * A usage limit's reset is said as a time of day, today's ("continuing at 2:45 PM") or, past midnight,
+ * with its day ("Wed 2:45 AM"); on the real clock the test met the day's words only when CI ran within
+ * a few hours of midnight, and went red then. At midday, 2 h 45 m on is today and 23 h on is tomorrow,
+ * as each step means. Made in the test's own time zone, which the browser shares. Set only where a
+ * time of day is said: the countdown's own test needs its seconds to pass.
+ */
+const MIDDAY = new Date(2026, 11, 15, 12, 0);
+
 /** The conversation, the Bot thinking about the person's message. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  /**
+   * The moment the page's Date says, set before anything on it reads the clock (the countdown keeps
+   * the `Date.now` it loaded with); its timers run as usual. Left out, the real clock.
+   */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -157,6 +172,7 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  if (at) await page.clock.setFixedTime(at);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -374,7 +390,7 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
         { width: 320, height: 640 },
       ])
         test(`a long wait counts in minutes, and a usage limit says when it continues, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          const page = await open(engine, theme, window);
+          const page = await open(engine, theme, window, MIDDAY);
           const name = `${engine}-${theme}-${window.width}`;
           try {
             const thinking = await liveLine(page);
@@ -418,7 +434,7 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
         { width: 320, height: 640 },
       ])
         test(`a usage limit that ends the run says when the turn goes on, with Stop, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          const page = await open(engine, theme, window);
+          const page = await open(engine, theme, window, MIDDAY);
           const name = `${engine}-${theme}-${window.width}`;
           try {
             await say(page, "resumes");
