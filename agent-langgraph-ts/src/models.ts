@@ -63,6 +63,7 @@ import {
 } from "./context-room.ts";
 import { deferringFetch } from "./deferred-tools.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
+import { failedStreamFetch } from "./failed-stream.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
 import { withPromptCache } from "./prompt-cache.ts";
@@ -324,11 +325,9 @@ export function modelBaseUrl(env: Env): string | undefined {
  * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
  * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
  * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
- * the server retries itself (`openbotSendOnce`) is asked once.
+ * the server retries itself (`openbotSendOnce`) is asked once. So every client here is made with
+ * `maxRetries: 0` (scripts/retry-policy-scan.ts holds it there).
  */
-function retries(_run: RunModel): number {
-  return 0;
-}
 
 /**
  * Every call to OpenBot's model gateway says this engine retries its own (`x-openbot-retries: own`),
@@ -394,8 +393,10 @@ function openAIModel(
   model: string,
   run: RunModel,
   env: Env,
-  fetch?: typeof globalThis.fetch,
+  given?: typeof globalThis.fetch,
 ): BaseChatModel {
+  // A stream that fails part way always throws, never ends quietly (failed-stream.ts).
+  const fetch = failedStreamFetch(given ?? globalThis.fetch);
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
   const apiKey =
@@ -404,7 +405,7 @@ function openAIModel(
   const fields = {
     model,
     apiKey,
-    maxRetries: retries(run),
+    maxRetries: 0,
     ...(baseURL || fetch
       ? {
           configuration: {
@@ -427,7 +428,7 @@ function openAIModel(
         ...fields,
         configuration: {
           ...(baseURL ? { baseURL } : {}),
-          fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
+          fetch: sessionHeadersFetch(route, fetch),
         },
         useResponsesApi: true,
         zdrEnabled: stateless.store === false,
@@ -587,7 +588,7 @@ function anthropicModel(
               new ChatAnthropic({
                 model,
                 apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-                maxRetries: retries(run),
+                maxRetries: 0,
                 ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
                 ...(fetch ? { clientOptions: { fetch } } : {}),
                 ...(ANTHROPIC_EFFORTS.has(run.effort)
@@ -626,7 +627,7 @@ function googleModel(model: string, run: RunModel, env: Env): BaseChatModel {
     apiKey:
       env.GOOGLE_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || undefined,
     platformType: "gai",
-    maxRetries: retries(run),
+    maxRetries: 0,
     ...googleEndpoint(env),
     ...(GOOGLE_EFFORTS.has(run.effort)
       ? { reasoningEffort: run.effort as never }
