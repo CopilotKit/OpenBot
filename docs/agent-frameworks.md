@@ -76,6 +76,30 @@ server check it.
 Names in the snippets that come from each framework's example (`agentic_chat`, `AgenticChatFlow`,
 `INSTRUCTIONS`, the model) are yours to replace with your own.
 
+## If your Bot goes quiet
+
+OpenBot watches your endpoint's stream. When nothing at all arrives on it for five minutes, OpenBot
+ends that request and carries the turn on by itself once, as Claude Code does with a model stream
+that stops arriving. The new run carries everything the turn did so far. If your agent was cut off
+part way through a reply, it also carries a user message asking it to continue from where it
+stopped. Nothing your agent finished is run again. A tool call that never got its result is left
+out, and the message names it so your agent checks before calling it again. If the new run goes
+quiet too, the turn ends, and the person reads that your Bot stopped responding, with **Carry on**.
+
+Only silence counts, never how long a run takes. An agent that keeps streaming text, tool calls,
+reasoning or activity can run as long as it needs. When your agent waits on something slow with
+nothing to say, such as a model that thinks before it answers, send a heartbeat: an SSE comment
+line (`: ping`) every 15 seconds or so, as the
+[SSE standard suggests](https://html.spec.whatwg.org/multipage/server-sent-events.html#authoring-notes).
+It keeps the stream alive, and OpenBot's AG-UI client skips it. Waits that are OpenBot's own (a tool
+OpenBot runs, an approval, a question to the person) happen between your agent's runs, with no
+stream open, so they never count.
+
+An admin sets the limit with `AGENT_STALL_TIMEOUT_MS`; `0` turns the watch off (see
+[Configuration](configuration.md)). OpenBot's own engines are watched only past their model's own
+silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet
+is reported as the model's.
+
 ## Give OpenBot a trusted path
 
 The LangGraph and Mastra receivers that take the context entries give the model the role and the
