@@ -486,6 +486,8 @@ describe("ci.yml: only the real-browser jobs wait, and only on main's push", () 
 type Step = { name?: string; run?: string; if?: string };
 const settleSteps = ((ci.jobs.settle as Job).steps as Step[] | undefined) ?? [];
 
+/** A workflow expression, as ci.yml writes it. */
+const expression = (inside: string) => ["$", `{{ ${inside} }}`].join("");
 const SELF = 7;
 const HEIR = 9;
 const SHA = "a".repeat(40);
@@ -502,22 +504,44 @@ const pushRun = (
   head_sha: sha,
   created_at: iso(createdSeconds),
 });
+type ApiJob = {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  steps?: { name: string; conclusion: string | null }[];
+};
 /** A job as the jobs API lists it. */
 const job = (
   name: string,
   status: string,
   conclusion: string | null = null,
-) => ({
-  name,
-  status,
-  conclusion,
+): ApiJob => ({ name, status, conclusion, steps: [] });
+// The real-browser jobs of main's run 49424628771 (14 December 2026), as the jobs API listed them:
+// all 19, each of which ran its tests (the step that runs scripts/browser-files.ts) and passed.
+const REAL_BROWSERS = (
+  JSON.parse(
+    readFileSync(
+      join(
+        import.meta.dir,
+        "ci-settle.fixtures",
+        "main-run-49424628771-browser-jobs.json",
+      ),
+      "utf8",
+    ),
+  ) as { jobs: ApiJob[] }
+).jobs;
+// The start of the name the API gives the step that lists each browser job's test files and runs
+// them (`mapfile -t files < <(bun scripts/browser-files.ts <job>)`).
+const TEST_STEP = "Run mapfile -t files < <(bun scripts/browser-";
+const isWebKit = (one: ApiJob) => one.name.includes("WebKit");
+/** The real jobs, with `name`'s changed as `change` says. */
+const withJob = (name: string, change: (one: ApiJob) => ApiJob) =>
+  REAL_BROWSERS.map((one) => (one.name === name ? change(one) : one));
+const unfinished = (one: ApiJob): ApiJob => ({
+  ...one,
+  status: "in_progress",
+  conclusion: null,
 });
-// The batch run's real-browser jobs, all run to a result: one passed, one failed, as a red batch.
-const BROWSERS_RAN = [
-  job("app (real browser)", "completed", "success"),
-  job("app (real browser, WebKit) (shard 1 of 8)", "completed", "failure"),
-  job("app (real browser, memory soak)", "completed", "success"),
-];
 const OWN_PASSED = [
   job("changes", "completed", "success"),
   job("tests (shard 1 of 4)", "completed", "success"),
@@ -532,11 +556,11 @@ type Fakes = {
   /** How the newest run in the window relates to this commit (the compare API's `status`). */
   relation?: string;
   /** This run's jobs at each read, the last repeated. */
-  own?: unknown[][];
+  own?: ApiJob[][];
+  /** The batch run's jobs at each read, the last repeated; each read is served in pages of 10. */
+  batchJobs?: ApiJob[][];
   /** The batch run's status at each read, the last repeated. */
-  heirStatus?: string[];
-  /** The batch run's jobs, once it finished. */
-  heirJobs?: unknown[];
+  batchStatus?: string[];
   /** Requests that fail, by a part of their path. */
   down?: string[];
 };
@@ -545,8 +569,9 @@ type Fakes = {
  * Runs settle's steps in order, as GitHub does: each with a `run`, a step whose `if` reads
  * `steps.wait.outputs.stood_down` only when the wait step wrote `stood_down=true`. Fakes on PATH:
  * `date` (a clock the fake `sleep` moves on, from `now`, and records), `timeout` (runs its command),
- * and scripts/gh.sh, which records each request and answers it from `fakes`, through the step's
- * own `--jq` filter run by jq: so the filters the step really sends are the ones under test.
+ * and scripts/gh.sh, which records each request and answers it from `fakes`: page by page with
+ * `--paginate`, as gh does, each page through the step's own `--jq` filter run by jq. So the
+ * filters, the paging and the tally the step really runs are the ones under test.
  */
 function step(until: string, now: number, fakes: Fakes = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ci-settle-"));
@@ -556,23 +581,32 @@ function step(until: string, now: number, fakes: Fakes = {}) {
   writeFileSync(at("clock"), String(now));
   for (const name of ["slept", "gh", "output", "summary"])
     writeFileSync(at(name), "");
-  const queue = (name: string, bodies: unknown[]) => {
-    for (const [index, body] of bodies.entries())
-      writeFileSync(at(`q/${name}.${index + 1}`), JSON.stringify(body));
+  /** Each read of `name` answers its pages, q/<name>.<read>.<page>. */
+  const reads = (name: string, answers: unknown[][]) => {
+    for (const [read, pages] of answers.entries())
+      for (const [page, body] of pages.entries())
+        writeFileSync(
+          at(`q/${name}.${read + 1}.${page + 1}`),
+          JSON.stringify(body),
+        );
   };
-  queue("runs", [
-    { workflow_runs: fakes.runs ?? [pushRun(SELF, now - 60, SHA)] },
+  const paged = (jobs: ApiJob[]) =>
+    Array.from(
+      { length: Math.max(1, Math.ceil(jobs.length / 10)) },
+      (_, i) => ({
+        jobs: jobs.slice(i * 10, i * 10 + 10),
+      }),
+    );
+  reads("runs", [
+    [{ workflow_runs: fakes.runs ?? [pushRun(SELF, now - 60, SHA)] }],
   ]);
-  queue("compare", [{ status: fakes.relation ?? "ahead" }]);
-  queue(
-    "own",
-    (fakes.own ?? [OWN_PASSED]).map((jobs) => ({ jobs })),
+  reads("compare", [[{ status: fakes.relation ?? "ahead" }]]);
+  reads("own", (fakes.own ?? [OWN_PASSED]).map(paged));
+  reads("batchjobs", (fakes.batchJobs ?? [REAL_BROWSERS]).map(paged));
+  reads(
+    "batch",
+    (fakes.batchStatus ?? ["in_progress"]).map((status) => [{ status }]),
   );
-  queue(
-    "heir",
-    (fakes.heirStatus ?? ["completed"]).map((status) => ({ status })),
-  );
-  queue("heirjobs", [{ jobs: fakes.heirJobs ?? BROWSERS_RAN }]);
   writeFileSync(
     at("down"),
     (fakes.down ?? []).map((part) => `${part}\n`).join(""),
@@ -603,15 +637,16 @@ case "$path" in
   */actions/workflows/ci.yml/runs\\?*) name=runs ;;
   */compare/*) name=compare ;;
   */actions/runs/${SELF}/jobs\\?*) name=own ;;
-  */actions/runs/${HEIR}/jobs\\?*) name=heirjobs ;;
-  */actions/runs/${HEIR}) name=heir ;;
+  */actions/runs/${HEIR}/jobs\\?*) name=batchjobs ;;
+  */actions/runs/${HEIR}) name=batch ;;
   *) exit 0 ;;
 esac
 n=$(( $(cat "${at("q")}/$name.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "${at("q")}/$name.count"
-file="${at("q")}/$name.$n"
-[ -f "$file" ] || file=$(ls "${at("q")}/$name".[0-9]* | sort -t. -k2 -n | tail -n1)
-jq -r "$filter" "$file"`,
+[ -f "${at("q")}/$name.$n.1" ] || n=$(ls "${at("q")}/$name".*.1 | sed -E 's/.*\\.([0-9]+)\\.1$/\\1/' | sort -n | tail -n1)
+for page in $(ls "${at("q")}/$name.$n".* | sed -E 's/.*\\.//' | sort -n); do
+  jq -r "$filter" "${at("q")}/$name.$n.$page"
+done`,
   );
   const ran: string[] = [];
   for (const one of settleSteps) {
@@ -621,6 +656,7 @@ jq -r "$filter" "$file"`,
       if (!readFileSync(at("output"), "utf8").includes("stood_down=true"))
         continue;
     }
+    const env = (one as Step & { env?: Record<string, string> }).env ?? {};
     const result = Bun.spawnSync(["bash", "-c", one.run], {
       cwd: dir,
       env: {
@@ -631,6 +667,8 @@ jq -r "$filter" "$file"`,
         REPOSITORY: "CopilotKit/OpenBot",
         RUN_ID: String(SELF),
         BATCH: String(HEIR),
+        // The list exactly as ci.yml sets it.
+        ...(env.BROWSER_JOBS ? { BROWSER_JOBS: env.BROWSER_JOBS } : {}),
         GITHUB_OUTPUT: at("output"),
         GITHUB_STEP_SUMMARY: at("summary"),
       },
@@ -669,11 +707,14 @@ jq -r "$filter" "$file"`,
   };
 }
 
+const MARK_STEP = `Stood down for main's batch: run ${expression("steps.wait.outputs.batch")}`;
 const STAND_DOWN = [
   "Wait for main's batch",
-  "Stood down for main's batch",
+  MARK_STEP,
   "Cancel this run's real-browser jobs",
 ];
+/** The seconds a run polled for, after the window: each a minute, and up to 30 more at random. */
+const polled = (slept: number[]) => slept.slice(1).reduce((a, b) => a + b, 0);
 
 describe("settle's step on main waits for the end of its window, and hands over only to a run confirmed to have tested it", () => {
   // The window ends at UNTIL; this run (7) was created a minute before NOW.
@@ -688,14 +729,17 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(asked).toEqual(["main's runs"]);
   });
 
-  test("a newer push in its window that tested it: once every other check passed, the run is marked and cancels itself", () => {
+  test("a newer push in its window whose run ran every real-browser job's tests: once every other check passed, the run is marked with that run and cancels itself", () => {
     const { ran, asked, output, summary } = step(String(UNTIL), NOW, {
       runs: inWindow,
       own: [
-        [...OWN_PASSED.slice(0, 1), job("tests (shard 1 of 4)", "in_progress")],
+        [
+          job("changes", "completed", "success"),
+          job("tests (shard 1 of 4)", "in_progress"),
+        ],
         OWN_PASSED,
       ],
-      heirStatus: ["in_progress", "completed"],
+      batchJobs: [REAL_BROWSERS.map(unfinished), REAL_BROWSERS],
     });
     expect(ran).toEqual(STAND_DOWN);
     expect(asked).toEqual([
@@ -704,13 +748,29 @@ describe("settle's step on main waits for the end of its window, and hands over 
       "own jobs",
       "own jobs",
       "own jobs",
-      "batch run",
-      "batch run",
+      "batch jobs",
       "batch jobs",
       "cancel",
     ]);
     expect(output).toContain(`batch=${HEIR}`);
     expect(summary).toContain(`/actions/runs/${HEIR}`);
+  });
+
+  test("a batch run whose WebKit shard ran its tests and failed tested it: a red batch still hands over", () => {
+    const name = "app (real browser, WebKit) (shard 3 of 8)";
+    const { ran } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      batchJobs: [
+        withJob(name, (one) => ({
+          ...one,
+          conclusion: "failure",
+          steps: (one.steps ?? []).map((s) =>
+            s.name.startsWith(TEST_STEP) ? { ...s, conclusion: "failure" } : s,
+          ),
+        })),
+      ],
+    });
+    expect(ran).toEqual(STAND_DOWN);
   });
 
   test("a push just after the window never takes over, however late the step reads main", () => {
@@ -755,7 +815,7 @@ describe("settle's step on main waits for the end of its window, and hands over 
     });
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(asked).not.toContain("cancel");
-    expect(asked).not.toContain("batch run");
+    expect(asked).not.toContain("batch jobs");
   });
 
   test("a job that starts between two reads is waited for too", () => {
@@ -772,38 +832,76 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(asked.filter((one) => one === "own jobs")).toHaveLength(4);
   });
 
+  // Independent review of this change: the batch run's jobs were counted as any listed subset,
+  // so a run with all eight WebKit legs missing, or one leg that failed at checkout, still stood
+  // the older run down.
   test.each([
     [
-      "cancelled before its browser jobs ran",
-      [job("app (real browser)", "completed", "cancelled")],
+      "all eight WebKit legs missing",
+      REAL_BROWSERS.filter((one) => !isWebKit(one)),
+    ],
+    ["no browser job at all", [job("changes", "completed", "failure")]],
+  ])(
+    "the batch run finished with %s: this run runs its own browser jobs, unmarked",
+    (_why, batchJobs) => {
+      const { ran, asked } = step(String(UNTIL), NOW, {
+        runs: inWindow,
+        batchJobs: [batchJobs],
+        batchStatus: ["completed"],
+      });
+      expect(ran).toEqual(["Wait for main's batch"]);
+      expect(asked.slice(-2)).toEqual(["batch jobs", "batch run"]);
+      expect(asked).not.toContain("cancel");
+    },
+  );
+
+  test("the batch run still going with its WebKit legs not listed yet: it waits, then hands over once they ran", () => {
+    const { ran } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      batchJobs: [REAL_BROWSERS.filter((one) => !isWebKit(one)), REAL_BROWSERS],
+      batchStatus: ["in_progress"],
+    });
+    expect(ran).toEqual(STAND_DOWN);
+  });
+
+  test.each([
+    [
+      "a leg cancelled before it ran",
+      withJob("app (real browser)", (one) => ({
+        ...one,
+        conclusion: "cancelled",
+      })),
     ],
     [
       "its browser jobs skipped, as when its `changes` failed",
-      [job("app (real browser)", "completed", "skipped")],
+      REAL_BROWSERS.map((one) => ({
+        ...one,
+        conclusion: "skipped",
+        steps: [],
+      })),
     ],
     [
-      "none of its browser jobs ever listed",
-      [job("changes", "completed", "failure")],
-    ],
-    [
-      "one browser job lost among those that ran",
-      [
-        ...BROWSERS_RAN,
-        job(
-          "app (real browser, WebKit) (shard 2 of 8)",
-          "completed",
-          "cancelled",
+      "a WebKit leg that failed at checkout, before its tests",
+      withJob("app (real browser, WebKit) (shard 5 of 8)", (one) => ({
+        ...one,
+        conclusion: "failure",
+        steps: (one.steps ?? []).map((s) =>
+          s.name.startsWith("Run actions/checkout")
+            ? { ...s, conclusion: "failure" }
+            : s.name.startsWith(TEST_STEP)
+              ? { ...s, conclusion: "skipped" }
+              : s,
         ),
-      ],
+      })),
     ],
   ])(
-    "the batch run %s: this run runs its own browser jobs, unmarked",
-    (_why, heirJobs) => {
-      // Review of this change: a run that stood down for a newer one that then lost its browser jobs
-      // left the batch untested, the final WebKit run with it, and idle main never ran it again.
+    "the batch run lost a browser job (%s): this run runs its own, unmarked",
+    (_why, batchJobs) => {
+      // Review of this change: a run that stood down for a newer one that then lost its browser
+      // jobs left the batch untested, the final WebKit run with it, and idle main never ran it.
       const { ran, asked } = step(String(UNTIL), NOW, {
         runs: inWindow,
-        heirJobs,
+        batchJobs: [batchJobs],
       });
       expect(ran).toEqual(["Wait for main's batch"]);
       expect(asked.at(-1)).toBe("batch jobs");
@@ -811,27 +909,63 @@ describe("settle's step on main waits for the end of its window, and hands over 
     },
   );
 
-  test("the batch run still going after 45 minutes: the browser jobs go ahead, unmarked", () => {
+  test("each poll waits a minute and up to half a minute more at random", () => {
+    const { slept } = step(String(UNTIL), NOW, {
+      runs: inWindow,
+      batchJobs: [REAL_BROWSERS.map(unfinished)],
+    });
+    const polls = slept.slice(1);
+    for (const [index, seconds] of polls.entries())
+      if (index % 2 === 0) expect(seconds).toBe(60);
+      else {
+        expect(seconds).toBeGreaterThanOrEqual(0);
+        expect(seconds).toBeLessThanOrEqual(30);
+      }
+    expect(new Set(polls.filter((_, i) => i % 2 === 1)).size).toBeGreaterThan(
+      1,
+    );
+  });
+
+  test("the batch run's browser jobs never finishing: after 15 minutes its browser jobs go ahead, unmarked, inside main-green's 60", () => {
     const { ran, slept, asked } = step(String(UNTIL), NOW, {
       runs: inWindow,
-      heirStatus: ["in_progress"],
+      batchJobs: [REAL_BROWSERS.map(unfinished)],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(asked).not.toContain("cancel");
-    // The window's 600 seconds, then a read a minute for 45 minutes.
     expect(slept[0]).toBe(600);
-    expect(slept.slice(1).every((one) => one === 60)).toBe(true);
-    expect(slept.slice(1).reduce((a, b) => a + b, 0)).toBe(2700);
+    expect(polled(slept)).toBeGreaterThanOrEqual(900);
+    expect(polled(slept)).toBeLessThanOrEqual(900 + 90);
   });
 
-  test("the API unreadable: after 45 minutes the browser jobs go ahead, unmarked", () => {
-    const { ran, asked } = step(String(UNTIL), NOW, {
+  test("the API unreadable: within about 3 minutes of the window's end the browser jobs go ahead, unmarked", () => {
+    // Review of this change: an outage held the last push 20 minutes and then 45 more before its
+    // browser jobs, past main-green's wait of 60.
+    const { ran, slept, asked } = step(String(UNTIL), NOW, {
       runs: inWindow,
       down: ["/actions/"],
     });
     expect(ran).toEqual(["Wait for main's batch"]);
-    expect(asked.length).toBeGreaterThan(40);
     expect(asked).not.toContain("cancel");
+    expect(polled(slept)).toBeGreaterThanOrEqual(180);
+    expect(polled(slept)).toBeLessThanOrEqual(180 + 90);
+  });
+
+  test("from the push to its browser jobs, at most 20 minutes of window and 15 of handoff, and settle's limit holds both", () => {
+    const { slept } = step(String(NOW + 1200), NOW, {
+      runs: [pushRun(SELF, NOW - 60, SHA), pushRun(HEIR, NOW + 1100)],
+      batchJobs: [REAL_BROWSERS.map(unfinished)],
+    });
+    const total = slept.reduce((a, b) => a + b, 0);
+    expect(total).toBeLessThanOrEqual(1200 + 900 + 90);
+    // Each round's reads are cut off at a minute: at most five of them past the deadline.
+    const limit = Number(
+      (ci.jobs.settle as Job & { "timeout-minutes"?: number })[
+        "timeout-minutes"
+      ],
+    );
+    expect(limit * 60).toBeGreaterThanOrEqual(1200 + 900 + 90 + 5 * 60 + 120);
+    expect(limit).toBeLessThanOrEqual(45);
   });
 
   test("never more than 20 minutes, whatever the clock says, and the window ends then too", () => {
@@ -848,6 +982,52 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(ran).toEqual(["Wait for main's batch"]);
     expect(slept).toEqual([]);
     expect(gh).toEqual([]);
+  });
+
+  test("the browser jobs it requires are every real-browser job of main's push run, each with the step that runs its tests", () => {
+    const jobs = ci.jobs as Record<
+      string,
+      Job & {
+        name?: string;
+        strategy?: { matrix?: { shard?: number[] } };
+        steps?: { run?: string }[];
+      }
+    >;
+    const expected = Object.values(jobs)
+      .filter((one) => (one.name ?? "").startsWith("app (real browser"))
+      .flatMap((one) => {
+        const name = one.name ?? "";
+        const shards = one.strategy?.matrix?.shard;
+        // Main's push runs both engines (scripts/ci-changes.ts, browserEngines).
+        return shards
+          ? ["Chromium", "WebKit"].flatMap((engine) =>
+              shards.map((shard) =>
+                name
+                  .replace(expression("matrix.engine"), engine)
+                  .replace(expression("matrix.shard"), String(shard)),
+              ),
+            )
+          : [name];
+      })
+      .sort();
+    const wait = settleSteps.find(
+      (one) => one.name === "Wait for main's batch",
+    ) as Step & { env?: Record<string, string> };
+    expect((wait.env?.BROWSER_JOBS ?? "").split(";").sort()).toEqual(expected);
+    expect(expected).toHaveLength(19);
+    expect(REAL_BROWSERS.map((one) => one.name).sort()).toEqual(expected);
+    // Each job runs its tests in a step the API names by its first line, which the tally reads.
+    for (const one of Object.values(jobs).filter((j) =>
+      (j.name ?? "").startsWith("app (real browser"),
+    ))
+      expect(
+        (one.steps ?? []).some((s) =>
+          (s.run ?? "").startsWith(
+            "mapfile -t files < <(bun scripts/browser-files.ts ",
+          ),
+        ),
+      ).toBe(true);
+    expect(wait.run).toContain(`startswith("${TEST_STEP}")`);
   });
 
   test("the jobs a stand-down waits for are every job that can finish before settle", () => {

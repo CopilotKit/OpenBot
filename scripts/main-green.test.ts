@@ -111,16 +111,19 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
     ...change,
   });
 
-  // A stood-down run's jobs, as the jobs API lists them (scripts/main-batch.ts): `settle` marked
-  // and cancelled, its real-browser jobs cancelled before they started.
-  const MARK: Job[] = [
+  // A stood-down run's jobs, as the jobs API lists them (scripts/main-batch.ts): `settle` marked,
+  // naming the batch's run, and cancelled; its real-browser jobs cancelled before they started.
+  const markFor = (batch: number): Job[] => [
     {
       name: "settle",
       status: "completed",
       conclusion: "cancelled",
       steps: [
         { name: "Wait for main's batch", conclusion: "success" },
-        { name: "Stood down for main's batch", conclusion: "success" },
+        {
+          name: `Stood down for main's batch: run ${batch}`,
+          conclusion: "success",
+        },
         {
           name: "Cancel this run's real-browser jobs",
           conclusion: "cancelled",
@@ -134,12 +137,12 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
       steps: [],
     },
   ];
-  // The fixture's run, and a later one (2 minutes on) where a test says so, stood down.
-  const markedOf =
-    (...ids: number[]) =>
-    (run: Run): Job[] =>
-      ids.includes(run.id) ? MARK : [];
-  const marked = markedOf(stoodDown.id, stoodDown.id + 2);
+  /** The fixture's run stood down for the run `minutes` later; `runs` are what reading by ID finds. */
+  const handedTo = (minutes: number, ...runs: Run[]) => ({
+    jobsOf: (run: Run): Job[] =>
+      run.id === stoodDown.id ? markFor(stoodDown.id + minutes) : [],
+    runOf: (id: number) => runs.find((run) => run.id === id),
+  });
 
   test("the fixture's run has the time it was created", () => {
     expect(stoodDown.created_at).toBeTruthy();
@@ -149,40 +152,63 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
   // one, so the batch's pass says nothing about this commit's own tree.
   test("the batch run passed: not green, naming the batch's commit to ship", () => {
     const batch = later(3, {});
-    const result = verdict(shaOf(list), list, marked, () => [batch]);
+    const { jobsOf, runOf } = handedTo(3, batch);
+    const result = verdict(shaOf(list), list, jobsOf, runOf);
     expect(result).toMatchObject({ state: "red", batch: "passed" });
     expect(result.why).toContain(batch.head_sha);
     expect(result.why).toContain(batch.html_url);
   });
 
-  test("a newer commit that stood down too is the same batch: the run after it decides", () => {
-    const result = verdict(shaOf(list), list, marked, () => [
-      later(2, { conclusion: "cancelled" }),
-      later(5, {}),
-    ]);
-    expect(result).toMatchObject({ state: "red", batch: "passed" });
-    expect(result.why).toContain(later(5, {}).html_url);
-  });
-
-  test("the batch run still going, or not started: not green either, with nothing to wait for", () => {
-    expect(
-      verdict(shaOf(list), list, marked, () => [
-        later(3, { status: "in_progress", conclusion: null }),
-      ]),
-    ).toMatchObject({ state: "red", batch: "running" });
-    expect(verdict(shaOf(list), list, marked, () => [])).toMatchObject({
+  test("the batch run still going: not green, with nothing to wait for; a release cut goes on", () => {
+    const { jobsOf, runOf } = handedTo(
+      3,
+      later(3, { status: "in_progress", conclusion: null }),
+    );
+    expect(verdict(shaOf(list), list, jobsOf, runOf)).toMatchObject({
       state: "red",
       batch: "running",
     });
+    expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(true);
   });
 
-  test("the batch run failed: red", () => {
-    expect(
-      verdict(shaOf(list), list, marked, () => [
-        later(3, { conclusion: "failure" }),
-      ]),
-    ).toMatchObject({ state: "red", batch: "failed" });
+  // Independent review of this change: A and B handed over to C, which failed; while B still
+  // waited, the next run after A was B, in progress, and the cut went on though C was red. The mark
+  // now names C, read by its ID.
+  test("the run it names failed, though the run right after it is still going: red, and a release cut stops", () => {
+    const b = later(1, { status: "in_progress", conclusion: null });
+    const c = later(4, { conclusion: "failure" });
+    const { jobsOf, runOf } = handedTo(4, b, c);
+    const result = verdict(shaOf(list), list, jobsOf, runOf);
+    expect(result).toMatchObject({ state: "red", batch: "failed" });
+    expect(result.why).toContain(c.html_url);
+    expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(false);
   });
+
+  test("a batch run created the same second as another is read by its ID, not by time", () => {
+    const same = later(0, { id: stoodDown.id + 7, conclusion: "success" });
+    const { jobsOf, runOf } = handedTo(7, same);
+    expect(verdict(shaOf(list), list, jobsOf, runOf)).toMatchObject({
+      state: "red",
+      batch: "passed",
+    });
+  });
+
+  test.each([
+    ["cannot be read", () => undefined],
+    ["is an earlier run", () => later(-3, { id: stoodDown.id - 3 })],
+    ["is not a push run on main", () => later(3, { event: "pull_request" })],
+  ] as [string, () => Run | undefined][])(
+    "the run it names %s: red, and a release cut stops",
+    (_why, named) => {
+      const jobsOf = (run: Run) =>
+        run.id === stoodDown.id ? markFor(stoodDown.id + 3) : [];
+      const runOf = () => named();
+      const result = verdict(shaOf(list), list, jobsOf, runOf);
+      expect(result.state).toBe("red");
+      expect("batch" in result).toBe(false);
+      expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(false);
+    },
+  );
 
   // Found by review of this change: main run 48914787285, whose Chromium shard hit its time limit
   // (GitHub concludes that `cancelled`), read as a stand-down let a release cut go on.
@@ -194,37 +220,18 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
         conclusion: "cancelled",
       },
     ];
-    const result = verdict(shaOf(list), list, timedOut, () => [later(3, {})]);
+    const runOf = () => later(3, {});
+    const result = verdict(shaOf(list), list, timedOut, runOf);
     expect(result.state).toBe("red");
     expect("batch" in result).toBe(false);
-    expect(
-      cutVerdict(shaOf(list), list, timedOut, () => [later(3, {})]).go,
-    ).toBe(false);
-  });
-
-  // Review of this change: a marked run, then a run cancelled by its time limit, was read as one
-  // batch still running, or hidden by a green run after it, and a release cut went on.
-  test("the next run cancelled without the mark is the batch's, and a batch that failed, though a later run passed", () => {
-    const timedOut = later(2, { conclusion: "cancelled" });
-    const onlyFirst = markedOf(stoodDown.id);
-    for (const after of [[], [later(5, {})]]) {
-      const result = verdict(shaOf(list), list, onlyFirst, () => [
-        timedOut,
-        ...after,
-      ]);
-      expect(result).toMatchObject({ state: "red", batch: "failed" });
-      expect(result.why).toContain(timedOut.html_url);
-      expect(
-        cutVerdict(shaOf(list), list, onlyFirst, () => [timedOut, ...after]).go,
-      ).toBe(false);
-    }
+    expect(cutVerdict(shaOf(list), list, timedOut, runOf).go).toBe(false);
   });
 
   test.each([
     [
       "its cancel failed, so settle passed and its browser jobs went ahead, then one hit its time limit",
       [
-        { ...MARK[0], conclusion: "success" },
+        { ...markFor(0)[0], conclusion: "success" },
         {
           name: "app (real browser, Chromium) (shard 3 of 8)",
           status: "completed",
@@ -236,7 +243,7 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
     [
       "a browser job of it started, though settle was cancelled",
       [
-        MARK[0],
+        markFor(0)[0],
         {
           name: "app (real browser)",
           status: "completed",
@@ -245,39 +252,53 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
         },
       ],
     ],
+    [
+      "the mark names no run",
+      [
+        {
+          ...markFor(0)[0],
+          steps: [
+            {
+              name: "Stood down for main's batch: run ",
+              conclusion: "success",
+            },
+          ],
+        },
+      ],
+    ],
   ] as [string, Job[]][])(
     "a mark with no stand-down after it (%s): red, and stops a release cut",
     (_why, jobsOfIt) => {
       const jobsOf = (run: Run) => (run.id === stoodDown.id ? jobsOfIt : []);
-      const result = verdict(shaOf(list), list, jobsOf, () => [later(3, {})]);
+      const runOf = () => later(3, {});
+      const result = verdict(shaOf(list), list, jobsOf, runOf);
       expect(result.state).toBe("red");
       expect("batch" in result).toBe(false);
-      expect(
-        cutVerdict(shaOf(list), list, jobsOf, () => [later(3, {})]).go,
-      ).toBe(false);
+      expect(cutVerdict(shaOf(list), list, jobsOf, runOf).go).toBe(false);
     },
   );
 
-  test("an earlier run never covers it", () => {
-    expect(
-      verdict(shaOf(list), list, marked, () => [later(-3, {})]),
-    ).toMatchObject({ state: "red", batch: "running" });
-  });
-
-  test("a release cut goes on while the batch runs or once it passed, and stops once it failed", () => {
-    expect(cutVerdict(shaOf(list), list, marked, () => [later(3, {})]).go).toBe(
+  test("a release cut goes on once the batch passed, and stops once it failed", () => {
+    const passed = handedTo(3, later(3, {}));
+    expect(cutVerdict(shaOf(list), list, passed.jobsOf, passed.runOf).go).toBe(
       true,
     );
-    expect(
-      cutVerdict(shaOf(list), list, marked, () => [
-        later(3, { status: "in_progress", conclusion: null }),
-      ]).go,
-    ).toBe(true);
-    expect(
-      cutVerdict(shaOf(list), list, marked, () => [
-        later(3, { conclusion: "failure" }),
-      ]).go,
-    ).toBe(false);
+    const failed = handedTo(3, later(3, { conclusion: "failure" }));
+    expect(cutVerdict(shaOf(list), list, failed.jobsOf, failed.runOf).go).toBe(
+      false,
+    );
+  });
+
+  test("the mark the guards read is the name ci.yml gives the step", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "..", ".github", "workflows", "ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: { settle: { steps: { name?: string }[] } } };
+    expect(ci.jobs.settle.steps.map((step) => step.name)).toContain(
+      `Stood down for main's batch: run ${"$"}{{ steps.wait.outputs.batch }}`,
+    );
   });
 });
 
