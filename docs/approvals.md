@@ -65,9 +65,24 @@ While an admin has **Let members set personal rules** off, the selects are greye
 you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
 personal rules are back on.
 
+In the team edition an admin can set an action for everybody, on the app's page in **Admin → Apps**,
+as an Owner can for Claude's connectors on a Team or Enterprise plan:
+
+| Setting | What it does |
+| --- | --- |
+| **Members choose** (the default) | Each person's own setting applies. |
+| **Always ask** | Everybody's Bots ask on a card every time, with Allow once and Deny only. |
+| **Blocked** | No Bot in the organization uses it. A Bot that tries is told an admin blocked it. |
+
+The stricter of the admin's setting and yours applies: an action an admin set to Always ask can
+still be one you block. On your own list, an action an admin set shows their setting, greyed out,
+with **Set by your admin**. What you chose is kept, and applies again if the admin sets it back to
+Members choose.
+
 A Bot can list and set these for you with `manage_approval_rules` (`list_tool_permissions`,
 `set_tool_permission`), one action at a time. A change that loosens what asks shows before and
-after on a card first.
+after on a card first. For an admin, `scope: "organization"` lists and sets them for everybody, and
+always asks on a card first.
 
 On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
 mode**, **Always allowed for this action**, **Blocked for this action**, or **Asked a person first:
@@ -94,6 +109,14 @@ card show as they happen, with no reload, for any Bot.
 
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
+
+**A link the Bot found itself** asks before the Bot opens it, with **Allow once**, **Allow all for
+this website** and **Deny**, as Claude Cowork asks about a website. Allow all for this website lets
+the Bot open links to that website (the same host name: `docs.example.com`, not
+`www.example.com`) for the rest of the conversation without asking. A link to any other website
+still asks, and nothing is saved past the conversation. The line above the message box says
+**Opening links on** and the website, with **Turn off**. Where the tool is set to Always ask, or an
+admin closed it, the card offers Allow once and Deny only.
 
 A Bot can tell you what you allowed in a conversation, and turn one off for you, with
 `manage_approval_rules` (`list_conversation_allows`, `remove_conversation_allow`): the same lines and

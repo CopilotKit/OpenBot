@@ -1,9 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import {
-  APPROVAL_CHOICES,
-  answeredWords,
-} from "@openbot/shared/approval-choices";
-import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
+import { standingChoices } from "@openbot/shared/standing-rule";
 import {
   approvalItemOf,
   approvalPhrase,
@@ -16,17 +13,16 @@ import {
   ActionDetails,
   ShareItem,
 } from "@/components/approvals/action-details";
-import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
-import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -38,6 +34,7 @@ import {
   markDecided,
 } from "@/lib/approvals";
 import { noteAnswered } from "@/lib/computers/activity";
+import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 
@@ -55,10 +52,9 @@ import { EASE_OUT } from "@/lib/motion";
  * However old the conversation is: its own approvals are read too (`useRequestsHere`).
  */
 /**
- * What each answer is called and does, from the one place every surface reads them
- * (shared/approval-choices.ts), each naming how far it reaches as the server saves it.
+ * What each answer is called and does comes from the one place every surface reads them
+ * (shared/approval-choices.ts `choiceWords`), each naming how far it reaches as the server saves it.
  */
-const CHOICE_WORDS = APPROVAL_CHOICES;
 const TONE: Record<ApprovalDecision, Tone> = {
   allow_once: "positive",
   allow_conversation: "positive",
@@ -156,13 +152,9 @@ export function InlineApproval({
     ? []
     : handOff
       ? ["handled", "deny"]
-      : [
-          "allow_once",
-          ...(offersStandingRule(request.action)
-            ? (["allow_conversation", "allow_always"] as ApprovalDecision[])
-            : []),
-          "deny",
-        ];
+      : ["allow_once", ...standingChoices(request.action), "deny"];
+  // A link's card allows its website, and says which (`standingChoices`).
+  const site = request?.action.policy?.site;
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
   const title = request ? approvalPhrase(request.action) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
@@ -186,7 +178,7 @@ export function InlineApproval({
   const botName = useBotNames();
   const named = request ? botName(request.action.botId) : "";
   const doneWords = (choice: ApprovalDecision) => ({
-    label: answeredWords(choice, named === GONE_BOT ? undefined : named),
+    label: answeredWords(choice, named === GONE_BOT ? undefined : named, site),
     tone: TONE[choice],
   });
   // What the person answered, once the inbox no longer has it waiting; a rule's own answer has none.
@@ -219,8 +211,8 @@ export function InlineApproval({
                 label:
                   handOff && choice === "deny"
                     ? "Don't do it"
-                    : CHOICE_WORDS[choice].label,
-                description: CHOICE_WORDS[choice].description,
+                    : choiceWords(choice, site).label,
+                description: choiceWords(choice, site).description,
               }))}
               submitting={decision.isPending}
               title={heading}
