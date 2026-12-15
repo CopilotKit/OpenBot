@@ -1,10 +1,9 @@
 """A long job driven through a Bot's real AG-UI endpoint, for the progress reminder's tests.
 
-`shared/progress_reminder.py` is the rule: after five silent tool steps in a row, the next model
-call is sent a reminder to say a line, right after the fifth step's results, once per silent
-stretch, and never where the person can see it. A harness test checks it where it matters: the
-request bodies a scripted model provider receives, and the AG-UI events the person's screen is
-drawn from.
+Progress reminders have one home: OpenBot's server, which adds a note in the person's turn after
+five silent tool steps in a row, for every Bot it runs over AG-UI. A Bot adds none of its own, so
+it is never reminded twice. A harness test checks it where it matters: the request bodies a
+scripted model provider receives, and the AG-UI events the person's screen is drawn from.
 
 `scripted_provider(steps, lines)` is an Anthropic- and OpenAI-compatible model on 127.0.0.1 that
 answers each request with the next step of a job: an optional line for the person, then one call to
@@ -33,7 +32,7 @@ TOOL = {
     "description": "Read one record of the ledger by its id.",
     "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
 }
-# The words of the reminder, whichever form it is sent in. Never shown to the person.
+# The words every progress reminder carries, the host's and a Bot's own alike.
 HEARD = "hasn't heard from you in a while"
 
 
@@ -315,20 +314,15 @@ def reminders_in(body: dict) -> list[int]:
     return found
 
 
-def prefix_through_reminders(body: dict) -> str:
-    """The request's conversation up to the end of its last reminder: what must not change."""
-    sent = _sent(body)
-    end = sent.rfind(HEARD)
-    return sent[: end + len(HEARD)] if end >= 0 else ""
+def check_no_reminder_from_the_bot(bodies: list[dict], streamed: list[str]) -> None:
+    """No request a silent job made carries a progress reminder: the host sends it, not the Bot.
 
-
-def check_reminder_follows(body: dict, step: int) -> None:
-    """The reminder sits right after `step`'s result: nothing of the next step comes between."""
-    sent = _sent(body)
-    result = sent.index(f"JOB_RESULT_{step}_7f3a")
-    reminder = sent.index(HEARD, result)
-    between = sent[result:reminder]
-    assert call_id(step + 1) not in between and "JOB_RESULT_" not in between[1:] and LINE not in between, between
+    Red before the Bots' own copies were taken out: the request after the fifth silent step
+    carried one.
+    """
+    for at, body in enumerate(bodies):
+        assert reminders_in(body) == [], f"request {at} carried a reminder from the Bot"
+    check_never_shown(streamed)
 
 
 def check_each_request_extends_the_one_before(bodies: list[dict]) -> None:
@@ -338,9 +332,9 @@ def check_each_request_extends_the_one_before(bodies: list[dict]) -> None:
     whose `system`, `tools` or earlier messages changed after a block was made is refused, "The block
     is bound to a different conversation" (platform.claude.com/docs/en/build-with-claude/
     preserved-thinking, read 2026-12-12); on every model it also starts the prompt cache over. So a
-    Bot only adds to what it sends: the reminder, and anything that comes with it, goes at the end.
-    FOUND LIVE, 12 Dec 2026: the Pydantic AI Bot on Claude Haiku 5.5 added a paragraph to its system
-    prompt at the first reminder, and Claude refused that request and every one after it.
+    Bot only adds to what it sends. FOUND LIVE, 12 Dec 2026: the Pydantic AI Bot on Claude Haiku 5.5
+    added a paragraph to its system prompt mid-job, and Claude refused that request and every one
+    after it.
     """
 
     def clean(value: Any) -> Any:
@@ -365,6 +359,6 @@ def check_each_request_extends_the_one_before(bodies: list[dict]) -> None:
 
 
 def check_never_shown(streamed: list[str]) -> None:
-    """No run's events carry the reminder: not streamed text, not a snapshot."""
+    """No run's events carry a reminder: not streamed text, not a snapshot."""
     for text in streamed:
         assert HEARD not in text, text
