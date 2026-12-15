@@ -51,7 +51,6 @@ const TWO: Record<string, string[]> = {
     "langgraph-ts",
     "python-harness",
     "python-harness-compose",
-    "component-dockerfiles",
     "test-total",
     "verify",
     "budget",
@@ -63,7 +62,9 @@ const TWO: Record<string, string[]> = {
 };
 
 const FOUR: Record<string, string[]> = {
-  "ci.yml": ["changes", "app-browser-soak", "build"],
+  // `component-dockerfiles`: every published image at once in one builder
+  // (scripts/component-dockerfiles.sh), where each had a 2-core runner of its own.
+  "ci.yml": ["changes", "app-browser-soak", "build", "component-dockerfiles"],
   "desktop.yml": ["changes", "live"],
   "release-freeze-check.yml": ["check"],
 };

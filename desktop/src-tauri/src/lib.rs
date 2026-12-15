@@ -11,6 +11,7 @@ pub mod cli_release;
 pub mod client_version;
 pub mod composio;
 pub mod connected;
+pub mod database_health;
 pub mod deployment;
 pub mod deployment_release;
 pub mod docker_config;

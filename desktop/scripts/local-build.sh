@@ -155,6 +155,7 @@ for attempt in $(seq 1 20); do
   # not a download: a probe of the registry on this Mac, polled or read back on purpose
   curl -fsS --connect-timeout 5 --max-time 10 "http://$REGISTRY/v2/" > /dev/null 2>&1 && break
   [ "$attempt" = 20 ] && die "the registry at $REGISTRY does not answer"
+  # exact-wait: polls the registry container on this Mac.
   sleep 1
 done
 echo "registry answers"

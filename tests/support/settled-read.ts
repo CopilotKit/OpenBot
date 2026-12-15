@@ -14,17 +14,22 @@
  * (https://playwright.dev/docs/test-assertions, "Auto-retrying assertions"), and so does this, with
  * the matchers of bun's own `expect`, so a test asserts exactly what it asserted before.
  *
- * It has no clock of its own (scripts/browser-clocks.ts): a read that never holds meets the test's
- * own timeout, and the failure it last met is what any later error says. It reads at once, then
- * again after 20, 50 and every 100 ms, as Playwright's own pollers step up.
+ * A read that never holds gives up after the shared wait's deadline (`WAIT_WITHIN_MS`, a minute, in
+ * tests/support/wait-until.ts, which says why), well inside a long test's limit, and fails with the
+ * matcher's own failure, the last it met: as Playwright's web-first assertions give up after their
+ * own 5 s inside a test's 30 s (https://playwright.dev/docs/test-timeouts). A test of a shorter limit
+ * still meets that first, as before. It reads at once, then again after 20, 50 and every 100 ms, as
+ * Playwright's own pollers step up.
  *
  * scripts/browser-settle.test.ts fails on a read taken once in a browser test, unless an
  * `// at once:` comment above it says one moment is the point.
  */
 import { expect, type Matchers } from "bun:test";
+import { WAIT_WITHIN_MS } from "./wait-until";
 
 // Kept before any test can fake the timers: a read waits on the real ones.
 const realSetTimeout = globalThis.setTimeout;
+const realNow = Date.now.bind(Date);
 
 /** How long to wait before each next read, as Playwright's pollers step up; the last repeats. */
 const PAUSES_MS = [0, 20, 50, 100];
@@ -47,7 +52,15 @@ function matchers<T>(read: () => T | Promise<T>, negated: boolean): Settled<T> {
       if (typeof name !== "string" || name === "then") return undefined;
       return async (...args: unknown[]) => {
         let missed: unknown;
+        const began = realNow();
         for (let attempt = 0; ; attempt++) {
+          // Clock-bound on purpose: the read's own deadline, well inside a long test's limit, so a
+          // read that never holds fails with what it last read rather than the test's timeout.
+          if (attempt > 0 && realNow() - began >= WAIT_WITHIN_MS) {
+            if (missed instanceof Error)
+              missed.message = `never held within ${Math.round((realNow() - began) / 1000)} s: ${missed.message}`;
+            throw missed;
+          }
           let value: T;
           try {
             value = await read();

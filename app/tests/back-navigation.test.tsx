@@ -449,5 +449,69 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         await page.context().close();
       }
     }, 60_000);
+
+    /*
+     * Jordan, #openbot-dogfooding, 2026-12-14: "Cmd-N doesn't work." In OpenBot Desktop ⌘N on a Mac
+     * and Ctrl+N on Windows start a new conversation, as File → New Chat does in Claude's and
+     * ChatGPT's desktop apps, while typing a message too, and Settings lists them first.
+     */
+    for (const [platform, mod, keys, aria] of [
+      ["MacIntel", "Meta", ["⌘", "N", "⌘", "⇧", "O"], "Meta+N Meta+Shift+O"],
+      [
+        "Win32",
+        "Control",
+        ["Ctrl", "N", "Ctrl", "Shift", "O"],
+        "Control+N Control+Shift+O",
+      ],
+    ] as const)
+      test(`OpenBot Desktop on ${platform}: ${mod}+N starts a new conversation, and Settings lists it first, in ${name}`, async () => {
+        const page = await open(browser(), "/channel/c-1", {
+          desktop: platform,
+        });
+        try {
+          await on(page, "Research");
+          const message = page.getByRole("textbox", { name: "Message" });
+          await message.fill("Half a thought");
+          await message.focus();
+          await page.keyboard.press(`${mod}+KeyN`);
+          await page.waitForURL(`${ORIGIN}/channel/new`);
+
+          await page.keyboard.press(`${mod}+Slash`);
+          await on(page, "General");
+          const newConversation = page.locator('[data-hotkey="new-chat"]');
+          await newConversation.scrollIntoViewIfNeeded();
+          await expectSettled(() =>
+            newConversation.getAttribute("aria-keyshortcuts"),
+          ).toBe(aria);
+          await expectSettled(() =>
+            newConversation.locator("kbd").allTextContents(),
+          ).toEqual([...keys]);
+          await shoot(page, `shortcuts-desktop-${platform}`, name);
+        } finally {
+          await page.context().close();
+        }
+      }, 60_000);
+
+    /*
+     * A browser keeps Cmd/Ctrl+N for itself, and Shift+N, which New conversation had there, is a
+     * capital N: typing anywhere in a conversation writes in its box (type-to-focus.test.tsx).
+     */
+    test(`a browser keeps Cmd/Ctrl+N for itself: Settings lists no keys for a new conversation, in ${name}`, async () => {
+      const page = await open(browser(), "/settings");
+      try {
+        await on(page, "General");
+        await page.locator('[data-hotkey="command-menu"]').waitFor();
+        await expectSettled(() =>
+          page.locator('[data-hotkey="new-chat"]').count(),
+        ).toBe(0);
+        // Desktop-only shortcuts aren't listed where they do nothing.
+        await expectSettled(() =>
+          page.locator('[data-hotkey="settings"]').count(),
+        ).toBe(0);
+        await shoot(page, "shortcuts-browser", name);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
   }
 });

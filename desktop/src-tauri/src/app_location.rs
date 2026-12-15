@@ -515,6 +515,7 @@ mod tests {
                 let _ = running.wait();
                 panic!("hdiutil {args:?} took over two minutes");
             }
+            // exact-wait: a test polls its own hdiutil child exiting.
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }

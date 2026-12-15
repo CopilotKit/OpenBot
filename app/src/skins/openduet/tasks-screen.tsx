@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useHeldAnswers, useWaitingRows } from "@/components/approvals/waiting";
@@ -24,7 +25,7 @@ export const TASKS_VIEW_STORAGE_KEY = "openduet.tasks-view";
 
 function rememberedView(): TasksView {
   try {
-    return window.localStorage.getItem(TASKS_VIEW_STORAGE_KEY) === "up_next"
+    return localStore().getItem(TASKS_VIEW_STORAGE_KEY) === "up_next"
       ? "up_next"
       : "active";
   } catch {
@@ -34,7 +35,7 @@ function rememberedView(): TasksView {
 
 function rememberView(view: TasksView) {
   try {
-    window.localStorage.setItem(TASKS_VIEW_STORAGE_KEY, view);
+    localStore().setItem(TASKS_VIEW_STORAGE_KEY, view);
   } catch {
     // Storage can be refused. The list still switches; it opens on Active next time.
   }

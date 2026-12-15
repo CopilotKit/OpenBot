@@ -424,6 +424,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
           pending={send.isPending || answer.isPending || working}
           // Not in the phone app, where the keyboard would come up over the conversation by itself.
           autoFocus={nativeShell() === null}
+          // Typing anywhere in the conversation writes here, as ChatGPT's does.
+          takesPageTyping
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
           {...(question ? ANSWER_PROMPT : {})}

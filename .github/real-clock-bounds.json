@@ -15,6 +15,12 @@
   ],
   "allow": [
     {
+      "file": "tests/support/wait-until.ts",
+      "context": [],
+      "expression": "Promise.race([Bun.sleep(every),deadline])",
+      "reason": "The shared wait's own deadline, the one every test's wait goes through: a minute by default, well under a long test's limit, so a stuck wait fails its test in a minute with what it never saw rather than eating the test's whole limit and its retry's (main run 49401299049, 14 Dec 2026). The leaders' waits do the same (Playwright's expect.poll 5 s in a 30 s test, Cypress 4 s, Testing Library and Vitest 1 s). It is generous so a slow runner still passes, and a wait whose test has ended never throws, so it cannot land between tests."
+    },
+    {
       "file": "app/tests/renderer-crash.ts",
       "context": [],
       "expression": "setTimeout(()=>{waitingForCrash.delete(told);resolve(renderersCrashed!==before);},CRASH_REPORT_MS)",

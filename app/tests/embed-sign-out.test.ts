@@ -21,6 +21,7 @@ import {
   embeddedSignedOut,
   renewEmbedSession,
 } from "../src/lib/embed/session";
+import { waitUntil } from "../../tests/support/wait-until";
 
 // The embedded address is worked out from the page's own origin, so the page has to have one.
 beforeAll(() => GlobalRegistrator.register({ url: "https://app.example.com" }));
@@ -143,8 +144,11 @@ describe("staying signed out inside the host's page", () => {
       return Response.json({ success: true });
     });
     const signingOut = signOut();
-    while (!addresses.some((a) => a.endsWith("/api/auth/sign-out")))
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitUntil(
+      () => addresses.some((a) => a.endsWith("/api/auth/sign-out")),
+      "the sign-out sent",
+      { every: 1 },
+    );
     expect(await renewEmbedSession()).toMatchObject({
       code: EMBED_SIGNED_OUT,
     });
@@ -164,8 +168,11 @@ describe("staying signed out inside the host's page", () => {
       return Response.json({ success: true });
     });
     const renewal = renewEmbedSession();
-    while (!addresses.some((a) => a.endsWith(EMBED_SESSION_PATH)))
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitUntil(
+      () => addresses.some((a) => a.endsWith(EMBED_SESSION_PATH)),
+      "the renewal sent",
+      { every: 1 },
+    );
     await expect(signOut()).resolves.toEqual({ leaving: false });
     releaseRenewal();
     expect(await renewal).toMatchObject({ code: EMBED_SIGNED_OUT });

@@ -37,6 +37,32 @@
         "!**/*.test.ts",
         "!**/*.test.tsx"
       ]
+    },
+    {
+      "path": "./biome-plugins/storage-through-browser-storage.grit",
+      "includes": [
+        "app/src/**",
+        "app/workbench/**",
+        "desktop/src/**",
+        "desktop/workbench/**",
+        "shared/**",
+        "!shared/browser-storage.ts",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
+    },
+    {
+      "path": "./biome-plugins/no-markup-sinks.grit",
+      "includes": [
+        "app/src/**",
+        "app/workbench/**",
+        "desktop/src/**",
+        "desktop/workbench/**",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
     }
   ],
   "formatter": {

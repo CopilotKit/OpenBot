@@ -1,15 +1,51 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
-again and making it wider, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+Your first time in OpenBot, then the everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+again and making it wider, signing a Bot in to a site, getting and waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
+
+## Your first time in OpenBot
+
+The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
+**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
+where your OpenBot runs and whether you set it up or were invited:
+
+1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
+   new version, the next time you sign in.
+2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
+   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
+3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
+   you were invited, it says which organization you're joining.
+4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
+   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
+   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
+   connect one later in Settings.
+5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
+   a new tab, which closes itself when you're done. You can add apps later too.
+6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included, and turn on notifications to hear when a
+   Bot finishes or needs your approval. Both are in Settings later.
+7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
+   team. Press **Book a demo** to talk to us, or **Maybe later**.
+8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
+   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
+   conversation, with the Bot already at work.
+
+You see these screens once. If you sign out partway, you start again where you left off.
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message box.
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
+Home greets you and holds the message box.
 Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
 yourself.
+
+You don't have to click the message box first. On Home and in a conversation, start typing anywhere
+outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
+or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
+dialog or a menu stays there.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
@@ -210,6 +246,26 @@ and nothing is refused.
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
+## View or download a file in a conversation
+
+A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
+kind and size, and two buttons: **View** (the eye) and **Download**.
+
+- **View** opens the file over the conversation: the whole screen on a phone, a large window on a
+  computer. Its name, its **Download** and **Close** are along the top. Close it with Close, Escape
+  or a click outside it.
+  - A PDF shows its pages (the first 50 of a longer one).
+  - A picture shows full size.
+  - A CSV or TSV shows as a table (its first 500 rows).
+  - A Markdown file shows formatted, and code, text, JSON or an HTML page's source shows as code.
+  - A Word, Excel or PowerPoint file, and anything else a browser can't show, says there's no
+    preview: download it to open it in another app. So does a PDF over 30 MB or a text file over
+    1 MB.
+- **Download** saves the file under its own name. On an iPhone or iPad it opens the share sheet
+  instead, where you can save it to Files, open it in another app, AirDrop it or send it.
+
+An artifact opens in the panel beside the conversation, with its own download.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -323,6 +379,26 @@ You can also ask a Bot: "Stop the invoice job you gave Research Helper." It name
 Bot doing it, and waits for you to allow it. In a routine or a goal nobody is watching, it asks you
 on the card instead of stopping it by itself.
 
+## Get a Windows computer
+
+A Windows computer is one person's own: their Bots work on it, and they can watch, take over and
+record on it from their **Windows computer** page. Nothing is created without someone asking for it.
+
+- **An admin creates it for you,** from **Admin**, **People**. That is how it works unless your
+  organization has turned on **People make their own Windows computer**.
+- **You create it yourself,** where your organization has turned that on. Open your **Windows
+  computer** page and press **Create my Windows computer**, or ask a Bot: "Create my Windows
+  computer." The Bot shows what it will create and waits for you to approve it. Either way the page
+  shows **Starting your Windows computer** while OpenBot creates it, which takes a few minutes.
+- **You connect one you already have** by pressing **Make a code** on the same page and giving the
+  code to OpenBot on that computer.
+
+An admin turns **People make their own Windows computer** on or off under **Admin**, **Computers**,
+**Windows computers**. Off, only admins create them; Windows computers already created stay.
+
+Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
+connect your own with **Make a code**.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
@@ -356,12 +432,17 @@ minutes.
 
   | Shortcut | Keys |
   | --- | --- |
-  | New conversation | Shift+N. In OpenBot Desktop, also ⌘⇧O or Ctrl+Shift+O. |
+  | New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+  | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
   | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+  On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
+  Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+  and **Window → Minimize** (⌘M).
 
 - **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and

@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -149,7 +150,7 @@ const RETURN_KEY = "openbot:reconnect-return";
 
 export function markReconnectReturn(appId: string): void {
   try {
-    sessionStorage.setItem(RETURN_KEY, appId);
+    sessionStore().setItem(RETURN_KEY, appId);
   } catch {
     // No storage: no way back is offered. See above.
   }
@@ -157,7 +158,7 @@ export function markReconnectReturn(appId: string): void {
 
 export function reconnectReturn(): string | null {
   try {
-    return sessionStorage.getItem(RETURN_KEY);
+    return sessionStore().getItem(RETURN_KEY);
   } catch {
     return null;
   }
@@ -165,7 +166,7 @@ export function reconnectReturn(): string | null {
 
 export function clearReconnectReturn(): void {
   try {
-    sessionStorage.removeItem(RETURN_KEY);
+    sessionStore().removeItem(RETURN_KEY);
   } catch {
     // Nothing was kept.
   }

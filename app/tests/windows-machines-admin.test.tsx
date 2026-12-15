@@ -81,6 +81,11 @@ const NAMES: Record<string, string> = { ada: "Ada Lovelace", bob: "Bob Kahn" };
 let pages: Machine[][];
 let creation: "available" | "unavailable";
 let refusal: { status: number; detail: string; code: string } | undefined;
+/** Whether people make their own Windows computer, as the server last saved it. */
+let selfService: boolean;
+const SETTINGS_PATH =
+  "/api/v2/organizations/default/settings/windows-computers";
+const SELF_SERVICE = "People make their own Windows computer";
 const calls: string[] = [];
 
 /** A refusal in the server's own problem shape (common.yaml `Problem`), code and all. */
@@ -121,6 +126,21 @@ function serving() {
         machines: pages[index] ?? [],
         nextCursor: index + 1 < pages.length ? `page-${index + 1}` : null,
         creation,
+      });
+    }
+    if (url.pathname === SETTINGS_PATH) {
+      if (method === "PATCH") {
+        const body = JSON.parse(String(init?.body)) as { selfService: boolean };
+        const key = new Headers(init?.headers).get("idempotency-key");
+        calls.push(
+          `PATCH settings ${JSON.stringify(body)} ${key ? "keyed" : "unkeyed"}`,
+        );
+        selfService = body.selfService;
+      } else calls.push("GET settings");
+      return Response.json({
+        selfService,
+        selfServiceDefault: false,
+        available: creation === "available",
       });
     }
     const person = /\/people\/([^/]+)$/.exec(url.pathname);
@@ -182,6 +202,7 @@ beforeEach(() => {
   pages = [[machine("ada", "ready")]];
   creation = "available";
   refusal = undefined;
+  selfService = false;
   queryClient.clear();
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
@@ -533,4 +554,96 @@ test("the list refetches only while a computer is being made, woken or removed",
     }),
   ).toBe(false);
   expect(interval({ state: {} })).toBe(false);
+});
+
+/** The deployment's answer where organizations here may let people make their own Windows computer. */
+function offeringSelfService() {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    managedWindowsComputers: true,
+    windowsComputerSelfService: true,
+  });
+}
+
+test("an admin lets people make their own Windows computer, and the switch shows what was saved", async () => {
+  offeringSelfService();
+  const view = await draw();
+  const toggle = await view.findByRole("switch", { name: SELF_SERVICE });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(toggle);
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: SELF_SERVICE })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
+  );
+  expect(calls).toContain('PATCH settings {"selfService":true} keyed');
+  expect(selfService).toBe(true);
+  // And back off.
+  await userEvent.click(view.getByRole("switch", { name: SELF_SERVICE }));
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: SELF_SERVICE })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+  expect(calls).toContain('PATCH settings {"selfService":false} keyed');
+});
+
+test("an organization that already lets people make their own shows the switch on", async () => {
+  offeringSelfService();
+  selfService = true;
+  const view = await draw();
+  expect(
+    (await view.findByRole("switch", { name: SELF_SERVICE })).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("true");
+});
+
+test("a refused change says the server's words and keeps the saved value", async () => {
+  offeringSelfService();
+  const view = await draw();
+  const toggle = await view.findByRole("switch", { name: SELF_SERVICE });
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === SETTINGS_PATH && init?.method === "PATCH")
+      return problem(403, "Only an admin can change this.", "ADMIN_ONLY");
+    return Response.json({ error: "not served" }, { status: 404 });
+  }) as unknown as typeof fetch;
+  await userEvent.click(toggle);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Only an admin can change this.",
+  );
+  expect(
+    view
+      .getByRole("switch", { name: SELF_SERVICE })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+});
+
+test("no switch, and the setting never asked for, where the deployment doesn't offer it", async () => {
+  const view = await draw();
+  expect(await view.findByRole("heading", { name: HEADING })).toBeTruthy();
+  await settleReactWork();
+  expect(view.queryByRole("switch", { name: SELF_SERVICE })).toBeNull();
+  expect(calls.filter((call) => call.includes("settings"))).toEqual([]);
+});
+
+test("no switch where OpenBot can't make Windows computers now, though it still lists the ones it made", async () => {
+  // Azure taken away: the section says OpenBot can't create them, so a switch saying a person can would be untrue.
+  offeringSelfService();
+  selfService = true;
+  creation = "unavailable";
+  pages = [[machine("ada", "ready")]];
+  const view = await draw();
+  expect(await view.findByRole("heading", { name: HEADING })).toBeTruthy();
+  expect(await view.findByText("Ada Lovelace")).toBeTruthy();
+  await settleReactWork();
+  expect(view.queryByRole("switch", { name: SELF_SERVICE })).toBeNull();
 });

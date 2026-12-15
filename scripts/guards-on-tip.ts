@@ -622,6 +622,8 @@ export interface SweepOptions {
   reserve?: number;
   /** The longest the sweep waits for the quota's reset before it leaves the rest (default 10 min). */
   maxWait?: number;
+  /** A draw in [0, 1) for each rate-limit wait's random part. Default: Math.random. */
+  random?: () => number;
 }
 
 export interface SweepResult {
@@ -648,6 +650,15 @@ export function sweep(options: SweepOptions): SweepResult {
     else calls.rest++;
     return run(args);
   };
+  const random = options.random ?? Math.random;
+  /**
+   * The wait after the `attempt`th rate-limit answer: a minute, then two, plus up to a tenth more at
+   * random, as scripts/gh.sh adds, so sweeps a limit hit together don't ask again together.
+   */
+  const limitWait = (attempt: number): number => {
+    const least = 60_000 * 2 ** (attempt - 1);
+    return least + Math.round((least / 10) * random());
+  };
   // A rate-limit answer: wait (a minute, then two) and try again; then leave it, with a warning.
   const patiently = (args: string[]): string | undefined => {
     for (let attempt = 1; ; attempt++) {
@@ -663,7 +674,7 @@ export function sweep(options: SweepOptions): SweepResult {
           return undefined;
         }
         log(`GitHub's rate limit (try ${attempt}): waiting before the next.`);
-        sleep(60_000 * 2 ** (attempt - 1));
+        sleep(limitWait(attempt));
       }
     }
   };
@@ -684,7 +695,7 @@ export function sweep(options: SweepOptions): SweepResult {
           return undefined;
         }
         log(`GitHub's rate limit (try ${attempt}): waiting before the next.`);
-        sleep(60_000 * 2 ** (attempt - 1));
+        sleep(limitWait(attempt));
       }
     }
   })();

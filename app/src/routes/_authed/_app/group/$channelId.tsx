@@ -9,6 +9,11 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import {
+  ConversationGone,
+  type ConversationNotHere,
+  useConversationElsewhere,
+} from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { DetailPanel } from "@/components/layout/detail-panel";
@@ -37,6 +42,8 @@ function RouteComponent() {
   const { artifact, artifactVersion } = Route.useSearch();
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
+  // Not where the person works: opened in their organization that has it, or said to be gone.
+  const notHere = useConversationElsewhere(channelId, channel.error);
   useMarkOpenChannelRead(channelId);
   const opensFromHere = useOpensFromHere();
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
@@ -80,6 +87,7 @@ function RouteComponent() {
           channelId={channelId}
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
+          notHere={notHere}
         />
       </DetailPanel>
     </div>
@@ -90,10 +98,12 @@ function GroupBody({
   channelId,
   name,
   agentIds,
+  notHere,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
+  notHere: ConversationNotHere | undefined;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -112,8 +122,12 @@ function GroupBody({
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
-      {/* Remounted per channel so one group's transcript never flashes in another. */}
-      <GroupChat channelId={channelId} key={channelId} />
+      {notHere === "looking" ? null : notHere === "gone" ? (
+        <ConversationGone />
+      ) : (
+        // Remounted per channel so one group's transcript never flashes in another.
+        <GroupChat channelId={channelId} key={channelId} />
+      )}
     </div>
   );
 }

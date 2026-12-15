@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { motion, useReducedMotion } from "motion/react";
 import {
   type ReactNode,
@@ -66,7 +67,7 @@ export function detailWidthKey(detailWidth: number): string {
 /** A remembered width, or none for anything that is not a width. */
 function storedWidth(key: string): number | null {
   try {
-    const pixels = Number(window.localStorage.getItem(key));
+    const pixels = Number(localStore().getItem(key));
     return Number.isFinite(pixels) && pixels >= MIN_DETAIL_WIDTH
       ? pixels
       : null;
@@ -77,7 +78,7 @@ function storedWidth(key: string): number | null {
 
 function keepWidth(key: string, pixels: number) {
   try {
-    window.localStorage.setItem(key, String(Math.round(pixels)));
+    localStore().setItem(key, String(Math.round(pixels)));
   } catch {
     // Storage refused (a private window's quota): the width holds until the page is reloaded.
   }
@@ -85,7 +86,7 @@ function keepWidth(key: string, pixels: number) {
 
 function forgetWidth(key: string) {
   try {
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
   } catch {
     // Storage refused: nothing was kept.
   }

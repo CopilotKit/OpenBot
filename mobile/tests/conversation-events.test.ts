@@ -148,6 +148,8 @@ function harness(
     organizationId?: string;
     address?: () => Promise<{ path: string; organizationId: string } | null>;
     onScreen?: EventsDeps["onScreen"];
+    /** Each wait's draw: 1 by default, the whole of its ceiling. */
+    random?: () => number;
   } = {},
 ) {
   const sockets: FakeSocket[] = [];
@@ -193,6 +195,7 @@ function harness(
         wait.cancelled = true;
       };
     },
+    random: options.random ?? (() => 1),
     ...(options.onScreen ? { onScreen: options.onScreen } : {}),
   };
   const watch = watchEvents(handlers, deps);
@@ -288,6 +291,17 @@ describe("the socket", () => {
       await h.runWait();
     }
     expect(Math.max(...h.waits.map((wait) => wait.ms))).toBe(RETRY_MS.at(-1));
+    h.watch.stop();
+  });
+
+  test("waits a random time under each wait, so phones a deploy cut off don't all open again at once", async () => {
+    const h = harness({ random: () => 0.25 });
+    await settle();
+    (h.sockets[0] as FakeSocket).onerror?.();
+    expect(h.waits.at(-1)?.ms).toBe((RETRY_MS[0] ?? 0) / 4);
+    await h.runWait();
+    (h.sockets[1] as FakeSocket).onclose?.();
+    expect(h.waits.at(-1)?.ms).toBe((RETRY_MS[1] ?? 0) / 4);
     h.watch.stop();
   });
 

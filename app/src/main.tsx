@@ -1,5 +1,7 @@
 // First, before anything else runs: Trusted Types' policies (lib/trusted-types.ts).
 import "./lib/trusted-types";
+// Second: storage held in memory where the browser refuses this page its own (lib/storage-fallback.ts).
+import "./lib/storage-fallback";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";

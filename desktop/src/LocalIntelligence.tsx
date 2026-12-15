@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { engineWaitMs } from "./CopilotKitAccount";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
 import {
@@ -99,6 +100,31 @@ const DOWNLOAD_EVERY_MS = 1_000;
  * (`early_downloads::wait_for_room`).
  */
 export const ROOM_EVERY_MS = 10_000;
+
+/**
+ * What the Start row says when OpenBot's own start failed. The sequence knows only that it failed:
+ * the window holds the native problem that says why, and shows it in its place (`startFailed`).
+ */
+export const START_FAILED_SAID = "OpenBot did not start.";
+
+/**
+ * The problem a stopped Start failed with, folded into the sequence that stopped on it: the
+ * native problem `start` reported, when the sequence knows only that Start failed. Shown once, as
+ * the sequence's own failure with its Retry, the screen's logs in its card, and no row saying
+ * "OpenBot did not start." beside it. Every screen Start runs on reads it from here.
+ */
+export function startFailed(
+  sequence: LocalSequence,
+  native: Problem | null,
+): Problem | null {
+  return native &&
+    sequence.at === "start" &&
+    sequence.stopped &&
+    !sequence.problem &&
+    sequence.blocked?.said === START_FAILED_SAID
+    ? native
+    : null;
+}
 
 const unreadable: Problem = {
   said: "OpenBot got an answer it couldn't read. Retry. If it happens again, copy the logs below.",
@@ -1188,7 +1214,7 @@ export function useLocalSequence({
         if (!target) return run("wait");
         const outcome = await latest.current.onStart(target);
         if (outcome === "failed") {
-          return stop({ said: "OpenBot did not start." });
+          return stop({ said: START_FAILED_SAID });
         }
         go.current = false;
         // Waiting on something else, which gives the go-ahead again when it is done.
@@ -1448,6 +1474,19 @@ export function LocalIntelligence({
     !room &&
     !(plan && tooSmall) &&
     !needsPerson(sequence);
+  /*
+   * Under a failure shown first, the card says why: the row that stopped says only that it failed.
+   * Its own sentence ("OpenBot did not start.") sat under the card as a second, vaguer reason. In
+   * the sidebar's presentation the page shows no rows at all then: the sidebar names every stage,
+   * the failed one included, and the card is the page.
+   */
+  const pageRows = failedFirst
+    ? presentation === "rail"
+      ? []
+      : rows.map((row) => (row.ok ? row : { ...row, detail: "" }))
+    : presentation === "rail"
+      ? rows.filter((row) => !completed(row))
+      : rows;
 
   return (
     <section
@@ -1486,11 +1525,7 @@ export function LocalIntelligence({
       {!(presentation === "rail" && journeying) && (
         <SetupProgress
           // The rail holds every stage; the page keeps only the one that stopped, with its words.
-          steps={
-            presentation === "rail"
-              ? rows.filter((row) => !completed(row))
-              : rows
-          }
+          steps={pageRows}
           showElapsed={!journeying}
           presentation={
             offerStart
@@ -1870,19 +1905,41 @@ function AcceptTerms({
 }) {
   const [terms, setTerms] = useState<LocalTerms | null>(null);
   const [failed, setFailed] = useState(false);
+  /** How many times the agreement was asked again while the engine was not answering. */
+  const [askedAgain, setAskedAgain] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again on each wait's end.
   useEffect(() => {
     let current = true;
-    const started = localEvalTerms();
+    let again: ReturnType<typeof setTimeout> | null = null;
+    // A renewal is for a backend already installed: the CLI is asked, never first setup's check
+    // of the engine's room, which read an installed Mac's disk as too small (`window_terms`).
+    const started = localEvalTerms(renewal);
     started.terms.then(
-      (read) => current && setTerms(read),
+      (read) => {
+        if (!current) return;
+        // An engine that is not answering yet is waited for, as the Account step waits, never
+        // said as an agreement that could not be shown.
+        if (read.status === "engine-not-ready") {
+          again = setTimeout(
+            () => current && setAskedAgain((asked) => asked + 1),
+            engineWaitMs(askedAgain),
+          );
+          return;
+        }
+        setTerms(read);
+      },
       () => current && setFailed(true),
     );
     return () => {
       current = false;
+      if (again) clearTimeout(again);
       cancelLocalEval(started.attempt).catch(() => {});
     };
-  }, []);
+  }, [askedAgain]);
 
+  // The CopilotKit sign-in ended between the renewal and the agreement: sign in, then renew.
+  if (renewal && terms?.status === "signed-out")
+    return <SignInToCopilotKit onSignedIn={onRetry} renewal />;
   if (failed || (terms && terms.status !== "required"))
     return (
       <div className="local-needs">

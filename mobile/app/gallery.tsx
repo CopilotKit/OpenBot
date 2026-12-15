@@ -20,6 +20,7 @@ import {
   Card,
   ChoiceList,
   Composer,
+  ConversationGone,
   ConversationRow,
   DecisionCard,
   EmptyState,
@@ -799,6 +800,10 @@ export default function Gallery() {
             description="Start one with the + button."
             action={<Button size="sm">New chat</Button>}
           />
+        </Part>
+
+        <Part only={params.only} title="Deleted conversation">
+          <ConversationGone onBack={() => {}} />
         </Part>
       </ScrollScreen>
       <SearchBar

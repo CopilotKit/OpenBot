@@ -115,6 +115,9 @@ mock.module("./Mark", () => ({
 // Load after the Mark mock: BusinessBooker uses marks that Vite loads with import.meta.glob.
 const { forgetBusinessOpened } = await import("./BusinessBooker");
 const { App } = await import("./App");
+const { DATABASE_CRASHING_HEADING, databaseCrashingSaid } = await import(
+  "./Problem"
+);
 // No page replaces this one here, so the running screen comes once the window was sent to OpenBot.
 // The test of the handover itself holds it as the app does.
 const { handover } = await import("./handover");
@@ -6665,6 +6668,145 @@ test("Retry after a refused start shows no refusal while the new start runs", as
   await waitFor(() =>
     expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
   );
+});
+
+/** The one screen's buttons by name, and how many of each. */
+function counted(view: ReturnType<typeof render>, ...names: string[]) {
+  return Object.fromEntries(
+    names.map((name) => [name, view.queryAllByRole("button", { name }).length]),
+  );
+}
+
+/** The page's rows that say they failed, not the sidebar's stages. */
+function failedOnPage(view: ReturnType<typeof render>) {
+  return [...view.container.querySelectorAll("main > .sheet .step-status.bad")]
+    .length;
+}
+
+/*
+ * A Mac whose own database kept crashing, after #3960 held its update back: the window said
+ * "OpenBot is stopped / ready to reopen" over a Failed row with a Retry and the logs of its own, then
+ * a card with the logs again, and Repair installation beside Repair database. Now it is a screen of
+ * its own: what is wrong, what Repair does, Repair as the one action, the logs once. Repaired, it
+ * starts again, which runs the update it held back.
+ */
+test("a database that keeps crashing has a screen of its own, with Repair its one action, which then updates", async () => {
+  setupConnectedLocalStack(
+    "/tmp/database-crashing-screen",
+    localStatus("ready", "valid"),
+  );
+  let repaired = false;
+  withOlderDeployment(() => {
+    if (!repaired)
+      throw {
+        said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed.",
+        detail:
+          "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
+        repair_database: true,
+        out_of_memory: true,
+      };
+    return { from: "v0.3.0", to: "v0.3.1", moved: true };
+  });
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "repair_database") {
+      repaired = true;
+      return "OpenBot's database is repaired. Your backup is in your OpenBot folder.";
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  await view.findByRole("button", { name: "Repair database" });
+  expect(
+    view.getByRole("heading", { level: 1, name: DATABASE_CRASHING_HEADING }),
+  ).toBeTruthy();
+  expect(
+    counted(
+      view,
+      "Repair database",
+      "Retry",
+      "Try again",
+      "Repair installation",
+      "Copy logs",
+      "Save to a file",
+    ),
+  ).toEqual({
+    "Repair database": 1,
+    Retry: 0,
+    "Try again": 0,
+    "Repair installation": 0,
+    "Copy logs": 1,
+    "Save to a file": 1,
+  });
+  // No card that says something didn't finish, and no Failed row: on the page or in the sidebar,
+  // whose stage waits on the person.
+  expect(view.queryAllByRole("alert")).toHaveLength(0);
+  expect(failedOnPage(view)).toBe(0);
+  const sidebar = view.getByRole("complementary", { name: "OpenBot progress" });
+  expect(sidebar.querySelectorAll(".step-status.bad")).toHaveLength(0);
+  // Memory is read from the marker, not the sentence: the line under the heading says it.
+  expect(view.container.querySelector("main .lede")?.textContent).toBe(
+    databaseCrashingSaid({ said: "", out_of_memory: true }),
+  );
+
+  await userEvent.click(view.getByRole("button", { name: "Repair database" }));
+  await expectHandover();
+  expect(
+    invokeCalls
+      .map((call) => call.command)
+      .filter((command) =>
+        ["repair_database", "upgrade_and_start", "start_stack"].includes(
+          command,
+        ),
+      ),
+  ).toEqual(["upgrade_and_start", "repair_database", "upgrade_and_start"]);
+});
+
+/*
+ * Every failed Start on the returning screen, not only the database's: the reason was said twice,
+ * once as a row that said "OpenBot did not start." with a Retry and the logs, again in a card with
+ * the logs a second time, under "ready to reopen" and a sidebar that said something else. Now the
+ * card is the page, with one Retry and the logs once, and the sidebar and heading say it didn't
+ * start.
+ */
+test("a failed Start on the returning screen says why once, with one Retry and the logs once", async () => {
+  setupConnectedLocalStack(
+    "/tmp/failed-start-once",
+    localStatus("ready", "valid"),
+  );
+  const said =
+    "Something else on this computer is using a port OpenBot needs. Close it, or restart the computer, and try again.";
+  let starts = 0;
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "start_stack" && starts++ === 0)
+      throw {
+        said,
+        detail: "Bind for 0.0.0.0:3010 failed: port is already allocated",
+      };
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  await view.findByText(said);
+  expect(view.getAllByRole("alert")).toHaveLength(1);
+  expect(
+    counted(view, "Retry", "Try again", "Copy logs", "Save to a file"),
+  ).toEqual({ Retry: 1, "Try again": 0, "Copy logs": 1, "Save to a file": 1 });
+  // No row on the page beside the card: the sidebar names the stage that failed.
+  expect(failedOnPage(view)).toBe(0);
+  expect(view.container.querySelectorAll("main > .sheet .step")).toHaveLength(
+    0,
+  );
+  const sidebar = view.getByRole("complementary", { name: "OpenBot progress" });
+  expect(sidebar.querySelectorAll(".step-status.bad")).toHaveLength(1);
+  expect(sidebar.querySelector(".rail-title")?.textContent).toBe(
+    view.getByRole("heading", { level: 1 }).textContent,
+  );
+  expect(view.container.querySelector("main .lede")).toBeNull();
+
+  await userEvent.click(view.getByRole("button", { name: "Retry" }));
+  await expectHandover();
+  expect(starts).toBe(2);
 });
 
 test("relaunch never starts a local stack that is not exactly ready and valid", async () => {

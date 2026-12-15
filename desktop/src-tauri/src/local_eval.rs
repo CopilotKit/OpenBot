@@ -3413,6 +3413,7 @@ fn waited_uncancelled(wait: Duration, cancel: &Cancel) -> bool {
         if cancel.requested() {
             return false;
         }
+        // exact-wait: retries this machine's own engine starting its node.
         std::thread::sleep(Duration::from_millis(100));
     }
     !cancel.requested()
@@ -3873,6 +3874,7 @@ fn execute_child(
         if Instant::now() >= deadline {
             return Err(stop_tree(&mut child, limits.grace, Failure::Timeout));
         }
+        // exact-wait: polls its own CLI child process output.
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -4201,6 +4203,7 @@ fn stop_tree(child: &mut Child, grace: Duration, failure: Failure) -> Failure {
         unsafe { libc::killpg(group, libc::SIGTERM) };
         let until = Instant::now() + grace;
         while Instant::now() < until && !matches!(exited(child), Ok(true)) {
+            // exact-wait: polls its own CLI child process exiting.
             std::thread::sleep(Duration::from_millis(20));
         }
         // SAFETY: as above. The leader is still unreaped, so the id is still this group's.
@@ -4333,6 +4336,7 @@ pub fn close_for_quit_reporting(finishing: impl FnOnce()) -> bool {
         } else if RUNNING.load(Ordering::SeqCst) == 0 || Instant::now() >= until {
             break;
         }
+        // exact-wait: waits for this app's own CLI children.
         std::thread::sleep(Duration::from_millis(20));
     }
     let waited = finishing.is_none();

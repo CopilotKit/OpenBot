@@ -5,6 +5,9 @@
  */
 
 /** The panel's height until the person drags it: room for about seven console lines under its two bars. */
+
+import { localStore } from "@openbot/shared/browser-storage";
+
 export const DEV_TOOLS_DEFAULT_HEIGHT = 256;
 /** The shortest it goes: its bars and a few lines, so it never reads as closed. */
 export const DEV_TOOLS_MIN_HEIGHT = 160;
@@ -47,7 +50,7 @@ export function storedDevToolsHeight(personId: string | undefined): number {
   const kept = held.get(personId);
   if (kept !== undefined) return kept;
   try {
-    const stored = Number(window.localStorage.getItem(key(personId)));
+    const stored = Number(localStore().getItem(key(personId)));
     return stored > 0 ? stored : DEV_TOOLS_DEFAULT_HEIGHT;
   } catch {
     return DEV_TOOLS_DEFAULT_HEIGHT;
@@ -61,7 +64,7 @@ export function keepDevToolsHeight(
 ) {
   if (!personId) return;
   try {
-    window.localStorage.setItem(key(personId), String(height));
+    localStore().setItem(key(personId), String(height));
     held.delete(personId);
   } catch {
     held.set(personId, height);

@@ -240,6 +240,8 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
                     }
                 )
             )
+            # jittered: drawn in shared/model_retry.py's Retries.next, a quarter either way; a
+            # provider's own retry-after is waited as asked, as the Anthropic and OpenAI SDKs do.
             await asyncio.sleep(following.wait_ms / 1000)
             continue
         if tries.count:

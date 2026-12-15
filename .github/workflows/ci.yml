@@ -594,9 +594,7 @@ jobs:
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
       # The app's real-browser tests: a running step's words
-      # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
-      # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
-      # videos' clock, standing still under reduced motion and dark in dark, a conversation's rail of turns clear of the
+      # under reduced motion, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
@@ -635,7 +633,7 @@ jobs:
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
-      # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
+      # onboarding steps read the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
       # The app as `vite build` ships it, for the print page's test (app/tests/artifact-print-browser.test.ts),
@@ -1566,53 +1564,56 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # One runner per image, so the check takes as long as the slowest image rather than all of them
-  # one after another. Each reads the build cache images.yml writes for the same image and
-  # architecture (`<image>-amd64`), and a run on main writes it back, so main keeps the release's
-  # cache warm and the release's builds reuse what main already built. None of the Dockerfiles
-  # declares the OPENBOT_BUILD_* args images.yml passes, so leaving them out here changes no layer.
-  # A pull request reads that cache but never writes it: a labelled PR's cache could only be read
-  # by that PR, and would push main's out of the repository's cache quota. A merge group's ref is
-  # gone once it merges, so it reads and never writes for the same reason.
+  # Every image on one runner, side by side in one builder (scripts/component-dockerfiles.sh), so the
+  # check takes about as long as the slowest image and starts one runner rather than one per image:
+  # sixteen runners took 1.2 to 13 runner minutes a run just to start, for builds of seconds each
+  # (main, 14 December 2026). Every build runs to its end, so one red run names every Dockerfile that
+  # broke. Each reads the build cache images.yml writes for the same image and architecture
+  # (`<image>-amd64`), and a run on main writes it back, so main keeps the release's cache warm and
+  # the release's builds reuse what main already built. None of the Dockerfiles declares the
+  # OPENBOT_BUILD_* args images.yml passes, so leaving them out here changes no layer. A pull request
+  # reads that cache but never writes it: a labelled PR's cache could only be read by that PR, and
+  # would push main's out of the repository's cache quota. A merge group's ref is gone once it
+  # merges, so it reads and never writes for the same reason.
   component-dockerfiles:
-    name: component dockerfile (${{ matrix.image }})
+    name: component dockerfiles
     needs: component-list
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 30 # seconds from main's cache; a cold build of the largest image takes longer
+    # Depot's 4 cores: sixteen builds at once, mostly reading the cache, where each image had 2 cores
+    # of its own; and when a lock or a base image changes, installs from nothing side by side.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 30 # seconds from main's cache; cold builds take minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
-    strategy:
-      # Every image is built to the end, so one red run names every Dockerfile that broke. On a pull
-      # request the first failure anywhere stops the whole run instead (.github/actions/stop-on-failure).
-      fail-fast: false
-      matrix:
-        image: ${{ fromJSON(needs.component-list.outputs.components) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # build-push-action rather than `docker buildx build` in a `run:` step: the gha cache needs the
-      # runner's ACTIONS_* values, which this action hands to buildx and a plain step does not have.
-      # It is the action images.yml publishes with, pinned the same, so nothing new is trusted here.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # The gha cache needs the runner's ACTIONS_* values (its token and the cache service's address),
+      # which an action gets and a `run:` step does not. Docker's gha cache documentation says to
+      # expose them for a `docker buildx` command in a step; this does what its suggested helper
+      # (crazy-max/ghaction-github-runtime) does, with an action this repository already pins.
+      - name: Expose the build cache to the builds
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          context: .
-          file: ${{ matrix.image }}/Dockerfile
-          platforms: linux/amd64
-          push: false
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=${{ matrix.image }}-amd64
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
-          provenance: false
+          script: |
+            for (const [name, value] of Object.entries(process.env)) {
+              if (!name.startsWith("ACTIONS_") || !value) continue;
+              if (name.endsWith("_TOKEN")) core.setSecret(value);
+              core.exportVariable(name, value);
+            }
+      - name: Build every image
+        env:
+          IMAGES: ${{ needs.component-list.outputs.components }}
+          # main and the release's call write the cache back; a pull request only reads it.
+          WRITE_CACHE: ${{ github.event_name != 'pull_request' }}
+        run: bash scripts/component-dockerfiles.sh
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          # The leg as the checks list names it: no context holds a job's display name.
-          job: component dockerfile (${{ matrix.image }})
           runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
@@ -1704,8 +1705,10 @@ jobs:
           echo "run=$run_id" >> "$GITHUB_OUTPUT"
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
-            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts).
+            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts). And up to
+            # half a minute more at random, so the pull requests waiting on one server do not ask together.
             sleep 60
+            sleep "$((RANDOM % 31))"
             # retried: this loop reads the run again a minute later
             state="$(bash scripts/gh.sh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }

@@ -13,6 +13,7 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
+  ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
   ConversationMessagePage,
@@ -23,6 +24,7 @@ import type {
   ConversationThreadStatus,
   CreateConversationRequest,
   DeleteConversationParams,
+  ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
   ListConversationsParams,
@@ -703,7 +705,7 @@ export const getListRefusedTurnsUrl = (
 };
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), or a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the message named by afterMessageId, or after the thread's messages where that is null. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 export const listRefusedTurns = async (
@@ -714,6 +716,54 @@ export const listRefusedTurns = async (
 ): Promise<RefusedTurnPage> => {
   return apiRequest<RefusedTurnPage>(
     getListRefusedTurnsUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationFilesUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files`;
+};
+
+/**
+ * Return one page of what the conversation holds besides its words, newest first, as the conversation's Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said, and the websites a Bot read with a web search or fetch tool (kind source), one per site with the pages read there, recorded as each tool answered. Only what the caller can read in the conversation's transcript: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said, or a site read, before the server kept them (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.
+ * @summary List a conversation's files, artifacts and links
+ */
+export const listConversationFiles = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationFilePage> => {
+  return apiRequest<ConversationFilePage>(
+    getListConversationFilesUrl(organizationId, conversationId, params),
     {
       ...options,
       method: "GET",

@@ -18,6 +18,9 @@
  */
 
 /** One card's part in carrying on, as its `useCarryOn` reports it. */
+
+import { localStore } from "@openbot/shared/browser-storage";
+
 export type CarryOnMember = {
   /** The tool call the card was drawn for: what "only once" is counted against. */
   toolCallId: string;
@@ -43,7 +46,7 @@ const carriedHere = new Set<string>();
 export function hasCarriedOn(toolCallId: string): boolean {
   if (carriedHere.has(toolCallId)) return true;
   try {
-    return window.localStorage.getItem(MARK + toolCallId) !== null;
+    return localStore().getItem(MARK + toolCallId) !== null;
   } catch {
     return false;
   }
@@ -54,7 +57,7 @@ function markCarriedOn(toolCallId: string): boolean {
   if (hasCarriedOn(toolCallId)) return false;
   carriedHere.add(toolCallId);
   try {
-    window.localStorage.setItem(MARK + toolCallId, new Date().toISOString());
+    localStore().setItem(MARK + toolCallId, new Date().toISOString());
   } catch {
     // The in-memory mark still holds for this tab.
   }

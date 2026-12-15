@@ -8,6 +8,7 @@ import {
   AddModelKeyLink,
   NO_AI_CONNECTION,
   NO_PERSONAL_AI_CONNECTION,
+  ORGANIZATION_ACCESS_REMOVED,
 } from "@/components/channels/add-model-key-link";
 import {
   getGetPersonMockHandler,
@@ -92,6 +93,32 @@ test("on OpenBot Cloud anybody, a member too, gets Connect your AI, which opens 
     cleanup();
     queryClient.clear();
   }
+});
+
+test("an admin whose organization's access was removed gets Sign in again, back to this conversation in this organization", async () => {
+  // FOUND ON OPENBOT CLOUD, 14 DEC 2026: people who deleted OpenBot's key on the CopilotKit
+  // dashboard; their admin's sign-in puts a new key in place.
+  history.replaceState(null, "", "/channel/c_7Hq2");
+  setCurrentOrganization("org_acme");
+  try {
+    const view = render(
+      <AddModelKeyLink reason={ORGANIZATION_ACCESS_REMOVED} />,
+    );
+    const link = view.getByRole("link", { name: "Sign in again" });
+    expect(link.getAttribute("href")).toBe(
+      "/api/auth/hosted/sign-in?returnTo=%2Fchannel%2Fc_7Hq2&organizationId=org_acme",
+    );
+  } finally {
+    setCurrentOrganization("default");
+  }
+});
+
+test("a member whose organization's access was removed is told to ask an admin, with nothing to click", async () => {
+  const view = render(
+    <AddModelKeyLink reason="OpenBot's access to this organization was removed. Ask an admin of this organization to sign in again to restore it." />,
+  );
+  await settleReactWork();
+  expect(view.queryByRole("link")).toBeNull();
 });
 
 test("any other reason a turn ended draws nothing and asks the server nothing", async () => {

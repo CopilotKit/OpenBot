@@ -701,6 +701,9 @@ pub struct SetupFailure {
     pub cli_reason: Option<telemetry::CliReason>,
     pub cli_failure: Option<telemetry::CliFailure>,
     pub resources: Option<telemetry::Resources>,
+    /// The installation's most telling container, read when the failure is at a step that runs
+    /// them (`reads_containers`).
+    pub container: Option<telemetry::ContainerReport>,
 }
 
 impl SetupFailure {
@@ -714,6 +717,7 @@ impl SetupFailure {
             cli_reason: None,
             cli_failure: None,
             resources: None,
+            container: None,
         }
     }
 
@@ -725,16 +729,81 @@ impl SetupFailure {
             cli_reason: self.cli_reason,
             cli_failure: self.cli_failure,
             resources: self.resources.clone(),
+            service: self.container.map(|container| container.service),
+            service_state: self.container.map(|container| container.state),
+            exit_code: self.container.and_then(|container| container.exit_code),
         }
     }
 }
 
-/// Record a setup failure, at the last setup screen the window showed (Install when none).
-pub fn setup_failed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, failure: SetupFailure) {
+/// Whether a failure at `step` is about the installation's containers: Start's own steps that raise
+/// them and wait on them, and the move to a new release, which starts them.
+pub fn reads_containers(step: telemetry::FailingStep) -> bool {
+    use telemetry::FailingStep as S;
+    matches!(step, S::Services | S::Start | S::Answering | S::Release)
+}
+
+/// How long the engine gets to answer each question about the containers when something failed.
+/// The engine may be stalled; a failure is reported without them then.
+const CONTAINERS_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The most telling container a failure last found, for the update that failed at its start after
+/// the start's own failure had read them (`failed_containers`).
+static LAST_CONTAINERS: Mutex<Option<telemetry::ContainerReport>> = Mutex::new(None);
+
+/**
+The most telling of the containers of the installation this app runs now (`Shell::containers`), read
+once with a short limit. `None` when none is running from here, the engine did not answer, or the
+state is held by whoever is working on it (never waited on: a failure is reported either way).
+*/
+pub fn container_report<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<telemetry::ContainerReport> {
+    let shell = app.try_state::<crate::Shell>()?;
+    let (root, address) = {
+        let containers = shell.containers.try_lock().ok()?;
+        let deployment = containers.as_ref()?;
+        (deployment.root.clone(), deployment.address.clone())
+    };
+    let containers = openbot_desktop_lib::stack::service_containers(
+        &address,
+        &root,
+        CONTAINERS_ASKED_WITHIN,
+        &[],
+    )
+    .ok()?;
+    let report = telemetry::ContainerReport::most_telling(&containers);
+    if report.is_some() {
+        *LAST_CONTAINERS
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()) = report;
+    }
+    report
+}
+
+/// The containers when an update's start failed: read now, or, when they are gone already, what the
+/// start's own failure found.
+pub fn failed_containers<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<telemetry::ContainerReport> {
+    container_report(app).or_else(|| {
+        LAST_CONTAINERS
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .take()
+    })
+}
+
+/// Record a setup failure, at the last setup screen the window showed (Install when none). One at a
+/// step that runs the containers says which of them was most telling, read now.
+pub fn setup_failed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mut failure: SetupFailure) {
     let Some(state) = app.try_state::<DesktopTelemetry>() else {
         return;
     };
     state.failures.fetch_add(1, Ordering::SeqCst);
+    if failure.container.is_none() && reads_containers(failure.failing_step) {
+        failure.container = container_report(app);
+    }
     let step = state
         .emitter
         .last_step_shown()
@@ -1303,6 +1372,10 @@ impl AppUpdate {
                 to_version: to,
                 duration_ms: millis(began.elapsed()),
                 failure_class: class,
+                failed_step: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
             },
         );
     }
@@ -1371,13 +1444,25 @@ pub fn installation_settled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 /// A Start's move from release `from` to `to` failed, and `from` is back, its database included
 /// (`upgrade::Ran::Kept` and `Back`, and an upgrade the app stopped part way put back).
-pub fn update_restored<R: tauri::Runtime>(app: &tauri::AppHandle<R>, from: &str, to: &str) {
+/// `failed_step` is the step of the move that failed (`upgrade::Ran::failed_step`), `None` for one
+/// the app stopped part way; `container`, for a move that failed at its start, the most telling.
+pub fn update_restored<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    from: &str,
+    to: &str,
+    failed_step: Option<openbot_desktop_lib::upgrade::Now>,
+    container: Option<telemetry::ContainerReport>,
+) {
     if let (Some(from_version), Some(to_version)) = (release_version(from), release_version(to)) {
         record(
             app,
             telemetry::EventData::UpdateRestored {
                 from_version,
                 to_version,
+                failed_step,
+                service: container.map(|container| container.service),
+                service_state: container.map(|container| container.state),
+                exit_code: container.and_then(|container| container.exit_code),
             },
         );
     }
@@ -1390,6 +1475,8 @@ pub fn update_not_restored<R: tauri::Runtime>(
     from: &str,
     to: &str,
     took: std::time::Duration,
+    failed_step: Option<openbot_desktop_lib::upgrade::Now>,
+    container: Option<telemetry::ContainerReport>,
 ) {
     if let (Some(from_version), Some(to_version)) = (release_version(from), release_version(to)) {
         record(
@@ -1399,9 +1486,114 @@ pub fn update_not_restored<R: tauri::Runtime>(
                 to_version,
                 duration_ms: millis(took),
                 failure_class: telemetry::UpdateFailureClass::RestoreFailed,
+                failed_step,
+                service: container.map(|container| container.service),
+                service_state: container.map(|container| container.state),
+                exit_code: container.and_then(|container| container.exit_code),
             },
         );
     }
+}
+
+/// The causes already said this launch in `database_unhealthy`.
+static UNHEALTHY_SAID: Mutex<Vec<openbot_desktop_lib::database_health::Cause>> =
+    Mutex::new(Vec::new());
+
+/**
+What a database health check found (`database_health::check`): one plain line in the log, and when
+it is not healthy, one `database_unhealthy` per launch for each cause. Numbers and closed values only.
+*/
+pub fn database_checked<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    health: &openbot_desktop_lib::database_health::Health,
+) {
+    use openbot_desktop_lib::database_health::Cause;
+    if health.cause == Cause::Healthy {
+        log::info!("[database] healthy: no crash restarts in the window");
+        return;
+    }
+    log::warn!(
+        "[database] not healthy ({}): {} crash restarts in the window, last signal {}, {} container restarts{}",
+        health.cause.as_str(),
+        health.crashes,
+        health
+            .signal
+            .map_or_else(|| "none".to_owned(), |signal| signal.to_string()),
+        health.container_restarts,
+        if health.crash_looping() {
+            "; it keeps crashing, and no update moves over it"
+        } else {
+            ""
+        }
+    );
+    {
+        let mut said = UNHEALTHY_SAID
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        if said.contains(&health.cause) {
+            return;
+        }
+        said.push(health.cause);
+    }
+    record(
+        app,
+        telemetry::EventData::DatabaseUnhealthy {
+            cause: health.cause,
+            crashes: health.crashes,
+            signal: health.signal,
+            container_restarts: health.container_restarts,
+        },
+    );
+}
+
+/**
+Check the installation's database after a Start, as it came up or as a failed Start left it, on a
+thread of its own: the engine may be slow, and Start never waits on it. The installation this app
+runs now (`Shell::containers`); none when nothing runs from here.
+
+Not in the shell's unit tests, whose fake engines record every command they are given in an order
+those tests assert: the check itself runs against a real engine in `upgrade::real_release`.
+*/
+pub fn check_database<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if cfg!(test) {
+        return;
+    }
+    let Some(shell) = app.try_state::<crate::Shell>() else {
+        return;
+    };
+    let Some((root, address)) = shell.containers.try_lock().ok().and_then(|containers| {
+        containers
+            .as_ref()
+            .map(|deployment| (deployment.root.clone(), deployment.address.clone()))
+    }) else {
+        return;
+    };
+    let app = app.clone();
+    let checking = std::thread::Builder::new()
+        .name("openbot-database-health".into())
+        .spawn(move || {
+            let health = openbot_desktop_lib::database_health::check(
+                &address,
+                &root,
+                std::time::SystemTime::now(),
+            );
+            database_checked(&app, &health);
+        });
+    if let Err(error) = checking {
+        log::warn!("[database] the health check could not start: {error}");
+    }
+}
+
+/// Repair ran (`upgrade::repair`), for a database found with `cause`.
+pub fn database_repaired<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    outcome: openbot_desktop_lib::database_health::RepairOutcome,
+    cause: openbot_desktop_lib::database_health::Cause,
+) {
+    record(
+        app,
+        telemetry::EventData::DatabaseRepaired { outcome, cause },
+    );
 }
 
 /// Windows is restarting for the fix setup asked for (`Telemetry::restart_required`). Saved at
@@ -2393,6 +2585,9 @@ mod tests {
                         disk_needed_mib: 40960,
                         disk_available_mib: Some(102400),
                     }),
+                    service: None,
+                    service_state: None,
+                    exit_code: None,
                 },
                 telemetry::EventData::SignIn {
                     outcome: telemetry::SignInOutcome::Restored,
@@ -2441,13 +2636,33 @@ mod tests {
             ))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        update_restored(app.handle(), "v1.0.4", "v1.1.0-rc.2");
-        update_restored(app.handle(), "internal-1263-gabc1234", "v1.1.0");
+        update_restored(app.handle(), "v1.0.4", "v1.1.0-rc.2", None, None);
+        update_restored(
+            app.handle(),
+            "internal-1263-gabc1234",
+            "v1.1.0",
+            Some(openbot_desktop_lib::upgrade::Now::Installing),
+            None,
+        );
+        // Install 9c34d521: the move failed at its start, with the database restart-looping.
+        update_restored(
+            app.handle(),
+            "v1.2.7",
+            "v1.2.20",
+            Some(openbot_desktop_lib::upgrade::Now::Starting),
+            Some(telemetry::ContainerReport {
+                service: telemetry::ComposeService::Postgres,
+                state: telemetry::ServiceState::Restarting,
+                exit_code: None,
+            }),
+        );
         update_not_restored(
             app.handle(),
             "v1.0.4",
             "v1.1.0",
             std::time::Duration::from_millis(4200),
+            Some(openbot_desktop_lib::upgrade::Now::Restoring),
+            None,
         );
         let queued: Vec<_> = app
             .state::<DesktopTelemetry>()
@@ -2464,11 +2679,20 @@ mod tests {
                     "to_version": "1.1.0-rc.2"
                 }),
                 serde_json::json!({
+                    "kind": "update_restored",
+                    "from_version": "1.2.7",
+                    "to_version": "1.2.20",
+                    "failed_step": "starting",
+                    "service": "postgres",
+                    "service_state": "restarting"
+                }),
+                serde_json::json!({
                     "kind": "update_failed",
                     "from_version": "1.0.4",
                     "to_version": "1.1.0",
                     "duration_ms": 4200,
-                    "failure_class": "restore_failed"
+                    "failure_class": "restore_failed",
+                    "failed_step": "restoring"
                 }),
             ]
         );

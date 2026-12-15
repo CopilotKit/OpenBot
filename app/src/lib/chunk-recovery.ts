@@ -29,6 +29,7 @@
  *    screen and does not loop.
  */
 
+import { lastingSessionStore } from "@openbot/shared/browser-storage";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseHTMLDocument } from "@/lib/trusted-types";
 
@@ -167,12 +168,9 @@ export function reloadOnceFrom(
 /** The pauses before asking the OpenBot again, when it didn't answer. */
 const PROBE_DELAYS_MS = [1_000, 3_000];
 
+/** Only storage that outlives the reload: in memory, "once" would be forgotten and loop forever. */
 function sessionStore(): SessionStore | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
+  return lastingSessionStore();
 }
 
 const pause = (ms: number) =>

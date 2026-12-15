@@ -273,6 +273,29 @@ function newerCallsIn(code: string): { call: string; at: number }[] {
   return found;
 }
 
+/**
+ * PDF.JS'S CALLS ARE PUT IN PLACE BEFORE IT RUNS. The file viewer draws a PDF with PDF.js's legacy
+ * build (components/channels/pdf-pages.tsx), made for older browsers. It carries core-js, which puts
+ * `Promise.try`, `URL.parse` and `Uint8Array.fromBase64` in place where the browser lacks them; the
+ * app puts `Promise.withResolvers` and `AbortSignal.any` in place before PDF.js loads
+ * (components/channels/pdf-shims.ts), in the page and in PDF.js's worker. A chunk is PDF.js's when it
+ * holds both core-js's store and PDF.js's worker handler. Proven where it counts:
+ * file-viewer-browser.test.tsx draws a PDF with every one of these taken away, in the page and in
+ * the worker.
+ */
+const PDFJS_POLYFILLED = [
+  "Promise.withResolvers",
+  "Promise.try",
+  "URL.parse",
+  "Uint8Array.fromBase64",
+  "AbortSignal.any",
+];
+function isPdfJsLegacy(code: string): boolean {
+  return (
+    code.includes("__core-js_shared__") && code.includes("WorkerMessageHandler")
+  );
+}
+
 /** Every call in the built app to a function Safari 16.0 doesn't have, but `DEPENDENCY_CALLS`. */
 export function newerCallsInBuild(dist: string): NewerCall[] {
   const calls: NewerCall[] = [];
@@ -281,7 +304,9 @@ export function newerCallsInBuild(dist: string): NewerCall[] {
     name.endsWith(".js"),
   )) {
     const code = readFileSync(join(assets, chunk), "utf8");
+    const pdfjs = isPdfJsLegacy(code);
     for (const { call, at } of newerCallsIn(code)) {
+      if (pdfjs && PDFJS_POLYFILLED.includes(call)) continue;
       const around = code.slice(Math.max(0, at - 400), at + 200);
       if (
         DEPENDENCY_CALLS.some(

@@ -132,14 +132,6 @@
   "components/onboarding/illustration-frame.tsx": {
     "cornerStep": 1
   },
-  "components/onboarding/onboarding-frame.tsx": {
-    "shadow": 1,
-    "darkColor": 2
-  },
-  "components/onboarding/organization-flow.tsx": {
-    "darkColor": 4,
-    "card": 2
-  },
   "components/plugins/consent-handoff.tsx": {
     "shadowStep": 1,
     "card": 1

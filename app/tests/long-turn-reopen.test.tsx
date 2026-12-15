@@ -646,17 +646,135 @@ let script = "";
 const origin = () => `http://127.0.0.1:${port}`;
 
 /**
- * The gateway's replays of each thread: how many are going, and when the last one started. A page
- * is measured until a replay that started after it was opened, and every other, is over.
+ * EACH PAGE'S JOINS, AS THE GATEWAY SEES THEM: a socket a page opens to join a thread (its address
+ * carries the join's token), whether it has joined, its replay, and whether it has closed. A page is
+ * told by a cookie of its own (`tagPage`): these tests run side by side, and a retry opens a new page
+ * while the last attempt's may still be open, so a page waits on its own joins and no other's.
+ *
+ * On 14 Dec 2026 a page was measured "until the replay of its opening is over", counted across every
+ * page, and that wait never ended (main run 49401299049, twice, 300 s each): on a busy runner the
+ * page's join reached its deadline (`JOIN_DEADLINE_MS` in channel-chat.tsx, 1.5 s) before its socket
+ * had sent its join, so the page ended the join, as it should, and showed the stored history; no
+ * replay ever started, and the wait for one to start and end had nothing to end it. Reproduced with
+ * the page's CPU slowed eightfold (Chromium's `Emulation.setCPUThrottlingRate`), and below every time
+ * by answering a page's join after its deadline (`LATE_JOIN_MS`). So an opening is over once every
+ * join it asked for has either replayed and finished or been ended, whichever the page chose
+ * (`openingOver`).
  */
-const replays = new Map<string, { going: number; lastStarted: number }>();
-function replaysOf(threadId: string) {
-  let of = replays.get(threadId);
-  if (!of) {
-    of = { going: 0, lastStarted: 0 };
-    replays.set(threadId, of);
-  }
-  return of;
+type Join = {
+  page: string;
+  opened: number;
+  joined: boolean;
+  closed: boolean;
+  /** Its replay: events sent, of how many, and since when it is held on the page reading. */
+  replaying: boolean;
+  sent: number;
+  of: number;
+  heldSince: number | null;
+};
+const joins = new Set<Join>();
+const PAGE_COOKIE = "long-turn-page";
+let pagesTagged = 0;
+/** Pages whose joins the runtime answers only after the page's join deadline has passed. */
+const lateJoins = new Set<string>();
+/**
+ * How late: past channel-chat.tsx's `JOIN_DEADLINE_MS` (1.5 s) however slow the page, as its
+ * deadline starts before it asks.
+ */
+const LATE_JOIN_MS = 5_000;
+
+/** Tags `page` with a cookie of its own, so the gateway knows its joins; returns the tag. */
+async function tagPage(
+  page: Page,
+  { late = false }: { late?: boolean } = {},
+): Promise<string> {
+  pagesTagged += 1;
+  const tag = `page-${pagesTagged}`;
+  if (late) lateJoins.add(tag);
+  await page
+    .context()
+    .addCookies([{ name: PAGE_COOKIE, value: tag, url: origin() }]);
+  return tag;
+}
+
+/**
+ * Each join the page asks the runtime for (`/agent/<bot>/connect`): when it asked, and when the ask
+ * was answered or the page gave up on it.
+ */
+type Connect = { page: string; asked: number; settled: number | null };
+const connects = new Set<Connect>();
+
+/**
+ * How long after its last ask was settled a page that opened no socket for it is taken to have
+ * ended that join without one. The page's own join deadline (`JOIN_DEADLINE_MS` in channel-chat.tsx,
+ * 1.5 s) starts before it asks, so by then the join is long over; and a socket it opens later all the
+ * same is waited on like any other.
+ */
+const NO_SOCKET_SETTLE_MS = 3_000;
+
+/** The tag of the page a request came from, or "" for an untagged page. */
+const tagOf = (request: Request) =>
+  request.headers
+    .get("cookie")
+    ?.match(new RegExp(`${PAGE_COOKIE}=([^;]+)`))?.[1] ?? "";
+
+/** The joins `tag`'s page has opened since `since`. */
+const joinsOf = (tag: string, since: number) =>
+  [...joins].filter((join) => join.page === tag && join.opened >= since);
+
+/** The joins `tag`'s page has asked the runtime for since `since`. */
+const connectsOf = (tag: string, since: number) =>
+  [...connects].filter((ask) => ask.page === tag && ask.asked >= since);
+
+/** Where the page's joins stand, for a wait that gives up. */
+function joinsSaid(tag: string, since: number): string {
+  const mine = joinsOf(tag, since);
+  const asks = connectsOf(tag, since);
+  const asked = `${asks.length} asked of the runtime, ${asks.filter((ask) => ask.settled === null).length} unanswered`;
+  if (mine.length === 0) return `${asked}; no socket opened since the opening`;
+  return `${asked}; ${mine
+    .map((join) =>
+      join.closed
+        ? "one closed"
+        : !join.joined
+          ? `one open ${Date.now() - join.opened} ms and never joined`
+          : join.replaying
+            ? `one replaying, ${join.sent} of ${join.of} events sent${join.heldSince === null ? "" : `, held ${Date.now() - join.heldSince} ms on the page reading`}`
+            : "one joined, its replay over",
+    )
+    .join("; ")}`;
+}
+
+/**
+ * Until the opening that started at `since` is over for `tag`'s page: it asked the runtime for a
+ * join and every ask is settled; every socket it opened for one has replayed and finished, or has
+ * closed; and if it opened none, its last ask was settled {@link NO_SOCKET_SETTLE_MS} ago. Or
+ * `crashed()`, which the caller says.
+ */
+async function openingOver(
+  tag: string,
+  since: number,
+  crashed: () => boolean = () => false,
+) {
+  await waitUntil(
+    () => {
+      if (crashed()) return true;
+      const asks = connectsOf(tag, since);
+      const lastSettled = Math.max(
+        ...asks.map((ask) => ask.settled ?? Number.NaN),
+      );
+      if (asks.length === 0 || Number.isNaN(lastSettled)) return false;
+      const mine = joinsOf(tag, since);
+      if (
+        !mine.every((join) => join.closed || (join.joined && !join.replaying))
+      )
+        return false;
+      // None opened: the page ended its join before it had a socket, once it has had time to.
+      return mine.length > 0 || Date.now() - lastSettled >= NO_SOCKET_SETTLE_MS;
+    },
+    () => `the opening's joins to be over (${joinsSaid(tag, since)})`,
+    { every: 100 },
+  );
 }
 
 function realtime(threadId: string) {
@@ -886,6 +1004,24 @@ async function reply(request: Request, url: URL): Promise<Response> {
     const read = path.match(/\/threads\/([^/]+)\/messages$/);
     const thread = read ? threads.get(decodeURIComponent(read[1] ?? "")) : null;
     if (thread) return readBody(thread, url.searchParams.get("after"));
+    if (/\/agent\/[^/]+\/connect$/.test(path)) {
+      const asked: Connect = {
+        page: tagOf(request),
+        asked: Date.now(),
+        settled: null,
+      };
+      connects.add(asked);
+      // A connect the page gives up on is settled when it does.
+      request.signal.addEventListener("abort", () => {
+        asked.settled ??= Date.now();
+      });
+      if (lateJoins.has(asked.page))
+        // Timed on purpose: a join the runtime answers after the page's join deadline (`LATE_JOIN_MS`).
+        await Bun.sleep(LATE_JOIN_MS);
+      const said = answer(path, request.method);
+      asked.settled ??= Date.now();
+      return Response.json(said?.json ?? {});
+    }
     const said = answer(path, request.method);
     if (!said) return Response.json({ detail: "Not found." }, { status: 404 });
     return said.json === undefined
@@ -902,17 +1038,20 @@ async function reply(request: Request, url: URL): Promise<Response> {
  */
 async function replay(
   threadId: string,
+  join: Join,
   send: (name: string, payload: unknown) => Promise<boolean>,
 ) {
   const thread = threads.get(threadId);
   if (!thread) return;
-  const of = replaysOf(threadId);
-  of.going += 1;
-  of.lastStarted = Date.now();
+  join.replaying = true;
   try {
     // What is stored when the join comes: a turn still running stores more while it is replayed.
     const stored = thread.events.slice();
-    for (const event of stored) if (!(await send("ag_ui_event", event))) return;
+    join.of = stored.length;
+    for (const event of stored) {
+      if (!(await send("ag_ui_event", event))) return;
+      join.sent += 1;
+    }
     const last = `${threadId}-${stored.length}`;
     await send("replay_complete", { latestEventId: last });
     // A run still going: the join hears the rest of it as it comes (`runTheRest`).
@@ -929,12 +1068,21 @@ async function replay(
     }
     await send("stream_idle", { latestEventId: last });
   } finally {
-    of.going -= 1;
+    join.replaying = false;
+    join.heldSince = null;
   }
 }
 
-/** Each socket's wait for its buffer to drain, while the page reads what was sent. */
-const draining = new WeakMap<object, () => void>();
+/**
+ * Each socket's waits for its buffer to drain, while the page reads what was sent: every one, so a
+ * second join on a socket can never leave the first's replay waiting on a drain only the second hears.
+ */
+const draining = new WeakMap<object, (() => void)[]>();
+const drained = (socket: object) => {
+  for (const go of draining.get(socket)?.splice(0) ?? []) go();
+};
+/** The page's join a socket carries, or none: a socket opened without a join's token. */
+const joinOn = new WeakMap<object, Join>();
 /** The joins each socket's page has left, by their join ref, which each socket numbers its own. */
 const left = new WeakMap<object, Set<string>>();
 const leftOn = (socket: object) => {
@@ -967,22 +1115,43 @@ beforeAll(async () => {
     port: 0,
     fetch(request, bun) {
       const url = new URL(request.url);
-      if (request.headers.get("upgrade") === "websocket")
-        return bun.upgrade(request, { data: {} })
+      if (request.headers.get("upgrade") === "websocket") {
+        // A join's socket carries its token; the page that opened it, its cookie (`tagPage`).
+        const join: Join | null = url.searchParams.has("join_token")
+          ? {
+              page: tagOf(request),
+              opened: Date.now(),
+              joined: false,
+              closed: false,
+              replaying: false,
+              sent: 0,
+              of: 0,
+              heldSince: null,
+            }
+          : null;
+        if (join) joins.add(join);
+        return bun.upgrade(request, { data: { join } })
           ? undefined
           : new Response("upgrade failed", { status: 400 });
+      }
       return reply(request, url);
     },
     websocket: {
       // A socket a page is slow to read holds what was sent, as Intelligence's does: never dropped.
       backpressureLimit: 1024 ** 3,
       closeOnBackpressureLimit: false,
+      open(socket) {
+        const { join } = socket.data as { join: Join | null };
+        if (join) joinOn.set(socket, join);
+      },
       drain(socket) {
-        draining.get(socket)?.();
+        drained(socket);
       },
       // A join the page ends closes its socket: the replay stops there (see `replay`).
       close(socket) {
-        draining.get(socket)?.();
+        const join = joinOn.get(socket);
+        if (join) join.closed = true;
+        drained(socket);
       },
       message(socket, message) {
         if (!isPhoenixFrame(message)) return;
@@ -1004,22 +1173,51 @@ beforeAll(async () => {
         // A join the page ends leaves its channel: the gateway pushes nothing more down it.
         if (name === "phx_leave") {
           leftOn(socket).add(`${joinRef}`);
-          draining.get(socket)?.();
+          drained(socket);
           return;
         }
         if (name !== "phx_join") return;
-        void replay(topic.replace(/^thread:/, ""), async (event, payload) => {
-          if (socket.readyState !== 1 || leftOn(socket).has(`${joinRef}`))
-            return false;
-          const sent = socket.send(
-            JSON.stringify([joinRef, null, topic, event, payload]),
-          );
-          if (sent === 0) throw new Error("The gateway dropped an event.");
-          // Held while the page reads what it has: the replay goes on once the socket drains.
-          if (sent === -1)
-            await new Promise<void>((drained) => draining.set(socket, drained));
-          return true;
-        });
+        // A join on a socket opened without a token (none the app makes) is counted on its own.
+        let join = joinOn.get(socket);
+        if (!join) {
+          join = {
+            page: "",
+            opened: Date.now(),
+            joined: false,
+            closed: false,
+            replaying: false,
+            sent: 0,
+            of: 0,
+            heldSince: null,
+          };
+          joinOn.set(socket, join);
+          joins.add(join);
+        }
+        join.joined = true;
+        const carried = join;
+        void replay(
+          topic.replace(/^thread:/, ""),
+          carried,
+          async (event, payload) => {
+            if (socket.readyState !== 1 || leftOn(socket).has(`${joinRef}`))
+              return false;
+            const sent = socket.send(
+              JSON.stringify([joinRef, null, topic, event, payload]),
+            );
+            if (sent === 0) throw new Error("The gateway dropped an event.");
+            // Held while the page reads what it has: the replay goes on once the socket drains.
+            if (sent === -1) {
+              carried.heldSince = Date.now();
+              await new Promise<void>((go) => {
+                const waits = draining.get(socket) ?? [];
+                waits.push(go);
+                draining.set(socket, waits);
+              });
+              carried.heldSince = null;
+            }
+            return true;
+          },
+        );
       },
     },
   });
@@ -1126,10 +1324,10 @@ const FIND_MS = 15_000;
 
 /**
  * Open (or reload) the long conversation, measured: how long until its answer is on screen, and the
- * renderer's peak memory until the gateway's replay of it is over and the page has had two seconds
- * to settle, when how much the page holds is read too. Before the fix the page went on applying the
- * replay for minutes; fixed, the join is over a couple of seconds in. A replay that never ends meets
- * the test's own limit: the wait for it has no deadline of its own.
+ * renderer's peak memory until the page's joins are over (`openingOver`) and the page has had two
+ * seconds to settle, when how much the page holds is read too. Before the fix the page went on
+ * applying the replay for minutes; fixed, the join is over a couple of seconds in. A join that never
+ * ends fails the wait at its deadline, saying where it stood.
  */
 async function measuredOpening(
   engine: string,
@@ -1153,18 +1351,13 @@ async function measuredOpening(
   };
   const memory = measured.watch();
   const started = Date.now();
-  const of = replaysOf(LONG_THREAD);
   try {
     await Promise.race([open(), crashed]);
     await Promise.race([answerShown(page, LONG_NEWEST, ANSWER_MS), crashed]);
     const answerMs = Date.now() - started;
-    // Until this opening's replay is over (or the page has crashed, said just after). The check
+    // Until this opening's joins are over (or the page has crashed, said just after). The check
     // never throws: in a concurrent test the wait cannot tell when the test has ended.
-    await waitUntil(
-      () => crash !== null || (of.lastStarted >= started && of.going === 0),
-      "this opening's replay to end",
-      { every: 100 },
-    );
+    await openingOver(pageTag(page), started, () => crash !== null);
     unlessCrashed();
     await Bun.sleep(2_000);
     unlessCrashed();
@@ -1235,14 +1428,24 @@ async function newPage(engine: string): Promise<Page> {
 /**
  * A page whose renderer's memory is measured: in a browser of its own (renderer-memory.ts), as
  * these tests run side by side and a shared browser's largest renderer is whichever of their pages
- * is largest. Its errors logged.
+ * is largest. Its errors logged, and tagged so the gateway knows its joins (`tagPage`).
  */
 async function newMeasuredPage(
   engine: "chromium" | "webkit",
+  options: { late?: boolean } = {},
 ): Promise<MeasuredPage> {
   const measured = await measuredPage(engine, { viewport: VIEWPORT });
   logged(engine, measured.page);
+  tags.set(measured.page, await tagPage(measured.page, options));
   return measured;
+}
+
+const tags = new WeakMap<Page, string>();
+/** The tag `newMeasuredPage` gave `page`. */
+function pageTag(page: Page): string {
+  const tag = tags.get(page);
+  if (!tag) throw new Error("a page measured without a tag of its own");
+  return tag;
 }
 
 function logged(engine: string, page: Page): Page {
@@ -1293,6 +1496,35 @@ describe.concurrent.skipIf(!asked)(
           await measured.close();
         }
       }, 300_000);
+
+      /*
+       * ON A BUSY RUNNER THE JOIN CAN COME AFTER ITS DEADLINE (14 Dec 2026, main run 49401299049):
+       * the page ends it before it has joined, and shows the stored copy. No replay starts, and an
+       * opening measured "until its replay is over" waited for one to start until the test's limit.
+       * Made to happen here every time: the runtime answers this page's joins after the deadline.
+       */
+      test(`its join answered after its deadline, the opening is over once the page has ended it, with its answer shown, in ${engine}`, async () => {
+        const measured = await newMeasuredPage(engine, { late: true });
+        const { page } = measured;
+        try {
+          const started = Date.now();
+          await page.goto(`${origin()}/channel/long-turn`);
+          await answerShown(page, LONG_NEWEST, ANSWER_MS);
+          await openingOver(pageTag(page), started);
+          // It asked for a join, and ended it without a replay (any socket it opened, closed with
+          // nothing sent down it): no replay ever started, which is what the old wait hung on.
+          expect(connectsOf(pageTag(page), started).length).toBeGreaterThan(0);
+          expect(
+            joinsOf(pageTag(page), started).filter(
+              (join) => !join.closed || join.sent > 0,
+            ),
+          ).toEqual([]);
+          // And the conversation is there all the same, from its stored copy.
+          await answerShown(page, LONG_NEWEST, 5_000);
+        } finally {
+          await measured.close();
+        }
+      }, 120_000);
     }
 
     test.skipIf(!engines.includes("chromium"))(
@@ -1346,14 +1578,9 @@ async function allocatedOpening(
     includeObjectsCollectedByMinorGC: true,
   });
   const started = Date.now();
-  const of = replaysOf(LONG_THREAD);
   await open();
   await answerShown(page, LONG_NEWEST, 60_000);
-  await waitUntil(
-    () => of.lastStarted >= started && of.going === 0,
-    "the opening's replay to be over",
-    { every: 100 },
-  );
+  await openingOver(pageTag(page), started);
   const { profile } = (await devtools.send(
     "HeapProfiler.stopSampling",
   )) as unknown as { profile: { head: AllocationNode } };
