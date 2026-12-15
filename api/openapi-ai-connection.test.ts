@@ -148,7 +148,7 @@ test("no answer has a place for a key, and the key sent is write-only", () => {
   ).toEqual(["apiKey"]);
 });
 
-test("a connection OpenBot can't use is refused with one of five reasons, in OpenBot's own words", () => {
+test("a connection OpenBot can't use is refused with one of six reasons, in OpenBot's own words", () => {
   const refused = response(replace?.responses["422"] ?? {});
   const examples = Object.values(
     refused.content?.["application/problem+json"]?.examples ?? {},
@@ -157,6 +157,8 @@ test("a connection OpenBot can't use is refused with one of five reasons, in Ope
     "AI_CONNECTION_ENGINE_NOT_READY",
     "AI_CONNECTION_KEY_REFUSED",
     "AI_CONNECTION_MODEL_UNAVAILABLE",
+    // A Claude or ChatGPT plan is one person's sign-in: never the organization's AI for a team.
+    "AI_CONNECTION_PLAN_PERSONAL",
     "AI_CONNECTION_SIGN_IN_MISSING",
     "AI_CONNECTION_UNREACHABLE",
   ]);
