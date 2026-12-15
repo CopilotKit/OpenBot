@@ -261,6 +261,7 @@ taken as not declared.
 | `openbot.contextRoom` | `{"self": true}` | For an endpoint that compacts its own history, as Claude Code does: sends the conversation untouched, makes room only after the provider refuses a request as too long, and sends `openbotContextRoom: {"self": true}`. |
 | `openbot.deferredTools` | `{"version": 1}` | Sends every tool that waits behind `search_tools` whole, on every step, and names them in the context entry `OpenBot deferred tools`, for your endpoint to load the provider's own way. |
 | `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
+| `openbot.modelGateway` | `{"version": 1}` | Once an admin also turned on **Use this OpenBot's models** for the Bot, sends each run `openbotModel` and `openbotModelRoute`, with the gateway's address as `url`, so your endpoint runs on this OpenBot's models. See [Run on this OpenBot's models](#run-on-this-openbots-models). |
 | `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
 
 ### What OpenBot puts in `forwardedProps`
@@ -277,8 +278,8 @@ taken as not declared.
 | `openbotContextWindow` | When the window is known | The window of the model the run is on, in tokens. |
 | `openbotContextRoom` | When your endpoint declared `openbot.contextRoom` | See the capability above. |
 | `openbotToolsOff` | When your endpoint declared `openbot.toolsOff` | `true` on the last request of a turn that has to end. |
-| `openbotModel` | Only to an engine this deployment runs | The model OpenBot chose for the run. |
-| `openbotModelRoute` | Only to an engine this deployment runs | How the run reaches that model. |
+| `openbotModel` | To an engine this deployment runs, and to a connected Bot that declared `openbot.modelGateway` and an admin let use OpenBot's models | The model OpenBot chose for the run. |
+| `openbotModelRoute` | The same | How the run reaches that model: `via`, `token`, `refresh`, `policy`, and for a connected Bot `url`, the gateway's address. |
 | `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
 | `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
 
