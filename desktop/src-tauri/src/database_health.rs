@@ -387,7 +387,10 @@ mod tests {
 
     /// The log reader against what Postgres 17 really writes: three crash restarts, the first after
     /// a process that exited with an error code, the last two after SIGKILL, each dated by the
-    /// engine's stamp. As Podman writes it, and as Compose prefixes it for Docker.
+    /// engine's stamp. As Podman writes it, and as Compose prefixes it for Docker. (The first is a
+    /// `psql` the capture's `exec` left behind: Postgres is the container's PID 1, so it reaped it
+    /// and took its exit code 2 for a crash. `upgrade_release_tests::kill_a_backend` waits for its
+    /// client so that it no longer does.)
     #[test]
     fn real_postgres_17_crash_restarts_are_counted_with_their_signal_and_time() {
         let crashes = crashes_in(CAPTURED, 0);
