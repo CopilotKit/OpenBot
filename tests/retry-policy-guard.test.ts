@@ -75,17 +75,17 @@ describe("no retry loop outside the one retry policy", () => {
   test("a client's own retries left on fail; zero passes", () => {
     expect(
       flagged("agent-x/src/model.ts", [
-        'const model = new ChatOpenAI({ model: "gpt-5", maxRetries: 2 });',
+        'const model = new ChatOpenAI({ model: "gpt-6.2-sol", maxRetries: 2 });',
       ]),
     ).toEqual([{ line: 1, kind: "client-retries" }]);
     expect(
       flagged("agent-x/src/model.ts", [
-        'const model = new ChatOpenAI({ model: "gpt-5", maxRetries: 0 });',
+        'const model = new ChatOpenAI({ model: "gpt-6.2-sol", maxRetries: 0 });',
       ]),
     ).toEqual([]);
     expect(
       flagged("agent-x/src/model.py", [
-        'model = ChatOpenAI(model="gpt-5", max_retries=2)',
+        'model = ChatOpenAI(model="gpt-6.2-sol", max_retries=2)',
       ]),
     ).toEqual([{ line: 1, kind: "client-retries" }]);
   });
