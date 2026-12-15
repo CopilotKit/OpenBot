@@ -44,11 +44,28 @@ function watchContext(context: BrowserContext) {
   return context;
 }
 
+/**
+ * What every context is given before a test can use it, whoever asked for it: browser-bundle.ts's
+ * route for split bundles' chunks. Here because this module already patches Playwright for every
+ * context (`watchBrowser`); a second patch of the same methods would wrap this one's.
+ */
+const preparing = new Set<(context: BrowserContext) => Promise<unknown>>();
+
+/** Give every browser context made from now on `prepare`, before the test gets it. */
+export function onEveryContext(
+  prepare: (context: BrowserContext) => Promise<unknown>,
+) {
+  preparing.add(prepare);
+}
+
 /** Watch every context `browser` makes, and so every page, `newPage`'s own included. */
 function watchBrowser(browser: Browser) {
   const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
-    watchContext(await newContext(...args));
+  browser.newContext = async (...args: Parameters<Browser["newContext"]>) => {
+    const context = await newContext(...args);
+    for (const prepare of preparing) await prepare(context);
+    return watchContext(context);
+  };
   return browser;
 }
 

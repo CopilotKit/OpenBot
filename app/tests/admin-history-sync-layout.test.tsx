@@ -7,6 +7,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin, Enterprise history, in a real browser, light and dark, at a desktop app's width and a
@@ -39,7 +40,7 @@ async function bundle(): Promise<string> {
         `data:image/svg+xml;base64,${readFileSync(join(MARKS, file)).toString("base64")}`,
       ]),
   );
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-history-sync-layout.fixture.tsx"),
     ],

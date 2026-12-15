@@ -8,6 +8,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The panel beside a conversation (the Computer, an artifact, the canvas) is resized by dragging the line between
@@ -46,7 +47,7 @@ const MAIN_FLOOR = 400;
 const PANE_FLOOR = 320;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "detail-pane-resize.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

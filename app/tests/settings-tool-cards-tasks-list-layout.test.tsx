@@ -10,6 +10,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { TASKS_CALLS as ORG_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_tasks_list`'s card holds its layout in a conversation, and reads as the task rows it
@@ -44,7 +45,7 @@ type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-tasks-list.fixture.tsx"),
     ],

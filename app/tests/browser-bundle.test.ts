@@ -1,0 +1,112 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
+import { BUNDLE_ORIGIN, browserBuild } from "./browser-bundle";
+import { LAZY_WORDS } from "./browser-bundle-lazy";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+
+/**
+ * A real-browser test's page loads what the app's build would load at once, and the rest only when
+ * the page asks for it (app/tests/browser-bundle.ts).
+ *
+ * FOUND IN CI (15 December 2026): `Bun.build` wrote every module a fixture could ever reach into the
+ * one file each page loads, the app's lazily loaded Mermaid, PDF.js and Shiki grammars included,
+ * a median of 31.5 MB a page carried through Playwright's `route.fulfill`, and main's real-browser
+ * shards ran 6 to 8 runner minutes longer once one more card reached the artifact viewer.
+ *
+ * In Chromium and WebKit, from browser-bundle.fixture.ts built by `browserBuild` as every browser
+ * test builds: the entry point the test serves holds nothing of the module the page imports only
+ * on a press, and the page never asks for it before the press. Pressed, it is fetched from
+ * `BUNDLE_ORIGIN` and drawn, and the module both share is the one the press counted on.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/browser-bundle.test.ts
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const ORIGIN = "http://openbot.test";
+const FIXTURE = join(import.meta.dir, "browser-bundle.fixture.ts");
+
+let script: string;
+const engines: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  const built = await browserBuild({
+    entrypoints: [FIXTURE],
+    target: "browser",
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const entry = built.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("bundle has no entry point");
+  script = await entry.text();
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
+}, 120_000);
+
+afterAll(async () => {
+  for (const [, browser] of engines) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** The fixture's page, and every address it has asked the bundle's origin for. */
+async function open(
+  browser: Browser,
+): Promise<{ page: Page; asked: string[] }> {
+  const page = await browser.newPage();
+  const fetched: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(BUNDLE_ORIGIN)) fetched.push(request.url());
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/page.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><script type="module" src="/page.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/`);
+  return { page, asked: fetched };
+}
+
+describe.skipIf(!asked)("a browser test's bundle", () => {
+  test("holds what loads at once, and leaves what loads on a press to its own chunk", async () => {
+    // Bundled whole, as before, the entry point held them (red before browserBuild split it).
+    expect(script).not.toContain(LAZY_WORDS);
+    for (const [, browser] of engines) {
+      const { page, asked: fetched } = await open(browser);
+      try {
+        const press = page.getByRole("button", { name: "Load the rest" });
+        await press.waitFor();
+        const before = fetched.length;
+        await press.click();
+        const status = page.getByRole("status");
+        await waitUntil(
+          async () => (await status.textContent())?.includes(LAZY_WORDS),
+          "the lazy chunk's words on the page",
+          { within: 10_000 },
+        );
+        expect(await status.textContent()).toBe(`${LAZY_WORDS} (presses: 1)`);
+        // The press fetched what the page had not loaded before it.
+        expect(fetched.length).toBeGreaterThan(before);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+});
+
+test("a page that would load more than the ceiling with its entry point fails its build, naming what", async () => {
+  const build = browserBuild({ entrypoints: [FIXTURE], target: "browser" }, 1);
+  await expect(build).rejects.toThrow(
+    /browser-bundle\.fixture\.ts loads .* MB with its entry point/,
+  );
+}, 30_000);

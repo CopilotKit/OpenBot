@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The rail of turns beside a conversation never sits on the messages. Wherever it draws, the
@@ -35,7 +36,7 @@ const LAST_REPLY = "Shall I draft the summary";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "transcript-rail-clearance.fixture.tsx"),
     ],

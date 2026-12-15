@@ -15,6 +15,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Bots settings tools' cards (`manage_bot`, `share_bot`) hold their layout in a conversation, and
@@ -172,7 +173,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-bots.fixture.tsx"),
     ],
