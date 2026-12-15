@@ -441,6 +441,9 @@ def _load() -> tuple[
         "preview_chars",
         "clear_at_least_tokens",
         "chars_per_token_fallback",
+        "chars_per_token_worst",
+        "chars_per_token_most",
+        "chars_per_token_summary_piece",
     ):
         value = room.get(key)
         if (
@@ -592,10 +595,56 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
 MODEL_ROOM_RULES = _load_room_rules()
 
 
-def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
-    """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
-    name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
+def _load_family_room_rules() -> dict[str, str]:
+    """The rule each named family keeps on any host (`family_room_rules`, `readFamilyRoomRules`)."""
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    raw = json.loads(path.read_text(encoding="utf-8")).get("family_room_rules")
+    if not isinstance(raw, dict):
+        raise _fail("family_room_rules must be an object.")
+    known = {name for name, _ in _FAMILIES}
+    by_family: dict[str, str] = {}
+    for family, name in raw.items():
+        if family.startswith("_"):
+            continue
+        if family not in known:
+            raise _fail(f"family_room_rules.{family} names no family in families.")
+        if not isinstance(name, str) or name not in MODEL_ROOM_RULES:
+            raise _fail(f"family_room_rules.{family} must name a rule in room_rules.")
+        by_family[family] = name
+    return by_family
+
+
+FAMILY_ROOM_RULES = _load_family_room_rules()
+
+
+def room_rule_of(route: dict[str, Any] | None, model: str | None = None) -> dict[str, Any]:
+    """The rule a run keeps a long history by: its model's family's on any host where the table
+    names one, else its route's, else `clear` (`roomRuleOf`, which says why)."""
+    family = family_of(model)
+    name = (
+        (FAMILY_ROOM_RULES.get(family) if family is not None else None)
+        or ((route or {}).get("context") or {}).get("room_rule")
+        or DEFAULT_ROOM_RULE
+    )
     return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
+
+
+def chars_per_token_of(rule: Any = None) -> float:
+    """Characters per token, one rate a room: the rule's own (`chars_per_token`, a table row or a
+    room rule that carries it), else the table's own rule's (`chars_per_token_fallback`), where no
+    route's rule is known (`charsPerTokenOf`, which says why). Every place that turns characters into
+    tokens or back reads its rate here; shared/one-token-rate.ts holds every file to it."""
+    own = (
+        rule.get("chars_per_token")
+        if isinstance(rule, dict)
+        else getattr(rule, "chars_per_token", None)
+    )
+    return float(own) if own is not None else float(CONTEXT_ROOM["chars_per_token_fallback"])
+
+
+# Characters per token where a request is bounded against the model's window with no provider count
+# to correct it: the worst ratio measured (`context_room.chars_per_token_worst`, `WORST_CHARS_PER_TOKEN`).
+WORST_CHARS_PER_TOKEN: float = float(CONTEXT_ROOM["chars_per_token_worst"])
 
 
 def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:

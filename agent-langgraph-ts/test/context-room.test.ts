@@ -289,8 +289,13 @@ const anthropicEnv = (base: string) => ({
   ANTHROPIC_API_KEY: "sk-ant-test",
   ANTHROPIC_BASE_URL: base,
 });
-/** On Chat Completions, whose request these tests read. */
-const OPENAI_MODEL = { model: "gpt-5.2" };
+/**
+ * On Chat Completions, whose request these tests read: a model on an OpenAI-compatible address,
+ * kept by that address's own rule (Claude Code's). Not a GPT model: GPT keeps Codex's rule on every
+ * host (`family_room_rules`), which {@link GPT_MODEL}'s test holds.
+ */
+const OPENAI_MODEL = { model: "llama-4-maverick" };
+const GPT_MODEL = { model: "gpt-5.2" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
 /**
  * A 133,000 window the server names for the run, so it clears from 100,000 (`clearTriggerFor`), the
@@ -556,6 +561,41 @@ test("Claude: past the hard cap with nothing compacting, the room clears before 
  * now compacts as Claude Code does (Codex's rule on GPT), at 400,000 less 33,000 on a 1M window, so
  * the whole history goes on an OpenAI-compatible address as on a Claude route.
  */
+/*
+ * GPT KEEPS CODEX'S RULE ON EVERY HOST. FOUND BY THE CACHING STUDY, 14 Dec 2026: the rule was
+ * picked by the address alone, so GPT behind a router, Bedrock or any OpenAI-compatible address took
+ * that address's rule (Claude Code's) and not its own maker's. The same thread on the same address
+ * and window: under Codex's rule (90% of the window, the 95% hard cap, OpenAI's 4 characters a
+ * token) it goes whole; under the address's own rule, which a model of no named family keeps,
+ * the room makes room for it.
+ */
+test("GPT on an OpenAI-compatible address keeps Codex's rule, as on OpenAI's own routes", async () => {
+  const sendOn = async (model: { model: string }) => {
+    const provider = await fakeProvider(
+      behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
+    );
+    try {
+      // 50 results: about 400,000 characters, 100,000 tokens at Codex's 4 a token.
+      const input = longThread(undefined, undefined, 50);
+      input.forwardedProps = { openbotModel: model, ...WINDOW };
+      await stepAndContinue(openAIEnv(provider.base), input, resultBody(50));
+      assert.ok(provider.requests.length > 0);
+      return provider.requests.map((request) => shape(request.body));
+    } finally {
+      await provider.close();
+    }
+  };
+  for (const { whole, notes } of await sendOn(GPT_MODEL)) {
+    assert.equal(notes.length, 0, "no old result cleared under Codex's rule");
+    assert.ok(whole.length >= 50, "every result whole");
+  }
+  const other = await sendOn(OPENAI_MODEL);
+  assert.ok(
+    other.some(({ notes }) => notes.length > 0),
+    "the address's own rule makes room for the same thread",
+  );
+});
+
 test("A model with a 1M window keeps its whole history below Claude Code's point, on an OpenAI-compatible address as on Claude", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
@@ -979,111 +1019,126 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
  * a long task refused once rewrote the provider's cache on every call for the rest of the turn. Now
  * the turn clears past the largest request the provider took, held between clearings like any other.
  */
-test("A 200-step task refused once: the prefix still changes only when the lower trigger is passed again", async () => {
-  const STEPS = 200;
-  // About 210,000 characters: under where the run first clears, so the provider refuses once.
-  const provider = await fakeProvider(
-    behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
-  );
-  const body = (i: number) =>
-    `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
-  const base = conversation();
-  const thread: Record<string, unknown>[] = [
-    ...(base.messages as Record<string, unknown>[]).slice(0, 2),
-    { id: "u1", role: "user", content: "Read every page of the register." },
-  ];
-  try {
-    await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
-      for (let i = 0; i < STEPS; i += 1) {
-        thread.push(
-          {
-            id: `a${i}`,
-            role: "assistant",
-            content: "",
-            toolCalls: [
-              {
-                id: `call_${i}`,
-                type: "function",
-                function: {
-                  name: "lookup",
-                  arguments: JSON.stringify({ q: `page ${i}` }),
+/*
+ * AND BY CODEX'S RULE (GPT, on any host). FOUND 15 Dec 2026: the room counted a refused request at
+ * the table's 3.0 characters a token and cleared it by Codex's rule at 4, so the lowered trigger and
+ * what the clearing measured were in different units: the harder tries cleared nothing, each was
+ * refused again, and at step 31 the run ended OPENBOT_MODEL_MESSAGE_TOO_LONG. One rate a room now
+ * (`charsPerTokenOf`, shared/one-token-rate.ts).
+ */
+for (const [who, model] of [
+  ["a model of no named family", OPENAI_MODEL],
+  ["GPT, by Codex's rule", GPT_MODEL],
+] as const)
+  test(`A 200-step task refused once (${who}): the prefix still changes only when the lower trigger is passed again`, async () => {
+    const STEPS = 200;
+    // About 210,000 characters: under where the run first clears, so the provider refuses once.
+    const provider = await fakeProvider(
+      behindWindow(70_000, OPENAI_TOO_LONG, () => ({ text: "ok" })),
+    );
+    const body = (i: number) =>
+      `PAGE_${i} ${"register row with an id, a status and a note; ".repeat(40 + ((i * 37) % 200))}`;
+    const base = conversation();
+    const thread: Record<string, unknown>[] = [
+      ...(base.messages as Record<string, unknown>[]).slice(0, 2),
+      { id: "u1", role: "user", content: "Read every page of the register." },
+    ];
+    try {
+      await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
+        for (let i = 0; i < STEPS; i += 1) {
+          thread.push(
+            {
+              id: `a${i}`,
+              role: "assistant",
+              content: "",
+              toolCalls: [
+                {
+                  id: `call_${i}`,
+                  type: "function",
+                  function: {
+                    name: "lookup",
+                    arguments: JSON.stringify({ q: `page ${i}` }),
+                  },
                 },
-              },
-            ],
-          },
-          {
-            id: `t${i}`,
-            role: "tool",
-            toolCallId: `call_${i}`,
-            content: body(i),
-          },
-        );
-        const result = await run(
-          engine,
-          conversation({
-            // A thread of its own: what a thread's turn learned is kept by thread.
-            threadId: "thread-refused-once",
-            runId: `run-${i}`,
-            messages: [...thread],
-            tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
-          }),
-        );
-        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
-      }
-    });
-    const refused = provider.requests.filter(
-      (request) => fakeTokens(request.body) > 70_000,
-    );
-    /*
-     * Refused once, or twice where what fitted before holds more calls and notes than the estimate
-     * counts by now; never once a step.
-     */
-    assert.ok(
-      refused.length >= 1 && refused.length <= 2,
-      `refused ${refused.length} times`,
-    );
-    const sent = provider.requests
-      .filter((request) => fakeTokens(request.body) <= 70_000)
-      .map((request) => request.body.messages as Block[]);
-    assert.equal(sent.length, STEPS);
-    let changed = 0;
-    // A stretch in characters as sent: several results, never one.
-    const chars = (messages: Block[]) => JSON.stringify(messages).length;
-    for (let step = 1; step < STEPS; step += 1) {
-      const before = sent[step - 1]!;
-      const now = sent[step]!;
-      if (
-        before.every(
-          (message, index) =>
-            JSON.stringify(message) === JSON.stringify(now[index]),
-        )
-      )
-        continue;
-      changed += 1;
-      // A step that changes the prefix clears a stretch, never one result: measured on what the
-      // step before sent, so the step's own new result doesn't hide what was cleared.
-      const kept = now.slice(0, before.length);
-      const cleared = before.filter(
-        (message, index) =>
-          JSON.stringify(message) !== JSON.stringify(kept[index]),
-      ).length;
-      assert.ok(
-        cleared >= 2 && chars(kept) < chars(before),
-        `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
+              ],
+            },
+            {
+              id: `t${i}`,
+              role: "tool",
+              toolCallId: `call_${i}`,
+              content: body(i),
+            },
+          );
+          const result = await run(
+            engine,
+            conversation({
+              // A thread of its own: what a thread's turn learned is kept by thread.
+              threadId: `thread-refused-once-${model.model}`,
+              runId: `run-${i}`,
+              messages: [...thread],
+              tools: [LOOKUP],
+              forwardedProps: { openbotModel: model, ...WINDOW },
+            }),
+          );
+          assert.equal(
+            runEnd(result.events).type,
+            "RUN_FINISHED",
+            `step ${i}: ${JSON.stringify(runEnd(result.events)).slice(0, 400)}`,
+          );
+        }
+      });
+      const refused = provider.requests.filter(
+        (request) => fakeTokens(request.body) > 70_000,
       );
+      /*
+       * Refused once, or twice where what fitted before holds more calls and notes than the estimate
+       * counts by now; never once a step.
+       */
+      assert.ok(
+        refused.length >= 1 && refused.length <= 2,
+        `refused ${refused.length} times`,
+      );
+      const sent = provider.requests
+        .filter((request) => fakeTokens(request.body) <= 70_000)
+        .map((request) => request.body.messages as Block[]);
+      assert.equal(sent.length, STEPS);
+      let changed = 0;
+      // A stretch in characters as sent: several results, never one.
+      const chars = (messages: Block[]) => JSON.stringify(messages).length;
+      for (let step = 1; step < STEPS; step += 1) {
+        const before = sent[step - 1]!;
+        const now = sent[step]!;
+        if (
+          before.every(
+            (message, index) =>
+              JSON.stringify(message) === JSON.stringify(now[index]),
+          )
+        )
+          continue;
+        changed += 1;
+        // A step that changes the prefix clears a stretch, never one result: measured on what the
+        // step before sent, so the step's own new result doesn't hide what was cleared.
+        const kept = now.slice(0, before.length);
+        const cleared = before.filter(
+          (message, index) =>
+            JSON.stringify(message) !== JSON.stringify(kept[index]),
+        ).length;
+        assert.ok(
+          cleared >= 2 && chars(kept) < chars(before),
+          `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
+        );
+      }
+      /*
+       * The refusal named the window (70,000), so every later run of the turn starts inside it, as on a
+       * model whose window the catalogue lists (shared/learned-window.ts): it clears at 37,000, past
+       * the room an answer takes, and more often than on a larger window. Still a stretch at a time:
+       * the prefix changes on a small share of the steps.
+       */
+      assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
+    } finally {
+      await provider.close();
     }
-    /*
-     * The refusal named the window (70,000), so every later run of the turn starts inside it, as on a
-     * model whose window the catalogue lists (shared/learned-window.ts): it clears at 37,000, past
-     * the room an answer takes, and more often than on a larger window. Still a stretch at a time:
-     * the prefix changes on a small share of the steps.
-     */
-    assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
-  } finally {
-    await provider.close();
-  }
-});
+  });
 
 /*
  * WHERE THE SERVER MADE ROOM, A FIRST TRY GOES AS IT CAME. OpenBot's server makes room in what it

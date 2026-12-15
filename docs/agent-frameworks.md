@@ -637,7 +637,6 @@ harness does each:
   ([errors and retries](https://code.claude.com/docs/en/errors#tune-retry-behavior)). The harness
   keeps those retries. When your agent gives up, tell OpenBot what it already tried, so OpenBot
   doesn't retry on top: see [Errors and retries](#errors-and-retries).
-  <!-- TODO: the "Errors and retries" section this links to is added by a separate change. -->
 - **Turn tools off on the last step, don't drop them.** Declare `openbot.toolsOff` (above) and send
   the model the step's tools with no way to call one, so the provider's cache still holds on the
   step that ends a turn.

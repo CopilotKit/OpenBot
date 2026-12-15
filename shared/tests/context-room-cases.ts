@@ -1116,6 +1116,25 @@ export function buildCases() {
       model: "gpt-6.1-sol",
       window: 922_000,
     },
+    // GPT keeps Codex's rule on every host, by its family: a router, Bedrock, any compatible address.
+    {
+      trigger: 0,
+      route: "openrouter" as const,
+      model: "openai/gpt-6.2-sol",
+      window: 922_000,
+    },
+    {
+      trigger: 0,
+      route: "openai-compatible" as const,
+      model: "gpt-5.5",
+      window: 922_000,
+    },
+    {
+      trigger: 0,
+      route: "bedrock-other" as const,
+      model: "openai.gpt-6-sol",
+      window: 922_000,
+    },
     // A harder try on Claude Code's rule: its own characters a token, no compaction's keep.
     {
       trigger: 50_000,

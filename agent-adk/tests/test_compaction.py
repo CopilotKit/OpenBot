@@ -40,16 +40,16 @@ def test_every_runs_invocation_compacts_past_the_token_threshold(monkeypatch):
     runner = agent._create_runner(agent._adk_agent, "openbot", "openbot")
     config = runner.app.events_compaction_config
     assert config is not None
-    # Where every OpenBot engine makes room, by the route's rule: an OpenAI-compatible address keeps
-    # Claude Code's, so gpt-4.1-mini's window of about 1M is held to the 400,000 auto window and
-    # compacted 33,000 below it.
-    assert config.token_threshold == 367_000
+    # Where every OpenBot engine makes room, by the model's family on any host, else the route's
+    # rule: GPT keeps Codex's on an OpenAI-compatible address as on OpenAI's own, so gpt-4.1-mini
+    # compacts at 90% of its own window of 1,047,576.
+    assert config.token_threshold == 942_818
     assert config.event_retention_size == 20
-    # On a model litellm does not know, where nobody says the window: the rule's fallback window,
-    # 200,000, less 33,000.
+    # A model of no named family keeps the address's rule, Claude Code's: on a model litellm does not
+    # know, where nobody says the window, the rule's fallback window, 200,000, less 33,000.
     assert main.compaction_threshold("openai/qwen/qwen3-8b") == 167_000
-    # And on a smaller window, near its limit: gpt-4o-mini takes 128K.
-    assert main.compaction_threshold("openai/gpt-4o-mini") == 95_000
+    # And GPT on a smaller window, at Codex's 90%: gpt-4o-mini takes 128K.
+    assert main.compaction_threshold("openai/gpt-4o-mini") == 115_200
 
     async def invocation():
         session = await runner.session_service.create_session(
