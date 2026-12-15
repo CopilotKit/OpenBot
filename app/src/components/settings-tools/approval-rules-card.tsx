@@ -1,3 +1,4 @@
+import { appToolName } from "@openbot/shared/tool-name";
 import type { ComponentType } from "react";
 import {
   IconChecks,
@@ -38,7 +39,6 @@ import type {
   RuleBehaviour,
   ToolPermissionRow,
 } from "./governance-tool-results";
-import { toolName } from "@/lib/plugins/tool-words";
 import { ProtectionNotice } from "./protection-badge";
 import type { SettingsToolCallState } from "./registry";
 
@@ -112,11 +112,16 @@ const LEVEL_WORDS: Record<string, string> = {
   blocked: "Blocked",
 };
 
-/** One app action the person set, named as the app's page names it, with its level under it. */
+/** One app action the person set, named with its app ("Send email on Gmail"), with its level. */
 function toolPermissionRow(permission: ToolPermissionRow): KeyedRow {
   const at = permission.tool.lastIndexOf("/");
-  const app = at < 0 ? "" : permission.tool.slice(0, at);
-  const name = at < 0 ? permission.tool : permission.tool.slice(at + 1);
+  const named =
+    at < 0
+      ? { label: permission.tool }
+      : appToolName(
+          permission.tool.slice(0, at),
+          permission.tool.slice(at + 1),
+        );
   const Icon = LEVEL_ICON[permission.level] ?? IconShieldCheck;
   return {
     key: permission.tool,
@@ -127,7 +132,7 @@ function toolPermissionRow(permission: ToolPermissionRow): KeyedRow {
         </ItemMedia>
         <ItemContent className="min-w-0">
           <ItemTitle className="line-clamp-2 w-auto wrap-anywhere">
-            {toolName(app, name)}
+            {named.detail ? `${named.label} on ${named.detail}` : named.label}
           </ItemTitle>
           <ItemDescription>
             {permission.words ||

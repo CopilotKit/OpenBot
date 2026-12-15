@@ -974,7 +974,10 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
       queryClient,
       (
         data,
-        { defaultMode, ...input }: Parameters<typeof setTeamApprovalSettings>[0],
+        {
+          defaultMode,
+          ...input
+        }: Parameters<typeof setTeamApprovalSettings>[0],
       ) =>
         data.team
           ? {
