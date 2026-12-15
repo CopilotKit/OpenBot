@@ -2385,8 +2385,13 @@ components:
             `retryInMs`, `attempt` and `attempts` and counting down each
             second to "Retrying now". Without a usable `retryInMs` it shows
             "Reconnecting…", and without `attempt` and `attempts` it leaves
-            out the attempt. A later version may add the reason the Bot is
-            waiting; an app ignores a field it doesn't know. And
+            out the attempt. A wait bounded by time rather than by a count of
+            attempts (the provider out of capacity, waited out until it
+            answers; a plan's usage limit, waited for until it resets) comes
+            without `attempt` and `attempts`, with `reason` saying why, may be
+            minutes or hours long, and is sent again every 30 seconds while it
+            lasts with the time left, so a turn that waits never looks stopped.
+            An app ignores a field or a `reason` it doesn't know. And
             `openbot.model-fallback`, sent when the model declined a turn
             (a provider's safety classifier refused it) and the turn is about
             to be tried again on another model, the one the provider
@@ -2414,7 +2419,11 @@ components:
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
             `attempt` (the attempt it waits to make, counted from 1),
             `attempts` (the most it will make) and `retryInMs` (how long until
-            it tries). For `openbot.reconnected`, an empty object. For
+            it tries); or, for a wait bounded by time, `retryInMs` and
+            `reason`: `rate_limit` (the provider is limiting how many requests
+            the account can send), `provider_down` (the provider is down or
+            overloaded) or `usage_limit` (the plan's usage limit, until it
+            resets). For `openbot.reconnected`, an empty object. For
             `openbot.model-fallback`, an object with `from` (the model that
             declined), `to` (the model the turn is tried again on) and,
             where the provider named one, `category` (its word for why, such
