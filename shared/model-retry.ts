@@ -75,6 +75,7 @@ type Policy = {
   patterns: Record<
     | "silent"
     | "spent"
+    | "spentKinds"
     | "notSpent"
     | "tooLarge"
     | "wrongKey"
@@ -88,6 +89,7 @@ type Policy = {
     string
   >;
   brokenCodes: string[];
+  unreachedStatuses: number[];
   unreachedCodes: string[];
 };
 
@@ -100,6 +102,7 @@ const pattern = (name: keyof Policy["patterns"]) =>
   new RegExp(RETRY_POLICY.patterns[name], "i");
 const SILENT = pattern("silent");
 const SPENT = pattern("spent");
+const SPENT_KINDS = pattern("spentKinds");
 const NOT_SPENT = pattern("notSpent");
 const TOO_LARGE = pattern("tooLarge");
 const WRONG_KEY = pattern("wrongKey");
@@ -110,7 +113,16 @@ const GOOGLE_QUOTA = pattern("googleQuota");
 const GOOGLE_NO_QUOTA = pattern("googleNoQuota");
 const BROKEN_WORDS = pattern("brokenWords");
 const BROKEN_CODES = new Set(RETRY_POLICY.brokenCodes);
+const UNREACHED_STATUSES = new Set(RETRY_POLICY.unreachedStatuses);
 const UNREACHED_CODES = new Set(RETRY_POLICY.unreachedCodes);
+
+/**
+ * Whether a status is a proxy in front of the model's address saying nothing is there (Cloudflare's
+ * 521, 522, 523 and 530): the address is down or gone, not a provider having a moment.
+ */
+export function isUnreachedStatus(status: number | undefined): boolean {
+  return status !== undefined && UNREACHED_STATUSES.has(status);
+}
 
 /** The AG-UI CUSTOM event a run sends while it waits to ask its model again. */
 export const RECONNECTING = "openbot.reconnecting";
@@ -239,11 +251,7 @@ export function quotaOf(
     if (DAILY.test(text)) return "daily_quota";
     return undefined;
   }
-  if (
-    /insufficient_quota|billing|enforced_spend_limit/.test(kinds) ||
-    SPENT.test(text)
-  )
-    return "spend";
+  if (SPENT_KINDS.test(kinds) || SPENT.test(text)) return "spend";
   if (DAILY.test(text)) return "daily_quota";
   return undefined;
 }
@@ -304,7 +312,31 @@ export function sortProviderAnswer(
       return { class: "needs_person", reason: "key" };
     return { class: "other" };
   }
+  /*
+   * A 408, a 409 or a 5xx: what it says decides before its status. FOUND ON OPENBOT CLOUD, 2026-12-14:
+   * OpenAI's ChatGPT plan answers its usage limit with a 500 (`{"error":{"message":"The usage limit
+   * has been reached", "type":"server_error"}}`, a 429 on 2026-12-09). Read by its status alone it
+   * was a server error, asked again ten times, and the run carried on twice more: 33 calls and eight
+   * to ten minutes, in 135 runs in six hours, to end "the provider is overloaded". A limit, a spend
+   * cap or a key needs the person whatever status it comes with: Claude Code ends the turn at once
+   * on a plan's limit ("You've hit your 5-hour limit · resets 3:10pm"), with no retries, measured from
+   * its own transcripts on 2026-12-14, and stops even its unattended watchdog on a spend limit
+   * (code.claude.com/docs/en/errors, "When the retry watchdog stops retrying").
+   */
+  const quota = quotaOf(text, kinds);
+  if (quota) return { class: "needs_person", reason: quota };
+  if (WRONG_KEY.test(text) || WRONG_KEY.test(kinds))
+    return { class: "needs_person", reason: "key" };
   if (toldNotTo) return { class: "other" };
+  /*
+   * A proxy in front of the model's address saying nothing is there: Cloudflare's 530 "Cloudflare
+   * Tunnel error" page for a person's own model address whose tunnel was down (OpenBot Cloud,
+   * 2026-12-14: asked again as a server error until the run's 15-minute stall check ended it). Asked
+   * again as briefly as a refused connection (`unreached`, two tries, as OpenAI's SDKs retry a
+   * connection error twice), then the person is told their model's address can't be reached.
+   */
+  if (isUnreachedStatus(status))
+    return { class: "temporary", kind: "unreached" };
   if (status === 408 || status === 409 || status >= 500) {
     const askedMs = askedWaitMs(headers, text, now);
     return {
@@ -473,8 +505,9 @@ export function sortModelFailure(
         ? { class: "needs_person", reason: quota }
         : { class: "temporary", kind: "throttled" };
     }
-    if (/billing|insufficient_quota/.test(kinds))
-      return { class: "needs_person", reason: "spend" };
+    // Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
+    const quota = quotaOf(text, kinds);
+    if (quota) return { class: "needs_person", reason: quota };
     if (/authentication|permission|invalid_api_key/.test(kinds))
       return { class: "needs_person", reason: "key" };
     if (SERVER_KINDS.test(kinds)) return { class: "temporary", kind: "server" };

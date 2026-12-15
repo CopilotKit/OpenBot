@@ -52,6 +52,10 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 ## Find a Bot or a conversation
 
+The Bots panel lists the Bots you pinned first, then the rest, newest first: the Bot you made last or
+talked to last is at the top, so a Bot you just made is there before you've said anything to it.
+OpenBot Mobile's Bots tab lists them the same way.
+
 The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
 both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
 the conversations of yours whose own words match: what each is called, your first message in it, or
@@ -619,6 +623,21 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
+## Give every Bot in the organization the same instructions
+
+In the team edition an admin can write instructions every Bot in the organization follows, in every
+conversation: a house style, a sign-off, what never to say. Open Admin → **Instructions for every
+Bot**, write them (up to 3,000 characters) and press **Save**. Leave the box empty and save to
+remove them.
+
+They come before each Bot's role and each person's own **Standing instructions**, and win where they
+disagree. They never let a Bot do more than your permissions and approvals allow. Everyone in the
+organization sees them under their own Standing instructions, in Settings → General.
+
+You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards, Acme'". It shows
+the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
+Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
 ## Change the agents your Bots work with
 

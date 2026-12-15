@@ -69,6 +69,31 @@ none of these can be forgotten from the next Bot somebody adds.
 
 The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend. Editing the role affects the next run.
 
+## Instructions for every Bot
+
+A Bot is told what to do in three layers, broadest first, the way Claude, Claude Code, Cursor and
+ChatGPT Enterprise layer theirs:
+
+1. **The organization's instructions.** An admin writes them in Admin, under Organization,
+   **Instructions for every Bot**, up to 3,000 characters. Every Bot in the organization gets them
+   in every conversation: OpenBot's own Bots, harnesses, and agents connected by their address.
+2. **The Bot's role**, set on its Setup. A Bot here is what other assistants call a project: the
+   role is that layer, and there is no separate one.
+3. **The person's own instructions**, in Settings, General, **Standing instructions**.
+
+The organization's come first, in an `<organization_instructions>` block after the Bot's identity
+and before its `<role>`. Where the role or the person's instructions disagree with them, the Bot
+follows the organization's. They never widen what a Bot may do: permissions, approvals and
+boundaries still decide that. Nothing is sent when they're empty. An admin's edit reaches every
+Bot from its next message.
+
+Everyone in the organization can read them, on their own **Standing instructions** and through
+their Bot. Only an admin changes them, on that screen or by asking their Bot, which shows the
+change on an approval card first. The activity log records that they changed and how long they
+are, never what they say. The API is `getOrganizationInstructions` and
+`updateOrganizationInstructions`; `organizationInstructions` in `getDeployment` says whether an
+OpenBot keeps them. The personal edition doesn't: its one person's own instructions do the job.
+
 ## Visibility
 
 | Visibility | Who can see and run it      |
@@ -182,6 +207,13 @@ and a line telling your agent to call them "you" when a document, meeting or mes
 about them. Where OpenBot knows only their name, as on OpenBot Desktop, it gives the name alone, and
 where it knows neither, the entry is not sent. Every Bot is sent the same entry, OpenBot's own
 included, so put it in front of your model the way you put the rest of the context.
+
+The organization's instructions and the person's own come in the standing role, and an agent
+connected by its address is also sent each as an AG-UI context entry: `OpenBot organization
+instructions` and `OpenBot person instructions`, each only when there are some. Give the
+organization's precedence over the person's, as the standing role says
+([Instructions for every Bot](#instructions-for-every-bot)). A caller's own context entry under
+either name is dropped.
 
 Some frameworks' AG-UI adapters drop the system messages that carry the Bot's role and tool
 guidance. [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
