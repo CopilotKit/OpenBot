@@ -1,9 +1,10 @@
 /**
- * MAIN'S FULL RUN IN BATCHES. Every push to main ran everything, about 130 a day at $1.36 each,
- * and 64% of them landed less than 10 minutes after the one before. Now main's real-browser jobs
- * (about 80% of a main run's cost) run in batches, as Google's TAP and Chromium's builders batch
- * post-submit testing: a push that lands less than BATCH_MS after the last run that went ahead
- * waits until BATCH_MS after it, the end of its window (`mainBatch`). The window's newest push run
+ * MAIN'S FULL RUN IN BATCHES. Every push to main ran everything, about 130 a day (the CI cost study
+ * of 13 December 2026), and 64% of them landed less than 10 minutes after the one before. Now
+ * main's real-browser jobs (about 80% of a main run's Linux runner minutes, at Depot's prices) run
+ * in batches, as Google's TAP and Chromium's builders batch post-submit testing: a push that
+ * lands less than BATCH_MS after the last run that went ahead waits until BATCH_MS after it, the
+ * end of its window (`mainBatch`). The window's newest push run
  * tests the batch. An older run in the window is only eligible to stand down: it does so only once
  * that run is confirmed to have tested it (ci.yml, `settle`), a descendant of this commit whose
  * real-browser jobs, and the WebKit checks beside them, all passed, and once every other job of its

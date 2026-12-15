@@ -371,9 +371,10 @@ describe("main's real-browser jobs run at most once in 20 minutes, on the newest
 });
 
 type Job = {
+  name?: string;
   needs?: string | string[];
   if?: string;
-  steps?: { run?: string; env?: Record<string, string> }[];
+  steps?: { name?: string; run?: string; env?: Record<string, string> }[];
 };
 const ci = Bun.YAML.parse(
   readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
@@ -1123,10 +1124,7 @@ describe("settle's step on main waits for the end of its window, and hands over 
       .split(";")
       .map((pair) => pair.split(">") as [string, string]);
     expect(Object.fromEntries(pairs)).toEqual(REQUIRED);
-    const jobs = ci.jobs as Record<
-      string,
-      Job & { name?: string; steps?: { name?: string }[] }
-    >;
+    const jobs = ci.jobs;
     const stepsOf = (id: string) =>
       (jobs[id]?.steps ?? []).map((one) => one.name);
     expect(stepsOf("app-browser-webkit")).toContain("WebKit clipboard check");
