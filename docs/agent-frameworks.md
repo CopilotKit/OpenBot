@@ -37,9 +37,10 @@ changes what the next run sends.
 When a run nobody is watching ends in words alone (a routine, a task, a subagent, or a person's turn
 they stopped following), OpenBot checks whether the work is done, the way a Claude Code Stop hook
 can. If the reply hands a step back to the person that your agent could take with its own tools,
-says it will take a step and makes no call to take it, asks the person something it could settle
-itself, or leaves a part of the job undone with nothing named as blocking it, OpenBot sends one
-more run in the same turn with a user message that says what is left. A turn a person is watching
+says it will take a step and makes no call to take it, or asks the person something it could
+settle itself, OpenBot sends one more run in the same turn with a user message that says what is
+left. On a routine, a task or a subagent, a part of the job left undone with nothing named as
+blocking it is sent back too. A turn a person is watching
 ends at its answer: the person reading it says what is missing. A question only the person can
 answer, a refusal, or a blocker your agent names ends the turn as it is. OpenBot sends a turn back
 at most twice in all, whatever your agent does between them. The message is for your agent only: it
