@@ -402,11 +402,12 @@ Bots run for them.
 
 ### A plan is one person's sign-in
 
-A Claude or ChatGPT plan, or a sign-in to a provider's account such as Grok, belongs to the person
-who signed in, and the providers' terms don't let it be shared. So it can be the organization's AI
+A Claude or ChatGPT plan, or a Grok account, belongs to the person who signed in, and the providers' terms don't let it be shared. So it can be the organization's AI
 only where OpenBot is just for one person: OpenBot Desktop and the personal edition. Where several
 people use OpenBot, the organization's AI is an API key, and each person may still sign in to their
-own plan or account for their own Bots (above).
+own plan or account for their own Bots (above). Signing in to Cloudflare is different: it only
+fetches a pay-as-you-go token for a Cloudflare account, which an organization can own, so it can
+still be the organization's AI.
 
 - Admin → AI providers doesn't offer a sign-in for the organization there, and the API refuses one
   with `AI_CONNECTION_PLAN_PERSONAL`.
