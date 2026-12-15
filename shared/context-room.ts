@@ -455,6 +455,19 @@ export function refusedFrom(
  * A route's rule at a turn's level after a refusal (`levelOf`): the rule itself at stage 0 and its
  * own trigger; else cleared harder from the level's trigger ({@link harderRule}), never offering a
  * read-back the route doesn't.
+ *
+ * COUNTED IN THE ROUTE'S OWN TOKENS. FOUND IN THE HARNESS ROUND, 14 Dec 2026, on a connected Bot
+ * kept by Claude Code's rule: the harder trigger is worked out from the refused request's count,
+ * made at the route's characters a token (2.5 on Claude Code's rule, 4 on Codex's), but the harder
+ * rule came back with the table's 3.0, so the same request counted 17% smaller on Claude Code's
+ * rule, fell under its own trigger, nothing was cleared, and it was refused again on every stage
+ * until the turn ended. A harder try counts as the try it follows did.
+ *
+ * AND KEEPS WHAT THE HARDER STAGE KEEPS. A harder stage is not a compaction: the newest tokens a
+ * compaction keeps word for word (`keepRecent`, 60,000 on Claude Code's rule) are not carried into
+ * it, so nothing reads the compaction's keep as what a harder try must keep. After a refusal the
+ * request must fit, as Claude Code compacts the whole history on "Prompt is too long"
+ * (code.claude.com/docs/en/errors); the harder stages keep 3, 1, then no results whole.
  */
 export function ruleAtLevel(
   base: RoomRule,
@@ -473,10 +486,13 @@ export function ruleAtLevel(
   return {
     ...rule,
     recall: rule.recall && base.recall,
+    charsPerToken: base.charsPerToken,
     ...(base.kind ? { kind: base.kind } : {}),
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
-    ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
+    ...(base.keepRecent !== undefined && level.stage <= 0
+      ? { keepRecent: base.keepRecent }
+      : {}),
     ...(base.refusalTrigger !== undefined
       ? { refusalTrigger: base.refusalTrigger }
       : {}),

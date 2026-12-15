@@ -122,11 +122,17 @@ describe("Claude Code's rule on every Claude route", () => {
     );
   });
 
-  test("exactly the Claude routes name it", () => {
+  test("every Claude route names it, and so does every route that serves no GPT model", () => {
     const named = ROUTE_IDS.filter(
       (id) => roomRuleOf(MODEL_CALL_ROUTES[id]).name === "claude_code",
     );
-    expect([...named].sort()).toEqual([...CLAUDE].sort());
+    for (const id of CLAUDE) expect(named).toContain(id);
+    // Codex's only where the GPT model itself works differently (room-rules.test.ts).
+    expect(ROUTE_IDS.filter((id) => !named.includes(id)).sort()).toEqual([
+      "azure-openai",
+      "chatgpt-plan",
+      "openai-api",
+    ]);
     for (const id of named)
       expect(roomRuleOf(MODEL_CALL_ROUTES[id]).kind).toBe("compact");
   });

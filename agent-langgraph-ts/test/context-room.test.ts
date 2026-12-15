@@ -548,14 +548,14 @@ test("Claude: past the hard cap with nothing compacting, the room clears before 
 });
 
 /*
- * NO LATER ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it, on
- * a model OpenBot says has a 1M window (`openbotContextWindow`). FOUND ON OPENBOT CLOUD: the trigger
- * followed the window up to about 367,000, so every step of a long run on a 1M model sent a quarter
- * of a million tokens and more. It is now `MOST_TRIGGER_TOKENS` on any large window
- * (shared/context-window.ts, held at 100,000 for now): this thread is cleared, and Anthropic is
- * told the same trigger. With no window said, 100,000 as before (the tests above).
+ * NOTHING CLEARED MID-RUN ON ANY ROUTE. The same thread, about 190,000 tokens as the engine estimates
+ * it, on a model OpenBot says has a 1M window (`openbotContextWindow`). A route that named no rule
+ * used to clear it from `MOST_TRIGGER_TOKENS` (100,000); FOUND IN THE HARNESS ROUND, 14 Dec 2026,
+ * that clearing was what made a Bot read the same results back 25 to 170 times a task. Every route
+ * now compacts as Claude Code does (Codex's rule on GPT), at 400,000 less 33,000 on a 1M window, so
+ * the whole history goes on an OpenAI-compatible address as on a Claude route.
  */
-test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_TOKENS) where the route clears; Claude keeps its whole history below Claude Code's point", async () => {
+test("A model with a 1M window keeps its whole history below Claude Code's point, on an OpenAI-compatible address as on Claude", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
   );
@@ -570,8 +570,8 @@ test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_
     assert.ok(provider.requests.length > 0);
     for (const request of provider.requests) {
       const { whole, notes } = shape(request.body);
-      assert.ok(notes.length > 0, "old results cleared");
-      assert.ok(whole.length < 80, "not every result whole");
+      assert.equal(notes.length, 0, "no old result cleared");
+      assert.ok(whole.length >= 80, "every result whole");
     }
   } finally {
     await provider.close();

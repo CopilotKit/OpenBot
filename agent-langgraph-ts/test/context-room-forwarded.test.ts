@@ -161,11 +161,15 @@ test("A run the server made room for is sent as it came, and hands back what its
     assert.equal(report?.level?.stage, 0);
     assert.ok((report?.level?.accepted ?? 0) > 0);
 
-    // The same thread with nothing forwarded: the engine makes room itself.
+    // The same thread with nothing forwarded: the engine makes room itself, here past its rule's hard
+    // cap on a 133,000 window (every route compacts, so nothing is cleared below it).
     const own = await fakeProvider(() => ({ text: "ok" }));
     try {
       const alone = longThread();
-      alone.forwardedProps = { openbotModel: OPENAI_MODEL };
+      alone.forwardedProps = {
+        openbotModel: OPENAI_MODEL,
+        openbotContextWindow: 133_000,
+      };
       await withEngine({ env: openAIEnv(own.base) }, (base) =>
         run(base, alone),
       );

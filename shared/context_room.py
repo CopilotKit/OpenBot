@@ -304,6 +304,36 @@ def harder_rule(
     )
 
 
+def rule_at_level(
+    base: RoomRule, stage: int, trigger: float, table: dict[str, Any] | None = None
+) -> RoomRule:
+    """A route's rule at a turn's level after a refusal (`ruleAtLevel` in the TypeScript, which
+    says why): the rule itself at stage 0 and its own trigger; else cleared harder from the level's
+    trigger, never offering a read-back the route doesn't, counted in the route's own characters a
+    token, and never keeping a compaction's newest tokens on a harder stage."""
+    if stage <= 0 and trigger == base.trigger:
+        return base
+    rule = (
+        harder_rule(trigger, stage, table)
+        if stage > 0
+        else room_rule(trigger, table, None if base.clear_results else "clearing")
+    )
+    return replace(
+        rule,
+        recall=rule.recall and base.recall,
+        chars_per_token=base.chars_per_token,
+        kind=base.kind,
+        compact_at=base.compact_at,
+        window=base.window,
+        keep_recent=base.keep_recent if stage <= 0 else None,
+        refusal_trigger=base.refusal_trigger,
+        name=base.name,
+        route=base.route,
+        # A harder try after a refusal must fit: no waiting on the gateway there.
+        hard_cap=base.hard_cap if stage <= 0 else None,
+    )
+
+
 def _units(text: str) -> int:
     """`text.length` in JavaScript: UTF-16 code units."""
     return len(text.encode("utf-16-le", "surrogatepass")) // 2

@@ -488,8 +488,9 @@ _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
 MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS, MODEL_USAGE_SHAPES = _load()
 
-# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
-# that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
+# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one taken where
+# no route is known at all (`DEFAULT_ROOM_RULE`); every route names its own. Why, in `roomRuleFor`
+# (shared/context-room.ts).
 ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "compact")
 # How a `compact` rule's compaction is asked for (`COMPACTIONS`).
 COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
@@ -566,7 +567,12 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
         raise _fail(f"room_rules.{DEFAULT_ROOM_RULE} must be a rule of kind clear.")
     for route_id, row in MODEL_CALL_ROUTES.items():
         name = (row.get("context") or {}).get("room_rule")
-        if name is not None and name not in rules:
+        # Every route names its rule, as `readPolicy` refuses a row that names none.
+        if name is None:
+            raise _fail(
+                f'routes.{route_id}.context.room_rule must name a rule in room_rules (Claude Code\'s, "claude_code", unless the route serves GPT models: "codex").'
+            )
+        if name not in rules:
             raise _fail(f"routes.{route_id}.context.room_rule names no rule in room_rules: {name}.")
     return rules
 
@@ -593,14 +599,19 @@ def compact_points(
     """A `compact` rule's window, compaction point and hard cap for this model (`compactPoints`)."""
     held = compact_window(rule, model, window)
     own = window if window is not None else int(rule["fallback_window_tokens"])
+    # On a small window never past half of it, the hard cap halfway from there to the window
+    # (`compactPoints`, which says why).
     if rule.get("compact_at_share") is not None:
         compact_at = math.floor(held * rule["compact_at_share"])
     else:
-        compact_at = held - int(rule["compact_below_tokens"])
+        compact_at = max(held - int(rule["compact_below_tokens"]), held // 2)
     if rule.get("hard_cap_share") is not None:
         hard_cap = math.floor(own * rule["hard_cap_share"])
     else:
-        hard_cap = own - int(rule["hard_cap_below_tokens"])
+        hard_cap = max(
+            own - int(rule["hard_cap_below_tokens"]),
+            compact_at + (own - compact_at) // 2,
+        )
     return held, compact_at, max(hard_cap, compact_at)
 
 
