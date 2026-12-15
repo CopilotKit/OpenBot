@@ -70,10 +70,14 @@ test("in a shared conversation the asker's next plain message answers; naming an
     ),
   ).toBe(false);
   expect(
-    answersQuestion(true, { asker: "ada" }, {
-      ...draft({}),
-      personIds: ["marcus"],
-    }),
+    answersQuestion(
+      true,
+      { asker: "ada" },
+      {
+        ...draft({}),
+        personIds: ["marcus"],
+      },
+    ),
   ).toBe(false);
   expect(answersQuestion(false, { asker: "ada" }, draft({ text: "yes" }))).toBe(
     true,

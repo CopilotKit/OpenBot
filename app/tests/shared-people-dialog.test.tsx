@@ -252,7 +252,9 @@ test("a plain group keeps today's dialog, and offers to start a shared conversat
   const start = view.getByRole("button", { name: "Start" });
   expect(start.getAttribute("href")).toBe(`/channel/new?from=${CHANNEL}`);
   // Nothing about Bots changes in a plain group's dialog.
-  expect(view.queryByRole("button", { name: /^Remove (Ada|Grace)$/ })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: /^Remove (Ada|Grace)$/ }),
+  ).toBeNull();
 });
 
 test("without shared conversations the dialog is unchanged", async () => {

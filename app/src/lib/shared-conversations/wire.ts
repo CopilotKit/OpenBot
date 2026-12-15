@@ -1,11 +1,16 @@
+import type {
+  ConversationMessage,
+  SendConversationMessageRequest,
+} from "@/lib/api/generated/model";
+
 /**
- * THE ONE PLACE THE APP READS AND WRITES TWO SHARED-CONVERSATION FIELDS ADDED LATE TO THE API: the
- * membership lines the server writes into the transcript (a `system` line with an `event`), and the
- * people a message @-mentions (`mentions`), whom the server notifies. If their names move, only this
- * file changes.
+ * THE ONE PLACE THE APP READS AND WRITES THE TWO SHARED-CONVERSATION FIELDS ADDED LAST TO THE API:
+ * the membership lines the server writes into the transcript (a `system` line with an `event`), and
+ * the people a message @-mentions (`mentions`), whom the server notifies. Typed from the generated
+ * client, so a rename in the API description fails the typecheck here and nowhere else.
  *
- * Read defensively: a server that predates them sends neither, and every line is then an ordinary
- * one, and a mention is the text it reads as.
+ * A server that predates them sends neither: every line is then an ordinary one, and a mention is
+ * the text it reads as.
  */
 
 /** What happened to the conversation, as a membership line says it. */
@@ -27,31 +32,19 @@ export type MembershipEvent = {
   text: string;
 };
 
-const textOf = (value: unknown) => (typeof value === "string" ? value : "");
-const idOf = (value: unknown) =>
-  typeof value === "string" && value !== "" ? value : undefined;
-
-/** A transcript line's membership event, when it is a system line. */
-export function membershipEventOf(message: unknown): MembershipEvent | null {
-  if (typeof message !== "object" || message === null) return null;
-  const line = message as {
-    role?: unknown;
-    text?: unknown;
-    event?: Record<string, unknown> | null;
-  };
-  if (line.role !== "system") return null;
-  const event = typeof line.event === "object" && line.event ? line.event : {};
-  const actorId = idOf(event.actorId);
-  const personId = idOf(event.personId);
-  const botId = idOf(event.botId);
-  const startedFrom = idOf(event.startedFrom);
+/** A transcript line's membership event, when it is a system line of a shared conversation. */
+export function membershipEventOf(
+  message: ConversationMessage,
+): MembershipEvent | null {
+  if (message.role !== "system") return null;
+  const event = message.event;
   return {
-    action: textOf(event.action),
-    ...(actorId ? { actorId } : {}),
-    ...(personId ? { personId } : {}),
-    ...(botId ? { botId } : {}),
-    ...(startedFrom ? { startedFrom } : {}),
-    text: textOf(line.text),
+    action: event?.action ?? "",
+    ...(event?.actorId ? { actorId: event.actorId } : {}),
+    ...(event?.personId ? { personId: event.personId } : {}),
+    ...(event?.botId ? { botId: event.botId } : {}),
+    ...(event?.startedFrom ? { startedFrom: event.startedFrom } : {}),
+    text: message.text,
   };
 }
 
@@ -59,9 +52,9 @@ export function membershipEventOf(message: unknown): MembershipEvent | null {
 export const MAX_MENTIONS = 20;
 
 /** What a message's body carries for the people it @-mentions: nothing when it names nobody. */
-export function mentionsBody(personIds: readonly string[] | undefined): {
-  mentions?: string[];
-} {
+export function mentionsBody(
+  personIds: readonly string[] | undefined,
+): Pick<SendConversationMessageRequest, "mentions"> {
   const ids = [...new Set(personIds ?? [])].slice(0, MAX_MENTIONS);
   return ids.length > 0 ? { mentions: ids } : {};
 }
