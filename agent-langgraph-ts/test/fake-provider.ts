@@ -974,7 +974,11 @@ export async function fakeProvider(
         "content-type": "application/json",
         ...(turn.headers ?? {}),
       });
-      response.end(JSON.stringify(turn.body));
+      // A proxy's own page (Cloudflare's 530) is HTML, sent as it is; a provider's error is JSON.
+      const page =
+        typeof turn.body === "string" &&
+        /text\/html/.test(turn.headers?.["content-type"] ?? "");
+      response.end(page ? (turn.body as string) : JSON.stringify(turn.body));
       return;
     }
     if ("streamError" in turn)

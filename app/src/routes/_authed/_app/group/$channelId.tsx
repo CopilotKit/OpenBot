@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
 import { z } from "zod";
 import {
   ARTIFACT_PANEL_WIDTH,
@@ -14,11 +15,20 @@ import {
   type ConversationNotHere,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
+import {
+  FILES_AND_LINKS,
+  FilesAndLinksButton,
+  FilesAndLinksPanel,
+} from "@/components/channels/conversation-files";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
-import { DetailPanel } from "@/components/layout/detail-panel";
+import {
+  DetailPanel,
+  detailFitsBeside,
+} from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
@@ -26,7 +36,11 @@ import { loadFirstScreen } from "@/lib/route-data";
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
 export const Route = createFileRoute("/_authed/_app/group/$channelId")({
   staticData: { arrival: "conversation" },
-  validateSearch: z.object(artifactPanelSearch),
+  validateSearch: z.object({
+    ...artifactPanelSearch,
+    /** Opens the group's Files and links beside it (conversation-files.tsx). */
+    files: z.boolean().optional(),
+  }),
   // Only the group's own record, never its history, so a sidebar hover can't pull a transcript. A gone
   // group's error reaches the page, not the router's error screen.
   loader: ({ context, params }) =>
@@ -38,20 +52,53 @@ export const Route = createFileRoute("/_authed/_app/group/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { artifact, artifactVersion } = Route.useSearch();
+  const { artifact, artifactVersion, files } = Route.useSearch();
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
   // Not where the person works: opened in their organization that has it, or said to be gone.
   const notHere = useConversationElsewhere(channelId, channel.error);
   useMarkOpenChannelRead(channelId);
   const opensFromHere = useOpensFromHere();
+  // The group's Files and links, beside it, as in a conversation with one Bot; an artifact wins.
+  const isShowingFiles = files === true && artifact === undefined;
+  const [filesFit, setFilesFit] = useState(true);
+  const showFiles = (open: boolean) =>
+    void navigate({
+      search: (previous) => ({
+        ...previous,
+        files: open ? true : undefined,
+        artifact: undefined,
+        artifactVersion: undefined,
+      }),
+    });
+  const filesActions = {
+    openArtifact: (id: string) =>
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          files: undefined,
+          artifact: id,
+          artifactVersion: undefined,
+        }),
+      }),
+    showInChat: (place: ChatPlace) => {
+      if (isShowingFiles && !filesFit) showFiles(false);
+      showInChat(channelId, place);
+    },
+  };
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
   return (
     // A page opened by a press in here goes back to it (lib/history-trail.ts). No box, no layout.
     <div className="contents" onClickCapture={opensFromHere}>
       <DetailPanel
+        onRoomChange={(room) => setFilesFit(detailFitsBeside(room))}
         detail={
-          artifact ? (
+          isShowingFiles ? (
+            <FilesAndLinksPanel
+              actions={filesActions}
+              conversationId={channelId}
+            />
+          ) : artifact ? (
             <ArtifactPanelViewer
               artifactId={artifact}
               onVersionChange={(next) =>
@@ -67,19 +114,17 @@ function RouteComponent() {
             />
           ) : null
         }
-        detailWidth={ARTIFACT_PANEL_WIDTH}
-        onClose={() =>
-          void navigate({
-            search: (previous) => ({
-              ...previous,
-              artifact: undefined,
-              artifactVersion: undefined,
-            }),
-          })
-        }
-        open={artifact !== undefined}
+        detailWidth={isShowingFiles ? undefined : ARTIFACT_PANEL_WIDTH}
+        onClose={() => showFiles(false)}
+        open={artifact !== undefined || isShowingFiles}
         title={
-          artifact ? <ArtifactPanelTitle artifactId={artifact} /> : undefined
+          isShowingFiles ? (
+            <span className="truncate px-2 font-medium text-sm">
+              {FILES_AND_LINKS}
+            </span>
+          ) : artifact ? (
+            <ArtifactPanelTitle artifactId={artifact} />
+          ) : undefined
         }
       >
         <GroupBody
@@ -87,6 +132,15 @@ function RouteComponent() {
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
           notHere={notHere}
+          filesButton={
+            <FilesAndLinksButton
+              actions={filesActions}
+              conversationId={channel.data ? channelId : undefined}
+              onOpenChange={showFiles}
+              open={isShowingFiles}
+              overPanel={artifact !== undefined}
+            />
+          }
         />
       </DetailPanel>
     </div>
@@ -98,11 +152,14 @@ function GroupBody({
   name,
   agentIds,
   notHere,
+  filesButton,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
   notHere: ConversationNotHere | undefined;
+  /** Files and links, at the end of the header, as in a conversation with one Bot. */
+  filesButton: ReactNode;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -116,6 +173,9 @@ function GroupBody({
           {name ?? "Group"}
         </span>
         <GroupPeopleButton channelId={channelId} />
+        <div className="ml-auto flex shrink-0 flex-row gap-1.5">
+          {filesButton}
+        </div>
       </div>
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />

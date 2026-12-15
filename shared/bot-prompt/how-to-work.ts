@@ -115,6 +115,12 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * Slack user lookup and, in the same reply, said it had no way to look anybody up; the search then
  * returned the tool and it took the sentence back.
  *
+ * CLAUDE CODE'S WORKING RULES (harness round, 14 Dec 2026): the simplest way first, work out why a
+ * call failed before changing approach, one failure is not the end of a step, and no estimates of
+ * how long anything takes, said as Claude Code's own prompt says them. A change whose outcome is
+ * unknown is looked for only where its result says it may have gone through, not after every
+ * timeout: a read-back on every timed-out write was a step Claude Code does not take.
+ *
  * FAILURES BY KIND. "Try once more" fits a timeout. It does not fit a step the person declined, and
  * it is wrong for a change that may already have happened: a Bot told some Sheets steps had not run,
  * when they had, ran them again and made duplicate tabs. So a temporary failure gets one retry, a
@@ -199,30 +205,18 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * prose; it gets the data into files and computes". Named by what the work is, not by a tool: code
  * on a computer, or a sheet's own formulas, whichever the run has.
  */
-/** A result in parts, and a list that may be one page: said to Claude and every other model. */
-const READ_IT_ALL_LINES = [
-  "When a result says it was cut, or that it is one part of several, read every part before you",
-  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
-  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
-  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
-  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
-  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
-  "question for the person. If you cannot read it",
-  "all, say what you did not read at the start of your reply, and do not present your answer as",
-  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
-  "'all 32 recordings from Nov 27 to Dec 4'.",
-];
-
 /**
- * The same, said to GPT (`gathersOnce`): a list is read on when the app itself says there is more,
- * and a search ranked by relevance is not read page after page. FOUND IN THE PARITY RUNS (PX-57,
- * GPT-6.1 Sol, 12 Dec 2026): told that any list "from any app, search or site" holding as many as
- * asked may be one page, GPT paged Slack searches whose top results already held the answer. The
- * server says a list may be partial only on the app's own word (`mayBeMore`, `plugins/call-outcome.ts`),
- * and this says the same, so the two never disagree: OpenAI's 5.6 guide warns that conflicting rules
- * cost GPT more than missing detail.
+ * A result in parts, and a list the app says has more: read on, said to every model.
+ *
+ * ONLY ON THE APP'S OWN WORD (harness round, 14 Dec 2026). Claude was told to read any list that
+ * might be one page "until a page comes back short or empty", which costs a call per page even where
+ * the first page answered the question, and Claude Code has no such rule: it reads on where a tool
+ * says there is more. GPT had already been moved off it (PX-57, GPT-6.1 Sol, 12 Dec 2026: it paged
+ * Slack searches whose top results already held the answer). The server says a list may be partial
+ * only on the app's own word (`mayBeMore`, `plugins/call-outcome.ts`), and this says the same, so the
+ * two never disagree.
  */
-const GPT_READ_IT_ALL_LINES = [
+const READ_IT_ALL_LINES = [
   "When a result says it was cut, or that it is one part of several, read every part before you",
   "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
   "the app says has more (it gives a next page or cursor, or says there are more): ask for the next",
@@ -253,7 +247,7 @@ function howToWorkLines(gpt: boolean): string[] {
     ...LOOK_BEFORE_ACTING_LINES,
     ...(gpt ? [] : EXPLORE_BROADLY_LINES),
     "",
-    ...(gpt ? GPT_READ_IT_ALL_LINES : READ_IT_ALL_LINES),
+    ...READ_IT_ALL_LINES,
     "",
     "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
     "documents and workspace data, which the web cannot show. So when a request needs that from an app",
@@ -281,16 +275,17 @@ function howToWorkLines(gpt: boolean): string[] {
     "",
     ...FINISH_WITH_YOUR_ROUTES_LINES,
     "",
-    "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-    "server error), try it again; if it says your request was wrong, fix the request and try again.",
-    "Otherwise do not repeat the same call: change your approach, by the next route you have. A step",
-    "the person declined stays declined: do not try it, or anything that does the same, again. A different route is never a",
-    "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
-    "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
-    "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
-    "trying a step only after two or three genuinely different approaches to it have failed; then",
-    "carry on with the rest of the job, and say briefly what failed, what you tried and what you got",
-    "done.",
+    "Start with the simplest way that does the job. When a call fails, read what it says and work out",
+    "why before you change approach. If the failure looks temporary (a timeout, a rate limit, a server",
+    "error), try it again; if it says your request was wrong, fix the request and try again. Otherwise",
+    "do not repeat the same call: change your approach, by the next route you have. A step the person",
+    "declined stays declined: do not try it, or anything that does the same, again. A different route",
+    "is never a way around a rule: a step this deployment's policy refused, or access the person's",
+    "account lacks, stays as it is. Where a change's result says it may have gone through, look in the",
+    "app before you redo it. One failure is not the end of a step: stop trying it only after two or",
+    "three genuinely different approaches have failed; then carry on with the rest of the job, and say",
+    "briefly what failed, what you tried and what you got done. Never give an estimate of how long",
+    "anything will take.",
   ];
 }
 
@@ -348,10 +343,7 @@ function howToWorkLines(gpt: boolean): string[] {
 function claimsLines(gpt: boolean): string[] {
   return [
     "Say something is done, sent, saved or correct only when a tool result in this conversation",
-    "showed it. Finished work has been through one check, at the end, the way it will be used: figures",
-    "run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read",
-    "back unless its own result already shows what changed, such as a sent message with its link.",
-    "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
+    "showed it. A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
     ...(gpt
       ? /*
          * GPT: the claim still needs a check that could have shown it false, said as that, not as
@@ -376,7 +368,14 @@ function claimsLines(gpt: boolean): string[] {
 /**
  * How to work: the same for every model and every Bot.
  *
- * THE CHECK OF FINISHED WORK IS SAID TO EVERY MODEL (parity round 4). An app change used to be read
+ * NO SEPARATE CHECK STEP (harness round, 14 Dec 2026). The paragraph below was taken out: a closing
+ * check of every finished piece of work, an app change read back, is a step Claude Code's prompt does
+ * not add, and Anthropic's Opus 5 guide says such a step makes its newest models over-verify. What
+ * stays is the gate on claims ({@link claimsLines}): a claim stands on a result in this conversation,
+ * a claim about how work behaves on a try of that case, or it is left out or called unconfirmed. The
+ * spreadsheet's own read-back stays in the `documents` guide, from the vendors' spreadsheet skills.
+ *
+ * WHAT IT REPLACED, AND WHY IT WAS ADDED (parity round 4). An app change used to be read
  * back by every model but Opus 5 and later, because Anthropic's Opus 5 guide says it "verifies its own
  * work without being told to" and that instructions such as "include a final verification step for
  * any non-trivial task" make it over-verify. On staging, Opus 5.5 then shipped an ROI sheet that

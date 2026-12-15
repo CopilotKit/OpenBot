@@ -1,0 +1,1268 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "name": "app (real browser, memory soak)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-soak)"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, desktop setup window)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run --cwd app build"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser)"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 4 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 5 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 1 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 2 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 7 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 6 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 8 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 7 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 1 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 6 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 3 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 5 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 4 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 2 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, WebKit) (shard 8 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "success",
+      "name": "app (real browser, Chromium) (shard 3 of 8)",
+      "run_attempt": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\" > /dev/null 2>&1 &"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run bash scripts/pull-image.sh \"$PLAYWRIGHT_IMAGE\""
+        },
+        {
+          "conclusion": "skipped",
+          "name": "WebKit smoke"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@24b4d1867cbd623235cc5f729005fbe39ce9dcea"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MADE_EMPTY } from "@/components/chief-of-staff/made-tab";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook, TaskListEntry } from "@/lib/api/generated/model";
@@ -679,6 +680,7 @@ function drawn(at: string) {
       route("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),
       route("/artifacts/$artifactId", stub("An artifact")),
       route("/channel/$channelId", stub("A conversation")),
+      route("/routines", stub("Routines page")),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
@@ -1082,19 +1084,40 @@ test("Tasks: a task its Bot says looks finished is the person's to mark done, or
   expect(writes.every((write) => write.key)).toBe(true);
 });
 
-test("Made, empty and from a server from before Made: finished work shows up here", async () => {
+test("Made, empty and from a server from before Made: its artifacts show up here", async () => {
   const first = drawn("/chief-of-staff/made");
-  expect(
-    await first.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await first.view.findByText(MADE_EMPTY)).toBeTruthy();
   cleanup();
   queryClient.clear();
   server.made = "older";
   const older = drawn("/chief-of-staff/made");
-  expect(
-    await older.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await older.view.findByText(MADE_EMPTY)).toBeTruthy();
   expect(older.view.queryByRole("alert")).toBeNull();
+});
+
+/*
+ * FOUND IN DOGFOODING (14 Dec 2026): Made said "what your Chief of Staff and its Bots finished for
+ * you" beside Tasks, and a person looked there for that morning's routine run. Neither Made nor Done
+ * lists routine runs, so each says where they are, with a link a person (and a screen reader) can
+ * follow: Routines.
+ */
+test("Made and Done each point to Routines, where routine runs are", async () => {
+  const made = drawn("/chief-of-staff/made");
+  const toRoutines = await made.view.findByRole("link", { name: "Routines" });
+  expect(toRoutines.getAttribute("href")).toBe("/routines");
+  fireEvent.click(toRoutines);
+  expect(await made.view.findByText("Routines page")).toBeTruthy();
+  cleanup();
+  queryClient.clear();
+
+  server.entries = FILLED;
+  const { view } = drawn("/chief-of-staff/tasks");
+  const done = (
+    await view.findByRole("button", { name: "Show done tasks" })
+  ).closest("section") as HTMLElement;
+  expect(
+    within(done).getByRole("link", { name: "Routines" }).getAttribute("href"),
+  ).toBe("/routines");
 });
 
 test("Made, filled: newest first, each opening where it lives", async () => {

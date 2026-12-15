@@ -307,7 +307,10 @@ Native's, and builds its own only when neither fits. The development build shows
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
   answer with what it does. A refused or broken step says so ("Blocked: …", "…, didn't work"), a
   turn the server refused stays with why under it (`mobile/src/refused-turns.ts`), and in a group
-  somebody else's message is on the left under their name. A step only an admin's page on the web
+  somebody else's message is on the left under their name. OpenBot's note on a run it stopped at a
+  limit is its notice, never the Bot's words, with Continue while it is the conversation's last word
+  and the Bot is free; Continue sends the web app's own reply through the message box's path
+  (`mobile/src/run-guard-notice.ts`). A step only an admin's page on the web
   app can finish says to set it up in OpenBot on a computer. The development build shows each of
   these under "Conversation cards" at `/gallery`.
 - **Each platform's own chrome.** The chrome around a screen is each platform's, not one look on

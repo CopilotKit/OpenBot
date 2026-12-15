@@ -61,4 +61,9 @@ export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
 export { UndoBar } from "./undo-bar";
-export { DecisionCard, RefusalNotice, StepsLine } from "./transcript";
+export {
+  DecisionCard,
+  RefusalNotice,
+  RunGuardNotice,
+  StepsLine,
+} from "./transcript";

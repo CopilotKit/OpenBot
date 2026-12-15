@@ -38,8 +38,13 @@
     "run": 12,
     "runner minutes": 135,
     "pull requests": { "run": 12, "runner minutes": 125 },
+    "waits": {
+      "jobs": ["settle"],
+      "why": "Main's `settle` (scripts/ci-settle.ts) only waits: up to 20 minutes for the end of its batch's window, then, when a newer push landed in it, up to 15 for that push's run to run its real-browser jobs, reading the API about once a minute. Its time is a wait, as a wait for a runner is, so it is in neither its own sample nor the run's minutes. Its budget of 8 is never measured; it never runs on a pull request, so a pull request pays nothing for it."
+    },
     "jobs": {
       "changes": 2,
+      "settle": 8,
       "format, lint, types": 3,
       "API spec": 3,
       "native types": 3,

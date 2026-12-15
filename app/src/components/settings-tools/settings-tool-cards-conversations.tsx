@@ -1,3 +1,4 @@
+import { ListConversationFilesCard } from "./list-conversation-files-card";
 import {
   ManageConversationApproval,
   ManageConversationCard,
@@ -12,6 +13,8 @@ import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 
 export const conversationSettingsToolCards: SettingsToolCards = {
   manage_conversation: (props) => <ManageConversationCard {...props} />,
+  // A conversation's Files and links, as the panel draws them (read-only).
+  list_conversation_files: (props) => <ListConversationFilesCard {...props} />,
 };
 
 /** Its own body for the approval card: the same rows the card draws, before anything changes. */
