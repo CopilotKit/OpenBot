@@ -173,10 +173,19 @@ export function GroupChat({
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
   const typing = typingLine(useWhoIsTyping(channelId, me?.id));
-  // In a shared conversation a Bot answers only when named, so a send naming none owes no reply.
+  /*
+   * In a shared conversation a Bot answers only when named, so a send naming none owes no reply;
+   * except while the person is alone in it with one Bot, which the server answers as it would in a
+   * conversation with that Bot alone.
+   */
+  const aloneWithOneBot =
+    shared &&
+    bots.length === 1 &&
+    (group.data?.people ?? []).every((person) => person.userId === me?.id);
   const sendOwesReply =
     sending !== undefined &&
     (!shared ||
+      aloneWithOneBot ||
       (sending.agentIds !== undefined && sending.agentIds.length > 0));
   // Membership lines, back-to-back ones by the same person merged into one, as Slack merges joins.
   const membership = membershipRuns(messages);
@@ -500,9 +509,11 @@ export function GroupChat({
               {messages.length === 0 && olderCursor === null ? (
                 <p className="text-sm text-muted-foreground">
                   {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
-                  {shared
-                    ? "Say something to everyone here. To ask a Bot, start with @ and its name."
-                    : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
+                  {aloneWithOneBot
+                    ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                    : shared
+                      ? "Say something to everyone here. To ask a Bot, start with @ and its name."
+                      : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                 </p>
               ) : null}
               {messages.map((message) =>

@@ -127,6 +127,27 @@ test("an empty shared conversation says a Bot answers only when it is named with
   ).not.toBeNull();
 });
 
+test("alone in a shared conversation with one Bot, the Bot answers without being named, as the server does", async () => {
+  const { bots, people } = group;
+  group.bots = [{ id: "ada", name: "Ada" }];
+  group.people = [PRIYA];
+  try {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <GroupChat channelId={CHANNEL} shared />
+      </QueryClientProvider>,
+    );
+    expect(
+      await view.findByText(
+        "Say something to Ada. Once someone else is here, start with @ and its name to ask it.",
+      ),
+    ).not.toBeNull();
+  } finally {
+    group.bots = bots;
+    group.people = people;
+  }
+});
+
 test("an empty plain group keeps today's words: every Bot answers in turn", async () => {
   shared = false;
   const view = render(
