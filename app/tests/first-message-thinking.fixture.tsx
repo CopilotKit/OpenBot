@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { BotLookProvider } from "@/components/agents/bot-look";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -93,6 +94,11 @@ const router = createRouter({
   ]),
 });
 
+const look =
+  new URLSearchParams(window.location.search).get("look") === "orb"
+    ? "orb"
+    : "face";
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
@@ -100,7 +106,11 @@ if (root)
       <ThemeProvider>
         <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
           <TooltipProvider>
-            <RouterProvider router={router as never} />
+            {/* `?look=orb` on the first address draws Bots as the default skin does (`_authed.tsx`):
+                orbs, with a conversation's intro above its first message. */}
+            <BotLookProvider value={look}>
+              <RouterProvider router={router as never} />
+            </BotLookProvider>
           </TooltipProvider>
         </CopilotKitProvider>
       </ThemeProvider>

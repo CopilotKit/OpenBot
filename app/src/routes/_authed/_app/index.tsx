@@ -35,6 +35,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   beginPendingStart,
   endPendingStart,
+  notePendingStartBot,
   onFailedStart,
   pendingStartPath,
   startDraftKey,
@@ -334,6 +335,8 @@ function RouteComponent() {
         files: draft.attachments,
         pendingId,
         pickFor,
+        // The placeholder shows the Bot from here, while the conversation is still being made.
+        onPicked: (agentId) => notePendingStartBot(pendingId, agentId),
       });
     } catch (caught) {
       /*

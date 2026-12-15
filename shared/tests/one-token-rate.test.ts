@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { secondRatesIn } from "../one-token-rate";
 
-// It reads the repository's whole source tree, which a busy CI runner can take past bun's 5 seconds
-// (scripts/test-timeouts.test.ts).
+// Reads every engine's and app's source tree, which grows with the repository
+// (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..", "..");

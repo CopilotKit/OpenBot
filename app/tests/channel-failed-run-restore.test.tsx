@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
@@ -1077,9 +1084,14 @@ test("a run the person stopped is said once as stopped, never as a failure, live
  */
 const LIMITED = "You've hit your usage limit. It resets soon.";
 
+// A test that sets the clock gives it back.
+afterEach(() => setSystemTime());
+
 test("a turn stopped by a usage limit that says when it resets says when it goes on, with Stop and no Carry on, live and after a reload", async () => {
-  // The clock is read once, when the limit is set: what the line says is then fixed, however slow the run.
-  const setAt = Date.now();
+  // The test's own clock, 1:00 PM in the zone it runs in: the turn goes on at 2:00 PM the same day,
+  // whatever the hour or zone it runs at.
+  const setAt = new Date(2026, 11, 15, 13, 0, 0).getTime();
+  setSystemTime(setAt);
   const resumesAt = setAt + 60 * 60 * 1000;
   const clock = clockAt(resumesAt, setAt);
   plans = [{ kind: "limited", message: LIMITED, resumesAt }];
