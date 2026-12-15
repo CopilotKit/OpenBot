@@ -190,15 +190,53 @@ describe("the phone app's tab stacks", () => {
     ]);
   });
 
+  test("a sheet closed by its X is Back to the page under it, so one Back then leaves the page", () => {
+    const sheet = walk("/conversations", [
+      ["push", "/channel/c-forecast"],
+      ["push", "/channel/c-forecast?files=true"],
+    ]).state;
+    // The X is a navigation to the conversation as it was: popped, not put above the sheet.
+    const closed = pushLocation(sheet, "/channel/c-forecast");
+    expect(closed.back).toBe(true);
+    expect(closed.show).toBe("/channel/c-forecast");
+    expect(closed.state.stacks.conversations).toEqual([
+      "/conversations",
+      "/channel/c-forecast",
+    ]);
+    expect(goBack(closed.state).show).toBe("/conversations");
+    // The same when the page puts the conversation in the sheet's place.
+    expect(
+      replaceLocation(sheet, "/channel/c-forecast").state.stacks.conversations,
+    ).toEqual(["/conversations", "/channel/c-forecast"]);
+    // A sheet over a conversation opened at a reply: closed, the conversation once, as the X left it.
+    const atReply = walk("/conversations", [
+      ["push", "/channel/c-forecast#message-c-forecast-2"],
+      ["push", "/channel/c-forecast?settings=true"],
+    ]).state;
+    expect(
+      pushLocation(atReply, "/channel/c-forecast").state.stacks.conversations,
+    ).toEqual(["/conversations", "/channel/c-forecast"]);
+  });
+
   test("any other page is not Back: a search change, a third page, the page two under", () => {
     const sheet = walk("/conversations", [
       ["push", "/channel/c-forecast"],
       ["push", "/channel/c-forecast?settings=true"],
     ]).state;
-    // The sheet closed by its X: the top's own page, a step as before.
-    const closed = pushLocation(sheet, "/channel/c-forecast");
-    expect(closed.back).toBeUndefined();
-    expect(closed.state.stacks.conversations).toHaveLength(4);
+    // One sheet to another, and a place in the page under a sheet: the top's own page, a step.
+    const other = pushLocation(sheet, "/channel/c-forecast?files=true");
+    expect(other.back).toBeUndefined();
+    expect(other.state.stacks.conversations).toHaveLength(4);
+    const place = walk("/conversations", [
+      ["push", "/channel/c-forecast"],
+      ["push", "/channel/c-forecast#message-c-forecast-2"],
+    ]).state;
+    const moved = pushLocation(
+      place,
+      "/channel/c-forecast#message-c-forecast-5",
+    );
+    expect(moved.back).toBeUndefined();
+    expect(moved.state.stacks.conversations).toHaveLength(4);
     const deep = walk("/bots", [
       ["push", "/bots/research-bot"],
       ["push", "/bots/research-bot/routines"],

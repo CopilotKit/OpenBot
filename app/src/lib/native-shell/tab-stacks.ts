@@ -15,8 +15,8 @@ import { type NativeTab, tabForPath } from "./bridge";
  * - Back pops the current tab's stack only, never into another tab; at a root it does nothing, and
  *   `canGoBack` is false there.
  * - Going from a page to the page just under it is Back to it, however the page asked (a Cancel
- *   that is a link, a form that leaves once it is sent): the stack never holds a page, the one
- *   opened from it, and the first page again.
+ *   that is a link, a form that leaves once it is sent, a sheet closed by its X): the stack never
+ *   holds a page, the one opened from it, and the first page again.
  * - With no stacks yet (a cold start, a reload, a deep link) the stack is built from the address:
  *   the tab that owns it, with its root under it, so a deep page always has a way out.
  * - Signing out clears every stack.
@@ -55,6 +55,11 @@ export type TabStep = {
 export function pathOf(location: string): string {
   const path = location.split(/[?#]/)[0] || "/";
   return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
+}
+
+/** A location's path and search, without its fragment. */
+function withoutFragment(location: string): string {
+  return location.split("#")[0];
 }
 
 /** The tab whose root `location` is, or null when it is no tab's root. */
@@ -116,19 +121,30 @@ function step(
 /**
  * The stack once the page on top has gone to `location`, when that is the page just under it (the
  * same path; its search or fragment may be new, as the reply a report was about is): popped to it
- * and shown as `location`. Null when `location` is any other page, or the top's own page (a search
- * change, a sheet closed).
+ * and shown as `location`. Null when `location` is any other page.
+ *
+ * The top's own page counts only as it was just under the top: the same search, with the top's
+ * search unlike it (a sheet the address opened, closed by its X). Any other change to the top's own
+ * page (a new search, a place in it) is null, a step as before.
  *
  * FOUND ON THE MOCK STACK, once a page opened from a conversation had a Cancel back to it: Cancel
  * on Report a bug put the conversation above the form, so Back from the conversation showed the
  * form again; Send put it in the form's place, above itself, so the first Back did nothing.
+ *
+ * AND, when conversations got Files and links: a sheet closed by its X put the conversation above
+ * the sheet, so Back from the conversation opened the sheet again, and it took three to leave.
  */
 function backToPageBeneath(stack: string[], location: string): string[] | null {
   const top = stack[stack.length - 1];
   const beneath = stack[stack.length - 2];
   if (top === undefined || beneath === undefined) return null;
   if (pathOf(beneath) !== pathOf(location)) return null;
-  if (pathOf(top) === pathOf(location)) return null;
+  if (
+    pathOf(top) === pathOf(location) &&
+    (withoutFragment(beneath) !== withoutFragment(location) ||
+      withoutFragment(top) === withoutFragment(location))
+  )
+    return null;
   const under = stack.slice(0, -2);
   // Never the same location twice in a row: Back from it would change nothing.
   return under[under.length - 1] === location ? under : [...under, location];

@@ -957,6 +957,37 @@ describe("the app's swipe back", () => {
     );
   });
 
+  test("a sheet closed by its X is no page above it: one Back then leaves the conversation", async () => {
+    inShell(true);
+    const heard = hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/conversations");
+    await view.findByText("No conversations yet");
+    await act(() => router.navigate(toConversation("c-1")));
+    await view.findByText("A conversation");
+    // The conversation's Details sheet, open while the address says so: a step of its own.
+    await act(() =>
+      router.navigate({ href: "/channel/c-1?settings=true" } as never),
+    );
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({ depth: 3 }),
+    );
+    // Its X: a navigation to the conversation as it was.
+    await act(() => router.navigate({ href: "/channel/c-1" } as never));
+    await waitFor(() =>
+      expect(of(heard, "route").at(-1)).toMatchObject({
+        path: "/channel/c-1",
+        depth: 2,
+        canGoBack: true,
+      }),
+    );
+    expect(shellTabState()).toMatchObject({ tab: "conversations", depth: 2 });
+    fireEvent.click(view.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(router.state.location.href).toBe("/conversations"),
+    );
+  });
+
   test("a link to the page this one was opened from is Back to it, and said to the app as Back", async () => {
     inShell(true);
     const heard = hear("ios", true);
