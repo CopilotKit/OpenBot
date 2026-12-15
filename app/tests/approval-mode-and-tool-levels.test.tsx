@@ -228,6 +228,17 @@ describe("Approval mode in Settings → Approvals", () => {
     );
   });
 
+  test("on a server whose own default is Auto (one person or a team), a person who never chose follows Auto", async () => {
+    inbox = {
+      preferences: { mode: null },
+      team: { defaultMode: "auto", defaultModeSet: false },
+    };
+    const view = draw(() => <ApprovalSettings />);
+    const mode = await view.findByRole("combobox", { name: "Approval mode" });
+    expect(mode.textContent).toContain("Default (Auto)");
+    expect(mode.hasAttribute("disabled")).toBe(false);
+  });
+
   test("where an admin turned Auto off, the row stays but can't be changed", async () => {
     inbox = {
       preferences: { mode: "auto" },

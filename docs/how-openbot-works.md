@@ -95,7 +95,8 @@ of its computer too.
 **Approvals** decide when a Bot stops and asks. Sending, sharing, posting and deleting ask every
 time. Paying is always handed to you. Everything else follows your rules: you can let ordinary
 changes happen, or be asked about each one. The Bot shows what it is about to do, and you allow it
-or not. In Auto mode, OpenBot's safety check gives the go-ahead for safe sends and posts instead,
+or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
+the go-ahead for safe sends and posts instead,
 and you can set one app action to always allow, always ask or never run (see
 [Approvals](approvals.md#approval-mode-manual-or-auto)).
 

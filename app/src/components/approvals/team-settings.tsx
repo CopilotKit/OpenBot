@@ -149,9 +149,11 @@ export function TeamApprovalSettings() {
                   <ItemContent>
                     <ItemTitle>Default mode for members</ItemTitle>
                     <ItemDescription className="line-clamp-none">
-                      {settings.autoModeAvailable
-                        ? "Members who haven't chosen a mode work in this one."
-                        : "Members work in Manual while Auto is off."}
+                      {!settings.autoModeAvailable
+                        ? "Members work in Manual while Auto is off."
+                        : settings.defaultModeSet === false
+                          ? "Members who haven't chosen a mode work in this one. Until you choose, it's OpenBot's default for your plan: Auto, or Manual on an enterprise plan."
+                          : "Members who haven't chosen a mode work in this one."}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

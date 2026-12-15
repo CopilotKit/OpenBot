@@ -34,10 +34,13 @@ Auto only decides sending, posting, and the ordinary changes Ask before or Auto-
 about. Deleting, sharing, paying, sign-in details and security settings ask you on a card in
 every mode, and so does a kind an admin closed, a rule that asks, and an action you set to
 **Always ask**. After three steps held back in a row, or twenty in one conversation, Auto asks you
-again on a card, as Claude Code's auto mode does.
+again on a card, as Claude Code's auto mode does. If the AI model behind the safety check declines
+to look at a step (its provider's safeguards flagged it), Auto holds the step back, as Claude Code
+does.
 
-Auto is off until you or an admin turn it on. In the team edition, **Admin → Approvals** sets the
-**Default mode for members**, and **Let members use Auto mode** turns Auto off for everybody. While
+Auto is on by default for one person and for teams. On an enterprise plan it is off until an admin
+turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
+for members**, and **Let members use Auto mode** turns Auto off for everybody. While
 it is off, everybody's Bots ask on a card, your own Approval mode row is greyed out and says an
 admin turned Auto off, and choosing Auto is refused.
 
