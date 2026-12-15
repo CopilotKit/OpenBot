@@ -25,7 +25,13 @@
  * asks again (developers.openai.com/codex/config-advanced). The numbers and words are in
  * `model-retry.json` (`overload`), which the Python twin (`model_retry.py`) reads too.
  */
-import { errorLinks, RETRY_POLICY, sortModelFailure } from "./model-retry";
+import {
+  errorLinks,
+  RECONNECTED,
+  RECONNECTING,
+  RETRY_POLICY,
+  sortModelFailure,
+} from "./model-retry";
 
 type OverloadPolicy = {
   statuses: number[];
@@ -54,6 +60,37 @@ export const CALL_HEADER = "x-openbot-call";
 
 /** The `category` of `openbot.model-fallback` when the run moved because its model was at capacity. */
 export const OVERLOADED_CATEGORY = "overloaded";
+
+/** The AG-UI CUSTOM event that says a run moved to another model, and why (`category`). */
+export const MODEL_FALLBACK_EVENT = "openbot.model-fallback";
+
+/**
+ * The CUSTOM events that say how a run's model call is going while the person waits: the countdown
+ * (`openbot.reconnecting`), back on (`openbot.reconnected`), and a move to another model. They are
+ * the person's to see the moment they are said, so nothing between a Bot and the conversation holds
+ * them back, whatever else it holds while it waits to see what a request comes to.
+ *
+ * FOUND IN THE LIVE OVERLOAD CHECK (15 Dec 2026): the room in front of every Bot held every CUSTOM
+ * event until the Bot said something, so a run waiting out three overloads showed nothing for the
+ * whole wait, and the countdown arrived with the answer.
+ */
+export const LIVE_RUN_STATUS: ReadonlySet<string> = new Set([
+  RECONNECTING,
+  RECONNECTED,
+  MODEL_FALLBACK_EVENT,
+]);
+
+/** Whether an AG-UI event is one of the {@link LIVE_RUN_STATUS} events. */
+export function isLiveRunStatus(event: {
+  type?: unknown;
+  name?: unknown;
+}): boolean {
+  return (
+    event.type === "CUSTOM" &&
+    typeof event.name === "string" &&
+    LIVE_RUN_STATUS.has(event.name)
+  );
+}
 
 /** How many overloads in a row move a call a person waits on to the fallback model: Claude Code's 3. */
 export const OVERLOADS_BEFORE_FALLBACK = OVERLOAD_POLICY.inARowBeforeFallback;
