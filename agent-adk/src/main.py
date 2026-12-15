@@ -17,7 +17,6 @@ import litellm
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
-from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 from context_room import room_rule_for
@@ -57,19 +56,18 @@ from google.genai import types
 TOKEN_HEADER = "x-openbot-agent-token"
 
 
-class RemindingLiteLLMClient(LiteLLMClient):
-    """Sends each step with only the words the model said, and reminds the model to say a line
-    after five silent tool steps in a row.
+class WordsAsSaidLiteLLMClient(LiteLLMClient):
+    """Sends each step with only the words the model said.
 
     Applied to the messages each call sends, after ADK has built them from the session: a step
     with no words goes as no words, never as LiteLLM's "[System: Empty message content sanitised
-    to satisfy protocol]" (shared/empty_turns.py), and then the reminder is placed
-    (shared/progress_reminder.py). The session, the run's events and the thread the person sees
-    never hold either.
+    to satisfy protocol]" (shared/empty_turns.py). The session, the run's events and the thread the
+    person sees never hold it. Progress reminders on a long job come from OpenBot's server, in the
+    person's turn, like any AG-UI Bot's.
     """
 
     async def acompletion(self, model, messages, tools, **kwargs):
-        sent = with_litellm_reminders(without_empty_turns(messages), model)
+        sent = without_empty_turns(messages)
         return await super().acompletion(model=model, messages=sent, tools=tools, **kwargs)
 
 
@@ -461,7 +459,7 @@ def _app() -> App:
             name="openbot",
             tools=[AGUIToolset()],
             model=CompleteToolCallsLiteLlm(
-                model=_model_id(), llm_client=RemindingLiteLLMClient()
+                model=_model_id(), llm_client=WordsAsSaidLiteLLMClient()
             ),
             instruction="Answer the question you are asked, briefly and correctly.",
         ),
