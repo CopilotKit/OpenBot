@@ -17,11 +17,15 @@ import type {
   ListConversationGrantsParams,
   ListPersonApprovalRulesParams,
   ListQuestionsParams,
+  ListToolPermissionsParams,
   PersonApprovalRule,
   PersonApprovalRulePage,
   QuestionAnswer,
   QuestionPage,
   RespondToQuestionRequest,
+  SetToolPermissionRequest,
+  ToolPermission,
+  ToolPermissionPage,
   UpdateApprovalPreferencesRequest,
 } from "../model";
 
@@ -248,7 +252,7 @@ export const getGetApprovalPreferencesUrl = (
 };
 
 /**
- * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit, and their approval mode as chosen and as it applies. A person who never chose reads the defaults. Only the person themselves may read them.
  * @summary Read a person's approval preferences
  */
 export const getApprovalPreferences = async (
@@ -555,6 +559,101 @@ export const deleteConversationGrant = async (
     {
       ...options,
       method: "DELETE",
+    },
+  );
+};
+
+export const getListToolPermissionsUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions the person set a permission for, newest first: every one set to anything but needs_approval. Each holds for every one of the person's Bots. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's tool permissions
+ */
+export const listToolPermissions = async (
+  organizationId: string,
+  personId: string,
+  params?: ListToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionPage> => {
+  return apiRequest<ToolPermissionPage>(
+    getListToolPermissionsUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSetToolPermissionUrl = (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
+ * @summary Set a person's permission for one app action
+ */
+export const setToolPermission = async (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  toolName: string,
+  setToolPermissionRequest: SetToolPermissionRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermission> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ToolPermission>(
+    getSetToolPermissionUrl(organizationId, personId, appId, toolName),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(setToolPermissionRequest),
     },
   );
 };

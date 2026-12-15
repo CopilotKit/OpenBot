@@ -235,6 +235,15 @@ export const ListAppsResponse = zod.object({
                   grantedTo: zod
                     .array(zod.string())
                     .describe("The ids of the Bots that may use the action."),
+                  permission: zod
+                    .string()
+                    .describe(
+                      "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+                    )
+                    .optional()
+                    .describe(
+                      "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+                    ),
                 })
                 .describe("One action an app offers."),
             )
@@ -601,6 +610,15 @@ export const CreateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -843,6 +861,15 @@ export const GetAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1208,6 +1235,15 @@ export const ReplaceAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1492,6 +1528,15 @@ export const UpdateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1660,6 +1705,15 @@ export const ListAppToolsResponse = zod.object({
           grantedTo: zod
             .array(zod.string())
             .describe("The ids of the Bots that may use the action."),
+          permission: zod
+            .string()
+            .describe(
+              "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+            )
+            .optional()
+            .describe(
+              "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+            ),
         })
         .describe("One action an app offers."),
     )
@@ -1904,6 +1958,15 @@ export const RefreshAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
           })
           .describe("One action an app offers."),
       )

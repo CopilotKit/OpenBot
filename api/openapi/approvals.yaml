@@ -284,8 +284,9 @@ paths:
         Return what a person set for themselves about asking: whether their Bots
         ask before making changes, whether the reviewer decides what is safe,
         and commands on their own computer, with that last one as it applies
-        after the organization's limit. A person who never chose reads the
-        defaults. Only the person themselves may read them.
+        after the organization's limit, and their approval mode as chosen and
+        as it applies. A person who never chose reads the defaults. Only the
+        person themselves may read them.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -673,6 +674,122 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/ConversationGrantNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Approvals]
+      operationId: listToolPermissions
+      summary: List a person's tool permissions
+      description: >-
+        Return one page of the app actions the person set a permission for,
+        newest first: every one set to anything but needs_approval. Each holds
+        for every one of the person's Bots. Only the person themselves may read
+        them. A missing cursor starts at the first page and nextCursor null
+        ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of tool permissions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/ToolPermissionPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags: [Approvals]
+      operationId: setToolPermission
+      summary: Set a person's permission for one app action
+      description: >-
+        Set what happens when any of the person's Bots uses one action of an
+        app: always_allow, needs_approval, always_ask or blocked (see
+        ToolPermissionLevel). needs_approval removes what was set. An action
+        the app no longer offers may still be set, and holds if it comes back.
+        While the organization has switched people's own rules off,
+        always_allow is kept but doesn't apply; always_ask and blocked still
+        do. Recorded on the audit trail. Needs the Custom rules switch. Only
+        the person themselves may set it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetToolPermissionRequest'
+            examples:
+              alwaysAsk:
+                value:
+                  level: always_ask
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermission'
+              examples:
+                alwaysAsk:
+                  $ref: '#/components/examples/ToolPermissionExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '429':
@@ -3056,6 +3173,26 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    ToolPermissionAppId:
+      name: appId
+      in: path
+      required: true
+      description: The app's id, as listApps answers it. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
+    ToolPermissionToolName:
+      name: toolName
+      in: path
+      required: true
+      description: The action's name, as AppTool's name. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
     ApprovalConversationId:
       name: conversationId
       in: path
@@ -3221,7 +3358,11 @@ components:
           minLength: 1
           description: >-
             Which layer decided: safety, team_rule, personal_rule,
-            auto_review, default, person_declined, conversation or task.
+            auto_review, default, person_declined, conversation, task,
+            auto_mode (the safety check of auto mode), tool_permission (what
+            the person set for the tool) or link (a web address that reached
+            the conversation from fetched content rather than from the
+            person).
         reason:
           type: string
         kind:
@@ -3478,6 +3619,21 @@ components:
             of the two applies.
           allOf:
             - $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: >-
+            The approval mode the person chose, or null when they follow the
+            organization's default. Missing from a server without approval
+            modes; an app then offers no choice of mode.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+            - type: 'null'
+        effectiveMode:
+          description: >-
+            The mode their Bots work in: their own choice, else the
+            organization's default, and manual whenever the organization
+            turned auto off. Missing from a server without approval modes.
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
     UpdateApprovalPreferencesRequest:
       type: object
       additionalProperties: false
@@ -3489,6 +3645,91 @@ components:
           type: boolean
         hostCommands:
           $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: >-
+            The approval mode to work in, or null to follow the organization's
+            default. Choosing auto where the organization turned it off is
+            refused.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
+    ApprovalModeChoice:
+      type: string
+      description: >-
+        How a person's Bots get a go-ahead for the actions that would ask.
+        manual asks the person on a card. auto has OpenBot's safety check
+        decide instead: what it finds safe goes ahead, and what it doesn't is
+        refused to the Bot, which is told to carry on another way. After three
+        refusals in a row, or twenty in one conversation, it asks the person
+        again. Deleting, sharing, payments, sign-in details and security
+        settings ask the person in every mode, as do a kind the organization
+        closed, a rule that asks, and a tool set to always ask.
+      enum: [manual, auto]
+    ApprovalModeAnswer:
+      type: string
+      description: >-
+        An approval mode as the server answers it. See ApprovalModeChoice. An
+        app reads a value it doesn't know as manual.
+      x-extensible-enum: [manual, auto]
+    ToolPermissionLevel:
+      type: string
+      description: >-
+        What a person set for one app action, for every one of their Bots.
+        always_allow runs it without asking and without the safety check, but
+        never lifts deleting, sharing, payments, sign-in details or security
+        settings, which still ask. needs_approval, the default, follows the
+        person's approval mode. always_ask asks on a card every time, in every
+        mode, with allow once and deny only. blocked refuses it: the Bot is
+        told it may not use it.
+      enum: [always_allow, needs_approval, always_ask, blocked]
+    ToolPermissionLevelAnswer:
+      type: string
+      description: >-
+        A tool permission as the server answers it. See ToolPermissionLevel.
+        An app reads a value it doesn't know as needs_approval.
+      x-extensible-enum: [always_allow, needs_approval, always_ask, blocked]
+    ToolPermission:
+      type: object
+      description: One app action a person set a permission for.
+      required: [toolRef, appId, toolName, level, updatedAt]
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    ToolPermissionPage:
+      type: object
+      required: [toolPermissions, nextCursor]
+      properties:
+        toolPermissions:
+          type: array
+          description: >-
+            Every action the person set to anything but needs_approval, newest
+            first.
+          items:
+            $ref: '#/components/schemas/ToolPermission'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    SetToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required: [level]
+      properties:
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevel'
     ApprovalRulePattern:
       type: string
       minLength: 1
@@ -3920,6 +4161,25 @@ components:
             - $ref: '#/components/schemas/HostCommandPolicy'
         actionKinds:
           $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: >-
+            The approval mode of a member who hasn't chosen one: what the
+            administrator set, else OpenBot's own default: auto for one
+            person or a team, manual for an organization on an enterprise
+            plan. Missing from a server without approval modes.
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+        defaultModeSet:
+          type: boolean
+          description: >-
+            Whether an administrator set defaultMode. False means it is
+            OpenBot's own default, which a later release may change.
+        autoModeAvailable:
+          type: boolean
+          description: >-
+            Whether members may work in auto. False holds everybody to
+            manual, whatever they or defaultMode chose. Missing from a server
+            without approval modes.
     UpdateApprovalSettingsRequest:
       type: object
       additionalProperties: false
@@ -3935,6 +4195,15 @@ components:
           description: The kinds to change. A kind left out stays as it was set.
           allOf:
             - $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: >-
+            The mode for members who haven't chosen one, or null to go back to
+            OpenBot's own default.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
+        autoModeAvailable:
+          type: boolean
     ApprovalRuleDraftDescription:
       type: object
       additionalProperties: false
@@ -6523,6 +6792,26 @@ components:
         autoReview: false
         hostCommands: allow
         effectiveHostCommands: ask
+        mode: null
+        effectiveMode: manual
+    ToolPermissionExample:
+      summary: Every Bot asks before sending email from Gmail, in every mode.
+      value:
+        toolRef: gmail/GMAIL_SEND_EMAIL
+        appId: gmail
+        toolName: GMAIL_SEND_EMAIL
+        level: always_ask
+        updatedAt: '2026-12-14T09:30:00Z'
+    ToolPermissionPageExample:
+      summary: One action set to always ask.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_SEND_EMAIL
+            appId: gmail
+            toolName: GMAIL_SEND_EMAIL
+            level: always_ask
+            updatedAt: '2026-12-14T09:30:00Z'
+        nextCursor: null
     PersonApprovalRuleExample:
       summary: Always allow one Bot to send from one mailbox.
       value:
@@ -6633,6 +6922,9 @@ components:
         hostCommandsCap: allow
         actionKinds:
           payments: hand_off
+        defaultMode: auto
+        defaultModeSet: false
+        autoModeAvailable: true
 
     ApprovalRuleDraftTranslationExample:
       summary: One rule that asks before changes in an app.
