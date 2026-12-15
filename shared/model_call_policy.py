@@ -542,6 +542,17 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             _require_one_of(rule, "compaction", where, COMPACTIONS)
             if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
                 _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
+            for floor in ("keep_recent_min_tokens", "keep_recent_min_text_messages"):
+                if rule.get(floor) is not None:
+                    _require_positive(rule.get(floor), f"{where}.{floor}")
+                    if rule.get("keep_recent_tokens") is None:
+                        raise _fail(f"{where}.{floor} needs keep_recent_tokens.")
+            if (
+                rule.get("keep_recent_min_tokens") is not None
+                and rule.get("keep_recent_tokens") is not None
+                and rule["keep_recent_min_tokens"] > rule["keep_recent_tokens"]
+            ):
+                raise _fail(f"{where}.keep_recent_min_tokens must not be more than keep_recent_tokens.")
             if rule["compaction"] == "openai_server" or rule.get("keep_user_tokens") is not None:
                 _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
             share = rule.get("prepare_at_share")

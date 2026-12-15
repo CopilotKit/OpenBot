@@ -31,6 +31,7 @@ import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
+import { LOAD_SKILL_TOOL } from "./load-skill";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
@@ -1833,6 +1834,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [READ_GUIDE_TOOL]: {
     running: "Checking how to do this",
     done: "Checked how to do this",
+    answersTheModel: true,
+  },
+  // Loading one of the Bot's skills (`load-skill.ts`). What it reads is written for the model.
+  [LOAD_SKILL_TOOL]: {
+    running: "Using a skill",
+    done: "Used a skill",
     answersTheModel: true,
   },
   [SEARCH_TOOLS]: {

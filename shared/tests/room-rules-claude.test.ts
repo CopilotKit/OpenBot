@@ -161,7 +161,8 @@ describe("Claude Code's rule on every Claude route", () => {
         // the hard cap near the model's own 1M window.
         expect(rule.trigger).toBe(367_000);
         expect(rule.hardCap).toBe(983_500);
-        expect(rule.keepRecent).toBe(60_000);
+        // Claude Code's band's ceiling (its floor: keep_recent_min_tokens and _text_messages).
+        expect(rule.keepRecent).toBe(40_000);
         expect(rule.recall).toBe(true);
         // And never Anthropic's own clearing.
         expect(anthropicClearing(route, rule.trigger, 3)).toBeUndefined();

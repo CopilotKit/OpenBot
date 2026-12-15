@@ -496,9 +496,17 @@ export type CompactRulePolicy = {
   readonly compaction: Compaction;
   /**
    * For `same_prefix_summary`, and for `openai_server` where OpenAI refuses its compaction: the
-   * newest messages kept word for word, in tokens.
+   * most of the newest messages kept word for word, in tokens (the latest step is kept whole
+   * whatever its size).
    */
   readonly keep_recent_tokens?: number;
+  /**
+   * The least of the newest messages kept word for word, in tokens, where `keep_recent_tokens`
+   * allows: Claude Code widens what it keeps until this and `keep_recent_min_text_messages` are met.
+   */
+  readonly keep_recent_min_tokens?: number;
+  /** The fewest messages with words in them (not only calls and results) kept word for word. */
+  readonly keep_recent_min_text_messages?: number;
   /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
   readonly keep_user_tokens?: number;
   /**
@@ -1074,6 +1082,23 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         rule.keep_recent_tokens !== undefined
       )
         requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      for (const floor of [
+        "keep_recent_min_tokens",
+        "keep_recent_min_text_messages",
+      ] as const)
+        if (rule[floor] !== undefined) {
+          requirePositive(rule[floor], `${where}.${floor}`);
+          if (rule.keep_recent_tokens === undefined)
+            fail(`${where}.${floor} needs keep_recent_tokens.`);
+        }
+      if (
+        typeof rule.keep_recent_min_tokens === "number" &&
+        typeof rule.keep_recent_tokens === "number" &&
+        rule.keep_recent_min_tokens > rule.keep_recent_tokens
+      )
+        fail(
+          `${where}.keep_recent_min_tokens must not be more than keep_recent_tokens.`,
+        );
       if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
         requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
       if (rule.prepare_at_share !== undefined) {

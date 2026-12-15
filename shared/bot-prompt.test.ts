@@ -559,15 +559,20 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "wait for what it returns before you decide, or say, that something cannot be done",
     );
     expect(said).toContain("a step the person declined stays declined");
+    // Looked for only where the change's own result says it may have gone through, not after every
+    // timeout (Claude Code adds no read-back; harness round, 14 Dec 2026).
     expect(said).toContain(
-      "never repeat a change only because you are not sure it went through",
+      "where a change's result says it may have gone through, look in the app before you redo it",
     );
-    expect(said).toContain(
-      "look in the app first and redo only what is missing",
-    );
+    expect(said).not.toContain("timed out or its outcome is unknown");
     expect(said).toContain(
       "say briefly what failed, what you tried and what you got done",
     );
+    // Claude Code's working rules.
+    expect(said).toContain("start with the simplest way that does the job");
+    expect(said).toContain("work out why before you change approach");
+    expect(said).toContain("one failure is not the end of a step");
+    expect(said).toContain("never give an estimate of how long");
   });
 
   test("nothing is made up in a call, and an empty search is tried another way", () => {
@@ -716,25 +721,19 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
-  test("a claim needs a tool result, and finished work has been through one check, the way it will be used", () => {
+  test("a claim needs a tool result, with no separate check step after the work", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain(
       "say something is done, sent, saved or correct only when a tool result in this conversation showed it",
     );
     /*
-     * Parity round 4: Opus 5.5 shipped an ROI sheet that showed #DIV/0! on a half-filled row while
-     * its report said it never did (PX-25), with the read-back switched off for Opus 5 and later.
-     * Said as claude.ai says it to the same model: what finished work has been through, once, at
-     * the end, by trying it as it will be used.
+     * Harness round (14 Dec 2026): the closing check of every finished piece of work, an app change
+     * read back, was a step Claude Code's prompt does not add. PX-25 (an ROI sheet's #DIV/0! on a
+     * half-filled row, reported as never erroring) is still caught by the claim gate below: a claim
+     * about how work behaves needs a try of that case, or it is not made.
      */
-    expect(said).toContain(
-      "finished work has been through one check, at the end, the way it will be used: figures run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read back",
-    );
-    // Not a second read of what the change's own result already showed: on GPT-6.1 a Bot that
-    // posted a Slack message then searched for it, read the channel twice and fetched its link.
-    expect(said).toContain(
-      "unless its own result already shows what changed, such as a sent message with its link",
-    );
+    expect(said).not.toContain("finished work has been through one check");
+    expect(said).not.toContain("an app change read back");
     // A claim about how the work behaves, or an all, only, none or not found, stands only on a check
     // in this run that could have shown it false (parity round 3 on staging: "the sheet never shows
     // divide-by-zero errors" after testing only a full row; "the only customer call before this one"
@@ -756,14 +755,12 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain("verify your work");
   });
 
-  test("the check of finished work is one text for every model and every Bot, never a general verify", () => {
+  test("no Bot is told a general verify or a closing check step", () => {
     const told = [false, true].map((brought) =>
       flat(workingGuidance({ brought, untrusted: "x" }).join(" ")),
     );
     for (const said of told) {
-      expect(
-        said.split("finished work has been through one check"),
-      ).toHaveLength(2);
+      expect(said).not.toContain("finished work has been through one check");
       // Anthropic's Opus 5 guide: instructions like these make it over-verify.
       for (const plea of [
         "double-check",
@@ -1150,7 +1147,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain("try once more or another way");
     expect(said).toContain("change your approach, by the next route you have");
     expect(said).toContain(
-      "only after two or three genuinely different approaches to it have failed",
+      "only after two or three genuinely different approaches have failed",
     );
     expect(said).toContain(
       "deliver what was asked even when part of it is missing",
@@ -1206,13 +1203,12 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "the note ready to paste into the system you could not reach",
       );
       expect(said).toContain("with a link to it when it has one");
-      // A list that may be one page is read to its end or the range asked about, never asked about.
+      // A list the app says has more is read on, never asked about; no paging "until a page comes back
+      // short" on a guess (Claude Code reads on where a tool says there is more; 14 Dec 2026).
       expect(said).toContain(
-        "the same goes for a list that may be one page of more, from any app, search or site",
+        "the same goes for a list the app says has more (it gives a next page or cursor, or says there are more)",
       );
-      expect(said).toContain(
-        "until a page comes back short or empty or the whole range is covered",
-      );
+      expect(said).not.toContain("until a page comes back short");
       expect(said).toContain(
         "that is your work, never a question for the person",
       );
@@ -1331,13 +1327,26 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * because this said "in batches across several steps if that is easier" and nothing said the next
    * step waits for all of them. Seven groups in turn took seven to eight minutes.
    */
-  test("subagents: every part starts in one step, and the next step waits for them all", () => {
+  /*
+   * In the background, as Claude Code runs them (14 Dec 2026): the call answers at once, the result
+   * arrives at a later step, the Bot carries on meanwhile, never waits on one or starts it twice, and
+   * stops with a line when only its answer is left.
+   */
+  test("subagents: every part starts in one step, each runs in the background, and the Bot carries on", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("start every part in one step");
-    expect(said).toContain("all in the same reply. that is one round");
+    expect(said).toContain("a subagent usually runs in the background");
+    expect(said).toContain("call answers at once that it is running");
     expect(said).toContain(
-      "your next step waits until every subagent in it has finished",
+      "meanwhile carry on with work that does not need it",
     );
+    expect(said).toContain(
+      "never wait on it, check on it, or start another for the same part",
+    );
+    expect(said).toContain("its result wakes you");
+    // The round, and the step that waited for it, are gone.
+    expect(said).not.toContain("one round");
+    expect(said).not.toContain("your next step waits");
     // Approvals still come back to the Bot.
     expect(said).toContain("hands it back to you");
     // Nothing invites giving the list out across steps any more.
@@ -1357,11 +1366,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
    * a capped one's output marked partial.
    */
-  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
+  test("subagents: sized to the request, never to check, a dependent part only once its answer has come, and a partial answer used", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("never start one to check, verify or redo work");
     expect(said).toContain(
-      "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
+      "start a part that needs another's answer once that answer has come",
     );
     expect(said).toContain("name the apps it needs");
     expect(said).toContain("about 300 words or a table");
@@ -1381,9 +1390,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * Code stays in the main conversation when latency matters. The server enforces the numbers; this
    * is what the Bot is told about them.
    */
-  test("subagents: few, short and once: at most six, never one per row, a short brief, the final answer whole, large only with a reason", () => {
+  test("subagents: few and short: a separate part each, never one per row, a short brief, the final answer whole, large only with a reason", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("a task has at most six");
+    expect(said).toContain("give each one a clearly separate part");
+    // The six is the server's no longer (Claude Code: "no limit on the total number").
+    expect(said).not.toContain("at most six");
     expect(said).toContain("is never one subagent per item");
     expect(said).toContain("in one pass");
     expect(said).toContain("not a retelling of this conversation");

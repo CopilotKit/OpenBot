@@ -18,7 +18,7 @@ import {
   requestIdOf,
 } from "../../shared/model-call-log.ts";
 import { refusalInError } from "../../shared/model-call-policy.ts";
-import { quotaOf } from "../../shared/model-retry.ts";
+import { isUnreachedStatus, quotaOf } from "../../shared/model-retry.ts";
 
 import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 
@@ -389,7 +389,9 @@ export function categoryFor(
     limited
       ? quotaOf(words, kind) === "spend"
       : BILLING.test(words) ||
-        /insufficient_quota|billing_error|credit/.test(kind)
+        /insufficient_quota|billing_error|credit/.test(kind) ||
+        // By its words whatever its status: a ChatGPT plan's usage limit comes as a 500.
+        quotaOf(words, kind) === "spend"
   )
     return "billing_error";
   if (OUTDATED.test(words)) return "outdated_client";
@@ -645,6 +647,16 @@ export function runFailure(
     // An error the provider sent part way through its stream has no status of its own.
     const status = statusOf(link) ?? streamedStatus(link);
     if (status === undefined) continue;
+    /*
+     * A proxy in front of the model's address saying nothing is there (Cloudflare's 530 "Cloudflare
+     * Tunnel error" page): the address can't be reached, said as a refused connection is, never its
+     * HTML page as the provider's words.
+     */
+    if (isUnreachedStatus(status))
+      return {
+        message: unreachableMessage(shownAddress(context.baseUrl)),
+        code: MODEL_UNREACHABLE,
+      };
     const words = providerWords(link);
     const category = categoryFor(
       status,

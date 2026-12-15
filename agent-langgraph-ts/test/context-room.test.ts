@@ -20,6 +20,7 @@ import { test } from "node:test";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { anthropicClearing, previewNote } from "../../shared/context-room.ts";
 import {
+  SUMMARY_CARRY_ON,
   SUMMARY_INSTRUCTIONS,
   SUMMARY_NOTE_START,
 } from "../../shared/context-summary.ts";
@@ -758,6 +759,12 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
         firstUser(body).slice(0, 400),
       );
       assert.ok(firstUser(body).includes("SUMMARY_MARKER"));
+      // After the summary, the Bot is told to carry on without asking, acknowledging or recapping,
+      // as Claude Code tells its model after every compaction.
+      const said = firstUser(body);
+      const carryOn = JSON.stringify(SUMMARY_CARRY_ON).slice(1, -1);
+      assert.ok(said.includes(carryOn), said.slice(-400));
+      assert.ok(said.indexOf("SUMMARY_MARKER") < said.indexOf(carryOn));
       assert.ok(!JSON.stringify(body).includes("EARLY_LONG"));
       assert.equal(shape(body).results.size, 0);
     }

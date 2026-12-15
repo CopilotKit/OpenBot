@@ -808,6 +808,7 @@ export * from "./organization";
 export * from "./organizationAiSummary";
 export * from "./organizationComputerNotFoundResponse";
 export * from "./organizationConflictResponse";
+export * from "./organizationInstructions";
 export * from "./organizationInvitation";
 export * from "./organizationInvitationConflictResponse";
 export * from "./organizationInvitationPage";
