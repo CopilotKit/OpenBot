@@ -20,6 +20,10 @@
  *   (attempts, retries, tries, backoff, redial), unless it reads the policy (one of `POLICY_NAMES`);
  * - `client-retries`: a model or HTTP client's own retries left on (`maxRetries`, `max_retries` set
  *   to anything but 0): the client would ask again by status alone, beneath the policy.
+ * - `ai-sdk-retries`: a Vercel AI SDK call (`generateText`, `streamText`, `generateObject`,
+ *   `streamObject`, `generateImage`, `embed`, `embedMany`) or a Mastra `Agent` that doesn't set
+ *   `maxRetries`. The AI SDK asks a 429 or 5xx twice more by default and ignores `x-should-retry:
+ *   false`, so on OpenBot's model gateway every final answer was asked three times.
  *
  * A loop that is not around a model, tool or Bot call (our own database, a lock, a lease), or one
  * that asks again for a reason the policy has no say in (a changed request, a renewed pass), says so
@@ -36,7 +40,11 @@ import ts from "typescript";
 export type Finding = {
   file: string;
   line: number;
-  kind: "retry-loop" | "client-retries" | "retry-policy-without-a-reason";
+  kind:
+    | "retry-loop"
+    | "client-retries"
+    | "ai-sdk-retries"
+    | "retry-policy-without-a-reason";
   text: string;
 };
 
@@ -46,6 +54,19 @@ export const POLICY_NAMES =
 
 const RETRY_WORDS =
   /\b(?:attempts?|retr(?:y|ies|ied|ying)|tries|tried|backoff|back_off|redial(?:s|led)?)\b/i;
+
+/** The AI SDK's calls that ask a model, by the module they come from. */
+const AI_SDK_CALLS: Record<string, string[]> = {
+  ai: [
+    "generateText",
+    "streamText",
+    "generateObject",
+    "streamObject",
+    "generateImage",
+    "embed",
+    "embedMany",
+  ],
+};
 
 const MARKER_TS = /\/\/\s*retry-policy:\s*(.*)$/;
 const MARKER_PY = /#\s*retry-policy:\s*(.*)$/;
@@ -205,8 +226,52 @@ export function scanTypeScript(file: string, text: string): Finding[] {
       );
       if (flagged) found.push(flagged);
     }
+    // An AI SDK call or a Mastra Agent that leaves the AI SDK's own retries at its default.
+    const callee =
+      ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+        ? node.expression.text
+        : ts.isNewExpression(node) && ts.isIdentifier(node.expression)
+          ? node.expression.text
+          : undefined;
+    if (
+      callee &&
+      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+      aiSdk.has(callee) &&
+      !/\bmaxRetries\b/.test(
+        node.arguments?.map((argument) => argument.getText(source)).join(" ") ??
+          "",
+      )
+    ) {
+      const flagged = finding(
+        file,
+        lines,
+        lineOf(node),
+        "ai-sdk-retries",
+        MARKER_TS,
+      );
+      if (flagged) found.push(flagged);
+    }
     node.forEachChild(visit);
   };
+  /** The AI SDK's calls and Mastra's Agent, by the names this file imports them under. */
+  const aiSdk = new Set<string>();
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier)
+    )
+      continue;
+    const from = statement.moduleSpecifier.text;
+    const names =
+      AI_SDK_CALLS[from] ??
+      (/^@mastra\/core(\/agent)?$/.test(from) ? ["Agent"] : []);
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      const imported = (element.propertyName ?? element.name).text;
+      if (names.includes(imported)) aiSdk.add(element.name.text);
+    }
+  }
   visit(source);
   return found.sort((a, b) => a.line - b.line);
 }

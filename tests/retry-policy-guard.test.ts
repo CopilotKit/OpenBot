@@ -90,6 +90,35 @@ describe("no retry loop outside the one retry policy", () => {
     ).toEqual([{ line: 1, kind: "client-retries" }]);
   });
 
+  test("an AI SDK call or a Mastra Agent that leaves the AI SDK's retries on fails", () => {
+    const call = (options: string) => [
+      'import { generateText as ask } from "ai";',
+      `await ask({ model, prompt: "Hello"${options} });`,
+    ];
+    expect(flagged("agent-x/src/ask.ts", call(""))).toEqual([
+      { line: 2, kind: "ai-sdk-retries" },
+    ]);
+    expect(flagged("agent-x/src/ask.ts", call(", maxRetries: 0"))).toEqual([]);
+    expect(flagged("agent-x/src/ask.ts", call(", maxRetries: 2"))).toEqual([
+      { line: 2, kind: "client-retries" },
+    ]);
+    const agent = (options: string) => [
+      'import { Agent } from "@mastra/core/agent";',
+      `const bot = new Agent({ id: "bot", model${options} });`,
+    ];
+    expect(flagged("agent-x/src/bot.ts", agent(""))).toEqual([
+      { line: 2, kind: "ai-sdk-retries" },
+    ]);
+    expect(flagged("agent-x/src/bot.ts", agent(", maxRetries: 0"))).toEqual([]);
+    // Another module's own `generateText` is not the AI SDK's.
+    expect(
+      flagged("agent-x/src/ask.ts", [
+        'import { generateText } from "./local";',
+        "await generateText({});",
+      ]),
+    ).toEqual([]);
+  });
+
   test("a Python loop that asks again by its own rule fails", () => {
     expect(
       flagged("agent-x/src/name.py", [
