@@ -32,7 +32,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LLMock } from "@copilotkit/aimock";
-import { CARRY_ON, OUTPUT_LIMIT_MESSAGE } from "../../shared/output-limit.ts";
+import {
+  CARRY_ON,
+  CARRY_ON_UNSAID,
+  OUTPUT_LIMIT_MESSAGE,
+} from "../../shared/output-limit.ts";
 import { recorded } from "./aimock.ts";
 import {
   conversation,
@@ -189,7 +193,9 @@ test("OpenAI: a call the cap cut off part way is never handed back to be run", a
     if (openai.mock) {
       const sent = sentBodies(openai.mock);
       assert.ok(sent.length >= 2, `asked again after the cap: ${sent.length}`);
-      assert.equal(text(sent[1]?.messages?.at(-1)?.content), CARRY_ON);
+      // Nothing of the answer reached the person (only a call, cut off and left out): the note that
+      // says so. (Its reply was recorded to the earlier note, the same ask in other words.)
+      assert.equal(text(sent[1]?.messages?.at(-1)?.content), CARRY_ON_UNSAID);
     }
   } finally {
     await openai.close();
@@ -238,6 +244,56 @@ test("Claude's wire, a model the table doesn't list: capped at 32,000, sent once
       sentBodies(mock).map((body) => body.max_tokens),
       [32000, 128000],
     );
+  } finally {
+    await mock.stop();
+  }
+});
+
+// Found live on Claude Opus 5.5, 15 Dec 2026: a step that spent its whole cap thinking was told its
+// words were on the person's screen, and opened with "There's no earlier reply on my end".
+test("Claude that spends its whole cap thinking is told nothing reached the person, and writes its answer", async () => {
+  const mock = new LLMock({ port: 0, strict: true, logLevel: "silent" });
+  mock.on(
+    { userMessage: "List the twelve facts." },
+    // Thinking only, its text empty as Claude 5.5 sends it: nothing the person reads (a thinking
+    // block with text would be a progress update, shown as the step's words).
+    {
+      content: "",
+      reasoningSignature: "thinking-only-signature",
+      finishReason: "length",
+    },
+  );
+  mock.on(
+    { userMessage: CARRY_ON_UNSAID },
+    { content: "1. One.\n2. Two.", finishReason: "stop" },
+  );
+  await mock.start();
+  try {
+    const input = ask("List the twelve facts.", {
+      forwardedProps: { openbotModel: { model: "claude-opus-5-5" } },
+    });
+    const result = await withEngine(
+      {
+        env: {
+          BOT_PROVIDER: "anthropic",
+          ANTHROPIC_API_KEY: "sk-ant-aimock",
+          ANTHROPIC_BASE_URL: mock.url,
+        },
+        log: quietLog,
+      },
+      (base) => run(base, input),
+    );
+    assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+    assert.equal(words(result.events), "1. One.\n2. Two.");
+    assert.equal(ofType(result.events, "TEXT_MESSAGE_START").length, 1);
+    const sent = sentBodies(mock);
+    assert.equal(sent.length, 2);
+    // Already asked for the model's largest answer, so carried on at once, with the note that fits.
+    assert.deepEqual(
+      sent.map((body) => body.max_tokens),
+      [128000, 128000],
+    );
+    assert.equal(text(sent[1]?.messages?.at(-1)?.content), CARRY_ON_UNSAID);
   } finally {
     await mock.stop();
   }

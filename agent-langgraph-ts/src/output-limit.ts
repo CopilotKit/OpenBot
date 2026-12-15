@@ -19,6 +19,7 @@ import type { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { ChatGoogle } from "@langchain/google";
 import {
   CARRY_ON,
+  carryOnFor,
   isCapStop,
   OutputLimitError,
   type OutputRecovery,
@@ -166,7 +167,8 @@ export function carryOnCapped(
     );
     return true;
   }
-  carry.note = CARRY_ON;
+  // Words on screen carry on from where they stopped; a step that spent its cap thinking writes now.
+  carry.note = carryOnFor(!!carry.said.trim());
   run.log.warn(
     JSON.stringify({
       type: "output-limit-carry-on",

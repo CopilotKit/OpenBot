@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from aimock_recorded import recorded
 from output_limit import (
     CARRY_ON,
+    CARRY_ON_UNSAID,
     OUTPUT_LIMIT_MESSAGE,
     capped_answer,
     max_output_for,
@@ -85,6 +86,20 @@ def _messages_sse(model, blocks, stop_reason):
                     "type": "content_block_delta",
                     "index": index,
                     "delta": {"type": "input_json_delta", "partial_json": block["partial_json"]},
+                },
+            ]
+        elif block["type"] == "thinking":
+            # As Claude 5.5 sends thinking by default: its text empty, the whole of it in the signature.
+            events += [
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": index,
+                    "delta": {"type": "signature_delta", "signature": "thinking-only-signature"},
                 },
             ]
         else:
@@ -178,6 +193,26 @@ async def test_claude_unlisted_model_is_sent_once_more_larger_and_its_words_carr
 
 
 @pytest.mark.asyncio
+async def test_claude_that_spends_its_whole_cap_thinking_is_told_so_and_writes_its_answer(monkeypatch):
+    # Found live on Claude Opus 5.5, 15 Dec 2026: told its words were on screen when none were, it
+    # opened with "There's no earlier reply on my end".
+    with claude(
+        monkeypatch,
+        [
+            ([{"type": "thinking"}], "max_tokens"),
+            ([text("1. One.\n2. Two.")], "end_turn"),
+        ],
+    ) as requests:
+        events = await run(run_body(model={"model": "claude-opus-5-5"}, content="List the twelve facts."))
+
+    assert run_types(events) == ["RUN_STARTED", "RUN_FINISHED"], events
+    assert said(events) == "1. One.\n2. Two."
+    assert requests[1]["messages"][-1]["role"] == "user"
+    note = json.dumps(requests[1]["messages"][-1]["content"])
+    assert CARRY_ON_UNSAID in note and CARRY_ON not in note
+
+
+@pytest.mark.asyncio
 async def test_a_call_the_cap_cut_off_is_never_run_and_the_step_carries_on(monkeypatch):
     cut = '{"title": "Ocean facts", "body": "1. The ocean covers 71% of the Earth.\\n2. The Pac'
     whole = '{"title": "Ocean facts", "body": "1. The ocean covers 71% of the Earth."}'
@@ -196,7 +231,8 @@ async def test_a_call_the_cap_cut_off_is_never_run_and_the_step_carries_on(monke
     # Already the model's largest: no larger resend, straight to the note, with nothing said first.
     assert [body["max_tokens"] for body in requests] == [128000, 128000]
     assert requests[1]["messages"][-1]["role"] == "user"
-    assert CARRY_ON in json.dumps(requests[1]["messages"][-1]["content"])
+    # Nothing of the answer reached the person: the note that says so.
+    assert CARRY_ON_UNSAID in json.dumps(requests[1]["messages"][-1]["content"])
     assert "toolu_cut" not in json.dumps(requests[1])
     # The cut call was closed on the stream and the thread holds only the whole one.
     ended = {event["toolCallId"] for event in events if event["type"] == "TOOL_CALL_END"}

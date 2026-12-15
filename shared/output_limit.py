@@ -29,6 +29,8 @@ DEFAULT_MAX_OUTPUT_TOKENS: int = _POLICY["default_max_output_tokens"]
 ESCALATED_MAX_OUTPUT_TOKENS: int = _POLICY["escalated_max_output_tokens"]
 # The hidden note a step capped mid-answer is sent, after its words so far. Written for the model.
 CARRY_ON: str = _POLICY["carry_on"]
+# The hidden note a step capped before any of its answer was written is sent (output-limit.ts).
+CARRY_ON_UNSAID: str = _POLICY["carry_on_unsaid"]
 # What the person reads once every recovery is used up.
 OUTPUT_LIMIT_MESSAGE: str = _POLICY["message"]
 
@@ -37,6 +39,11 @@ _MODELS = [
     for row in _POLICY["max_output_tokens"]
 ]
 _STOPS = frozenset(stop for stops in _POLICY["stops"].values() for stop in stops)
+
+
+def carry_on_for(said_words: bool) -> str:
+    """The note for a capped step, by whether any of its answer's words reached the person."""
+    return CARRY_ON if said_words else CARRY_ON_UNSAID
 
 
 def max_output_for(model: str | None) -> int | None:
