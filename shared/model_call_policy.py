@@ -592,9 +592,37 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
 MODEL_ROOM_RULES = _load_room_rules()
 
 
-def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
-    """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
-    name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
+def _load_family_room_rules() -> dict[str, str]:
+    """The rule each named family keeps on any host (`family_room_rules`, `readFamilyRoomRules`)."""
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    raw = json.loads(path.read_text(encoding="utf-8")).get("family_room_rules")
+    if not isinstance(raw, dict):
+        raise _fail("family_room_rules must be an object.")
+    known = {name for name, _ in _FAMILIES}
+    by_family: dict[str, str] = {}
+    for family, name in raw.items():
+        if family.startswith("_"):
+            continue
+        if family not in known:
+            raise _fail(f"family_room_rules.{family} names no family in families.")
+        if not isinstance(name, str) or name not in MODEL_ROOM_RULES:
+            raise _fail(f"family_room_rules.{family} must name a rule in room_rules.")
+        by_family[family] = name
+    return by_family
+
+
+FAMILY_ROOM_RULES = _load_family_room_rules()
+
+
+def room_rule_of(route: dict[str, Any] | None, model: str | None = None) -> dict[str, Any]:
+    """The rule a run keeps a long history by: its model's family's on any host where the table
+    names one, else its route's, else `clear` (`roomRuleOf`, which says why)."""
+    family = family_of(model)
+    name = (
+        (FAMILY_ROOM_RULES.get(family) if family is not None else None)
+        or ((route or {}).get("context") or {}).get("room_rule")
+        or DEFAULT_ROOM_RULE
+    )
     return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
 
 

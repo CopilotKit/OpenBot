@@ -385,7 +385,7 @@ export type RoomQuestion = {
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
-  const policy = roomRuleOf(question.route);
+  const policy = roomRuleOf(question.route, question.model);
   // Named, with the row it was picked for: what every change of the history says it was made by.
   const named = {
     name: policy.name,

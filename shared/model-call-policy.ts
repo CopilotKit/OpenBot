@@ -844,6 +844,7 @@ function readPolicy(): {
   room: ContextRoom;
   windows: readonly ModelWindow[];
   roomRules: Map<string, NamedRoomRule>;
+  familyRoomRules: ReadonlyMap<string, string>;
   usageShapes: Readonly<Record<ReadShape, UsageShapePaths>>;
 } {
   const file = policyJson as unknown as JsonObject;
@@ -999,6 +1000,11 @@ function readPolicy(): {
         `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
       );
   }
+  const familyRoomRules = readFamilyRoomRules(
+    file.family_room_rules,
+    families,
+    roomRules,
+  );
 
   const rawWindows = file.windows;
   if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
@@ -1031,8 +1037,28 @@ function readPolicy(): {
     room: room as unknown as ContextRoom,
     windows,
     roomRules,
+    familyRoomRules,
     usageShapes: readUsageShapes(file.usage_shapes),
   };
+}
+
+/** The rule each named family keeps on any host (`family_room_rules`), each a family and a rule. */
+function readFamilyRoomRules(
+  raw: Json | undefined,
+  families: ReadonlyArray<readonly [string, RegExp]>,
+  roomRules: ReadonlyMap<string, NamedRoomRule>,
+): ReadonlyMap<string, string> {
+  if (!isObject(raw)) fail("family_room_rules must be an object.");
+  const byFamily = new Map<string, string>();
+  for (const [family, name] of Object.entries(raw)) {
+    if (family.startsWith("_")) continue;
+    if (!families.some(([known]) => known === family))
+      fail(`family_room_rules.${family} names no family in families.`);
+    if (typeof name !== "string" || !roomRules.has(name))
+      fail(`family_room_rules.${family} must name a rule in room_rules.`);
+    byFamily.set(family, name);
+  }
+  return byFamily;
 }
 
 function requireShare(value: unknown, where: string): void {
@@ -1143,6 +1169,7 @@ const {
   room: ROOM,
   windows: WINDOWS,
   roomRules: ROOM_RULES,
+  familyRoomRules: FAMILY_ROOM_RULES,
   usageShapes: USAGE_SHAPE_PATHS,
 } = readPolicy();
 
@@ -1154,14 +1181,21 @@ export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
 export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
 
 /**
- * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where there
- * is no route. The one place a route's rule is picked: every engine asks
- * here, through `roomRuleFor` in shared/context-room.ts.
+ * The rule a run keeps a long history by: its model's family's on any host where the table names
+ * one (`family_room_rules`: Codex's for GPT, Claude Code's for Claude), else its route's own
+ * (`context.room_rule`), else `clear` where there is no route. The one place a rule is picked: every
+ * engine asks here, through `roomRuleFor` in shared/context-room.ts, and the model gateway too. Pass
+ * the model wherever it is known: without it, a GPT model on a router keeps the router's rule.
  */
 export function roomRuleOf(
   route: Pick<RoutePolicy, "context"> | undefined,
+  model?: string,
 ): NamedRoomRule {
-  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const family = familyOf(model);
+  const name =
+    (family !== undefined ? FAMILY_ROOM_RULES.get(family) : undefined) ??
+    route?.context.room_rule ??
+    DEFAULT_ROOM_RULE;
   const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
   if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
   return rule;
@@ -1185,8 +1219,9 @@ export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
 export function gatewayCompactsOn(
   route: Pick<RoutePolicy, "context"> | undefined,
   wire: string,
+  model?: string,
 ): boolean {
-  const rule = roomRuleOf(route);
+  const rule = roomRuleOf(route, model);
   return (
     rule.kind === "compact" && GATEWAY_COMPACTS_ON[rule.compaction] === wire
   );

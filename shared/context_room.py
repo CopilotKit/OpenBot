@@ -197,7 +197,7 @@ def room_rule_for(
     which says why): "clear" past the trigger of `context_window.py`, as before; "compact" on the
     Claude and the OpenAI routes: nothing cleared below the hard cap, the gateway compacting at
     `compact_at` the route's way."""
-    policy = room_rule_of(route)
+    policy = room_rule_of(route, model)
     if policy["kind"] == "compact":
         tokens, compact_at, hard_cap = compact_points(policy, model, context_window_of(window))
         return replace(

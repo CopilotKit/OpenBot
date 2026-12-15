@@ -289,8 +289,13 @@ const anthropicEnv = (base: string) => ({
   ANTHROPIC_API_KEY: "sk-ant-test",
   ANTHROPIC_BASE_URL: base,
 });
-/** On Chat Completions, whose request these tests read. */
-const OPENAI_MODEL = { model: "gpt-5.2" };
+/**
+ * On Chat Completions, whose request these tests read: a model on an OpenAI-compatible address,
+ * kept by that address's own rule (Claude Code's). Not a GPT model: GPT keeps Codex's rule on every
+ * host (`family_room_rules`), which {@link GPT_MODEL}'s test holds.
+ */
+const OPENAI_MODEL = { model: "llama-4-maverick" };
+const GPT_MODEL = { model: "gpt-5.2" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
 /**
  * A 133,000 window the server names for the run, so it clears from 100,000 (`clearTriggerFor`), the
@@ -556,6 +561,41 @@ test("Claude: past the hard cap with nothing compacting, the room clears before 
  * now compacts as Claude Code does (Codex's rule on GPT), at 400,000 less 33,000 on a 1M window, so
  * the whole history goes on an OpenAI-compatible address as on a Claude route.
  */
+/*
+ * GPT KEEPS CODEX'S RULE ON EVERY HOST. FOUND BY THE CACHING STUDY, 14 Dec 2026: the rule was
+ * picked by the address alone, so GPT behind a router, Bedrock or any OpenAI-compatible address took
+ * that address's rule (Claude Code's) and not its own maker's. The same thread on the same address
+ * and window: under Codex's rule (90% of the window, the 95% hard cap, OpenAI's 4 characters a
+ * token) it goes whole; under the address's own rule, which a model of no named family keeps,
+ * the room makes room for it.
+ */
+test("GPT on an OpenAI-compatible address keeps Codex's rule, as on OpenAI's own routes", async () => {
+  const sendOn = async (model: { model: string }) => {
+    const provider = await fakeProvider(
+      behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
+    );
+    try {
+      // 50 results: about 400,000 characters, 100,000 tokens at Codex's 4 a token.
+      const input = longThread(undefined, undefined, 50);
+      input.forwardedProps = { openbotModel: model, ...WINDOW };
+      await stepAndContinue(openAIEnv(provider.base), input, resultBody(50));
+      assert.ok(provider.requests.length > 0);
+      return provider.requests.map((request) => shape(request.body));
+    } finally {
+      await provider.close();
+    }
+  };
+  for (const { whole, notes } of await sendOn(GPT_MODEL)) {
+    assert.equal(notes.length, 0, "no old result cleared under Codex's rule");
+    assert.ok(whole.length >= 50, "every result whole");
+  }
+  const other = await sendOn(OPENAI_MODEL);
+  assert.ok(
+    other.some(({ notes }) => notes.length > 0),
+    "the address's own rule makes room for the same thread",
+  );
+});
+
 test("A model with a 1M window keeps its whole history below Claude Code's point, on an OpenAI-compatible address as on Claude", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
@@ -1029,7 +1069,11 @@ test("A 200-step task refused once: the prefix still changes only when the lower
             forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
           }),
         );
-        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+        assert.equal(
+          runEnd(result.events).type,
+          "RUN_FINISHED",
+          `step ${i}: ${JSON.stringify(runEnd(result.events)).slice(0, 400)}`,
+        );
       }
     });
     const refused = provider.requests.filter(
