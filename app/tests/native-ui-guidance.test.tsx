@@ -195,7 +195,15 @@ test.each([
     // for something to keep, save or share, an asked-for document or website, or something
     // significant and self-contained the person asks for.
     expect(guidanceIn(sent)[0]?.value).toContain(
-      "Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
+      "Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
+    );
+    // Drawing is the default for an answer with a shape, the same rule every Bot's working rules say
+    // (14 Dec 2026), with text for what is only words or once the person asks for it.
+    expect(guidanceIn(sent)[0]?.value).toStartWith(
+      "Draw an answer that has a shape",
+    );
+    expect(guidanceIn(sent)[0]?.value).toContain(
+      "everything once the person asks for text",
     );
     // And where the screen offers the canvas, it is used only when the person asks for the answer on
     // the side or the Bot's instructions say to; an answer otherwise is drawn here (D-3: PX-53 went to

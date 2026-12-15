@@ -93,7 +93,7 @@ export const WATCHED = ["ci.yml", "desktop.yml"];
 
 /** The jobs that run tests, whose "Flaky tests" notes are read: CI's, and Desktop's Rust tests. */
 export const FLAKY_JOBS =
-  /^(tests \(|app \(real browser|API spec$|startup \(|compose config$|python harness \(|live \(|app \/ app \()/;
+  /^(tests \(|app \(real browser|API spec$|startup \(|compose config$|python harness(es$| \()|live \(|app \/ app \()/;
 
 /** The notice each tick leaves, and the next tick reads. */
 export const NOTE_TITLE = "CI sweep window";
