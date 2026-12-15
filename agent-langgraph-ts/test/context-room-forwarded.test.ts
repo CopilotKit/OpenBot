@@ -38,7 +38,11 @@ const LOOKUP = {
   description: "Look something up.",
   parameters: { type: "object", properties: { q: { type: "string" } } },
 };
-const OPENAI_MODEL = { model: "gpt-5.2" };
+/**
+ * A model on an OpenAI-compatible address, on Chat Completions, kept by that address's own rule
+ * (Claude Code's). Not a GPT model: GPT keeps Codex's rule on every host (`family_room_rules`).
+ */
+const OPENAI_MODEL = { model: "llama-4-maverick" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
 
 const resultBody = (i: number) =>

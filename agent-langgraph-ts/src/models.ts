@@ -806,7 +806,11 @@ export function runRoomRule(
   const gateway = Boolean(run.route?.token && gatewayUrl(env));
   return rule.kind === "compact" &&
     gateway &&
-    gatewayCompactsOn(routeFor(question), gatewayWireOf(run, env))
+    gatewayCompactsOn(
+      routeFor(question),
+      gatewayWireOf(run, env),
+      question.model,
+    )
     ? { ...rule, hardCap: Number.POSITIVE_INFINITY }
     : rule;
 }

@@ -106,6 +106,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onStopResume,
   continueStopped,
   stoppedDismissed,
   onDismissStopped,
@@ -194,6 +195,11 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /**
+   * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
+   * `onStopResume`), given when it would have.
+   */
+  onStopResume?: (resumesAt: number) => void;
   /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
    * transcript's `onContinueStopped`). Sent as Carry on is.
@@ -1038,6 +1044,7 @@ export function ConversationView({
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
           working={working}
           reconnecting={reconnecting}
           {...(modelFallbacks ? { modelFallbacks } : {})}

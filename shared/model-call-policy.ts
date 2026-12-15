@@ -445,8 +445,13 @@ export type ContextRoom = {
   readonly low_share: number;
   /** A clearing runs only if it frees at least this many tokens, so the miss it causes pays. */
   readonly clear_at_least_tokens: number;
-  /** Characters per token, only where a provider reported no usage to count by. */
+  /** Characters per token of the table's own rule, where no route's rule is known. */
   readonly chars_per_token_fallback: number;
+  /** Characters per token where a request is bounded with no provider count to correct it. */
+  readonly chars_per_token_worst: number;
+  /** Past this many characters a token, a provider's count is not of the request it is read against. */
+  readonly chars_per_token_most: number;
+  readonly chars_per_token_summary_piece: number;
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
@@ -844,6 +849,7 @@ function readPolicy(): {
   room: ContextRoom;
   windows: readonly ModelWindow[];
   roomRules: Map<string, NamedRoomRule>;
+  familyRoomRules: ReadonlyMap<string, string>;
   usageShapes: Readonly<Record<ReadShape, UsageShapePaths>>;
 } {
   const file = policyJson as unknown as JsonObject;
@@ -970,6 +976,9 @@ function readPolicy(): {
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",
+    "chars_per_token_worst",
+    "chars_per_token_most",
+    "chars_per_token_summary_piece",
   ] as const) {
     const value = room[key];
     if (typeof value !== "number" || !(value > 0))
@@ -999,6 +1008,11 @@ function readPolicy(): {
         `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
       );
   }
+  const familyRoomRules = readFamilyRoomRules(
+    file.family_room_rules,
+    families,
+    roomRules,
+  );
 
   const rawWindows = file.windows;
   if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
@@ -1031,8 +1045,28 @@ function readPolicy(): {
     room: room as unknown as ContextRoom,
     windows,
     roomRules,
+    familyRoomRules,
     usageShapes: readUsageShapes(file.usage_shapes),
   };
+}
+
+/** The rule each named family keeps on any host (`family_room_rules`), each a family and a rule. */
+function readFamilyRoomRules(
+  raw: Json | undefined,
+  families: ReadonlyArray<readonly [string, RegExp]>,
+  roomRules: ReadonlyMap<string, NamedRoomRule>,
+): ReadonlyMap<string, string> {
+  if (!isObject(raw)) fail("family_room_rules must be an object.");
+  const byFamily = new Map<string, string>();
+  for (const [family, name] of Object.entries(raw)) {
+    if (family.startsWith("_")) continue;
+    if (!families.some(([known]) => known === family))
+      fail(`family_room_rules.${family} names no family in families.`);
+    if (typeof name !== "string" || !roomRules.has(name))
+      fail(`family_room_rules.${family} must name a rule in room_rules.`);
+    byFamily.set(family, name);
+  }
+  return byFamily;
 }
 
 function requireShare(value: unknown, where: string): void {
@@ -1143,6 +1177,7 @@ const {
   room: ROOM,
   windows: WINDOWS,
   roomRules: ROOM_RULES,
+  familyRoomRules: FAMILY_ROOM_RULES,
   usageShapes: USAGE_SHAPE_PATHS,
 } = readPolicy();
 
@@ -1154,18 +1189,64 @@ export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
 export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
 
 /**
- * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where there
- * is no route. The one place a route's rule is picked: every engine asks
- * here, through `roomRuleFor` in shared/context-room.ts.
+ * The rule a run keeps a long history by: its model's family's on any host where the table names
+ * one (`family_room_rules`: Codex's for GPT, Claude Code's for Claude), else its route's own
+ * (`context.room_rule`), else `clear` where there is no route. The one place a rule is picked: every
+ * engine asks here, through `roomRuleFor` in shared/context-room.ts, and the model gateway too. Pass
+ * the model wherever it is known: without it, a GPT model on a router keeps the router's rule.
  */
 export function roomRuleOf(
   route: Pick<RoutePolicy, "context"> | undefined,
+  model?: string,
 ): NamedRoomRule {
-  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const family = familyOf(model);
+  const name =
+    (family !== undefined ? FAMILY_ROOM_RULES.get(family) : undefined) ??
+    route?.context.room_rule ??
+    DEFAULT_ROOM_RULE;
   const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
   if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
   return rule;
 }
+
+/**
+ * CHARACTERS PER TOKEN, ONE RATE A ROOM: the rule's own (`chars_per_token`, as the table names it, or
+ * `charsPerToken`, as shared/context-room.ts carries it), else the table's own rule's
+ * (`context_room.chars_per_token_fallback`), where no route's rule is known. Every place that turns
+ * characters into tokens or back reads its rate here, so a trigger and what is measured against it are
+ * in the same unit. FOUND 15 Dec 2026: a refused request was counted at the table's 3.0 and cleared
+ * by Codex's rule at 4, so the harder tries cleared nothing and the run ended too long.
+ * shared/one-token-rate.ts holds every file to it.
+ */
+export function charsPerTokenOf(
+  rule?: NamedRoomRule | { readonly charsPerToken?: number },
+): number {
+  if (rule && "charsPerToken" in rule && rule.charsPerToken !== undefined)
+    return rule.charsPerToken;
+  if (rule && "chars_per_token" in rule) return rule.chars_per_token;
+  return ROOM.chars_per_token_fallback;
+}
+
+/**
+ * Characters per token where a request is bounded against the model's window with no provider count
+ * to correct it (a replayed thread, a conversation sent whole): the worst ratio measured
+ * (`context_room.chars_per_token_worst`), so it is never refused as too long for being under-counted.
+ */
+export const WORST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_worst;
+
+/**
+ * Not a rate anything is counted at: past this many characters a token, a provider's count is not of
+ * the request it is read against, and the room keeps its own estimate
+ * (`context_room.chars_per_token_most`).
+ */
+export const MOST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_most;
+
+/**
+ * The most characters a token the summarizer cuts its pieces at, each piece a request of its own and
+ * never measured against a room's trigger (`context_room.chars_per_token_summary_piece`).
+ */
+export const SUMMARY_PIECE_CHARS_PER_TOKEN: number =
+  ROOM.chars_per_token_summary_piece;
 
 /**
  * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.
@@ -1185,8 +1266,9 @@ export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
 export function gatewayCompactsOn(
   route: Pick<RoutePolicy, "context"> | undefined,
   wire: string,
+  model?: string,
 ): boolean {
-  const rule = roomRuleOf(route);
+  const rule = roomRuleOf(route, model);
   return (
     rule.kind === "compact" && GATEWAY_COMPACTS_ON[rule.compaction] === wire
   );

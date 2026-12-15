@@ -9,10 +9,12 @@ import {
 } from "../context-room";
 import { clearTriggerFor } from "../context-window";
 import {
+  gatewayCompactsOn,
   MODEL_CALL_ROUTES,
   MODEL_ROOM_RULES,
   ROUTE_IDS,
   roomRuleOf,
+  routeFor,
 } from "../model-call-policy";
 
 /**
@@ -111,6 +113,106 @@ describe("the rule each route keeps a long run's history by", () => {
     expect(roomRuleFor({ window: 1_000_000 })).toEqual(
       roomRule(clearTriggerFor(1_000_000)),
     );
+  });
+
+  /*
+   * THE RULE FOLLOWS THE MODEL'S FAMILY ON EVERY HOST. FOUND BY THE CACHING STUDY, 14 Dec 2026: the
+   * rule was picked by the host alone, so GPT
+   * on OpenRouter, Bedrock or any OpenAI-compatible address took Claude Code's rule and grew to
+   * 367,000, past GPT's own 272,000 price step, instead of compacting at Codex's 90%. Each family
+   * keeps its own maker's harness wherever it is served; a family the table names no rule for keeps
+   * its host's. Asked the way every engine asks: the address and the model, through routeFor.
+   */
+  test("a model keeps its family's rule on every host: GPT Codex's, Claude Claude Code's", () => {
+    const hosts: ReadonlyArray<
+      readonly [string, string, string, number, number]
+    > = [
+      // [address, model, rule, window, compaction point]
+      ["https://api.openai.com/v1", "gpt-5.5", "codex", 922_000, 244_800],
+      [
+        "https://contoso.openai.azure.com/openai/v1",
+        "gpt-6.2-sol",
+        "codex",
+        922_000,
+        450_000,
+      ],
+      [
+        "https://openrouter.ai/api/v1",
+        "openai/gpt-6.2-sol",
+        "codex",
+        922_000,
+        450_000,
+      ],
+      [
+        "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "openai.gpt-6-sol",
+        "codex",
+        922_000,
+        244_800,
+      ],
+      ["http://127.0.0.1:4000/v1", "gpt-5.5", "codex", 922_000, 244_800],
+      [
+        "https://api.anthropic.com/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "us.anthropic.claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://us-east5-aiplatform.googleapis.com/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://openrouter.ai/api/v1",
+        "anthropic/claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "http://127.0.0.1:4000/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      // A family the table names no rule for keeps its host's (Claude Code's on every non-GPT row).
+      [
+        "https://openrouter.ai/api/v1",
+        "meta-llama/llama-4-maverick",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+    ];
+    const got = hosts.map(([baseUrl, model, , window]) => {
+      const route = routeFor({ baseUrl, model });
+      const rule = roomRuleFor({ route, model, window });
+      return [baseUrl, model, rule.name, window, rule.compactAt] as const;
+    });
+    expect(got).toEqual(hosts);
+    // The gateway compacts GPT the Codex way on the Responses API wherever it is served: OpenRouter
+    // and Azure pass OpenAI's compaction item on; a host that refuses it gets the same-prefix summary.
+    const openrouter = routeFor({
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(
+      gatewayCompactsOn(openrouter, "openai.responses", "openai/gpt-6.2-sol"),
+    ).toBe(true);
+    expect(
+      gatewayCompactsOn(openrouter, "anthropic.messages", "openai/gpt-6.2-sol"),
+    ).toBe(false);
   });
 
   test("on every route a run of 200,000 tokens is sent whole: nothing cleared mid-run", () => {

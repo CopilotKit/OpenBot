@@ -81,6 +81,7 @@ import {
 } from "../../shared/context-window.ts";
 import {
   CONTEXT_ROOM,
+  charsPerTokenOf,
   type RoutePolicy,
   routeFor,
   routePolicy,
@@ -99,12 +100,6 @@ import { links, providerWords, statusOf } from "./errors.ts";
  * at 150,000, or earlier on a small window (`clearTriggerFor`, shared/context-window.ts).
  */
 export const CLEAR_TRIGGER_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS;
-
-/**
- * Characters per token, only where no provider counted the request: the table's, measured on the
- * tool results of real office tasks (`chars_per_token_fallback`).
- */
-export const CHARS_PER_TOKEN = CONTEXT_ROOM.chars_per_token_fallback;
 
 /** The window the server says the run's model has, or undefined: `openbotContextWindow`. */
 export function runContextWindow(
@@ -212,14 +207,15 @@ function callChars(
   );
 }
 
-function tokensOf(chars: number, images = 0): number {
-  return chars / CHARS_PER_TOKEN + images * IMAGE_TOKENS;
-}
-
-/** About how many input tokens these messages, plus `extraChars` of tools, come to. */
+/**
+ * About how many input tokens these messages, plus `extraChars` of tools, come to, at the rate of
+ * the rule the room clears by (`base`, the run's route's rule, else the table's: `charsPerTokenOf`).
+ * One rate, so a trigger lowered after a refusal is in the unit the clearing measures in.
+ */
 export function estimateTokens(
   messages: readonly BaseMessage[],
-  extraChars = 0,
+  extraChars: number,
+  base: RoomRule | undefined,
 ): number {
   let chars = extraChars;
   let images = 0;
@@ -228,7 +224,7 @@ export function estimateTokens(
     chars += size.chars;
     images += size.images;
   }
-  return tokensOf(chars, images);
+  return chars / charsPerTokenOf(base) + images * IMAGE_TOKENS;
 }
 
 /** Every call's tool name and arguments, by call id. */
@@ -608,7 +604,8 @@ export function roomFor(
   // Cut only once the conversation has passed the trigger, so the cut too holds from step to step.
   const cut =
     cuts(options.stage) &&
-    conversationTokens(messages, options.extraChars ?? 0) > trigger;
+    conversationTokens(messages, options.extraChars ?? 0, options.base) >
+      trigger;
   if (!cut) return [...cleared];
   return options.summary
     ? withSummary(cleared, options.summary)
@@ -626,29 +623,36 @@ export function nextStage(
   messages: readonly BaseMessage[],
   stage: number,
   trigger: number,
-  extraChars = 0,
+  extraChars: number,
+  base: RoomRule | undefined,
   bound?: number,
 ): number {
   let next = Math.min(stage + 1, LAST_STAGE);
   while (next < LAST_STAGE && !cuts(next)) {
+    // Cleared by the run's own rule, as the step will be, and counted at its rate.
     const sent = roomFor(messages, {
       stage: next,
       clearsOnServer: false,
       extraChars,
       trigger,
+      ...(base ? { base } : {}),
     });
-    if (conversationTokens(sent, extraChars) <= (bound ?? trigger)) break;
+    if (conversationTokens(sent, extraChars, base) <= (bound ?? trigger)) break;
     next += 1;
   }
   return next;
 }
 
-/** About how many tokens of conversation a request holds, the instructions left out. */
+/**
+ * About how many tokens of conversation a request holds, the instructions left out, at the rate of
+ * the rule the room clears by (`estimateTokens`).
+ */
 export function conversationTokens(
   messages: readonly BaseMessage[],
-  extraChars = 0,
+  extraChars: number,
+  base: RoomRule | undefined,
 ): number {
-  return estimateTokens(conversationOf(messages), extraChars);
+  return estimateTokens(conversationOf(messages), extraChars, base);
 }
 
 // ---- the room's AG-UI report ----
@@ -1042,11 +1046,20 @@ function latestAsk(messages: readonly BaseMessage[]): number {
  */
 export function needsEarlierMade(
   messages: readonly BaseMessage[],
-  options: { stage: number; trigger?: number; extraChars?: number },
+  options: {
+    stage: number;
+    trigger?: number;
+    extraChars?: number;
+    /** The run's route's rule, whose rate the room counts at (`estimateTokens`). */
+    base?: RoomRule;
+  },
 ): boolean {
   if (!cuts(options.stage)) return false;
   const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
-  if (conversationTokens(messages, options.extraChars ?? 0) <= trigger)
+  if (
+    conversationTokens(messages, options.extraChars ?? 0, options.base) <=
+    trigger
+  )
     return false;
   return earlier(messages).length > 0;
 }
