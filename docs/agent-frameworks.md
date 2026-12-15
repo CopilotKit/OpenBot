@@ -149,6 +149,40 @@ restricted one with trusted ingress turned on, for OpenBot. Keep the restricted 
 public proxy route, port mapping and load balancer, and keep each conversation on the instance it
 started on. A deployment that only OpenBot uses runs the restricted one alone.
 
+## What a tool step costs
+
+Each call to one of OpenBot's tools ends your agent's AG-UI run, and the next run brings the result
+with the whole conversation, which is how AG-UI hands a tool to its client
+([AG-UI tools](https://docs.ag-ui.com/concepts/tools)). Your model's provider is sent the whole
+conversation on every tool step in any case
+([OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)), so a
+step handed back to OpenBot adds only OpenBot's part and the time your adapter takes to start the
+next run. Measured in December 2026 on each framework's official AG-UI example, on a long job of ten
+tool steps, the median per step:
+
+| Framework | OpenBot's part | Adapter's start | The model's step |
+| --- | --- | --- | --- |
+| OpenAI Agents SDK, GPT-5.5 | 12 ms | 8 to 11 ms | 1.1 to 1.4 s |
+| LangGraph (`ag-ui-langgraph` 0.1.0), GPT-4.1 mini | 26 ms | 15 ms | 0.9 s |
+| Pydantic AI, GPT-4o mini | 6 ms | 8 ms | 1.6 s |
+| Claude Agent SDK (`ag-ui-claude-sdk` 0.2.4) | 4 ms | 245 ms | not measured here |
+
+So:
+
+- **An adapter that builds its agent in the request needs nothing.** Handing a step back costs 1 to
+  3% of the step.
+- **An adapter that starts a process or a session for each run should keep it alive across a turn.**
+  `ag-ui-claude-sdk` starts Claude Code for every run, which costs about a quarter of a second a
+  step. Keep the process, sandbox or session of a thread running while its call is out, and hand
+  the result the next run brings to the waiting session, matched by the call's id. OpenBot's own
+  Claude Agent SDK harness does this
+  ([`agent-claude-sdk/src/adapter.py`](../agent-claude-sdk/src/adapter.py), `_hold_step`). Start
+  afresh when the person sends a new message, or when a result comes back after the session
+  stopped waiting.
+- **End the response when you send `RUN_FINISHED`.** OpenBot runs the tool once your response ends,
+  so time your server keeps the stream open after it is added to every step: `ag-ui-claude-sdk`
+  0.2.4 holds it about 150 ms.
+
 ## Frameworks that need nothing
 
 The OpenAI Agents SDK, Microsoft Agent Framework, AG2, LlamaIndex, Cloudflare Agents and Spring AI
