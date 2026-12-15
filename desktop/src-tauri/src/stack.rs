@@ -6060,6 +6060,11 @@ if [ -n "${FROM_PROFILES:-}" ]; then
 fi
 "#;
 
+/// The database's health check on a real engine, while the database is stalled. See the file.
+#[cfg(test)]
+#[path = "health_check_tests.rs"]
+mod real_health_check;
+
 #[cfg(test)]
 mod tests {
     use super::*;

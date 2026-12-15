@@ -25,6 +25,12 @@ cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1
 
 It runs on Docker, on the default ports a fresh installation takes (`env::Ports::default`), in its
 own Compose project, and removes its containers and volumes when it ends.
+
+BEFORE A CHANGE TO THIS FILE MERGES, run `Desktop upgrade` on its branch by hand, over every release
+in the window: `gh workflow run desktop-upgrade.yml --ref <branch>`. A pull request upgrades from
+the previous release alone, and each release has its own API and its own Compose file. On 14
+December 2026 a change here passed on its pull request's one leg and then went red the next night
+on every release from before 1.1.0, which serve preferences at another address.
 */
 
 use std::collections::BTreeMap;
