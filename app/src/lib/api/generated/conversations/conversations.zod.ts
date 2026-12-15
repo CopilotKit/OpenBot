@@ -2207,7 +2207,7 @@ export const ListConversationMessagesResponse = zod.object({
         role: zod
           .enum(["person", "bot", "tool", "system"])
           .describe(
-            "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group.",
+            "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.",
           ),
         personId: zod
           .string()
@@ -2395,6 +2395,37 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal, what a Bot passed on to its task, or a task carrying on once the person acted. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.",
           ),
+        event: zod
+          .object({
+            action: zod
+              .string()
+              .describe(
+                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom. A client reads an action it doesn't know by the line's text.",
+              ),
+            actorId: zod.string().describe("The person who made the change."),
+            personId: zod
+              .string()
+              .optional()
+              .describe(
+                "The person added or taken out, for added and removed.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot added or taken out, for bot_added and bot_removed.",
+              ),
+            startedFrom: zod
+              .string()
+              .optional()
+              .describe(
+                "For started_from, the conversation it was started from, as createConversation's startedFrom named it.",
+              ),
+          })
+          .optional()
+          .describe(
+            "On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.",
+          ),
         stoppedBy: zod
           .string()
           .optional()
@@ -2488,6 +2519,11 @@ export const sendConversationMessageBodyBotIdsItemMax = 200;
 export const sendConversationMessageBodyBotIdsItemRegExp = new RegExp("\\S");
 export const sendConversationMessageBodyBotIdsMax = 20;
 
+export const sendConversationMessageBodyMentionsItemMax = 256;
+
+export const sendConversationMessageBodyMentionsItemRegExp = new RegExp("\\S");
+export const sendConversationMessageBodyMentionsMax = 20;
+
 export const SendConversationMessageBody = zod.object({
   id: zod
     .string()
@@ -2523,6 +2559,19 @@ export const SendConversationMessageBody = zod.object({
     .optional()
     .describe(
       "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.",
+    ),
+  mentions: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(sendConversationMessageBodyMentionsItemMax)
+        .regex(sendConversationMessageBodyMentionsItemRegExp),
+    )
+    .max(sendConversationMessageBodyMentionsMax)
+    .optional()
+    .describe(
+      "In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.",
     ),
 });
 

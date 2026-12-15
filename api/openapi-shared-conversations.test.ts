@@ -235,3 +235,29 @@ test("a shared conversation is started new, optionally from a group's people and
   );
   expect(Object.keys(add.properties)).toEqual(["email"]);
 });
+
+test("a change to who is in it is a line of its own, with an action that can grow", () => {
+  const line = schema("ConversationMessage");
+  expect(line.required).not.toContain("event");
+  const event = schemaOf(line.properties.event);
+  expect(event.required).toEqual(["action", "actorId"]);
+  expect(event.properties.action["x-extensible-enum"]).toEqual([
+    "added",
+    "removed",
+    "left",
+    "bot_added",
+    "bot_removed",
+    "started_from",
+  ]);
+  expect(event.properties.action.enum).toBeUndefined();
+});
+
+test("a message may mention people, and leaving them out changes nothing", () => {
+  const body = schemaOf(
+    operation("sendConversationMessage").requestBody.content["application/json"]
+      .schema,
+  );
+  expect(body.required ?? []).not.toContain("mentions");
+  expect(body.properties.mentions.maxItems).toBe(20);
+  expect(body.properties.mentions.uniqueItems).toBe(true);
+});

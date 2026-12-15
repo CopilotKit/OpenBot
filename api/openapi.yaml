@@ -42289,6 +42289,35 @@ components:
         trigger:
           type: string
           description: For a goal, what set it off, as source/type (manual/requested, gmail/message_received).
+    ConversationMembershipEvent:
+      type: object
+      description: On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.
+      required:
+        - action
+        - actorId
+      properties:
+        action:
+          type: string
+          x-extensible-enum:
+            - added
+            - removed
+            - left
+            - bot_added
+            - bot_removed
+            - started_from
+          description: added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom. A client reads an action it doesn't know by the line's text.
+        actorId:
+          type: string
+          description: The person who made the change.
+        personId:
+          type: string
+          description: The person added or taken out, for added and removed.
+        botId:
+          type: string
+          description: The Bot added or taken out, for bot_added and bot_removed.
+        startedFrom:
+          type: string
+          description: For started_from, the conversation it was started from, as createConversation's startedFrom named it.
     ConversationStep:
       type: object
       description: One tool a Bot's turn used.
@@ -42320,7 +42349,7 @@ components:
             - bot
             - tool
             - system
-          description: Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group.
+          description: Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.
         personId:
           type:
             - string
@@ -42388,6 +42417,8 @@ components:
             $ref: '#/components/schemas/Attachment'
         origin:
           $ref: '#/components/schemas/TurnOrigin'
+        event:
+          $ref: '#/components/schemas/ConversationMembershipEvent'
         stoppedBy:
           type: string
           description: On a stopped Bot reply in a shared conversation, the person who stopped it.
@@ -42455,6 +42486,16 @@ components:
             type: string
             minLength: 1
             maxLength: 200
+            pattern: \S
+        mentions:
+          type: array
+          description: In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
             pattern: \S
     SentConversationMessage:
       type: object

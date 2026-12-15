@@ -910,6 +910,7 @@ export * from "./conversationLimitParameter";
 export * from "./conversationMember";
 export * from "./conversationMemberKind";
 export * from "./conversationMemberPage";
+export * from "./conversationMembershipEvent";
 export * from "./conversationMessage";
 export * from "./conversationMessageConsent";
 export * from "./conversationMessagePage";
