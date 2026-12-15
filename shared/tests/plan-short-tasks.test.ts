@@ -26,10 +26,10 @@ function thresholds(text: string): number[] {
 }
 
 describe("the plan tool every Bot is offered", () => {
-  test("sets no threshold a short task of two to four steps meets", () => {
+  test("sets no threshold a short task of two or three steps meets", () => {
     const set = thresholds(UPDATE_PLAN_TOOL_DESCRIPTION);
     expect(set.length).toBeGreaterThan(0);
-    for (const n of set) expect(n).toBeGreaterThanOrEqual(5);
+    for (const n of set) expect(n).toBeGreaterThanOrEqual(4);
   });
 
   test("says a task of a few steps, across several apps or not, gets no plan, before saying when to plan", () => {

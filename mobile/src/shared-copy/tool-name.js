@@ -6662,7 +6662,7 @@ var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progre
 var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
-  "Most tasks need no plan: never use it for a question, a lookup, or a task you can finish in a few steps, such as finding something and sending it on, even across several apps. Use it only for a job of many distinct parts, about five or more, such as working through a list of items one by one, research across many sources, or building several documents. Never pad a plan with filler steps.",
+  "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
