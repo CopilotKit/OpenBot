@@ -326,7 +326,10 @@ type Screen = {
 
 /** Each scene's waiting approvals, by title: what the change does, as a person would say it. */
 const APPROVAL_TITLES: Record<string, string[]> = {
-  settings: ["Change your organization's settings"],
+  settings: [
+    "Change your organization's settings",
+    "Change your organization's settings",
+  ],
   people: ["Change someone's role in your organization"],
   teams: ["Move a team"],
 };
@@ -337,8 +340,10 @@ const SCREENS: Screen[] = [
     path: "/conversation/settings",
     cards: true,
     ready: async (page) => {
+      // Two calls wait here: the settings change and the instructions'.
       await page
         .getByRole("region", { name: "Waiting for your approval" })
+        .first()
         .waitFor();
       await page.getByText("Open Permissions").waitFor();
     },

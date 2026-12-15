@@ -23,6 +23,10 @@ import {
   ORGANIZATION_INSTRUCTIONS_PATH,
 } from "@/components/admin/admin-sections";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
+import {
+  UpdateOrganizationSettingsApproval,
+  UpdateOrganizationSettingsCard,
+} from "@/components/settings-tools/update-organization-settings-card";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
@@ -218,4 +222,66 @@ test("a server that doesn't keep them is never asked, and the dialog shows only 
     within(dialog).queryByRole("region", { name: "From your organization" }),
   ).toBeNull();
   expect(asked).toBe(0);
+});
+
+test("a Bot's change to them shows the whole text before and after, on the approval card and the card it leaves", () => {
+  // Near the cap, over several lines: a row's one-line before and after would cut it.
+  const long = `${"Write in British English.\n".repeat(100)}Sign off with 'Regards, Acme'.`;
+  const change = {
+    summary: "2 changes to Acme's settings",
+    changes: [
+      { label: "Action Recording", before: "Off", after: "On" },
+      { label: "Instructions for every Bot", before: ACME, after: long },
+    ],
+    affected: { summary: "Everyone in Acme (4 people).", count: 4, people: [] },
+  };
+
+  const waiting = render(
+    <UpdateOrganizationSettingsApproval change={change} />,
+  );
+  const before = waiting.getByRole("region", { name: "Before" });
+  const after = waiting.getByRole("region", { name: "After" });
+  expect(before.textContent).toContain(ACME);
+  // Every character, line breaks kept.
+  expect(after.querySelector("p:nth-of-type(2)")?.textContent).toBe(long);
+  expect(after.textContent).toContain(
+    `${[...long].length.toLocaleString()} of 3,000 characters`,
+  );
+  // The other settings are still rows, before and after.
+  expect(waiting.getAllByTestId("before-after")).toHaveLength(1);
+  waiting.unmount();
+
+  const done = render(
+    <UpdateOrganizationSettingsCard
+      result={{
+        ...change,
+        kind: "organization_settings",
+        organization: "Acme",
+        screens: [],
+      }}
+      state="done"
+    />,
+  );
+  expect(
+    done.getByRole("region", { name: "Now" }).querySelector("p:nth-of-type(2)")
+      ?.textContent,
+  ).toBe(long);
+  // Cleared: said in words, never an empty box.
+  done.rerender(
+    <UpdateOrganizationSettingsCard
+      result={{
+        ...change,
+        changes: [
+          { label: "Instructions for every Bot", before: ACME, after: "None" },
+        ],
+        kind: "organization_settings",
+        organization: "Acme",
+        screens: [],
+      }}
+      state="done"
+    />,
+  );
+  expect(done.getByRole("region", { name: "Now" }).textContent).toContain(
+    "None",
+  );
 });
