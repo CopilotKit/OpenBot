@@ -438,7 +438,7 @@ type ChatTranscriptProps = {
   onDismissStopped?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
-   * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
+   * Drawn in the same slot as `RunStatusLine`, under the last thing said, because that is where the
    * answer will appear.
    */
   working?: React.ReactNode;
@@ -721,7 +721,7 @@ function useAllInView(
 /**
  * The turn ended and no answer came.
  *
- * In the same slot as `Thinking`, and for the same reason it is there: the person is looking at the
+ * In the same slot as `RunStatusLine`, and for the same reason it is there: the person is looking at the
  * bottom of the transcript, immediately under their own message, because that is where the answer
  * was going to appear. Saying so above the composer put the explanation in a different part of the
  * screen from the gap it explains, and left the last thing in the conversation looking unfinished.
