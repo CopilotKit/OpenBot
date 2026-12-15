@@ -451,6 +451,7 @@ export type ContextRoom = {
   readonly chars_per_token_worst: number;
   /** Past this many characters a token, a provider's count is not of the request it is read against. */
   readonly chars_per_token_most: number;
+  readonly chars_per_token_summary_piece: number;
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
@@ -977,6 +978,7 @@ function readPolicy(): {
     "chars_per_token_fallback",
     "chars_per_token_worst",
     "chars_per_token_most",
+    "chars_per_token_summary_piece",
   ] as const) {
     const value = room[key];
     if (typeof value !== "number" || !(value > 0))
@@ -1238,6 +1240,13 @@ export const WORST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_worst;
  * (`context_room.chars_per_token_most`).
  */
 export const MOST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_most;
+
+/**
+ * The most characters a token the summarizer cuts its pieces at, each piece a request of its own and
+ * never measured against a room's trigger (`context_room.chars_per_token_summary_piece`).
+ */
+export const SUMMARY_PIECE_CHARS_PER_TOKEN: number =
+  ROOM.chars_per_token_summary_piece;
 
 /**
  * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.

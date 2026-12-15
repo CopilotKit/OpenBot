@@ -34,7 +34,7 @@
  * transcript and shows none of it.
  */
 
-import { WORST_CHARS_PER_TOKEN } from "./model-call-policy";
+import { SUMMARY_PIECE_CHARS_PER_TOKEN } from "./model-call-policy";
 
 /** One earlier message, as the summarizer reads it. */
 export type Said = {
@@ -109,11 +109,11 @@ export function transcriptOf(said: readonly Said[]): string {
 }
 
 /**
- * Characters per token for sizing the summarizer's request: sent whole against the model's window,
- * with no provider count to correct it, so at the worst rate measured (`WORST_CHARS_PER_TOKEN`), never
- * a rate of its own (it was 2.3).
+ * Characters per token for cutting the summarizer's pieces: each piece is a request of its own, never
+ * measured against a room's trigger, read from the table (`SUMMARY_PIECE_CHARS_PER_TOKEN`), never a
+ * rate of its own.
  */
-const CHARS_PER_TOKEN = WORST_CHARS_PER_TOKEN;
+const CHARS_PER_TOKEN = SUMMARY_PIECE_CHARS_PER_TOKEN;
 
 /** The longest summary asked for, in tokens. */
 export const SUMMARY_TOKENS = 2_000;
