@@ -22,6 +22,14 @@
       "route": "chatgpt-plan"
     },
     {
+      "name": "Sign in with ChatGPT on OpenBot Desktop, called at OpenAI's API",
+      "sign_in": "chatgpt-sign-in",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-6.1-sol",
+      "route": "chatgpt-sign-in",
+      "min_cacheable_tokens": 1024
+    },
+    {
       "name": "Anthropic API key, default address",
       "provider": "anthropic",
       "model": "claude-opus-5-5",
@@ -644,6 +652,18 @@
       "name": "A ChatGPT plan takes none, even at reasoning effort none",
       "model": "gpt-5.2",
       "route": "chatgpt-plan",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "Sign in with ChatGPT takes none, even at reasoning effort none",
+      "model": "gpt-5.2",
+      "route": "chatgpt-sign-in",
       "sent": {
         "temperature": 0.2,
         "top_p": 0.9,

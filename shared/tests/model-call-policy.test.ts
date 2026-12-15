@@ -310,6 +310,9 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["chatgpt-plan"].tools.off_step).toBe(
       "tool_choice_none",
     );
+    expect(MODEL_CALL_ROUTES["chatgpt-sign-in"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
     for (const id of [
       "anthropic-api",
       "claude-plan",
@@ -335,6 +338,34 @@ describe("what every route says, once its extends are merged", () => {
     expect(continuation?.verified).toBe(true);
     // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
     expect(continuation?.max_in_flight).toBe(1);
+  });
+
+  /**
+   * SIGN IN WITH CHATGPT IS OPENAI'S OWN API, WITH WHAT IT LEAVES OUT. OpenBot Desktop's ChatGPT
+   * sign-in calls api.openai.com/v1/responses through the server's model gateway, on OpenBot's own
+   * engine. OpenAI's preview limitations: Responses tool_search is not supported, additional_tools
+   * items are; WebSocket continuation is per connection and unchecked here; temperature and top_p are
+   * to be omitted.
+   */
+  test("Sign in with ChatGPT loads found tools as additional_tools, sends no hosted search, no continuation, no sampling", () => {
+    const row = MODEL_CALL_ROUTES["chatgpt-sign-in"];
+    expect(row.wire).toBe("openai.responses");
+    expect(row.provider).toBe("openai");
+    expect(row.tools.on_demand).toBe("additional_tools_item");
+    expect(row.continuation).toBeNull();
+    expect(row.speed_tier).toBeNull();
+    expect(row.reasoning.store).toBe(false);
+    expect(
+      routeFor({ signIn: "chatgpt-sign-in", model: "gpt-6.1-sol" }).id,
+    ).toBe("chatgpt-sign-in");
+    // A key at OpenAI's address is still OpenAI's API, never the sign-in's row.
+    expect(
+      routeFor({ baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-sol" })
+        .id,
+    ).toBe("openai-api");
+    expect(routeFor({ provider: "openai", model: "gpt-6.1-sol" }).id).toBe(
+      "openai-api",
+    );
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
