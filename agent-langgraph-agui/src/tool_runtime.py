@@ -31,7 +31,7 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END
 
-from .model_retries import sort_model_failure
+from .model_retries import retry_metadata, sort_model_failure
 from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
 from . import reasoning as carried_reasoning
@@ -579,7 +579,8 @@ class ToolAwareAgent(WholeThreadAgent):
                     type=EventType.RUN_ERROR,
                     message=dropped_message(dropped, provider_name()),
                     code="OPENBOT_MODEL_REFUSED",
-                    metadata={"errorCategory": "unknown"},
+                    # And what the step retried first (model_retries.py `retry_metadata`).
+                    metadata={"errorCategory": "unknown", **retry_metadata(error)},
                 )
             elif provider_refusal(error):
                 # Raised, it ended the response stream after RUN_STARTED with no terminal event,
@@ -598,6 +599,10 @@ class ToolAwareAgent(WholeThreadAgent):
                         metadata["refusalCategory"] = declined
                 elif category:
                     metadata = {"errorCategory": category}
+                # And what the step retried first, and the wait it was asked for.
+                retried = retry_metadata(error)
+                if retried:
+                    metadata = {**(metadata or {}), **retried}
                 logger.warning("The model provider refused the run: %s", message)
                 yield RunErrorEvent(
                     type=EventType.RUN_ERROR,

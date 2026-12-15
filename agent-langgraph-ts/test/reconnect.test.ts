@@ -422,6 +422,33 @@ test("A 429 asking for a longer wait than a minute is said, not waited out", asy
   );
 });
 
+test("A throttle asking for longer than a minute ends the run saying the wait and that nothing was retried, so OpenBot never guesses", async () => {
+  const result = await runOn(
+    "openai",
+    always({
+      status: 429,
+      headers: { "retry-after": "600" },
+      body: {
+        error: {
+          message:
+            "Rate limit reached for gpt-4.1 on tokens per min (TPM). Please slow down.",
+          type: "tokens",
+          code: "rate_limit_exceeded",
+        },
+      },
+    }),
+  );
+  assert.equal(result.requests.length, 1);
+  const error = result.events.at(-1) as {
+    type: string;
+    metadata?: { retryAfterMs?: number; retryCount?: number };
+  };
+  assert.equal(error.type, "RUN_ERROR");
+  // The fields any Bot may send (docs/agent-frameworks.md, "Errors and retries").
+  assert.equal(error.metadata?.retryAfterMs, 600_000);
+  assert.equal(error.metadata?.retryCount, 0);
+});
+
 test("A request the provider can't take is never asked again", async () => {
   const result = await runOn(
     "anthropic",
@@ -456,9 +483,12 @@ test("A connection that keeps dropping is asked again ten times, and then the ru
     type: string;
     message: string;
     code?: string;
+    metadata?: { retryCount?: number };
   };
   assert.equal(error.type, "RUN_ERROR");
   assert.equal(error.code, "OPENBOT_MODEL_REFUSED");
+  // Its ten retries said on the RUN_ERROR, so OpenBot never retries on top while a person watches.
+  assert.equal(error.metadata?.retryCount, RETRIES);
   assert.match(
     error.message,
     /^Connection dropped \((ECONNRESET|terminated|other side closed|UND_ERR_SOCKET)\) before your model provider finished answering\.$/,
