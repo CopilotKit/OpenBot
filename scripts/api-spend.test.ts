@@ -206,6 +206,10 @@ describe("every caller declares its cost", () => {
         rest: 0,
         why: "reads the API only when the shards were cancelled",
       },
+      "component-dockerfiles: Expose the build cache to the builds": {
+        rest: 0,
+        why: "github-script only copies the runner's ACTIONS_* values into the job's environment; it makes no request",
+      },
       "server: The server's checks, on this commit": {
         rest: 0,
         why: "the CI App's token, not the Actions token",

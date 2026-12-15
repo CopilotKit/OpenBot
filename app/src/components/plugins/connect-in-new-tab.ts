@@ -209,8 +209,9 @@ export function useConnectInNewTab(
     }
     const tab = claimTab();
     handle.current = tab;
-    markConnectReturn(noteTab(tab), serverId, here());
-    void during(ask(serverId, tab));
+    const from = here();
+    markConnectReturn(noteTab(tab), serverId, from);
+    void during(ask(serverId, tab, from));
   };
 
   /*
@@ -250,7 +251,7 @@ export function useConnectInNewTab(
           return;
         }
         markConnectReturn(noteTab(tab), serverId, from);
-        return ask(serverId, tab);
+        return ask(serverId, tab, from);
       }, unused),
     );
   };
@@ -261,7 +262,7 @@ export function useConnectInNewTab(
    * this for another before the url arrives — so the tab was left blank. The promise settles
    * whoever is still mounted; the error is still read from `connect` for whoever is.
    */
-  const ask = async (serverId: string, tab: Window | null) => {
+  const ask = async (serverId: string, tab: Window | null, from: string) => {
     let start: Awaited<ReturnType<typeof connect.mutateAsync>>;
     try {
       start = await connect.mutateAsync(serverId);
@@ -322,7 +323,11 @@ export function useConnectInNewTab(
     // In a browser the new tab shows the step as a page (`routes/connecting.tsx`), then goes on.
     const destination = consent
       ? consentHandoffAddress(
-          storeConsentHandoff({ ...consent, url: authorizationUrl }),
+          storeConsentHandoff({
+            ...consent,
+            url: authorizationUrl,
+            back: { app: serverId, path: from },
+          }),
         )
       : authorizationUrl;
     leaveFor(tab, destination);

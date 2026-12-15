@@ -38,6 +38,9 @@ const POLLS: Record<string, number> = {
   "components/browser/learning-next.tsx": 1,
   "components/channels/connect-app-card.tsx": 1,
   "components/computer/computer-view.tsx": 1,
+  // Onboarding's apps: an app's connections while its sign-in is open in another tab, stopped when
+  // the tab is done with (connect-in-new-tab.ts). The sign-in happens at the provider, which sends no hint.
+  "components/onboarding/apps-step.tsx": 1,
   "components/passwords/sign-in-form.tsx": 1,
   "components/plan/free-runs-heads-up-dialog.tsx": 1,
   "components/settings/this-computer-sections.tsx": 1,
@@ -67,6 +70,8 @@ const POLLS: Record<string, number> = {
   "lib/imports/queries.ts": 2,
   "lib/learning/queries.ts": 1,
   "lib/management/queries.ts": 1,
+  // The sign-in's own tab, back from the provider: its connection until it is listed or has failed.
+  "lib/plugins/confirm-returned.ts": 1,
   "lib/plugins/connect-return.ts": 1,
   "lib/recorder/queries.ts": 3,
   "lib/subagents/queries.ts": 1,

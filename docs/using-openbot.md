@@ -1,8 +1,37 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+Your first time in OpenBot, then the everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
 again and making it wider, signing a Bot in to a site, getting and waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
+
+## Your first time in OpenBot
+
+The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
+**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
+where your OpenBot runs and whether you set it up or were invited:
+
+1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
+   new version, the next time you sign in.
+2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
+   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
+3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
+   you were invited, it says which organization you're joining.
+4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
+   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
+   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
+   connect one later in Settings.
+5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
+   a new tab, which closes itself when you're done. You can add apps later too.
+6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included, and turn on notifications to hear when a
+   Bot finishes or needs your approval. Both are in Settings later.
+7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
+   team. Press **Book a demo** to talk to us, or **Maybe later**.
+8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
+   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
+   conversation, with the Bot already at work.
+
+You see these screens once. If you sign out partway, you start again where you left off.
 
 ## Home
 

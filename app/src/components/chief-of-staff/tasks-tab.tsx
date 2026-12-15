@@ -500,7 +500,12 @@ function ItemActions({ entry }: { entry: TaskListEntry }) {
         <ItemFeedback
           disabled={act.isPending}
           give={give}
-          suggestion={{ id: entry.sourceId, botId: holder.id, feedback: null }}
+          // The rating the list read from the server, so a reload shows it as it was given.
+          suggestion={{
+            id: entry.sourceId,
+            botId: holder.id,
+            feedback: entry.feedback ?? null,
+          }}
         />
       ) : null}
       <Button
