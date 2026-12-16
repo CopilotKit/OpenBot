@@ -56,10 +56,15 @@ function lastTalkedTo(
 }
 
 /**
- * The Bot a new conversation nobody was named for goes to when OpenBot picks without the server: the
- * Bot the person last talked to, else their own default (their copy of the picked Bot, or their own
- * General Assistant), else the first Bot of their own, and only then the organization's: its picked
- * Bot, a public one, the first listed. The server's routing defaults the same way.
+ * The default Bot: where a message nobody was named for goes, on Home, a new conversation with
+ * nobody in To: and the Routines box, with no request and no model call. The Bot the person last
+ * talked to, else their own default (their copy of the picked Bot, or their own General Assistant),
+ * else the first Bot of their own, and only then the organization's: its picked Bot, a public one,
+ * the first listed. The server's `POST .../conversations/route`, kept for released apps, answers
+ * with the same Bot (`defaultRoutingProfile`).
+ *
+ * The last-talked-to step is the first line below and nothing else depends on it: drop that line
+ * and the default is the person's own default Bot.
  *
  * FOUND IN DOGFOODING (1.2.9): it was the picked Bot, else the first public Bot. The roster is
  * listed oldest first, so a person with twenty Bots of their own and a history, in an organization

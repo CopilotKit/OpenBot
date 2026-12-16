@@ -250,10 +250,14 @@ A coworker is a durable Bot profile:
 
 A channel is a conversation with one coworker and a CopilotKit Intelligence thread mapping. Starting a new channel creates a new thread.
 
-For a message with no named Bot, the intent router chooses from the person's roster. If it cannot
-choose confidently, a unique app holder may receive the message instead of the default Bot. When
-different named apps point to different unique holders, that fallback is ambiguous and the default
-stays selected; roster order does not decide which Bot owns the conversation.
+A message with no named Bot goes to the person's default Bot: the Bot they last talked to, else
+their own default, else their first own Bot, and only then the organization's
+(`newConversationBot` in the app, `defaultRoutingProfile` on the server). No model picks it: the
+app decides before the conversation is made, with no request. A skill picked with `/` that the
+default Bot lacks sends the message to the first Bot in that order that has it, and skills no one
+Bot has together are refused with the message kept. Naming a Bot is explicit: `@`, To:, a Bot's
+own page or a link. `POST .../conversations/route` answers the same way for released apps that
+still ask it.
 
 A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
 
