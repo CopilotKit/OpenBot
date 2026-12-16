@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { type Ref, useEffect, useState } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -251,9 +250,9 @@ export function ToField({
                   >
                     {pick.kind === "bot" ? (
                       <>
-                        <BotOrb
-                          name={pick.bot.name}
-                          seed={pick.bot.avatarSeed ?? pick.bot.id}
+                        {/* Its face, hidden from screen readers: the name beside it says who it is. */}
+                        <ChannelAvatar
+                          participantIds={[pick.bot.id]}
                           size={24}
                         />
                         {pick.bot.name}
