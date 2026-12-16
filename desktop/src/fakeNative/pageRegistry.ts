@@ -46,6 +46,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|record_problem",
   "plugin:openbot-desktop|renew_licence",
   "plugin:openbot-desktop|restart",
+  "plugin:openbot-desktop|save_download",
   "plugin:openbot-desktop|save_logs",
   "plugin:openbot-desktop|set_agent_sync",
   "plugin:openbot-desktop|set_organization",
@@ -65,6 +66,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|update_offer",
   "plugin:openbot-desktop|usage_data",
   "plugin:openbot-desktop|window_sign_in_failed",
+  "plugin:openbot-desktop|window_signed_in",
   "plugin:openbot-desktop|zoom",
 ] as const;
 

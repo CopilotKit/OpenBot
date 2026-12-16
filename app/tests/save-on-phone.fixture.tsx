@@ -6,7 +6,7 @@ import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { SaveOnPhone } from "@/lib/save-on-phone";
+import { Downloads } from "@/lib/downloads";
 import { WatchedQueryClient } from "./watched-query-client";
 
 /**
@@ -47,7 +47,7 @@ if (root) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster>
-          <SaveOnPhone />
+          <Downloads />
           <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-4 bg-background p-4 text-foreground">
             <SentFileCard
               file={{

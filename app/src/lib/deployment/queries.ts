@@ -56,6 +56,13 @@ export type DeploymentCapabilities = {
    */
   openbotUpdates?: boolean;
   /**
+   * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
+   * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
+   * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
+   * read as false: nothing is loaded and nothing is sent.
+   */
+  usagePixel?: boolean;
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -655,6 +662,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        usagePixel: body.usagePixel === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
