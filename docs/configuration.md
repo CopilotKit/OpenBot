@@ -144,7 +144,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `ANTHROPIC_BASE_URL` | unset                              | Anthropic-compatible endpoint that key is spent against.            |
 | `GOOGLE_API_KEY`     | unset                              | Google key when `BOT_PROVIDER=google`.                              |
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | unset                   | Google-compatible endpoint that key is spent against.               |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the file a signed-in ChatGPT plan writes. Set one, not both. The built-in Bots then run on the plan through the installed harness that holds it (`agent-claude-sdk` for Claude, `agent-langgraph-agui` for ChatGPT), named by `PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`, with `MANAGED_AGENT_TOKEN`. A ChatGPT plan can instead name that harness by `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), which is how the TypeScript LangGraph engine reaches it too. OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT plan usage and runs `agent-openai-agents` (the OpenAI Agents SDK) as the plan's Bot and as its harness, at `CHATGPT_PLAN_HARNESS_URL`; `CHATGPT_AUTH_FILE` then holds that sign-in's credential record, which the engine renews. A server that runs the ChatGPT sign-in itself keeps `agent-langgraph-agui` for it. The server refuses to start with both set, or with either set and that harness missing. OpenBot Desktop writes these itself; see below. |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the file a signed-in ChatGPT plan writes. Set one, not both. The built-in Bots then run on the plan through the installed harness that holds it (`agent-claude-sdk` for Claude, `agent-langgraph-agui` for ChatGPT), named by `PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`, with `MANAGED_AGENT_TOKEN`. A ChatGPT plan can instead name that harness by `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), which is how the TypeScript LangGraph engine reaches it too. OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT plan usage and runs `agent-openai-agents` (the OpenAI Agents SDK) as the plan's Bot and as its harness, at `CHATGPT_PLAN_HARNESS_URL`; `CHATGPT_AUTH_FILE` then holds that sign-in's credential record, which the engine renews. A server that runs the ChatGPT sign-in itself keeps `agent-langgraph-agui` for it. The server refuses to start with both set, or with either set and that harness missing. OpenBot Desktop writes these itself; see below. A plan is one person's sign-in, so on a team OpenBot it can't run Bots for everyone: see [A plan is one person's sign-in](#a-plan-is-one-persons-sign-in). |
 | `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-3.8-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
 | `CHATGPT_CODEX_CLIENT_VERSION` | `0.177.3` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. OpenAI lists a model to a plan only for a client at least as new as that model needs (GPT-6.3 Astra needs 0.177.0). Set it higher if a new model is missing from the plan's list before an OpenBot release moves the default. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `https://models.dev/api.json` | Where the model list reads each model's thinking levels, line and price when the provider's own listing does not say. `off` reads none: providers that publish their own (Anthropic, xAI, a ChatGPT plan) still show thinking levels, and the default falls back to the configured model. See [The model list](#the-model-list). |
@@ -399,6 +399,27 @@ it.
 The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → AI providers.
 OpenBot Cloud always lets each person connect their own, and there a person has to have one before
 Bots run for them.
+
+### A plan is one person's sign-in
+
+A Claude or ChatGPT plan, or a Grok account, belongs to the person who signed in, and the providers' terms don't let it be shared. So it can be the organization's AI
+only where OpenBot is just for one person: OpenBot Desktop and the personal edition. Where several
+people use OpenBot, the organization's AI is an API key, and each person may still sign in to their
+own plan or account for their own Bots (above). Signing in to Cloudflare is different: it only
+fetches a pay-as-you-go token for a Cloudflare account, which an organization can own, so it can
+still be the organization's AI.
+
+- Admin → AI providers doesn't offer a sign-in for the organization there, and the API refuses one
+  with `AI_CONNECTION_PLAN_PERSONAL`.
+- A sign-in connected for the organization before this keeps working, but only for the person who
+  signed in. Everybody else's Bots, and work with nobody in it, run on the organization's other
+  connection with an API key, on their own, with nothing for an admin to do. With no such
+  connection they don't run: the sign-in reads `personal-plan`, and Admin → AI providers shows a
+  notice with **Connect an API key**.
+- A plan set where OpenBot runs (`CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, or
+  `OPENBOT_AI_CONNECTION` naming a sign-in) on a team OpenBot can't run Bots for everyone either.
+  Admin → AI providers shows the same notice, saying whoever runs OpenBot has to set an API key
+  instead, and the server logs it at start.
 
 ## The provider spec file
 
