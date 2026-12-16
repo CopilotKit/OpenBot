@@ -1,0 +1,281 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { RecordFirstTouchBody } from "../app/src/lib/api/generated/product-events/product-events.zod";
+
+/**
+ * recordFirstTouch, as the spec sets it out for its one sender: the website's welcome page, which a
+ * new OpenBot Desktop installation opens once on its first launch. Nobody is signed in there, so it
+ * asks for no sign-in, like the signed-out app error. One address outside any organization, an
+ * Idempotency-Key, and a closed body (additionalProperties: false at every level): the installation's
+ * random (version 4) UUID, and what the website kept of the visit that brought it. The generated Zod
+ * schema below refuses an unknown top-level field and drops an unknown field inside the visit; the
+ * server, which reads the same schema, refuses both.
+ */
+
+type Schema = {
+  $ref?: string;
+  type?: string;
+  format?: string;
+  pattern?: string;
+  minLength?: number;
+  maxLength?: number;
+  additionalProperties?: boolean;
+  required?: string[];
+  properties?: Record<string, Schema>;
+};
+type Operation = {
+  operationId: string;
+  description?: string;
+  security?: Record<string, string[]>[];
+  parameters?: { $ref: string }[];
+  requestBody?: {
+    required?: boolean;
+    content: Record<
+      string,
+      { schema: Schema; examples?: Record<string, { $ref: string }> }
+    >;
+  };
+  responses: Record<string, unknown>;
+};
+
+const spec = parse(
+  readFileSync(join(import.meta.dir, "openapi.yaml"), "utf8"),
+) as {
+  paths: Record<string, Record<string, Operation>>;
+  components: {
+    schemas: Record<string, Schema>;
+    parameters: Record<
+      string,
+      { name: string; in: string; required?: boolean }
+    >;
+    examples: Record<string, { value: unknown }>;
+  };
+};
+
+const PATH = "/api/v2/attribution/first-touch";
+const item = spec.paths[PATH] ?? {};
+const operation = item.post as Operation;
+const INSTALLATION = "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88";
+
+test("the address takes only POST, with an Idempotency-Key and no sign-in, and answers 204", () => {
+  const methods = [
+    "get",
+    "put",
+    "post",
+    "delete",
+    "patch",
+    "head",
+    "options",
+    "trace",
+  ];
+  expect(Object.keys(item).filter((key) => methods.includes(key))).toEqual([
+    "post",
+  ]);
+  expect(operation.operationId).toBe("recordFirstTouch");
+  const parameters = (operation.parameters ?? []).map(
+    (parameter) =>
+      spec.components.parameters[parameter.$ref.split("/").pop() as string],
+  );
+  expect(parameters).toContainEqual(
+    expect.objectContaining({
+      name: "Idempotency-Key",
+      in: "header",
+      required: true,
+    }),
+  );
+  // The website's page has no session: like the signed-out app error, it asks for none.
+  expect(operation.security).toEqual([]);
+  expect(spec.paths["/api/v2/app-errors"]?.post?.security).toEqual([]);
+  // The one success, also the answer where the report is dropped or an earlier one is kept.
+  expect(
+    Object.keys(operation.responses).filter((code) => code.startsWith("2")),
+  ).toEqual(["204"]);
+  expect(
+    (operation.responses["204"] as { content?: unknown }).content,
+  ).toBeUndefined();
+  // Nobody signed in, nothing owned: no 401, and no organization to be not found. A browser on
+  // another site than the website's own is refused, 403.
+  expect(item.parameters).toBeUndefined();
+  expect(Object.keys(operation.responses)).toContain("403");
+  for (const code of ["401", "404"])
+    expect(Object.keys(operation.responses)).not.toContain(code);
+  expect(Object.keys(operation.responses)).toContain("429");
+});
+
+test("the body is the installation's version 4 UUID, and what the website kept, and nothing else", () => {
+  expect(operation.requestBody?.required).toBe(true);
+  const media = operation.requestBody?.content["application/json"];
+  const ref = media?.schema.$ref?.split("/").pop() as string;
+  const schema = spec.components.schemas[ref] as Schema;
+  expect(schema.additionalProperties).toBe(false);
+  expect(schema.required).toEqual(["installationId"]);
+  expect(Object.keys(schema.properties ?? {}).sort()).toEqual(
+    [
+      "downloadId",
+      "downloadedAt",
+      "firstTouch",
+      "hutk",
+      "installationId",
+    ].sort(),
+  );
+  // The same id, held the same way, as the installation's sign-in reports it.
+  const desktop = spec.components.schemas.DesktopInstallation as Schema;
+  expect(schema.properties?.installationId?.pattern).toBe(
+    desktop.properties?.installationId?.pattern,
+  );
+
+  // Both of the spec's own examples are ones the app's generated schema accepts, read strictly (the
+  // server reads the same spec with its own generated, stricter schema).
+  for (const name of ["fromACampaign", "noCampaign"]) {
+    const example =
+      spec.components.examples[
+        media?.examples?.[name]?.$ref.split("/").pop() as string
+      ];
+    expect(
+      RecordFirstTouchBody.strict().safeParse(example?.value).success,
+    ).toBe(true);
+  }
+
+  // The id alone is a whole report: tracking on, no visit kept.
+  expect(
+    RecordFirstTouchBody.safeParse({ installationId: INSTALLATION }).success,
+  ).toBe(true);
+  // No installation, or another UUID version (v1 carries a time and a hardware address, v7 a
+  // time, the nil UUID is no installation's), is refused.
+  expect(RecordFirstTouchBody.safeParse({}).success).toBe(false);
+  for (const other of [
+    "not-a-uuid",
+    "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+    "01890a5d-ac96-774b-bcce-b302099a8057",
+    "00000000-0000-0000-0000-000000000000",
+  ]) {
+    expect(
+      RecordFirstTouchBody.safeParse({ installationId: other }).success,
+    ).toBe(false);
+  }
+  // Nothing that could name the person rides along.
+  for (const extra of [
+    { email: "a@b.example" },
+    { organizationId: "org_1" },
+    { userAgent: "Mozilla/5.0" },
+  ]) {
+    expect(
+      RecordFirstTouchBody.strict().safeParse({
+        installationId: INSTALLATION,
+        ...extra,
+      }).success,
+    ).toBe(false);
+  }
+});
+
+test("the visit holds its campaign tags and click ids, bounded, never empty, and nothing else", () => {
+  const visit = spec.components.schemas.FirstTouch as Schema;
+  expect(visit.additionalProperties).toBe(false);
+  expect(Object.keys(visit.properties ?? {})).toEqual([
+    "utmSource",
+    "utmMedium",
+    "utmCampaign",
+    "utmTerm",
+    "utmContent",
+    "gclid",
+    "gbraid",
+    "wbraid",
+    "fbclid",
+    "liFatId",
+    "rdtCid",
+    "landingPath",
+    "referrerHost",
+    "firstSeenAt",
+  ]);
+  for (const [name, field] of Object.entries(visit.properties ?? {})) {
+    if (name === "firstSeenAt") {
+      expect(field).toMatchObject({ type: "string", format: "date-time" });
+      continue;
+    }
+    expect(field.minLength).toBe(1);
+    expect(field.maxLength).toBeLessThanOrEqual(512);
+  }
+  const body = (firstTouch: Record<string, unknown>) =>
+    RecordFirstTouchBody.strict().safeParse({
+      installationId: INSTALLATION,
+      firstTouch,
+    }).success;
+  expect(body({ gclid: "Cj0KCQiA", landingPath: "/download" })).toBe(true);
+  // An empty field is left out, never sent empty.
+  expect(body({ utmSource: "" })).toBe(false);
+  // A campaign tag is kept as the visit sent it, case, spaces and punctuation included, up to the
+  // 150 characters the website cuts it to; only control characters are refused.
+  for (const tag of [
+    "utmSource",
+    "utmMedium",
+    "utmCampaign",
+    "utmTerm",
+    "utmContent",
+  ]) {
+    expect(visit.properties?.[tag]).toMatchObject({ maxLength: 150 });
+    for (const kept of [
+      "Spring Sale 2027!",
+      "ai+agents",
+      "Hero_A",
+      "Café–Ünïcode",
+      "x".repeat(150),
+    ])
+      expect(body({ [tag]: kept })).toBe(true);
+    for (const refused of [
+      "x".repeat(151),
+      "a\u0000b",
+      "line\nbreak",
+      "tab\there",
+      "del\u007f",
+      "c1\u0085",
+    ])
+      expect(body({ [tag]: refused })).toBe(false);
+  }
+  // A name the visit doesn't have is never kept. The generated schema drops it inside the visit;
+  // the spec closes the visit (additionalProperties: false, above), and the server refuses such a
+  // report outright.
+  const loose = RecordFirstTouchBody.strict().safeParse({
+    installationId: INSTALLATION,
+    firstTouch: { utm_source: "newsletter", utmSource: "newsletter" },
+  });
+  expect(loose.success).toBe(true);
+  expect(loose.data?.firstTouch).toEqual({ utmSource: "newsletter" });
+  // The HubSpot visitor token is accepted, and said to be ignored, so a page that sends one is not
+  // refused; it is still its 32 hex characters, nothing longer.
+  expect(
+    (spec.components.schemas.FirstTouchReport as Schema).properties?.hutk,
+  ).toMatchObject({ pattern: "^[0-9a-fA-F]{32}$" });
+  expect(
+    JSON.stringify(
+      (spec.components.schemas.FirstTouchReport as Schema).properties?.hutk,
+    ),
+  ).toContain("Accepted and ignored");
+  expect(
+    RecordFirstTouchBody.safeParse({
+      installationId: INSTALLATION,
+      hutk: "0123456789abcdef0123456789abcdef",
+    }).success,
+  ).toBe(true);
+  expect(
+    RecordFirstTouchBody.safeParse({
+      installationId: INSTALLATION,
+      hutk: "not-a-token",
+    }).success,
+  ).toBe(false);
+});
+
+test("the description says who sends it, what consent it follows, where it is kept and for how long", () => {
+  const text = (operation.description ?? "").replace(/\s+/g, " ");
+  expect(text).toContain("while the person shares usage data");
+  expect(text).toContain("with tracking off it sends nothing");
+  expect(text).toContain("the report names nobody");
+  expect(text).toContain(
+    "The first report for an installation is the one kept",
+  );
+  expect(text).toContain("kept for 30 days, joined or not, then deleted");
+  expect(text).toContain("OpenBot Cloud only");
+  expect(text).toContain("answers 429");
+  expect(text).toContain("a browser on any other site is refused with 403");
+});

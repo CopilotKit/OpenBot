@@ -12,6 +12,7 @@ import type {
 import type {
   AppError,
   DesktopInstallation,
+  FirstTouchReport,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -23,6 +24,7 @@ import type {
   RecordAppErrorHeaders,
   RecordAppOpenHeaders,
   RecordDesktopInstallationHeaders,
+  RecordFirstTouchHeaders,
   RecordNudgeEventHeaders,
   RecordOnboardingEventHeaders,
   RecordProductEventHeaders,
@@ -322,6 +324,146 @@ export const useRecordAppOpen = <
   TContext
 > => {
   return useMutation(getRecordAppOpenMutationOptions(options), queryClient);
+};
+export const getRecordFirstTouchUrl = () => {
+  return `/api/v2/attribution/first-touch`;
+};
+
+/**
+ * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only while the person accepts the website's tracking: with tracking off it sends nothing, and with tracking on and no visit kept it sends the id alone, so installations no campaign brought are counted too. Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report is kept for 30 days, joined or not, then deleted. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+ */
+export const recordFirstTouch = async (
+  firstTouchReport: FirstTouchReport,
+  headers: RecordFirstTouchHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordFirstTouchUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(firstTouchReport),
+  });
+};
+
+export const getRecordFirstTouchMutationKey = () =>
+  ["recordFirstTouch"] as const;
+
+export const getRecordFirstTouchMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | ForbiddenResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordFirstTouch>>,
+    TError,
+    RecordFirstTouchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordFirstTouch>>,
+  TError,
+  RecordFirstTouchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordFirstTouchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordFirstTouch>>,
+    RecordFirstTouchMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordFirstTouch(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordFirstTouchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordFirstTouch>>
+>;
+export type RecordFirstTouchMutationBody = FirstTouchReport;
+export type RecordFirstTouchMutationError =
+  | InvalidRequestResponse
+  | ForbiddenResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordFirstTouchMutationVariables = {
+  data: FirstTouchReport;
+  headers: RecordFirstTouchHeaders;
+};
+
+/**
+ * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+ */
+export const useRecordFirstTouch = <
+  TError =
+    | InvalidRequestResponse
+    | ForbiddenResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordFirstTouch>>,
+      TError,
+      RecordFirstTouchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordFirstTouch>>,
+  TError,
+  RecordFirstTouchMutationVariables,
+  TContext
+> => {
+  return useMutation(getRecordFirstTouchMutationOptions(options), queryClient);
 };
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;

@@ -42,6 +42,9 @@ const OUTSIDE_AN_ORGANIZATION = [
   // The caller opened the signed-in app: the person's, not an organization's, sent before the app
   // knows which organization it will work in.
   "/api/v2/people/me/app-opens",
+  // Which visit to the website brought a new OpenBot Desktop installation, sent by the website's
+  // welcome page before anyone signed in: there is no organization to name.
+  "/api/v2/attribution/first-touch",
 ];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];
