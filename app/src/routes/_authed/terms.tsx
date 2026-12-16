@@ -15,6 +15,7 @@ import {
   STEP_LEAVING,
   Stage,
 } from "@/components/onboarding/stage";
+import { StepHeading, StepReveal } from "@/components/onboarding/step-content";
 import { WelcomeContent } from "@/components/onboarding/welcome-content";
 import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
 import { Button } from "@/components/ui/button";
@@ -227,10 +228,12 @@ function TermsScreen() {
           <WelcomeContent onStart={() => setShowAgreement(true)} />
         ) : (
           <div className="flex flex-col gap-6">
-            <h1 className="text-2xl font-semibold">
-              {changed ? "The terms have changed" : "Before you get started"}
-            </h1>
-            {card}
+            <StepHeading
+              title={
+                changed ? "The terms have changed" : "Before you get started"
+              }
+            />
+            <StepReveal delay={0.1}>{card}</StepReveal>
             {!changed && !failed && (
               <p className="text-sm text-muted-foreground">
                 We'll never sell your data or use it for training purposes.

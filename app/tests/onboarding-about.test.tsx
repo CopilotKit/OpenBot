@@ -76,9 +76,9 @@ test("the heading, and the name filled in from the person", async () => {
     level: 1,
     name: "Tell us about yourself",
   });
-  // The prototype's size for every step's heading: a line of text, not a page title.
-  expect(title.className).toContain("text-2xl");
-  expect(title.className).not.toMatch(/text-[34]xl/);
+  expect(title.parentElement?.textContent).toContain(
+    "the organization you're joining",
+  );
   expect((await nameField(view)).value).toBe("Maya Lopez");
 });
 

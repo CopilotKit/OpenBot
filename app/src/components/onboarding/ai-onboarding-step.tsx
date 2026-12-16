@@ -29,6 +29,12 @@ import { reportAiStep } from "@/lib/onboarding/telemetry";
 import { AiWayOut } from "./ai-way-out";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
 
 const PREVIEW_SIGN_INS: AiConnectionProvider[] = ["openai", "anthropic", "xai"];
@@ -184,47 +190,49 @@ export function AiOnboardingStep({
   return (
     <Stage>
       <div className="flex flex-col gap-5">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold">
-            {summary ? "Your AI is connected" : "Which AI do you already use?"}
-          </h1>
-          {!summary && (
-            <p className="text-muted-foreground">
-              Bots need an AI to run tasks. Start with the one you use most. You
-              can connect others later.
-            </p>
-          )}
-        </div>
+        <StepHeading
+          key={summary ? "connected" : "chooser"}
+          lead={
+            summary
+              ? "Connect another provider or continue with your setup."
+              : "Pick the one you use most. You can add others later."
+          }
+          title={
+            summary ? "Your AI is connected" : "Which AI do you already use?"
+          }
+        />
         {canShare && !summary && !selected && (
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">
-              Who can use this connection?
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                aria-pressed={scope === "personal"}
-                onClick={() => setScope("personal")}
-                variant={scope === "personal" ? "secondary" : "outline"}
-              >
-                Just me
-              </Button>
-              <Button
-                aria-pressed={scope === "organization"}
-                onClick={() => setScope("organization")}
-                variant={scope === "organization" ? "secondary" : "outline"}
-              >
-                {sharedLabel}
-              </Button>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {scope === "personal"
-                ? "Only your Bots use this connection."
-                : "People without their own AI can use this connection for their Bots."}
-            </p>
-          </fieldset>
+          <StepReveal delay={0.1}>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">
+                Who can use this connection?
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  aria-pressed={scope === "personal"}
+                  onClick={() => setScope("personal")}
+                  variant={scope === "personal" ? "secondary" : "outline"}
+                >
+                  Just me
+                </Button>
+                <Button
+                  aria-pressed={scope === "organization"}
+                  onClick={() => setScope("organization")}
+                  variant={scope === "organization" ? "secondary" : "outline"}
+                >
+                  {sharedLabel}
+                </Button>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {scope === "personal"
+                  ? "Only your Bots use this connection."
+                  : "People without their own AI can use this connection for their Bots."}
+              </p>
+            </fieldset>
+          </StepReveal>
         )}
         {summary ? (
-          <div className="flex flex-col gap-2">
+          <StepReveal className="flex flex-col gap-2" delay={0.1}>
             {rows.map(({ entry, scope: owner }) => (
               <div key={`${owner}:${entry.provider}`}>
                 <ConnectedRow
@@ -243,29 +251,31 @@ export function AiOnboardingStep({
                 </p>
               </div>
             ))}
-          </div>
+          </StepReveal>
         ) : showChooser ? (
-          <div data-ai-scope={scope} data-ai-providers-open="">
-            <ChooserCard>
-              <ChooseConnection
-                connection={
-                  adding
-                    ? undefined
-                    : scope === "personal"
-                      ? own?.connection
-                      : (organization.data ?? undefined)
-                }
-                key={scope}
-                list="scroll"
-                mode={mode}
-                onConnected={closeChooser}
-                onProviderChosen={providerChosen}
-                onProviderSelectionChange={setSelected}
-                onSelectConnected={adding ? closeChooser : undefined}
-                previewOnly={previewOnly}
-              />
-            </ChooserCard>
-          </div>
+          <StepReveal delay={0.14}>
+            <div data-ai-scope={scope} data-ai-providers-open="">
+              <ChooserCard>
+                <ChooseConnection
+                  connection={
+                    adding
+                      ? undefined
+                      : scope === "personal"
+                        ? own?.connection
+                        : (organization.data ?? undefined)
+                  }
+                  key={scope}
+                  list="scroll"
+                  mode={mode}
+                  onConnected={closeChooser}
+                  onProviderChosen={providerChosen}
+                  onProviderSelectionChange={setSelected}
+                  onSelectConnected={adding ? closeChooser : undefined}
+                  previewOnly={previewOnly}
+                />
+              </ChooserCard>
+            </div>
+          </StepReveal>
         ) : (
           <p className="text-sm text-muted-foreground">
             Adding more providers is unavailable for this connection.
@@ -292,22 +302,22 @@ export function AiOnboardingStep({
           </div>
         )}
         {!selected && (
-          <div className="flex flex-wrap justify-end gap-2">
+          <StepActions>
+            <StepContinue disabled={holdsBack} onClick={next}>
+              {usable || holdsBack ? "Continue" : "Skip for now"}
+            </StepContinue>
+            {summary && canAdd && (
+              <Button onClick={addMore} variant="ghost">
+                <IconPlus aria-hidden />
+                Add more
+              </Button>
+            )}
             {!summary && (adding || back) && (
               <Button onClick={adding ? closeChooser : back} variant="ghost">
                 Back
               </Button>
             )}
-            {summary && canAdd && (
-              <Button onClick={addMore} variant="outline">
-                <IconPlus aria-hidden />
-                Add more
-              </Button>
-            )}
-            <Button disabled={holdsBack} onClick={next}>
-              {usable || holdsBack ? "Continue" : "Skip for now"}
-            </Button>
-          </div>
+          </StepActions>
         )}
         {!previewOnly && !usable && <AiWayOut />}
       </div>

@@ -1,4 +1,8 @@
-import { IconHome, IconMessage, IconPlug } from "@/components/icons";
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { IconPlug } from "@/components/icons";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ProviderTile } from "@/components/settings/ai-connection-chooser";
+import { providerById } from "@/lib/ai-connection/providers";
 import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
 import { ActivityRows } from "./activity-rows";
@@ -8,13 +12,41 @@ import type { SetupIdentity } from "./setup-context";
 const product = appConfig.brand.productName;
 
 const examples: ActivityRow[] = [
-  { id: "inbox", label: "Drafted 3 replies", logo: BRAND_MARK.gmail },
+  {
+    id: "inbox",
+    label: "Sorted your inbox",
+    detail: "3 replies drafted",
+    logo: BRAND_MARK.gmail,
+  },
   {
     id: "meeting",
-    label: "Prepared your meeting brief",
+    label: "Prepared for your next call",
+    detail: "Brief ready",
     logo: BRAND_MARK.googlecalendar,
   },
-  { id: "report", label: "Scheduled a weekly update", logo: BRAND_MARK.slack },
+  {
+    id: "slack",
+    label: "Caught you up on Slack",
+    detail: "2 threads",
+    logo: BRAND_MARK.slack,
+  },
+  {
+    id: "report",
+    label: "Scheduled a weekly report",
+    detail: "Every Friday",
+    logo: BRAND_MARK.notion,
+  },
+];
+
+const exampleApps = [
+  { id: "gmail", sidebarName: "Gmail", logo: BRAND_MARK.gmail },
+  {
+    id: "calendar",
+    sidebarName: "Google Calendar",
+    logo: BRAND_MARK.googlecalendar,
+  },
+  { id: "slack", sidebarName: "Slack", logo: BRAND_MARK.slack },
+  { id: "notion", sidebarName: "Notion", logo: BRAND_MARK.notion },
 ];
 
 export function WorkspacePreview({
@@ -27,66 +59,104 @@ export function WorkspacePreview({
   rows?: readonly ActivityRow[];
 }) {
   const ai = example
-    ? [{ id: "chatgpt", sidebarName: "ChatGPT" }]
+    ? [
+        {
+          id: "chatgpt",
+          sidebarName: "ChatGPT",
+          provider: "openai",
+        } satisfies Pick<ActivityRow, "id" | "sidebarName" | "provider">,
+      ]
     : rows.filter((row) => row.id.startsWith("ai:") && row.sidebarName);
   const apps = example
-    ? [
-        { id: "gmail", sidebarName: "Gmail" },
-        { id: "calendar", sidebarName: "Google Calendar" },
-        { id: "slack", sidebarName: "Slack" },
-      ]
+    ? exampleApps
     : rows.filter((row) => row.id.startsWith("app:") && row.sidebarName);
   return (
     <div
+      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-sidebar pt-6 pl-8 xl:pl-10"
       data-workspace-preview=""
-      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-muted pt-16 pl-10"
     >
-      <p className="text-sm text-muted-foreground">
-        {example ? "Example workspace" : `Your ${product}`}
+      <p className="pr-24 text-sm text-muted-foreground">
+        {example
+          ? `What your ${product} does (an example)`
+          : `Your ${product}, so far`}
       </p>
-      {/* A cropped illustration of the app frame. Its minimum width keeps the sidebar readable. */}
-      <div className="flex w-[115%] min-w-lg flex-1 overflow-hidden rounded-tl-lg border-t border-l bg-background">
-        <div className="flex w-40 shrink-0 flex-col gap-5 border-r bg-sidebar p-4 text-sidebar-foreground">
-          <span className="truncate text-sm font-semibold">
-            {identity?.organization || product}
+      {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
+      <div className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-tl-lg border-t border-l bg-background">
+        <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
+          <span className="size-2 rounded-full bg-muted" />
+          <span className="size-2 rounded-full bg-muted" />
+          <span className="size-2 rounded-full bg-muted" />
+          <span className="flex-1 text-center text-xs text-muted-foreground">
+            {product}
           </span>
-          <div className="flex flex-col gap-3 text-sm text-muted-foreground">
-            <span className="flex items-center gap-2">
-              <IconHome className="size-4" /> Home
+        </div>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-44 shrink-0 flex-col gap-5 border-r bg-sidebar p-4 text-sidebar-foreground">
+            <span className="flex items-center gap-2 text-sm font-semibold">
+              <OpenBotLogo aria-hidden className="size-4 shrink-0" />
+              <span className="truncate">
+                {identity?.organization || product}
+              </span>
             </span>
-            <span className="flex items-center gap-2">
-              <IconMessage className="size-4" /> Conversations
-            </span>
-            <span className="flex items-center gap-2">
-              <IconPlug className="size-4" /> Connections
-            </span>
-          </div>
-          {[
-            { label: "Your AI", entries: ai },
-            { label: "Apps", entries: apps },
-          ].map(({ label, entries }) =>
-            entries.length ? (
-              <div className="space-y-2" key={label}>
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <ul className="space-y-2 text-sm">
-                  {entries.map((entry) => (
-                    <li className="truncate" key={entry.id}>
-                      {entry.sidebarName}
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">AI</p>
+              {ai.length ? (
+                <ul className="space-y-1.5 text-sm">
+                  {ai.map((entry) => (
+                    <li className="flex items-center gap-2" key={entry.id}>
+                      {entry.provider && (
+                        <ProviderTile
+                          plain
+                          provider={providerById(entry.provider)}
+                        />
+                      )}
+                      <span className="truncate">{entry.sidebarName}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
-            ) : null,
-          )}
-          {identity?.name && (
-            <span className="mt-auto truncate text-sm">{identity.name}</span>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col gap-5 p-6">
-          <span className="text-sm font-semibold">Activity</span>
-          <ActivityRows rows={example ? examples : rows} />
+              ) : (
+                <EmptyConnection>Your AI</EmptyConnection>
+              )}
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">Apps</p>
+              {apps.length ? (
+                <ul className="space-y-2 text-sm">
+                  {apps.map((entry) => (
+                    <li className="flex items-center gap-2" key={entry.id}>
+                      <span className="grid size-5 shrink-0 place-items-center [&_img]:size-4">
+                        <PluginLogo
+                          logo={entry.logo}
+                          name={entry.sidebarName}
+                        />
+                      </span>
+                      <span className="truncate">{entry.sidebarName}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyConnection>Your first app</EmptyConnection>
+              )}
+            </div>
+            {identity?.name && (
+              <span className="mt-auto truncate text-sm">{identity.name}</span>
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-5 p-5">
+            <span className="text-sm font-semibold">Activity</span>
+            <ActivityRows revealEntries rows={example ? examples : rows} />
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function EmptyConnection({ children }: { children: string }) {
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <IconPlug className="size-4" />
+      {children}
+    </p>
   );
 }

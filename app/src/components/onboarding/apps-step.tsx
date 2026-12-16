@@ -28,6 +28,12 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
 import { brandMark } from "./brand-marks";
 import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
@@ -80,50 +86,56 @@ export function AppsStep({ next, back }: StepProps) {
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <h1 className="text-2xl font-semibold">Connect your apps</h1>
-        <p
-          className="text-pretty text-muted-foreground"
-          data-apps-description=""
-        >
-          <span className="sr-only">
-            {sentence
-              .replace(/\[\w+\]/g, "")
-              .replace(/ +([,.])/g, "$1")
-              .replace(/ {2,}/g, " ")}
-          </span>
-          <span aria-hidden>
-            {sentence.split(/(\[\w+\])/).map((part) => {
-              const key = part.slice(1, -1) as keyof typeof ICONS;
-              return part.startsWith("[") && Object.hasOwn(ICONS, key) ? (
-                <React.Fragment key={key}>{ICONS[key]}</React.Fragment>
-              ) : (
-                part
-              );
-            })}
-          </span>
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {apps.data?.length === 1
-            ? "You can connect this app now and find other available apps in Connections later."
-            : "Connect the apps you want your Bots to use. You can add more later."}
-        </p>
+        <StepHeading
+          lead={
+            apps.data?.length === 1
+              ? "Connect this app now, or find other available apps later in Connections."
+              : "Bots work where you already do. Add a few now, or connect more anytime."
+          }
+          title="Connect your apps"
+        />
+        <StepReveal delay={0.1}>
+          <p
+            className="text-pretty text-muted-foreground"
+            data-apps-description=""
+          >
+            <span className="sr-only">
+              {sentence
+                .replace(/\[\w+\]/g, "")
+                .replace(/ +([,.])/g, "$1")
+                .replace(/ {2,}/g, " ")}
+            </span>
+            <span aria-hidden>
+              {sentence.split(/(\[\w+\])/).map((part) => {
+                const key = part.slice(1, -1) as keyof typeof ICONS;
+                return part.startsWith("[") && Object.hasOwn(ICONS, key) ? (
+                  <React.Fragment key={key}>{ICONS[key]}</React.Fragment>
+                ) : (
+                  part
+                );
+              })}
+            </span>
+          </p>
+        </StepReveal>
         {apps.data ? (
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
-            {apps.data.map((app) => (
+            {apps.data.map((app, index) => (
               <li key={app.key}>
-                <AppCard app={app} />
+                <StepReveal delay={0.14 + Math.min(index, 5) * 0.045}>
+                  <AppCard app={app} />
+                </StepReveal>
               </li>
             ))}
           </ul>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <StepActions>
+          <StepContinue onClick={next}>Continue</StepContinue>
           {back && (
             <Button onClick={back} variant="ghost">
               Back
             </Button>
           )}
-          <Button onClick={next}>Continue</Button>
-        </div>
+        </StepActions>
       </div>
     </Stage>
   );

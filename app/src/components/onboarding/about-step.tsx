@@ -21,6 +21,12 @@ import {
 import { queryClient } from "@/query-client";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
 import { WorkspacePreview } from "./workspace-preview";
 
@@ -97,7 +103,16 @@ export function AboutStep({ next, back }: StepProps) {
       }
     >
       <div className="flex flex-col gap-6">
-        <h1 className="text-2xl font-semibold">Tell us about yourself</h1>
+        <StepHeading
+          lead={
+            team
+              ? editable
+                ? "This is your organization in OpenBot. You can invite people later."
+                : "Add your name to the organization you're joining."
+              : "Choose the name your Bots will use."
+          }
+          title="Tell us about yourself"
+        />
         <form
           className="contents"
           onSubmit={(event) => {
@@ -109,54 +124,62 @@ export function AboutStep({ next, back }: StepProps) {
            * Two columns, as in the prototype: the name, then the organization. With no
            * organization (the personal edition) the name keeps its one column.
            */}
-          <FieldGroup className="grid items-start gap-3 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
-              <Input
-                autoComplete="name"
-                id="onboarding-name"
-                onChange={(event) => setName(event.target.value)}
-                required
-                value={name}
-              />
-            </Field>
-            {team ? (
+          <StepReveal delay={0.12}>
+            <FieldGroup
+              className={
+                team
+                  ? "grid items-start gap-3 sm:grid-cols-2"
+                  : "grid items-start gap-3"
+              }
+            >
               <Field>
-                <FieldLabel htmlFor="onboarding-organization">
-                  Organization
-                </FieldLabel>
+                <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
                 <Input
-                  autoComplete="organization"
-                  id="onboarding-organization"
-                  onChange={(event) => setOrganization(event.target.value)}
-                  readOnly={!editable}
-                  required={editable}
-                  value={organization ?? ""}
+                  autoComplete="name"
+                  id="onboarding-name"
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                  value={name}
                 />
-                {!editable && organization ? (
-                  <FieldDescription>
-                    You're joining {organization}.
-                  </FieldDescription>
-                ) : null}
               </Field>
-            ) : null}
-          </FieldGroup>
+              {team ? (
+                <Field>
+                  <FieldLabel htmlFor="onboarding-organization">
+                    Organization
+                  </FieldLabel>
+                  <Input
+                    autoComplete="organization"
+                    id="onboarding-organization"
+                    onChange={(event) => setOrganization(event.target.value)}
+                    readOnly={!editable}
+                    required={editable}
+                    value={organization ?? ""}
+                  />
+                  {!editable && organization ? (
+                    <FieldDescription>
+                      You're joining {organization}.
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              ) : null}
+            </FieldGroup>
+          </StepReveal>
 
           {failed ? (
             <p className="text-sm text-destructive" role="alert">
               {failed}
             </p>
           ) : null}
-          <div className="flex justify-end gap-2">
+          <StepActions>
+            <StepContinue disabled={!ready || saving} type="submit">
+              Continue
+            </StepContinue>
             {back && (
               <Button onClick={back} type="button" variant="ghost">
                 Back
               </Button>
             )}
-            <Button disabled={!ready || saving} type="submit">
-              Continue
-            </Button>
-          </div>
+          </StepActions>
         </form>
       </div>
     </Stage>

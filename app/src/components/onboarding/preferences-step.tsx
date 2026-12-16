@@ -22,6 +22,12 @@ import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskFirstSwitch } from "./ask-first-switch";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
@@ -43,19 +49,30 @@ export function PreferencesStep({
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <h1 className="text-2xl font-semibold">Your preferences</h1>
+        <StepHeading
+          lead="Choose when Bots should check with you. You can change these in Settings."
+          title="Your preferences"
+        />
         <div className="flex flex-col gap-3">
-          {vigilant && <AskFirstSwitch />}
-          {notifications && <NotificationsSwitch />}
+          {vigilant && (
+            <StepReveal delay={0.12}>
+              <AskFirstSwitch />
+            </StepReveal>
+          )}
+          {notifications && (
+            <StepReveal delay={0.2}>
+              <NotificationsSwitch />
+            </StepReveal>
+          )}
         </div>
-        <div className="flex justify-end gap-2">
+        <StepActions>
+          <StepContinue onClick={next}>Continue</StepContinue>
           {back && (
             <Button onClick={back} variant="ghost">
               Back
             </Button>
           )}
-          <Button onClick={next}>Continue</Button>
-        </div>
+        </StepActions>
       </div>
     </Stage>
   );

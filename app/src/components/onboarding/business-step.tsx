@@ -7,6 +7,7 @@ import { BookingCalendar } from "./booking-calendar";
 import PrismaticBurst from "./prism-burst";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
+import { StepHeading, StepReveal } from "./step-content";
 import type { StepProps } from "./step-props";
 
 const PRODUCT = appConfig.brand.productName;
@@ -107,22 +108,22 @@ export function BusinessStep({ next, back }: StepProps) {
   return (
     <Stage panel={panel} panelKind={booking ? "booking" : "preview"}>
       <div className="flex flex-col gap-6" data-business-offer="">
-        <div className="space-y-2">
+        <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {PRODUCT} for Business
           </p>
-          <h1 className="text-2xl font-semibold">
-            Bring {PRODUCT} to your organization
-          </h1>
-          <p className="text-muted-foreground">
-            Give everyone a Bot and manage how they work.
-          </p>
+          <StepHeading
+            title={`Bring ${PRODUCT} to your organization`}
+            lead="Give everyone a Bot and manage how they work."
+          />
         </div>
-        <ul className="list-disc space-y-2 pl-5 text-sm">
-          <li>Run {PRODUCT} on your own servers.</li>
-          <li>Use Bots in Slack and Microsoft Teams.</li>
-          <li>Manage access and review audit logs.</li>
-        </ul>
+        <StepReveal delay={0.12}>
+          <ul className="list-disc space-y-2 pl-5 text-sm">
+            <li>Run {PRODUCT} on your own servers.</li>
+            <li>Use Bots in Slack and Microsoft Teams.</li>
+            <li>Manage access and review audit logs.</li>
+          </ul>
+        </StepReveal>
         {!booking && (
           <>
             {offer === "failed" && (
@@ -131,7 +132,7 @@ export function BusinessStep({ next, back }: StepProps) {
                 browser.
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            <StepReveal className="flex flex-wrap gap-2" delay={0.24}>
               {back && (
                 <Button onClick={back} variant="ghost">
                   Back
@@ -155,7 +156,7 @@ export function BusinessStep({ next, back }: StepProps) {
               >
                 {offer === "failed" ? "Book a call" : "Book a demo"}
               </Button>
-            </div>
+            </StepReveal>
           </>
         )}
       </div>

@@ -1,11 +1,27 @@
-import { IconCalendarTime, IconMail, IconRepeat } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { IconApps, IconClock, IconInbox } from "@/components/icons";
+import { ItemMedia } from "@/components/ui/item";
 import { appConfig } from "@/lib/generated/application-config";
+import { StepContinue, StepHeading, StepReveal } from "./step-content";
 
 const examples = [
-  { Icon: IconMail, text: "Draft replies in your inbox" },
-  { Icon: IconCalendarTime, text: "Prepare for your next meeting" },
-  { Icon: IconRepeat, text: "Send you a weekly report" },
+  {
+    Icon: IconInbox,
+    title: "Hand off the busywork",
+    description:
+      "Sort your inbox, prepare for meetings, or follow up on open work.",
+  },
+  {
+    Icon: IconApps,
+    title: "Works in your apps",
+    description:
+      "Connect apps like Gmail, Google Calendar, Slack and Notion, along with the AI you use.",
+  },
+  {
+    Icon: IconClock,
+    title: "Keeps going without you",
+    description:
+      "Bots can run on a schedule and check with you when they need your approval.",
+  },
 ];
 
 export function WelcomeContent({
@@ -16,27 +32,41 @@ export function WelcomeContent({
   dataLocation?: string;
 }) {
   return (
-    <div className="flex flex-col items-start gap-6">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">
-          Welcome to {appConfig.brand.productName}
-        </h1>
-        <p className="text-pretty text-muted-foreground">
-          Give your Bots work in the apps you already use.
-        </p>
-      </div>
-      <ul className="flex flex-col gap-3 text-sm">
-        {examples.map(({ Icon, text }) => (
-          <li className="flex items-center gap-3" key={text}>
-            <Icon aria-hidden className="size-5 text-muted-foreground" />
-            {text}
+    <div className="flex flex-col gap-8">
+      <StepHeading
+        large
+        lead="Bots that do the busywork in the apps you already use."
+        title={`Welcome to ${appConfig.brand.productName}`}
+      />
+      <ul className="flex flex-col gap-4">
+        {examples.map(({ Icon, title, description }, index) => (
+          <li key={title}>
+            <StepReveal
+              className="flex items-start gap-3 text-sm"
+              delay={0.12 + index * 0.08}
+            >
+              <ItemMedia variant="icon">
+                <Icon aria-hidden />
+              </ItemMedia>
+              <div className="space-y-1">
+                <p className="font-medium">{title}</p>
+                <p className="text-pretty text-muted-foreground">
+                  {description}
+                </p>
+              </div>
+            </StepReveal>
           </li>
         ))}
       </ul>
-      {dataLocation && (
-        <p className="text-sm text-muted-foreground">{dataLocation}</p>
-      )}
-      <Button onClick={onStart}>Get started</Button>
+      <StepReveal
+        className="flex flex-wrap items-center gap-x-4 gap-y-2"
+        delay={0.36}
+      >
+        <StepContinue onClick={onStart}>Get started</StepContinue>
+        {dataLocation && (
+          <p className="text-sm text-muted-foreground">{dataLocation}</p>
+        )}
+      </StepReveal>
     </div>
   );
 }

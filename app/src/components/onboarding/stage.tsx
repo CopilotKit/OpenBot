@@ -14,10 +14,13 @@ import {
   useState,
 } from "react";
 
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { appConfig } from "@/lib/generated/application-config";
+import { cn } from "@/lib/utils";
 import { useSetup } from "./setup-context";
 import { WorkspacePreview } from "./workspace-preview";
 
-/** The centered onboarding form, with room for a second column on wide windows. */
+/** Onboarding uses an inset preview and a form column with the product header above it. */
 export function Stage({
   children,
   panel,
@@ -29,6 +32,7 @@ export function Stage({
 }) {
   const setup = useSetup();
   const progress = setup?.progress;
+  const reduced = useReducedMotionConfig();
   const right =
     panel === undefined && setup ? (
       <WorkspacePreview identity={setup.identity} rows={setup.rows} />
@@ -38,57 +42,86 @@ export function Stage({
   const booking = panelKind === "booking";
   return (
     <div
-      className={
-        right ? "grid min-h-dvh w-full lg:grid-cols-2" : "grid min-h-dvh w-full"
-      }
+      className={cn(
+        "grid min-h-dvh w-full",
+        right && "gap-3 lg:grid-cols-2 lg:p-3",
+      )}
     >
       <DesktopDragStrip />
       <div
-        className={
-          booking ? "hidden px-6 py-16 lg:grid" : "grid px-4 py-16 sm:px-6"
-        }
+        className={cn(
+          "flex min-w-0 flex-col px-6 pt-12 pb-8 sm:px-10",
+          right && "lg:pt-5 lg:pl-11 in-data-[desktop-titlebar=overlay]:pt-12",
+          booking && "hidden lg:flex",
+        )}
       >
-        <div className="mx-auto my-auto w-full max-w-lg">
-          {progress && (
-            <div
-              aria-label="Setup progress"
-              aria-valuemax={progress.total}
-              aria-valuemin={1}
-              aria-valuenow={progress.position}
-              className="mb-6 flex gap-1"
-              role="progressbar"
-            >
-              {Array.from({ length: progress.total }, (_, i) => i + 1).map(
-                (position) => (
-                  <span
-                    aria-hidden
-                    className={
-                      position <= progress.position
-                        ? "h-1 w-6 rounded-full bg-foreground"
-                        : "h-1 w-6 rounded-full bg-muted"
-                    }
-                    key={position}
-                  />
-                ),
-              )}
-            </div>
+        {right && (
+          <header className="flex items-center justify-between gap-4">
+            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+              <OpenBotLogo aria-hidden className="size-5 shrink-0" />
+              <span className="truncate">{appConfig.brand.productName}</span>
+            </span>
+            {progress && (
+              <div
+                aria-label="Setup progress"
+                aria-valuemax={progress.total}
+                aria-valuemin={1}
+                aria-valuenow={progress.position}
+                className="flex shrink-0 gap-1"
+                role="progressbar"
+              >
+                {Array.from({ length: progress.total }, (_, i) => i + 1).map(
+                  (position) => (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "h-1 w-4 rounded-full sm:w-5",
+                        position <= progress.position
+                          ? "bg-foreground"
+                          : "bg-muted",
+                      )}
+                      key={position}
+                    />
+                  ),
+                )}
+              </div>
+            )}
+          </header>
+        )}
+        {/* The split form shares the original stage's width and aligns with its header. */}
+        <div
+          className={cn(
+            "my-auto w-full max-w-lg py-10",
+            right ? "mx-auto lg:mx-0" : "mx-auto",
           )}
+        >
           {children}
         </div>
       </div>
       {right &&
         (booking ? (
-          <div className="grid min-w-0 items-center bg-background px-4 py-16 sm:px-6 lg:bg-muted">
+          <div className="grid min-w-0 items-center rounded-lg bg-background px-4 py-16 sm:px-6 lg:bg-muted">
             {right}
           </div>
         ) : (
-          <div
+          <motion.div
+            animate={{ opacity: 1, x: 0 }}
             aria-hidden
-            className="relative hidden min-w-0 overflow-hidden lg:block"
+            className="relative hidden min-w-0 overflow-hidden rounded-lg lg:block"
             inert
+            initial={
+              reduced || (setup && setup.step !== "welcome")
+                ? false
+                : { opacity: 0, x: 12 }
+            }
+            transition={{
+              delay: reduced ? 0 : 0.12,
+              duration: reduced ? 0 : 0.45,
+              ease: SETTLE_EASE,
+            }}
           >
             {right}
-          </div>
+          </motion.div>
         ))}
     </div>
   );
