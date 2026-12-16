@@ -63,7 +63,6 @@ import {
   withContextEditing,
   withKeptThinking,
 } from "./context-room.ts";
-import { deferringFetch } from "./deferred-tools.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
@@ -126,23 +125,7 @@ export type RunModel = {
    * it (`native: "clearing"`), so a request is not made room in twice (context-room.ts).
    */
   room?: ForwardedRoom;
-  /**
-   * The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts): sent through the
-   * model gateway marked `defer_loading`, which the gateway loads each provider's own way.
-   */
-  deferredTools?: ReadonlySet<string>;
 };
-
-/**
- * Whether this run's model calls go through OpenBot's model gateway with the run's own pass: only
- * there are tools marked `defer_loading` loaded the provider's way (deferred-tools.ts).
- */
-export function throughGateway(run: RunModel, env: Env): boolean {
-  return (
-    !!gatewayUrl(env) &&
-    (run.route?.via === "openai" || run.route?.via === "anthropic")
-  );
-}
 
 export const ROUTES = new Set([
   "openai",
@@ -891,18 +874,13 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
   // gateway says it ran out (shared/model-pass.ts). A renewed-and-resent call is one call to the
   // client and to retry.ts. One pass for the run: the model is built once a run. The renewal carries
   // this engine's own secret, and an engine without one does not renew.
-  // The run's waiting tools marked `defer_loading` on every call, for the gateway to load each
-  // provider's own way (deferred-tools.ts).
-  const fetch = deferringFetch(
-    passFetch(
-      new RunPass(
-        route.token,
-        route.refresh ?? "",
-        env.MANAGED_AGENT_TOKEN ?? "",
-      ),
-      ownRetriesFetch,
+  const fetch = passFetch(
+    new RunPass(
+      route.token,
+      route.refresh ?? "",
+      env.MANAGED_AGENT_TOKEN ?? "",
     ),
-    run.deferredTools ?? new Set(),
+    ownRetriesFetch,
   );
   if (route.via === "anthropic")
     return anthropicModel(
