@@ -31,6 +31,7 @@ import {
 import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
@@ -174,7 +175,10 @@ export function InlineApproval({
   const own = request ? ownName(request.action.botId) : "";
   const whose = own && own !== GONE_BOT ? own : "the Bot";
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
-  const title = request ? approvalPhrase(request.action, whose) : "";
+  const titleOf = useAppTitleOf((lookup) =>
+    request ? approvalPhrase(request.action, whose, lookup) : "",
+  );
+  const title = request ? approvalPhrase(request.action, whose, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;
   // A change to OpenBot's settings shows its before, after and who it reaches while it waits.
