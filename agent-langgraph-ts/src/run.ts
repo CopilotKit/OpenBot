@@ -84,6 +84,8 @@ import {
   type ModelAt,
   startingFor,
 } from "../../shared/learned-window.ts";
+import { modelCallFailureLine } from "../../shared/model-call-log.ts";
+import { OutputRecovery } from "../../shared/output-limit.ts";
 import {
   refusesContextEditing,
   runContextWindow,
@@ -100,27 +102,7 @@ import {
   modelCallFailureOf,
   runFailure,
 } from "./errors.ts";
-import { modelCallFailureLine } from "../../shared/model-call-log.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
-import { OutputRecovery } from "../../shared/output-limit.ts";
-import {
-  cappedAnswer,
-  carryOnCapped,
-  closeHeldText,
-  outputBudgetOf,
-  setOutputBudget,
-  startingBudget,
-  wholeArguments,
-} from "./output-limit.ts";
-import { reasoningOf } from "./reasoning.ts";
-import {
-  bindsThinking,
-  boundElsewhere,
-  needsThinkingBinding,
-  recoverThinking,
-  refusesThinkingBinding,
-  stopThinkingBinding,
-} from "./thinking-binding.ts";
 import {
   botSettings,
   chatModel,
@@ -132,6 +114,15 @@ import {
   runModel,
   runRoute,
 } from "./models.ts";
+import {
+  cappedAnswer,
+  carryOnCapped,
+  closeHeldText,
+  outputBudgetOf,
+  setOutputBudget,
+  startingBudget,
+  wholeArguments,
+} from "./output-limit.ts";
 import {
   ProgressWords,
   refusesProgressUpdates,
@@ -148,6 +139,7 @@ import {
   promptCacheKey,
   refusesPromptCacheKey,
 } from "./prompt-cache-key.ts";
+import { reasoningOf } from "./reasoning.ts";
 import {
   type FailureKind,
   passingFailure,
@@ -171,6 +163,14 @@ import {
   stepMessages,
 } from "./step-history.ts";
 import { boundModel, stepTools, toolsOffFor } from "./step-tools.ts";
+import {
+  bindsThinking,
+  boundElsewhere,
+  needsThinkingBinding,
+  recoverThinking,
+  refusesThinkingBinding,
+  stopThinkingBinding,
+} from "./thinking-binding.ts";
 import { signatureOf, signatureOfDelta } from "./thought-signatures.ts";
 
 export type { Emit, RunContext } from "./run-context.ts";

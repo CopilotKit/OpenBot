@@ -32,11 +32,11 @@ import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
 import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
+import type { Carry, RunContext } from "./run-context.ts";
 import {
   REASONING_NOT_CARRIED_EVENT,
   withWholePairs,
 } from "./server-tool-pairs.ts";
-import type { Carry, RunContext } from "./run-context.ts";
 import { bindThinking, needsThinkingBinding } from "./thinking-binding.ts";
 import { signatureOf, signedSteps } from "./thought-signatures.ts";
 

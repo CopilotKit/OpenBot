@@ -13,7 +13,6 @@
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
 
-import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 import {
   errorFieldsOf,
   type ModelCallFailure,
