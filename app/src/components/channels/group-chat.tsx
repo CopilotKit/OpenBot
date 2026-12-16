@@ -528,6 +528,7 @@ export function GroupChat({
                           membership.heads.get(message.id) ?? [],
                           { me: me?.id, people, bots: names },
                         )}
+                        run={membership.heads.get(message.id) ?? []}
                       />
                     </MessageScrollerItem>
                   ) : null
@@ -765,6 +766,21 @@ export function membershipSaid(
 ): string {
   const first = run[0];
   if (!first) return "";
+  /*
+   * SOMEONE NO LONGER HERE IS STILL NAMED. The names the app has are the people and Bots in the
+   * conversation now, and a line about leaving or being taken out is about someone who isn't: read
+   * from those alone, "You removed Ines" came out "You removed someone", and every Bot taken out "a
+   * Bot no longer here". Slack and Teams keep the name in the line ("Ana removed Ines from the
+   * conversation"). Where the app can't name everyone in a line, it says the server's sentence,
+   * which names them.
+   */
+  const knows = (event: MembershipEvent) =>
+    [event.actorId, event.personId].every(
+      (id) => id === undefined || id === who.me || who.people.has(id),
+    ) &&
+    (event.botId === undefined || who.bots.has(event.botId));
+  if (MERGED_ACTIONS.has(first.action) && !run.every(knows))
+    return run.map((event) => event.text).join(" ");
   const person = (id: string | undefined, capital: boolean) =>
     id !== undefined && id === who.me
       ? capital
@@ -797,11 +813,26 @@ export function membershipSaid(
   }
 }
 
-/** A membership line: small, muted and centred, as Slack and Teams draw who joined and left. */
-function MembershipLine({ line }: { line: string }) {
+/**
+ * A membership line: small, muted and centred, as Slack and Teams draw who joined and left. It
+ * carries what happened and to whom as data too, so a check reads the change and not its words.
+ */
+function MembershipLine({
+  line,
+  run,
+}: {
+  line: string;
+  run: readonly MembershipEvent[];
+}) {
+  const ids = (pick: (event: MembershipEvent) => string | undefined) =>
+    run.flatMap((event) => pick(event) ?? []).join(" ") || undefined;
   return (
     <p
       className="text-center text-muted-foreground text-xs"
+      data-action={run[0]?.action}
+      data-actor-id={run[0]?.actorId}
+      data-bot-ids={ids((event) => event.botId)}
+      data-person-ids={ids((event) => event.personId)}
       data-slot="membership-line"
     >
       {line}

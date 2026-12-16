@@ -77,6 +77,43 @@ test("leaving and taking out read as Slack's lines do", () => {
   );
 });
 
+/*
+ * As it really is: whoever was taken out, left or was a Bot taken out is no longer in the
+ * conversation, so not among the names the app has. Read from those alone the lines said "You
+ * removed someone", "Someone left" and "a Bot no longer here" (end-to-end run, 16 Dec 2026).
+ */
+test("someone or a Bot no longer in the conversation is still named in its line", () => {
+  const removed = membershipRuns([
+    line(
+      "1",
+      { action: "removed", actorId: "priya", personId: "ines" },
+      "Priya Shah removed Ines Duarte.",
+    ),
+  ]);
+  expect(membershipSaid(removed.heads.get("1") ?? [], who)).toBe(
+    "Priya Shah removed Ines Duarte.",
+  );
+  const left = membershipRuns([
+    line("2", { action: "left", actorId: "lin" }, "Lin Wu left."),
+  ]);
+  expect(membershipSaid(left.heads.get("2") ?? [], who)).toBe("Lin Wu left.");
+  const botRemoved = membershipRuns([
+    line(
+      "3",
+      { action: "bot_removed", actorId: "marcus", botId: "courier" },
+      "Marcus Lee removed Courier.",
+    ),
+  ]);
+  expect(membershipSaid(botRemoved.heads.get("3") ?? [], who)).toBe(
+    "Marcus Lee removed Courier.",
+  );
+  for (const run of [removed, left, botRemoved])
+    for (const events of run.heads.values())
+      expect(membershipSaid(events, who)).not.toMatch(
+        /someone|no longer here/i,
+      );
+});
+
 test("an action this app doesn't know is said in the server's own words", () => {
   const { heads } = membershipRuns([
     line(
