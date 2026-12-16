@@ -498,8 +498,10 @@ other models on Amazon Bedrock, the Gemini API, xAI, Azure OpenAI in Microsoft F
 (with its own rows for Claude and Gemini behind it), DeepSeek, Groq, and any other
 OpenAI-compatible address (Together, Fireworks, Mistral and servers of your own among them). A
 route is picked by the sign-in a call uses, then by its address, then, at an address no row names
-(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
-behind LiteLLM gets the cache marks those models need, and anything else is called the OpenAI way.
+(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude behind
+LiteLLM gets the cache marks Claude needs, Gemini gets none (a mark makes OpenRouter and LiteLLM
+create a paid explicit Gemini cache, while Gemini's own implicit cache reads the same for free), and
+anything else is called the OpenAI way.
 An address a row names that serves other makers' models too (`shared_address`: Foundry, OpenRouter)
 gives a family with no row of its own there its family's row, so Claude on Foundry keeps Claude's
 marks. The table marks which hints such an endpoint may refuse (a cache key, a cache mark), so a
