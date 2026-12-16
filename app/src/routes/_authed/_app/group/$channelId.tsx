@@ -9,27 +9,30 @@ import {
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
+import { AccessLost } from "@/components/channels/access-lost";
 import { ChannelAvatar } from "@/components/channels/avatar";
-import {
-  ConversationGone,
-  type ConversationNotHere,
-  useConversationElsewhere,
-} from "@/components/channels/conversation-gone";
 import {
   FILES_AND_LINKS,
   FilesAndLinksButton,
   FilesAndLinksPanel,
 } from "@/components/channels/conversation-files";
+import {
+  ConversationGone,
+  type ConversationNotHere,
+  useConversationElsewhere,
+} from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
+import { HereNow } from "@/components/channels/here-now";
 import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { useSharedConversations } from "@/lib/deployment/queries";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -55,6 +58,10 @@ function RouteComponent() {
   const { artifact, artifactVersion, files } = Route.useSearch();
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
+  // A shared conversation draws its people, who's here and its live turns only for a person the
+  // server offers them to. Anyone else, and any older server, gets today's group screen.
+  const offered = useSharedConversations();
+  const shared = offered && channel.data?.shared === true;
   // Not where the person works: opened in their organization that has it, or said to be gone.
   const notHere = useConversationElsewhere(channelId, channel.error);
   useMarkOpenChannelRead(channelId);
@@ -132,6 +139,8 @@ function RouteComponent() {
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
           notHere={notHere}
+          offered={offered}
+          shared={shared}
           filesButton={
             <FilesAndLinksButton
               actions={filesActions}
@@ -153,13 +162,19 @@ function GroupBody({
   agentIds,
   notHere,
   filesButton,
+  offered,
+  shared,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
   notHere: ConversationNotHere | undefined;
+  /** Shared conversations are offered to this person, so a gone one may be one they were taken out of. */
+  offered: boolean;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
+  /** A shared conversation, offered to this person: its people, who's here, and live turns. */
+  shared: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -172,19 +187,34 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
-        <GroupPeopleButton channelId={channelId} />
-        <div className="ml-auto flex shrink-0 flex-row gap-1.5">
+        <GroupPeopleButton channelId={channelId} shared={shared} />
+        <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
+          {/* Who else has it open: a shared conversation's people only. */}
+          <HereNow channelId={channelId} enabled={shared} />
           {filesButton}
         </div>
       </div>
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
-      {notHere === "looking" ? null : notHere === "gone" ? (
-        <ConversationGone />
+      {notHere === "looking" ? null : notHere === "gone" ||
+        (offered && notHere === "unknown") ? (
+        /*
+         * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
+         * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
+         * someone offered shared conversations it says they no longer have access, which covers both,
+         * not "was deleted", which was wrong for Ines in the end-to-end run. Slack and Google Docs
+         * open a link to something taken from you on a "no access" page the same way. So too when
+         * looking for it in their other organizations failed: not found here is the answer.
+         */
+        offered ? (
+          <AccessLost />
+        ) : (
+          <ConversationGone />
+        )
       ) : (
         // Remounted per channel so one group's transcript never flashes in another.
-        <GroupChat channelId={channelId} key={channelId} />
+        <GroupChat channelId={channelId} key={channelId} shared={shared} />
       )}
     </div>
   );

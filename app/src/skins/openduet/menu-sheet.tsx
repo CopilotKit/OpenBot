@@ -50,6 +50,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -451,7 +452,7 @@ function ConversationRow({
     emphasis === "agent"
       ? [channel.name, title]
       : [title, when ? `${channel.name} · ${when}` : channel.name];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
 
   return (
     <>
