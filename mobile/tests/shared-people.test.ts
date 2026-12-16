@@ -290,3 +290,38 @@ test("the words are the web app's", () => {
     `DEACTIVATED = "${DEACTIVATED}"`,
   );
 });
+
+/** A file of the phone's, as written. The screens need a phone, so where they are wired, their source is read. */
+const phone = (...parts: string[]) =>
+  readFileSync(join(import.meta.dir, "..", ...parts), "utf8");
+
+test("every write to a shared conversation tells the offer when the server refuses it as not offered", () => {
+  const writes = phone("src", "shared-conversation", "people.ts");
+  const catches = writes.match(/catch \(error\) \{/g) ?? [];
+  expect(catches.length).toBeGreaterThanOrEqual(5);
+  expect(writes.match(/noteSharedRefusal\(error\);/g)).toHaveLength(
+    catches.length,
+  );
+});
+
+test("people, the People sheet and Start a shared conversation show only where shared conversations are offered", () => {
+  const layout = phone("app", "_layout.tsx");
+  const sheet = layout.indexOf('name="conversation-people"');
+  expect(sheet).toBeGreaterThan(-1);
+  expect(layout.slice(sheet, sheet + 300)).toContain("...SHEET");
+
+  const newChat = phone("app", "new-conversation.tsx");
+  expect(newChat).toContain("const offered = useSharedOffered(");
+  expect(newChat).toContain("const choosing = offered && grouping;");
+  expect(newChat).toContain("enabled: choosing && morePeople(people)");
+  expect(newChat).toContain('const fromId = offered && from ? from : "";');
+  expect(newChat).toContain("{choosing ? (");
+
+  const info = phone("app", "conversation-info.tsx");
+  expect(info).toContain("{offered && conversation.data ? (");
+  expect(info).toContain("params: { from: channelId }");
+
+  const peopleSheet = phone("app", "conversation-people.tsx");
+  expect(peopleSheet).toContain("enabled: signedIn && offered");
+  expect(peopleSheet).toContain("{offered ? (");
+});
