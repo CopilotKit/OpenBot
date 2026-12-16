@@ -44,6 +44,15 @@ PROXY_PATH = "/_run-model/"
 # `ANTHROPIC_CUSTOM_HEADERS` (code.claude.com/docs/en/env-vars: "Name: Value", one a line).
 SECRET_HEADER = "x-openbot-run-model"
 CUSTOM_HEADERS = "ANTHROPIC_CUSTOM_HEADERS"
+# CLAUDE CODE RETRIES ITS OWN MODEL CALLS, so the gateway passes the provider's answer straight back
+# rather than asking again too. Claude Code asks a failing call again up to ten times, with backoff,
+# keeping to `Retry-After` (code.claude.com/docs/en/errors, "Automatic retries"), and the gateway
+# asked each of those again by OpenBot's own policy: a provider down for good was asked about a
+# hundred times for one call, and the person waited out both backoffs. One owner of retries, the
+# caller, as Claude Code's own docs place it in front of a gateway (code.claude.com/docs/en/
+# llm-gateway-rollout, "Maintain the gateway"). Its waits reach the person as every engine's do
+# (`openbot.reconnecting`, adapter.py).
+OWN_RETRIES = "x-openbot-retries: own"
 
 # A thread's slot outlives a run: its query may wait on a person for hours. One a day old is gone.
 SLOT_SECONDS = 24 * 60 * 60
@@ -80,14 +89,23 @@ def _forget_old(now: float) -> None:
             _by_secret.pop(slot.secret, None)
 
 
-def query_environment(thread_id: str | None) -> dict[str, str]:
+def query_environment(thread_id: str | None, owns_retries: bool = True) -> dict[str, str]:
     """What a new query of `thread_id` is started with, so its calls come back through here.
 
-    Empty where the run brought no token or the configured address is not the gateway's.
+    Empty where the configured address is not the gateway's. Where the run brought no token, only
+    the word that Claude Code retries its own calls (`OWN_RETRIES`): its calls go to the gateway as
+    they always did. Not that word where the query sends each call once (`owns_retries` False):
+    the gateway retries those.
     """
-    holder = run_pass()
-    if holder is None or not holder.token or not thread_id or not _gateway_base():
+    # Headers the container already sends with its model calls go on being sent, as the SDK lays
+    # a query's environment over the container's own.
+    custom = (os.environ.get(CUSTOM_HEADERS) or "").strip()
+    own = OWN_RETRIES if owns_retries else ""
+    if not _gateway_base():
         return {}
+    holder = run_pass()
+    if holder is None or not holder.token or not thread_id:
+        return {CUSTOM_HEADERS: "\n".join(line for line in (custom, own) if line)} if own else {}
     now = time.monotonic()
     _forget_old(now)
     slot = _by_thread.get(thread_id)
@@ -97,13 +115,12 @@ def query_environment(thread_id: str | None) -> dict[str, str]:
         _by_secret[slot.secret] = slot
     slot.run_pass, slot.at = holder, now
     port = (os.environ.get("PORT") or "4212").strip()
-    # Headers the container already sends with its model calls go on being sent, as the SDK lays
-    # a query's environment over the container's own.
-    custom = (os.environ.get(CUSTOM_HEADERS) or "").strip()
     return {
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}{PROXY_PATH.rstrip('/')}",
         CUSTOM_HEADERS: "\n".join(
-            line for line in (custom, f"{SECRET_HEADER}: {slot.secret}") if line
+            line
+            for line in (custom, f"{SECRET_HEADER}: {slot.secret}", own)
+            if line
         ),
         # Claude Code needs a key to start; the one it sends is replaced on the way out.
         "ANTHROPIC_API_KEY": "openbot-run-model",

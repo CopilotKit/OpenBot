@@ -356,13 +356,21 @@ So:
 
 ## Turn off your model client's own retries
 
-When your Bot calls its model through OpenBot's model gateway, set your model client's retries to 0
-(`maxRetries: 0` in the Vercel AI SDK and the OpenAI and Anthropic SDKs, `max_retries=0` in Python).
-On Mastra, set `maxRetries: 0` on the `Agent` and give it a `StreamErrorRetryProcessor` with
-`maxRetries: 0` in its `errorProcessors`, as OpenBot's own Mastra Bot does. The gateway already asks the model again as often as is worth it, so your
-client's own retries would only ask again what can't pass, and the person waits longer to hear why.
-The OpenAI and Anthropic SDKs already obey the gateway's `x-should-retry: false`. The Vercel AI SDK
-ignores it, so on that SDK this setting matters most.
+When your Bot calls its model through OpenBot's model gateway, one side retries a failed call, never
+both. By default the gateway retries: it waits and asks the model again, up to ten more times with
+backoff, keeping to the provider's `Retry-After`, and shows the person the countdown above
+(`openbot.reconnecting`). When it gives up, or when retrying can't help, its answer carries
+`x-should-retry: false`.
+
+Your Bot must then either honour `x-should-retry: false` or set its model client's own retries to 0.
+The OpenAI and Anthropic SDKs already honour the header. The Vercel AI SDK ignores it, so on that
+SDK set `maxRetries: 0`; otherwise each failure is asked three times over. On Mastra, set
+`maxRetries: 0` on the `Agent` and give it a `StreamErrorRetryProcessor` with `maxRetries: 0` in its
+`errorProcessors`, as OpenBot's own Mastra Bot does. In Python, `max_retries=0`.
+
+If your Bot retries its own model calls instead, as Claude Code does, send the header
+`x-openbot-retries: own` with each call. The gateway then passes the model's answer straight back,
+and your Bot sends the countdown events itself.
 
 ## Frameworks that need nothing
 
