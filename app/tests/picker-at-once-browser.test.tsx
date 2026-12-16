@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -28,7 +22,7 @@ import {
   shots,
   style,
 } from "./press-at-once.harness";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

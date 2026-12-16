@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   asked,
   browser,
@@ -13,7 +15,6 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The setup window's approved layouts, step by step, and the screens for an OpenBot this app is too

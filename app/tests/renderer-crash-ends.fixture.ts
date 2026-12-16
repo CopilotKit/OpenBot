@@ -11,7 +11,7 @@ import { test } from "./renderer-crash";
  * the test's limit, as Playwright's 30 s default was inside that test's 30 s: without the harness
  * closing the go's pages, it fails later, between tests, and fails the file.
  *
- * Run with `--timeout=1500` and no TEST_TIMEOUT_MS, so a test with no limit of its own has bun's.
+ * Run with TEST_TIMEOUT_MS=1500, so a test with no limit of its own has the run's 1.5 s.
  */
 let browser: Browser;
 const goes = new Map<string, number>();
@@ -52,9 +52,9 @@ test(
   LIMIT_MS,
 );
 
-// No limit of its own: bun's `--timeout` ends it, and the harness hears of it through `atTestEnd`.
-test("runs out of bun's time with a wait out", async () => {
-  go("runs out of bun's time with a wait out");
+// No limit of its own: the run's (TEST_TIMEOUT_MS).
+test("runs out of the run's time with a wait out", async () => {
+  go("runs out of the run's time with a wait out");
   await waitPastTheTest();
 });
 
@@ -67,6 +67,13 @@ describe.concurrent("side by side", () => {
     },
     LIMIT_MS,
   );
+
+  // No limit of its own, and side by side, where bun tells no one its test is over (`atTestEnd`
+  // cannot be called there): the run's, kept by the harness.
+  test("runs out of the run's time with a wait out", async () => {
+    go("side by side runs out of the run's time with a wait out");
+    await waitPastTheTest();
+  });
 });
 
 /** A page the first go opened, kept to see whether it was closed before the second go. */

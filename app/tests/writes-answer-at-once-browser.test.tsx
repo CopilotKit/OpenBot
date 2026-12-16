@@ -1,14 +1,9 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
 import type { Bot, Routine } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
@@ -22,8 +17,7 @@ import {
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

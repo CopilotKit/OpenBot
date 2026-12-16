@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -15,9 +9,9 @@ import {
   isEmptyFunction,
   TRUSTED_TYPES_POLICY_NAMES,
 } from "@/lib/trusted-types";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { still } from "./page-still";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

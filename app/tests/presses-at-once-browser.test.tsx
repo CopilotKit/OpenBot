@@ -1,15 +1,10 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getReplaceBotGrantResponseMock } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { BotHandoff } from "@/lib/api/generated/model";
 import type { DesktopAppUpdate, DesktopStatus } from "@/lib/desktop/queries";
+import { expectSettled } from "../../tests/support/settled-read";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
 import { appAccess } from "./app-access-fixture";
@@ -67,10 +62,9 @@ import {
   type Theme,
   timings,
 } from "./press-at-once.harness";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 import { ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
-import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

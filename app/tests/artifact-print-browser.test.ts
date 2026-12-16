@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   PRINT_SELECTORS,
   type PrintJob,
@@ -10,7 +11,7 @@ import {
 } from "../src/artifact-print/contract";
 import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { marksPlugin } from "./marks-plugin";
-import { expectSettled } from "../../tests/support/settled-read";
+import { test } from "./renderer-crash";
 
 /**
  * The built print page, loaded exactly as the export worker loads it: from `app/dist` under a fake

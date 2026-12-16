@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   browser,
@@ -9,8 +12,6 @@ import {
   routeCalendar,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { steadyBox } from "../../tests/support/steady-box";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The setup window's move to OpenBot Cloud: each of its screens at the window's size, and the move

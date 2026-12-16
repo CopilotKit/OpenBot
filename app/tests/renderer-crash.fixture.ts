@@ -123,6 +123,19 @@ test.each(["one"])("fails without a crash, through each (%s)", async (row) => {
   expect(await page.evaluate(() => 1 + 1)).toBe(3);
 });
 
+// The forms chained, as files write them: `test.skipIf(!asked).each(rows)` and the rest.
+test.skipIf(false).each(["one"])(
+  "crashes once, chained skipIf and each (%s)",
+  async (row) => {
+    if (go(`crashes once, chained skipIf and each (${row})`) === 1)
+      await crashRenderer();
+  },
+);
+
+test.serial.if(true)("crashes once, chained serial and if", async () => {
+  if (go("crashes once, chained serial and if") === 1) await crashRenderer();
+});
+
 /*
  * A test that leaves the whole browser closed (as a crash of the browser, or a test's own timeout
  * closing it, does), and the test after it, which must get a browser that works: the same `browser`
