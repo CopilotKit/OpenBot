@@ -86,8 +86,10 @@ const context = ({ inputs, ...run }: Run) => {
       repository: REPOSITORY,
       ref_name: run.ref.replace(/^refs\/(heads|tags)\//, ""),
       // GitHub sets these on a pull request's run only, and leaves them empty on any other.
-      head_ref: run.event_name === "pull_request" ? (pull?.head?.ref ?? "") : "",
-      base_ref: run.event_name === "pull_request" ? (pull?.base?.ref ?? "") : "",
+      head_ref:
+        run.event_name === "pull_request" ? (pull?.head?.ref ?? "") : "",
+      base_ref:
+        run.event_name === "pull_request" ? (pull?.base?.ref ?? "") : "",
       run_id: String(1_000_000 + ++runs),
       event: run.event ?? {},
     },
@@ -463,7 +465,12 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
         found.push({
           name: `workflow_dispatch on the branch${attempt === "1" ? "" : ", re-run"}`,
           run: {
-            ...run(file, "workflow_dispatch", "refs/heads/a-branch", "same-head"),
+            ...run(
+              file,
+              "workflow_dispatch",
+              "refs/heads/a-branch",
+              "same-head",
+            ),
             run_attempt: attempt,
             inputs: { pull_request: "101", pull: "101" },
           },
@@ -480,7 +487,10 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
       if (declared === undefined) continue;
       const { group, "cancel-in-progress": cancel = false } =
         typeof declared === "string" ? { group: declared } : declared;
-      found.push({ group: evaluate(group, one), cancel: evaluate(cancel, one) });
+      found.push({
+        group: evaluate(group, one),
+        cancel: evaluate(cancel, one),
+      });
     }
     return found.filter((each) => each !== undefined);
   }
@@ -502,9 +512,7 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
       for (const { group, cancel } of groups(file, later.run)) {
         if (cancel !== true) continue;
         for (const earlier of kinds)
-          if (
-            groups(file, earlier.run).some((each) => each.group === group)
-          )
+          if (groups(file, earlier.run).some((each) => each.group === group))
             found.push(`${later.name} cancels ${earlier.name}`);
       }
     }
@@ -515,9 +523,7 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
           for (const dispatch of kinds.filter(
             (k) => k.run.event_name === "workflow_dispatch",
           ))
-            if (
-              groups(file, dispatch.run).some((each) => each.group === group)
-            )
+            if (groups(file, dispatch.run).some((each) => each.group === group))
               found.push(`${push.name} cancels ${dispatch.name}`);
     return [...new Set(found)];
   }
@@ -525,9 +531,12 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
   test("guards, the check #4185 lost, is among them", () =>
     expect(pullRequestWorkflows).toContain("guards.yml"));
 
-  test.each(pullRequestWorkflows)("%s, from a branch of this repository", (file) => {
-    expect(cancels(file)).toEqual([]);
-  });
+  test.each(pullRequestWorkflows)(
+    "%s, from a branch of this repository",
+    (file) => {
+      expect(cancels(file)).toEqual([]);
+    },
+  );
 
   test.each(pullRequestWorkflows)("%s, from a fork", (file) => {
     expect(cancels(file, "alice/OpenBot")).toEqual([]);
@@ -535,11 +544,16 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
 
   // The push that moves the head still ends the older head's run, so a superseded commit never
   // holds a runner (above, "a pull request's newer push cancels the run before it").
-  test.each(pullRequestWorkflows)("%s: a re-run of an old push cancels nothing", (file) => {
-    const rerun = {
-      ...pullRequest(file, 101, "old-head"),
-      run_attempt: "2",
-    };
-    expect(groups(file, rerun).map((each) => each.cancel)).not.toContain(true);
-  });
+  test.each(pullRequestWorkflows)(
+    "%s: a re-run of an old push cancels nothing",
+    (file) => {
+      const rerun = {
+        ...pullRequest(file, 101, "old-head"),
+        run_attempt: "2",
+      };
+      expect(groups(file, rerun).map((each) => each.cancel)).not.toContain(
+        true,
+      );
+    },
+  );
 });
