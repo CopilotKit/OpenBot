@@ -1,6 +1,7 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   decideSharedApprovalMutationOptions,
   type GroupBot,
@@ -86,9 +87,10 @@ function MyApproval({
   const decide = useMutation(
     decideSharedApprovalMutationOptions(queryClient, channelId),
   );
+  const titleOf = useAppTitleOf();
   const approval = wait.approval;
   if (!approval) return null;
-  const title = approvalPhrase(approval.action);
+  const title = approvalPhrase(approval.action, titleOf);
   return (
     <section aria-label="Waiting for your approval">
       <DecisionCard
