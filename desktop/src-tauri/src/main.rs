@@ -3240,7 +3240,7 @@ One try at getting this app's own release ready for the installation in the sele
 is behind the app (`update_ready::behind`): OpenBot's images for it, into the engine the
 installation was set up on, once that engine answers, so the Start that moves it finds them there.
 Never started by itself: an engine that does not answer is left alone. The download keeps the back
-end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
+end's 15 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
 when `pacer` says a try is due; when the release is due and not ready yet, how soon the next try
 comes.
 */
@@ -3323,7 +3323,7 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
             },
             computer_free: &|| update_ready::computer_free(&address),
             limits: openbot_desktop_lib::local_images::Limits::standard(),
-            keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+            keep_free: local_eval::STACK_DISK_BYTES,
         };
         let stop = || own_release_paused(app);
         let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
@@ -13197,7 +13197,7 @@ fn own_machine_on_its_way_with(
 The agreement the window shows: on a renewal, the CLI's own answer; on first setup, the account
 step's check (`account_terms`) with the engine's size checked first.
 
-The size check is first setup's: room for a backend not installed yet (40 GiB free disk). A renewal
+The size check is first setup's: room for a backend not installed yet (15 GiB free disk). A renewal
 is for a backend already installed, whose images already take that room. Found on two Macs on 1.2.22,
 14 Dec: the licence ended, renewal asked for the agreement, and the card read 27 GB and 19.5 GB free
 as too small, said "The license agreement could not be shown" without asking the CLI, and Try again
@@ -24487,7 +24487,7 @@ mod tests {
     /// for any engine coming up, and the CLI is not asked. Once an engine is known, or on an
     /// installation that is on Docker, the CLI is asked as before.
     /// Two Macs on 1.2.22, 14 Dec: the licence ended, renewal asked for the agreement, and the card
-    /// measured 27 GB free against first setup's 40 GiB and said the agreement could not be shown,
+    /// measured 27 GB free against first setup's 40 GiB then and said the agreement could not be shown,
     /// with the CLI never asked. A renewal asks the CLI, whatever the engine measures; first setup
     /// still says an engine too small before it asks.
     #[test]
@@ -24508,9 +24508,10 @@ mod tests {
                 disk: true,
                 wsl: false,
                 drive: None,
-                disk_gb: Some("26.4".into()),
+                disk_gb: Some("10.4".into()),
                 free_on_drive: false,
                 mac: true,
+                needed_gb: Some("19".into()),
                 measured: local_eval::EngineMeasure::default(),
             })
         };
