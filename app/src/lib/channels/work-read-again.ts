@@ -1,11 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { serverRunsHere } from "@/lib/copilot/carried-turn";
 import { channelQueryOptions } from "./queries";
-import {
-  applyToBotLists,
-  applyToRoster,
-  type ChannelActivityEvent,
-} from "./use-channel-events";
+import { applyToLists, type ChannelActivityEvent } from "./use-channel-events";
 
 /**
  * Read a conversation's work from the server again, rather than wait on the socket's word that it
@@ -41,6 +37,5 @@ export async function readWorkAgain(
     busy: false,
     work: fresh.work ?? [],
   };
-  applyToRoster(queryClient, over);
-  applyToBotLists(queryClient, over);
+  applyToLists(queryClient, over);
 }
