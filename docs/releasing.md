@@ -396,6 +396,13 @@ before its last signing run finishes:
 gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>
 ```
 
+The signed Mac build's proof includes **Move to Applications reopens**. Mount the release's `.dmg`
+and open OpenBot from it without clearing its quarantine, so macOS runs it translocated. Then answer
+Move to Applications. The moved OpenBot in Applications must open by itself within a few seconds,
+with no click. Signed 1.2.22 moved but never reopened. Its fix is proven only on stand-in apps
+(`app_location::tests::launchservices_opens_the_moved_copy_once_the_old_one_has_exited`), so this
+step is where a real signed build proves it.
+
 The signing run that would make the release Latest reads the branch at that moment and leaves the
 release exactly as it is: a draft, published nowhere, and copied nowhere, not even to
 downloads.copilotkit.ai, whatever `RELEASE_HOLD_LATEST` says. Check it from the draft
