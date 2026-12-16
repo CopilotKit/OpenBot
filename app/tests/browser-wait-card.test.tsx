@@ -110,6 +110,9 @@ let control: ComputerControlState = botHolds();
 let stored: unknown[] = [];
 /** The last run's events, which the runtime replays when the conversation is opened again. */
 let lastRun: unknown[] = [];
+/** Whether the Bot is a stock AG-UI agent, whose computer steps the browser runs, or the server's own. */
+let stock = false;
+const CARRIED_ON = "Nobody took over, so I stopped there.";
 /** How long the server takes over the step before its wait reaches the browser. */
 const STEP_MS = 600;
 
@@ -198,6 +201,7 @@ function run(input: {
       ...input.messages,
       { id: messageId, role: "assistant", content: SAYS, toolCalls: [call] },
     ];
+  if (stock) return stockRun(input, messageId, started, said, held);
   lastRun = [...started, ...said, ...stopped];
   const encoder = new TextEncoder();
   return new Response(
@@ -218,12 +222,57 @@ function run(input: {
   );
 }
 
+/**
+ * A stock AG-UI agent's run, one that knows nothing about OpenBot: it calls the computer tool and finishes, the
+ * browser runs the step, and the computer answers that the page asked for a person. Asked again with the step's
+ * answer, it says one sentence.
+ */
+function stockRun(
+  input: { threadId: string; runId: string; messages: unknown[] },
+  messageId: string,
+  started: unknown[],
+  said: unknown[],
+  held: boolean,
+): Response {
+  const after = held
+    ? [
+        { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+        { type: "TEXT_MESSAGE_CONTENT", messageId, delta: CARRIED_ON },
+        { type: "TEXT_MESSAGE_END", messageId },
+      ]
+    : [];
+  if (held)
+    stored = [
+      ...input.messages,
+      { id: messageId, role: "assistant", content: CARRIED_ON },
+    ];
+  lastRun = [
+    ...started,
+    ...said,
+    ...after,
+    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+  ];
+  return new Response(lastRun.map(frame).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
 /** The Bot's computer, answering as its control routes do. */
 async function computer(
   route: string,
   request: Request,
 ): Promise<Response | undefined> {
   if (route === "") return json({ botId: BOT_ID, state: "ready" });
+  // Opening the page meets the check: the computer raises the take-over on the step, and says so.
+  if (route === "/navigate" && request.method === "POST") {
+    control = challenged();
+    return json({
+      ok: true,
+      url: MEMBERS,
+      title: "Just a moment...",
+      challenge: { requestId: REQUEST, kind: "cloudflare", reason: CHALLENGE },
+    });
+  }
   if (route === "/control" && request.method === "GET") return json(control);
   const answered = (status: "cancelled" | "taken" | "completed") => {
     if (!control.request) return json({ detail: "No request." }, 409);
@@ -448,9 +497,11 @@ async function asking(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  stockAgent = false,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
+  stock = stockAgent;
   control = botHolds();
   stored = [];
   lastRun = [];
@@ -551,8 +602,8 @@ describe.skipIf(!asked)(
                 size === "390"
                   ? card(page).getByRole("button", { name: "Cancel request" })
                   : page
-                      .locator('[data-slot="resizable-panel"]')
-                      .getByRole("button", { name: "Cancel request" });
+                      .getByRole("button", { name: "Cancel request" })
+                      .and(page.locator(":not([data-help-request] *)"));
               await cancel.click();
               await expectSettled(() =>
                 card(page)
@@ -579,5 +630,41 @@ describe.skipIf(!asked)(
             }
           }, 120_000);
         }
+  },
+);
+
+describe.skipIf(!asked)(
+  "a stock AG-UI agent whose step met a page that needs the person",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["390", PHONE],
+        ["1440", WIDE],
+      ] as const) {
+        test(`the same card, and Cancel request in it gives the agent its answer, in ${engine}, ${size}`, async () => {
+          const page = await asking(engine, "light", window, true);
+          try {
+            const takeOver = card(page).getByRole("button", {
+              name: "Take control",
+            });
+            await takeOver.waitFor({ timeout: 20_000 });
+            await shoot(page, `stock-asking-${engine}-light-${size}`);
+            expect(await card(page).count()).toBe(1);
+            expect(await reachable(takeOver)).toBe(true);
+            await card(page)
+              .getByRole("button", { name: "Cancel request" })
+              .click();
+            // The step has its answer, and the agent carried on with it.
+            await page.getByText(CARRIED_ON).waitFor({ timeout: 20_000 });
+            await expectSettled(() =>
+              card(page).getByRole("button", { name: "Take control" }).count(),
+            ).toBe(0);
+            await expectSettled(() => needsYouDot(page).count()).toBe(0);
+            await shoot(page, `stock-cancelled-${engine}-light-${size}`);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
   },
 );
