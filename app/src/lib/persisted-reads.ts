@@ -212,8 +212,7 @@ async function restore(
       listed = query.state.data;
       // Which conversations are recent follows the top of the person's list (kept-transcripts.ts).
       const rows = newestRosterRows(query.state.data as RosterCache);
-      if (rows.length > 0)
-        topConversationsAre(rows.map((row) => row.threadId));
+      if (rows.length > 0) topConversationsAre(rows.map((row) => row.threadId));
       return;
     }
     if (!persisted(query)) return;

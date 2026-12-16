@@ -2,7 +2,12 @@ import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, BrowserContext, BrowserType, Page } from "playwright-core";
+import type {
+  Browser,
+  BrowserContext,
+  BrowserType,
+  Page,
+} from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
@@ -580,7 +585,10 @@ async function countWrites(page: Page) {
     const seen: { key: string; kind: string }[] = [];
     (window as unknown as { writes: typeof seen }).writes = seen;
     const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+    IDBObjectStore.prototype.put = function (
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
       seen.push({ key: String(key), kind: "put" });
       return put.call(this, value, key);
     };
@@ -720,10 +728,7 @@ describe.skipIf(!asked)("a recent conversation on this device", () => {
         const letOldAnswer = hold(OLD_THREAD);
         try {
           await switchTo(page, "Last month's budget");
-          await page
-            .getByRole("textbox")
-            .first()
-            .waitFor({ timeout: 15_000 });
+          await page.getByRole("textbox").first().waitFor({ timeout: 15_000 });
           // clock: a moment for anything kept to draw; nothing should.
           await page.waitForTimeout(1_000);
           expect(await words(page)).not.toContain(OLD_ANSWER);
