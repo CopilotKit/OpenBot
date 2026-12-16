@@ -404,6 +404,8 @@ test("a help request is drawn in the conversation, and after the hand-back the B
   const user = await askForHelp(view);
   // While it is open: the Bot's screen, saying what it needs, with the wheel.
   expect(await view.findByText(ASKED, { exact: false })).toBeTruthy();
+  // Its card offers Cancel request once the computer has said the request is open.
+  await view.findByRole("button", { name: "Cancel request" });
   await user.click(await view.findByRole("button", { name: "Take control" }));
   await waitFor(() => expect(control.holder).toBe("human"));
   await user.keyboard("{Escape}");
