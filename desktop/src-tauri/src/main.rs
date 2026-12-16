@@ -2034,8 +2034,24 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
     ) = serde_json::from_value(event)
     {
         match event {
-            // Setup already ended with a connection: a step it shows is counted, and a quit there
-            // is not `setup_abandoned`.
+            // Why is said only for `failed`.
+            telemetry::EventData::OpenbotConnect {
+                screen,
+                outcome,
+                duration_ms,
+                reason,
+            } => desktop_telemetry::record(
+                &app,
+                telemetry::EventData::OpenbotConnect {
+                    screen,
+                    outcome,
+                    duration_ms,
+                    reason: reason.filter(|_| outcome == telemetry::ConnectOutcome::Failed),
+                },
+            ),
+            // A connection on record (`setup_ended_with_connection`): a step it shows is counted
+            // and starts no setup session, so a quit there is `setup_abandoned` only for a setup
+            // still open (a first window sign-in whose trade has not worked).
             telemetry::EventData::StepViewed { step }
                 if desktop_connected::setup_ended_with_connection(&app) =>
             {
@@ -3240,7 +3256,7 @@ One try at getting this app's own release ready for the installation in the sele
 is behind the app (`update_ready::behind`): OpenBot's images for it, into the engine the
 installation was set up on, once that engine answers, so the Start that moves it finds them there.
 Never started by itself: an engine that does not answer is left alone. The download keeps the back
-end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
+end's 15 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
 when `pacer` says a try is due; when the release is due and not ready yet, how soon the next try
 comes.
 */
@@ -3323,7 +3339,7 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
             },
             computer_free: &|| update_ready::computer_free(&address),
             limits: openbot_desktop_lib::local_images::Limits::standard(),
-            keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+            keep_free: local_eval::STACK_DISK_BYTES,
         };
         let stop = || own_release_paused(app);
         let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
@@ -5854,7 +5870,7 @@ async fn start_stack_now<R: tauri::Runtime>(
     status_changed(&menus);
     // Setup is done once OpenBot starts: the window hands over to it at once. Recorded once.
     if started.is_ok() {
-        desktop_telemetry::record(&menus, telemetry::EventData::Activated);
+        desktop_telemetry::activated(&menus);
         // Attribution after Start, in the background: OpenBot is already open.
         desktop_telemetry::link_account_after_start(&menus);
         // What an earlier update could not remove yet, now that OpenBot answers again.
@@ -9110,6 +9126,45 @@ fn save_download<R: tauri::Runtime>(
         }
         _ => {}
     }
+}
+
+/**
+A file OpenBot's page read itself and hands over (`save_download`): its bytes, as base64, written
+into the person's Downloads folder (an end-to-end test's own, `downloads::test_folder`), off the
+main thread. Answers what `openbot:download` would say, or a sentence for the page.
+*/
+async fn save_download_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    name: String,
+    data: String,
+) -> Result<downloads::Told, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|_| {
+            log::warn!("[download] the page handed over a file that isn't base64");
+            downloads::NOT_SAVED.to_owned()
+        })?;
+    let folder = downloads::test_folder()
+        .or_else(|| app.path().download_dir().ok())
+        .ok_or_else(|| {
+            log::warn!("[download] this computer has no Downloads folder to save in");
+            downloads::NOT_SAVED.to_owned()
+        })?;
+    let saving = app.clone();
+    let told = tauri::async_runtime::spawn_blocking(move || {
+        saving
+            .state::<Shell>()
+            .downloads
+            .save(&folder, &name, &bytes)
+    })
+    .await
+    .map_err(|_| downloads::NOT_SAVED.to_owned())??;
+    log::info!(
+        "[download] saved the file the page handed over ({})",
+        told.id
+    );
+    Ok(told)
 }
 
 /**
@@ -13197,7 +13252,7 @@ fn own_machine_on_its_way_with(
 The agreement the window shows: on a renewal, the CLI's own answer; on first setup, the account
 step's check (`account_terms`) with the engine's size checked first.
 
-The size check is first setup's: room for a backend not installed yet (40 GiB free disk). A renewal
+The size check is first setup's: room for a backend not installed yet (15 GiB free disk). A renewal
 is for a backend already installed, whose images already take that room. Found on two Macs on 1.2.22,
 14 Dec: the licence ended, renewal asked for the agreement, and the card read 27 GB and 19.5 GB free
 as too small, said "The license agreement could not be shown" without asking the CLI, and Try again
@@ -22137,6 +22192,7 @@ mod tests {
             update_to: None,
             checks_passed: readiness == local_eval::Readiness::Ready,
             shortfall: None,
+            cause: None,
         }
     }
 
@@ -22269,6 +22325,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         };
         let asked = StackId::parse("local-1915a7aafba78d6207a561b0").unwrap();
         let recorded = |ownership| local_eval_state::State {
@@ -22824,6 +22881,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 
@@ -24487,7 +24545,7 @@ mod tests {
     /// for any engine coming up, and the CLI is not asked. Once an engine is known, or on an
     /// installation that is on Docker, the CLI is asked as before.
     /// Two Macs on 1.2.22, 14 Dec: the licence ended, renewal asked for the agreement, and the card
-    /// measured 27 GB free against first setup's 40 GiB and said the agreement could not be shown,
+    /// measured 27 GB free against first setup's 40 GiB then and said the agreement could not be shown,
     /// with the CLI never asked. A renewal asks the CLI, whatever the engine measures; first setup
     /// still says an engine too small before it asks.
     #[test]
@@ -24508,9 +24566,10 @@ mod tests {
                 disk: true,
                 wsl: false,
                 drive: None,
-                disk_gb: Some("26.4".into()),
+                disk_gb: Some("10.4".into()),
                 free_on_drive: false,
                 mac: true,
+                needed_gb: Some("19".into()),
                 measured: local_eval::EngineMeasure::default(),
             })
         };

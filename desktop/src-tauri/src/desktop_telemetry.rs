@@ -617,6 +617,12 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
     saved_then_sent(app, |emitter| emitter.record(event));
 }
 
+/// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
+/// `setup_finished` `this_computer` (`Telemetry::record_activated`).
+pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    saved_then_sent(app, |emitter| emitter.record_activated());
+}
+
 /// Setup ended with a connection the app now keeps (`desktop_connected::keep`): the open setup
 /// session closes without a `setup_abandoned` (`Telemetry::end_setup_session`).
 pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -1068,7 +1074,7 @@ fn needed(cpu_short: bool, memory_short: bool, disk_short: bool) -> telemetry::R
         cpu_available_millis: None,
         memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
         memory_available_mib: None,
-        disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+        disk_needed_mib: local_eval::STACK_DISK_BYTES / MIB,
         disk_available_mib: None,
     }
 }
@@ -1082,12 +1088,15 @@ pub fn resources_of_shortfall(shortfall: &local_eval::Shortfall) -> telemetry::R
             .filter(|value| value.is_finite() && *value >= 0.0)
             .map(|value| (value * scale).floor() as u64)
     };
+    let needed = needed(shortfall.cpu, shortfall.memory, shortfall.disk);
     telemetry::Resources {
         disk_nearly_full: shortfall.nearly_full,
         cpu_available_millis: number(&shortfall.cpus, 1000.0),
         memory_available_mib: number(&shortfall.memory_gb, 1024.0),
         disk_available_mib: number(&shortfall.disk_gb, 1024.0),
-        ..needed(shortfall.cpu, shortfall.memory, shortfall.disk)
+        // What the check that found it short asked for, else setup's own figure.
+        disk_needed_mib: number(&shortfall.needed_gb, 1024.0).unwrap_or(needed.disk_needed_mib),
+        ..needed
     }
 }
 
@@ -1102,6 +1111,9 @@ pub fn resources_of_measure(
         cpu_available_millis: Some(measured.cpus.saturating_mul(1000)),
         memory_available_mib: Some(measured.memory_bytes / MIB),
         disk_available_mib: measured.free_disk_bytes.map(|free| free / MIB),
+        disk_needed_mib: measured
+            .needed_disk_bytes
+            .map_or(local_eval::STACK_DISK_BYTES / MIB, |needed| needed / MIB),
         ..needed(cpu, memory, disk)
     }
 }
@@ -1150,12 +1162,29 @@ pub fn report_failure(
     result: &Result<local_eval::Report, local_eval::Failure>,
 ) -> Option<SetupFailure> {
     match result {
+        // With the cause the CLI's own error names, ahead of its log's (`with_cli_step`).
         Ok(report) => reported_failure(
             failing_step,
             report.outcome,
             report.reason,
             report.shortfall.as_ref(),
-        ),
+        )
+        .map(|failure| match report.cause {
+            Some(cause) if failure.resources.is_none() => {
+                let class = match failure.error_class {
+                    telemetry::SetupErrorClass::Unknown => {
+                        cause.class().unwrap_or(failure.error_class)
+                    }
+                    class => class,
+                };
+                SetupFailure {
+                    cause: Some(cause),
+                    error_class: class,
+                    ..failure
+                }
+            }
+            _ => failure,
+        }),
         Err(failure) => call_failure(failing_step, *failure),
     }
 }
@@ -1237,25 +1266,58 @@ fn engine_measured_event(
         return None;
     }
     *last = Some(size);
-    let short = local_eval::engine_shortfall(
-        measured.cpus,
-        measured.memory_bytes,
-        measured.free_disk_bytes,
-    );
+    let short = local_eval::engine_shortfall(measured.cpus, measured.memory_bytes);
+    let disk_short = measured
+        .free_disk_bytes
+        .zip(measured.needed_disk_bytes)
+        .is_some_and(|(free, needed)| free < needed);
     Some(telemetry::EventData::EngineMeasured {
-        resources: resources_of_measure(short.cpu, short.memory, short.disk, measured),
+        resources: resources_of_measure(short.cpu, short.memory, disk_short, measured),
     })
 }
 
-/// A connection from the first screen worked (`desktop_connected::connect_to_openbot`): counted
-/// here, since the window has moved on to OpenBot by the time the command answers it.
-pub fn connected<R: tauri::Runtime>(
+/**
+A connection from the first screen is confirmed (`desktop_connected::connect_to_openbot` when it
+settles at once, `trade_done` once OpenBot's page traded the window's code): `openbot_connect`
+`completed`, then `setup_finished` with OpenBot Cloud or a company's OpenBot by the address it went
+to, which is never sent. Counted here, since the window has moved on to OpenBot by then.
+*/
+pub fn connection_finished<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    screen: telemetry::ConnectScreen,
-    waited_ms: Option<u64>,
-    took: std::time::Duration,
+    counted: &crate::desktop_connected::ConnectCount,
 ) {
-    record(app, connected_event(screen, waited_ms, took));
+    let how = openbot_desktop_lib::setup_finished::SetupHow::of_connection(
+        counted.screen,
+        &counted.address,
+    );
+    saved_then_sent(app, |emitter| {
+        emitter.record(connected_event(
+            counted.screen,
+            counted.waited_ms,
+            counted.asked.elapsed(),
+        ))?;
+        emitter.record_setup_finished(how)
+    });
+}
+
+/// A connection from the first screen through the window's own sign-in whose code OpenBot's page
+/// could not trade (`desktop_connected::window_sign_in_failed_now`): counted here, with why from the
+/// closed list, since the window that pressed Connect has gone to that page.
+pub fn connect_failed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    counted: &crate::desktop_connected::ConnectCount,
+    kind: openbot_desktop_lib::connected::Kind,
+) {
+    let mut event = connect_ended(
+        counted.screen,
+        telemetry::ConnectOutcome::Failed,
+        counted.waited_ms,
+        counted.asked.elapsed(),
+    );
+    if let telemetry::EventData::OpenbotConnect { reason, .. } = &mut event {
+        *reason = Some(openbot_desktop_lib::setup_finished::ConnectFailure::of_kind(Some(kind)));
+    }
+    record(app, event);
 }
 
 /// `completed`, with the time from the person's press: what the window had waited, and the sign-in.
@@ -1264,11 +1326,27 @@ fn connected_event(
     waited_ms: Option<u64>,
     took: std::time::Duration,
 ) -> telemetry::EventData {
+    connect_ended(
+        screen,
+        telemetry::ConnectOutcome::Completed,
+        waited_ms,
+        took,
+    )
+}
+
+/// How a connection from the first screen ended, with the time from the person's press.
+fn connect_ended(
+    screen: telemetry::ConnectScreen,
+    outcome: telemetry::ConnectOutcome,
+    waited_ms: Option<u64>,
+    took: std::time::Duration,
+) -> telemetry::EventData {
     let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
     telemetry::EventData::OpenbotConnect {
         screen,
-        outcome: telemetry::ConnectOutcome::Completed,
+        outcome,
         duration_ms: Some(waited_ms.unwrap_or(0).saturating_add(took)),
+        reason: None,
     }
 }
 
@@ -2438,6 +2516,38 @@ mod tests {
         assert_eq!(class_of_row(S::Images, "something"), C::ImagePullFailed);
     }
 
+    /// A signed Mac's `local start` on 1.2.23, as the CLI answered it: sent with the cause its own
+    /// error names, never as a resource the engine was short of.
+    #[test]
+    fn a_cli_failure_is_sent_with_the_cause_its_own_error_names() {
+        let answered = serde_json::json!({
+            "version": 1,
+            "command": "local start",
+            "status": "failed",
+            "error": {
+                "code": "LOCAL_COMMAND_FAILED",
+                "message": "CLI sign-in service startup timed out."
+            },
+            "nextAction": {
+                "reason": "local_command_failed",
+                "summary": "The local command did not finish.",
+                "instructions": [], "resumeCommand": null, "url": null, "linkLabel": null,
+                "linkFile": null, "caveats": [], "requiredEnvVars": [], "artifacts": []
+            },
+            "diagnostics": []
+        })
+        .to_string();
+        let report =
+            local_eval::normalize(local_eval::Action::Start, 1, answered.as_bytes()).unwrap();
+        let failed = report_failure(telemetry::FailingStep::LocalStart, &Ok(report)).unwrap();
+        assert_eq!(failed.cause, Some(SetupCause::SignInTimedOut));
+        assert_eq!(failed.resources, None);
+        assert_ne!(
+            failed.error_class,
+            telemetry::SetupErrorClass::InsufficientResources
+        );
+    }
+
     /// What the CLI answers maps to a failure only when it stops setup: the agreement, a sign-in
     /// and a cancel are the person's next step or choice. A resource the CLI found short carries
     /// what it measured against what setup needs.
@@ -2455,6 +2565,7 @@ mod tests {
                 update_to: None,
                 checks_passed: false,
                 shortfall,
+                cause: None,
             })
         };
         for normal in [
@@ -2492,6 +2603,8 @@ mod tests {
             cpus: Some("9.8".into()),
             memory_gb: Some("18.9".into()),
             disk_gb: Some("0".into()),
+            // The CLI's "(requires 18.2)": 15 GiB and 5% of a 64 GiB disk.
+            needed_gb: Some("18.2".into()),
             ..local_eval::Shortfall::default()
         };
         let failed = report_failure(
@@ -2519,7 +2632,8 @@ mod tests {
                 cpu_available_millis: Some(9800),
                 memory_needed_mib: 4096,
                 memory_available_mib: Some(19353),
-                disk_needed_mib: 40960,
+                // What the CLI asked for, never a fixed figure of OpenBot's.
+                disk_needed_mib: 18636,
                 disk_available_mib: Some(0),
             })
         );
@@ -2577,10 +2691,13 @@ mod tests {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: local_eval::EngineMeasure {
                     cpus: 4,
                     memory_bytes: 2 * 1024 * 1024 * 1024,
                     free_disk_bytes: Some(100 * 1024 * 1024 * 1024),
+                    // A 100 GiB engine disk: the CLI's 15 GiB and 5 GiB.
+                    needed_disk_bytes: Some(20 * 1024 * 1024 * 1024),
                 },
             })
         };
@@ -2617,7 +2734,7 @@ mod tests {
                         cpu_available_millis: Some(4000),
                         memory_needed_mib: 4096,
                         memory_available_mib: Some(2048),
-                        disk_needed_mib: 40960,
+                        disk_needed_mib: 20480,
                         disk_available_mib: Some(102400),
                     }),
                     service: None,
@@ -2898,16 +3015,19 @@ mod tests {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Started,
                     duration_ms: None,
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::ConnectOpenbot,
                     outcome: telemetry::ConnectOutcome::Failed,
                     duration_ms: Some(9000),
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Cancelled,
                     duration_ms: Some(3000),
+                    reason: None,
                 },
             ]
         );
@@ -2927,6 +3047,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(18_400),
+                reason: None,
             }
         );
         assert_eq!(
@@ -2939,6 +3060,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::ConnectOpenbot,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(5),
+                reason: None,
             }
         );
         assert_eq!(
@@ -2951,6 +3073,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(u64::MAX),
+                reason: None,
             }
         );
     }
@@ -2966,6 +3089,8 @@ mod tests {
                 cpus,
                 memory_bytes: memory_gib * gib,
                 free_disk_bytes: free_gib.map(|free| free * gib),
+                // A 64 GiB engine disk: the CLI's 15 GiB and 5% of it.
+                needed_disk_bytes: free_gib.map(|_| local_eval::needed_in_engine(64 * gib)),
             };
         let mut last = None;
         let install = || "install-a".to_string();
@@ -2976,13 +3101,14 @@ mod tests {
                 resources: telemetry::Resources {
                     cpu_short: local_eval::MIN_ENGINE_CPUS > 2,
                     memory_short: local_eval::MIN_ENGINE_MEMORY_BYTES > 4 * gib,
-                    disk_short: local_eval::MIN_ENGINE_FREE_DISK_BYTES > 100 * gib,
+                    disk_short: false,
                     disk_nearly_full: false,
                     cpu_needed_millis: local_eval::MIN_ENGINE_CPUS * 1000,
                     cpu_available_millis: Some(2000),
                     memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
                     memory_available_mib: Some(4096),
-                    disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+                    // 15 GiB and 3.2 GiB, what was judged, not a fixed 40.
+                    disk_needed_mib: 18_636,
                     disk_available_mib: Some(102_400),
                 },
             })

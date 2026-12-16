@@ -396,6 +396,29 @@ before its last signing run finishes:
 gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>
 ```
 
+The signed Mac build's proof includes **Move to Applications reopens**. Mount the release's `.dmg`
+and open OpenBot from it without clearing its quarantine, so macOS runs it translocated. Then answer
+Move to Applications. The moved OpenBot in Applications must open by itself within a few seconds,
+with no click. Signed 1.2.22 moved but never reopened. Its fix is proven only on stand-in apps
+(`app_location::tests::launchservices_opens_the_moved_copy_once_the_old_one_has_exited`), so this
+step is where a real signed build proves it.
+
+It also includes **The first screen's choices wait for their button, and a connection counts once
+signed in**. With usage data on, connect the build to a company's OpenBot, then change where OpenBot
+runs from Settings, so the first screen shows with that connection saved. Click each choice on the
+left, OpenBot
+(Self-Contained) first: each only picks. Nothing signs out, the choice saved stays, and no
+`openbot_connect` is sent until the choice's own button (Continue, Install, Sign in or Connect) is
+pressed. Then sign in to OpenBot Cloud from that screen, and on another go to a company's OpenBot:
+each sends `openbot_connect` `completed` and then `setup_finished` (`cloud`, then `company`) only
+once the browser sign-in is done and OpenBot shows signed in, never while the browser is still out.
+Signed 1.2.23 and earlier switched to this computer on one click of the radio, and counted a
+connection through the window's own sign-in before OpenBot's page had traded its code. Both are
+proven only through the setup window's own tests and the desktop's IPC tests
+(`connected_ipc::a_window_sign_in_ends_setup_once_the_page_says_it_traded_the_code`), so this step is
+where a real signed build proves them. Read what was sent in PostHog, by the build's
+`openbot_version` and the installation's id.
+
 The signing run that would make the release Latest reads the branch at that moment and leaves the
 release exactly as it is: a draft, published nowhere, and copied nowhere, not even to
 downloads.copilotkit.ai, whatever `RELEASE_HOLD_LATEST` says. Check it from the draft
@@ -1530,7 +1553,11 @@ catalogues today with your keys instead; it refuses to run in CI.
 
 It fails when a shipped ID is retired, closed to new users or missing from its provider's
 catalogue, when a default has a shutdown date, or when a deprecations page or recorded catalogue
-couldn't be read or no longer parses. A model only the lock offers with a future shutdown date is
+couldn't be read or no longer parses. Each page is read by its structure, not its layout: any table,
+in Markdown, HTML or Markdoc, whose header cells name a model, a shutdown or retirement date and a
+replacement, under any heading and with its columns in any order. A page that gives no rows, or
+far fewer than it should (`MIN_SCHEDULE_ROWS` in the script, about half of what each gave on
+2026-12-16), fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
 #staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.
