@@ -1,4 +1,4 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -904,6 +904,61 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
       }
     }, 15_000);
   }
+
+  /*
+   * The gateway's final answer, after it asked as often as OpenBot's retry policy allows, is asked
+   * once: the AI SDK's default asks a 503 twice more and ignores `x-should-retry: false`.
+   */
+  test("a final 503 from the gateway is asked once, never again by the AI SDK", async () => {
+    let asked = 0;
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        asked += 1;
+        return Response.json(
+          {
+            error: {
+              type: "server_error",
+              message: "The model is overloaded. Try again later.",
+            },
+          },
+          { status: 503, headers: { "x-should-retry": "false" } },
+        );
+      },
+    });
+    const base = `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider/anthropic`;
+    try {
+      const { stdout, stderr } = await runProbe(
+        [
+          Bun.argv[0],
+          "--no-env-file",
+          "-e",
+          [
+            'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+            'const agent = mastra.getAgent("openbot");',
+            'try { await agent.generate("Say hello"); console.log("ANSWERED"); } catch { console.log("FAILED"); }',
+          ].join("\n"),
+        ],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: "anthropic",
+          BOT_MODEL: "claude-sonnet-5-5",
+          ANTHROPIC_API_KEY: "deployment-gateway-token",
+          ANTHROPIC_BASE_URL: base,
+        },
+        10_000,
+      );
+      // The probe ran to its end, so the count is the whole run's.
+      expect(stdout, stderr).toMatch(/ANSWERED|FAILED/);
+      expect(asked).toBe(1);
+    } finally {
+      await gateway.stop(true);
+    }
+  }, 15_000);
 });
 
 /**

@@ -47,15 +47,15 @@ import {
   routePolicy,
 } from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
+// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
+// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
+// json-modules.ts (see there for why and how).
+import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import {
   openAIApiOn,
   responsesByRoute,
   statelessFields,
 } from "../../shared/openai-api.ts";
-// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
-// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
-// json-modules.ts (see there for why and how).
-import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { startingOutputCap } from "../../shared/output-limit.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import {
@@ -64,6 +64,7 @@ import {
   withKeptThinking,
 } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
+import { failedStreamFetch } from "./failed-stream.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
 import { withPromptCache } from "./prompt-cache.ts";
@@ -309,11 +310,9 @@ export function modelBaseUrl(env: Env): string | undefined {
  * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
  * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
  * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
- * the server retries itself (`openbotSendOnce`) is asked once.
+ * the server retries itself (`openbotSendOnce`) is asked once. So every client here is made with
+ * `maxRetries: 0` (scripts/retry-policy-scan.ts holds it there).
  */
-function retries(_run: RunModel): number {
-  return 0;
-}
 
 /**
  * Every call to OpenBot's model gateway says this engine retries its own (`x-openbot-retries: own`),
@@ -379,8 +378,10 @@ function openAIModel(
   model: string,
   run: RunModel,
   env: Env,
-  fetch?: typeof globalThis.fetch,
+  given?: typeof globalThis.fetch,
 ): BaseChatModel {
+  // A stream that fails part way always throws, never ends quietly (failed-stream.ts).
+  const fetch = failedStreamFetch(given ?? globalThis.fetch);
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
   const apiKey =
@@ -389,15 +390,8 @@ function openAIModel(
   const fields = {
     model,
     apiKey,
-    maxRetries: retries(run),
-    ...(baseURL || fetch
-      ? {
-          configuration: {
-            ...(baseURL ? { baseURL } : {}),
-            ...(fetch ? { fetch } : {}),
-          },
-        }
-      : {}),
+    maxRetries: 0,
+    configuration: { ...(baseURL ? { baseURL } : {}), fetch },
   };
   // The provider's row: the one the server named for the gateway's calls, else the address's.
   const route = openAIRouteOf(run, env, model);
@@ -412,7 +406,7 @@ function openAIModel(
         ...fields,
         configuration: {
           ...(baseURL ? { baseURL } : {}),
-          fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
+          fetch: sessionHeadersFetch(route, fetch),
         },
         useResponsesApi: true,
         zdrEnabled: stateless.store === false,
@@ -572,7 +566,7 @@ function anthropicModel(
               new ChatAnthropic({
                 model,
                 apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-                maxRetries: retries(run),
+                maxRetries: 0,
                 // The model's own largest answer, as Claude Code asks for, not the library's default
                 // (16,384 with the model's thinking inside it): shared/output-limit.ts.
                 maxTokens: startingOutputCap(model),
@@ -614,7 +608,7 @@ function googleModel(model: string, run: RunModel, env: Env): BaseChatModel {
     apiKey:
       env.GOOGLE_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || undefined,
     platformType: "gai",
-    maxRetries: retries(run),
+    maxRetries: 0,
     ...googleEndpoint(env),
     ...(GOOGLE_EFFORTS.has(run.effort)
       ? { reasoningEffort: run.effort as never }

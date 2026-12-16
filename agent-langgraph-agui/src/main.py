@@ -227,7 +227,7 @@ def _retries(provider: str, *, headers: bool = True) -> dict:
     `model_retries` instead, by the same rules as every other engine, and nowhere else; a run the
     server retries itself (`openbotSendOnce`) is asked once there.
 
-    `langchain-google-genai` reads `max_retries=0` as "Google's default" and 1 as one attempt.
+    `langchain-google-genai` reads its zero as "Google's default" and 1 as one attempt.
 
     AND EVERY CALL SAYS SO (`x-openbot-retries: own`), so OpenBot's model gateway, wherever a base
     URL points at it, passes the provider's answer through rather than asking it again as well: the
@@ -236,6 +236,7 @@ def _retries(provider: str, *, headers: bool = True) -> dict:
     ignores the header. Not on the ChatGPT plan's client (`headers=False`), whose backend is
     chatgpt.com and never the gateway, nor on a provider the gateway never serves (Bedrock, Cohere).
     """
+    # retry-policy: no client retries at all; Google's client reads one as a single attempt
     kwargs = {"max_retries": 1 if provider == "google_genai" else 0}
     # Only the integrations that can reach the gateway, each by its own keyword for extra headers.
     name = {
@@ -453,6 +454,7 @@ async def answer(state: MessagesState):
             messages = signed(messages, current_tools().signatures)
         if _wants_system_turns_first(model):
             messages = _system_turns_first(messages)
+        # retry-policy: asked again only with a changed request (a cache mark the proxy refuses, switched off for good); failures that pass are model_retries.ask's
         for _ in range(2):
             # On Claude, the tools, the instructions and the conversation so far are marked for
             # Anthropic's prompt cache, so each step reads what the step before it wrote.
