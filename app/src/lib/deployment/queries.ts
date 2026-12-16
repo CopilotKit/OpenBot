@@ -21,8 +21,8 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
-import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
@@ -289,23 +289,19 @@ export type DeploymentCapabilities = {
 export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
- * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
- * install's cookie (the personal edition admits nothing without it), so nothing is asked without the page's cookies.
- * Asked of the desktop app once: it doesn't change while the page shows.
+ * Whether this page is OpenBot Desktop's window served from this computer: by the OpenBot it runs here, or through
+ * its relay to an OpenBot that runs somewhere else. Both admit a request only by the window's own cookie (the
+ * install's, or the relay's), so nothing is ever asked there without the page's cookies. Not Desktop's window
+ * signed in at an OpenBot's own address, which is a browser like any other (`inDesktopCookieMode`).
+ *
+ * THROUGH THE RELAY TOO. Asked as nobody there, the relay refused the read, took the request for the window having
+ * lost its cookie, and the desktop app loaded the window again: on every page load, whenever the person's
+ * organization wasn't known yet, and in the middle of a Bot's task when its read was answered "not found" (OpenBot
+ * Desktop 1.2.22 on OpenBot Cloud, while Cloud was being updated). There is no "nobody" through the relay anyway: it
+ * signs every request of OpenBot's API in.
  */
-const onThisComputer = new WeakMap<object, Promise<boolean>>();
-function showsOpenBotOnThisComputer(): Promise<boolean> {
-  const shell = desktopShell();
-  if (shell === null) return Promise.resolve(false);
-  let asked = onThisComputer.get(shell);
-  if (!asked) {
-    asked = invokeDesktop<{ mode?: string }>("connection").then(
-      (answer) => answer?.mode !== "connected",
-      () => true,
-    );
-    onThisComputer.set(shell, asked);
-  }
-  return asked;
+function servedFromThisComputer(): boolean {
+  return desktopShell() !== null && !inDesktopCookieMode();
 }
 
 /**
@@ -319,9 +315,10 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * member of `default` is never told "not found" on the way in. The facts are the deployment's, the
  * same asked as anybody or in any organization.
  *
- * Inside OpenBot Desktop, on the OpenBot on this computer, it is asked with the page's cookies,
- * which that OpenBot needs; the person is in `default` there. Told "not found" all the same, it is
- * asked in one of their own.
+ * Inside OpenBot Desktop's window served from this computer (`servedFromThisComputer`), on the
+ * OpenBot it runs or through its relay, it is asked with the page's cookies, which the window is
+ * admitted by; the person is in `default` on this computer's OpenBot. Told "not found", it is asked
+ * in one of their own.
  *
  * SIGNED OUT, THE TAB STILL KNOWS THE ORGANIZATION IT WORKED IN, and on a hosted OpenBot with many
  * organizations that one tells nobody it exists. Asked there after Sign out, the sign-in screen was
@@ -391,11 +388,11 @@ export async function readDeployment(options: {
       return await getDeployment(known, options);
     } catch (error) {
       if (!(error instanceof ClientError) || error.status !== 404) throw error;
-      if (await showsOpenBotOnThisComputer()) throw error;
+      if (servedFromThisComputer()) throw error;
       return asNobody(options);
     }
   }
-  if (!(await showsOpenBotOnThisComputer())) return asNobody(options);
+  if (!servedFromThisComputer()) return asNobody(options);
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
   } catch (error) {
