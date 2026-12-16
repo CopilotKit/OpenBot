@@ -982,7 +982,7 @@ export const ListWindowsComputersResponse = zod.object({
 });
 
 /**
- * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in the cloud provider clears it on the next round. Only an administrator of the organization may read them. One page at a time, newest first by when OpenBot made the VM. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
+ * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. Where a cloud provider is set up, OpenBot keeps trying to delete them, and deleting one in the cloud provider clears it on the next round. Where no provider is set up, OpenBot removes nothing, so the list does not shrink. Only an administrator of the organization may read them. One page at a time, newest first by since (when OpenBot first recorded the VM). A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
  * @summary List the Windows VMs OpenBot left behind
  */
 
@@ -1054,20 +1054,22 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
             })
             .optional()
             .describe(
-              "Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.",
+              "Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).",
             ),
           since: zod.iso
             .datetime({ offset: true })
-            .describe("When OpenBot started making the VM."),
+            .describe(
+              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM OpenBot found already running and took over, it is when that VM's machine record was created. The list is ordered by this value, newest first.",
+            ),
           lastTriedAt: zod.iso
             .datetime({ offset: true })
             .describe(
-              "When OpenBot last tried to delete it. Always set: a VM is listed only after a removal failed.",
+              "When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed.",
             ),
           error: zod
             .string()
             .describe(
-              "Why the last try failed. Always set: a VM is listed only after a removal failed.",
+              "Why the last try failed. Always set (never null): a VM is listed only after at least one removal failed.",
             ),
         })
         .describe(

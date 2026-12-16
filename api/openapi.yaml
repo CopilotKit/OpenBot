@@ -24266,7 +24266,7 @@ paths:
         - Windows computer
       operationId: listLeftBehindWindowsVms
       summary: List the Windows VMs OpenBot left behind
-      description: Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in the cloud provider clears it on the next round. Only an administrator of the organization may read them. One page at a time, newest first by when OpenBot made the VM. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
+      description: Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. Where a cloud provider is set up, OpenBot keeps trying to delete them, and deleting one in the cloud provider clears it on the next round. Where no provider is set up, OpenBot removes nothing, so the list does not shrink. Only an administrator of the organization may read them. One page at a time, newest first by since (when OpenBot first recorded the VM). A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
       security:
         - webSession: []
         - appOAuth:
@@ -55693,7 +55693,7 @@ components:
           required:
             - email
             - name
-          description: Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.
+          description: Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).
           properties:
             email:
               type: string
@@ -55706,14 +55706,14 @@ components:
         since:
           type: string
           format: date-time
-          description: When OpenBot started making the VM.
+          description: 'When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM OpenBot found already running and took over, it is when that VM''s machine record was created. The list is ordered by this value, newest first.'
         lastTriedAt:
           type: string
           format: date-time
-          description: 'When OpenBot last tried to delete it. Always set: a VM is listed only after a removal failed.'
+          description: 'When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed.'
         error:
           type: string
-          description: 'Why the last try failed. Always set: a VM is listed only after a removal failed.'
+          description: 'Why the last try failed. Always set (never null): a VM is listed only after at least one removal failed.'
     LeftBehindWindowsVmList:
       type: object
       additionalProperties: false

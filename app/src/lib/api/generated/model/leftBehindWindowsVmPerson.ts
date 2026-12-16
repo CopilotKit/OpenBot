@@ -3,7 +3,7 @@
  */
 
 /**
- * Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.
+ * Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).
  */
 export type LeftBehindWindowsVmPerson = {
   /** The address they sign in with. */
