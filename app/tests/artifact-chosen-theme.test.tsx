@@ -11,7 +11,10 @@ import type {
   ThemeOverride,
 } from "@openbot/shared/artifacts/kinds";
 import { cleanup, render } from "@testing-library/react";
-import { ArtifactKindView } from "@/components/artifacts/kinds";
+import {
+  ArtifactKindView,
+  type ArtifactKindViewProps,
+} from "@/components/artifacts/kinds";
 import { contrastRatio } from "@/components/artifacts/kinds/theme-colors";
 import { settleReactWork } from "./settle-react-work";
 
@@ -59,20 +62,34 @@ const DECK: SlidesContent = {
   ],
 };
 
-const CASES = [
-  ["slides", DECK],
-  ["dashboard", { ...EXAMPLE_DASHBOARD, theme: THEME } as DashboardContent],
-  ["document", { ...EXAMPLE_DOCUMENT, theme: THEME } as DocumentContent],
-] as const;
+const CASES: [string, ArtifactKindViewProps][] = [
+  ["slides", { kind: "slides", content: DECK, mode: "view" }],
+  [
+    "dashboard",
+    {
+      kind: "dashboard",
+      content: { ...EXAMPLE_DASHBOARD, theme: THEME } as DashboardContent,
+      mode: "view",
+    },
+  ],
+  [
+    "document",
+    {
+      kind: "document",
+      content: { ...EXAMPLE_DOCUMENT, theme: THEME } as DocumentContent,
+      mode: "view",
+    },
+  ],
+];
 
 test.each(CASES)(
   "a %s whose theme names a font the viewer lacks ends its stack in the app's own sans",
-  (kind, content) => {
-    const { container } = render(
-      <ArtifactKindView content={content} kind={kind} mode="view" />,
-    );
+  (_kind, props) => {
+    const { container } = render(<ArtifactKindView {...props} />);
     const scopes = [
-      ...container.querySelectorAll<HTMLElement>('[data-slot="artifact-theme"]'),
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="artifact-theme"]',
+      ),
     ];
     expect(scopes.length).toBeGreaterThan(0);
     for (const scope of scopes) {

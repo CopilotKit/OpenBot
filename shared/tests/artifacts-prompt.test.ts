@@ -129,7 +129,9 @@ describe("artifacts first", () => {
       "when it is about a known brand or the person's own company, that brand's colours",
     );
     expect(said).toContain("use theirs instead of your own choice");
-    expect(said).toContain("set that look as its theme every time you make one");
+    expect(said).toContain(
+      "set that look as its theme every time you make one",
+    );
     expect(said).toContain("never light on light or dark on dark");
     expect(said).toContain("shadcn");
     expect(said).toContain("openbot's own icons");
