@@ -74,7 +74,8 @@ conversations.
 
 An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
 on the Apps page.
-The Bot never sees your sign-in. A service that takes a key gets it from your vault.
+The Bot never sees your sign-in. A service that gives you an API key gets it with its app, on the
+Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### 6. It opens the dashboard on its computer
 
@@ -220,12 +221,13 @@ off. Only people they're offered to can be in one.
 
 ## Your vault
 
-The eight are things a Bot has. The **vault** is yours. It holds your saved logins and your keys, and
-a Bot never sees what is in it: OpenBot fills the page or signs the app in, and the secret stays out
-of the conversation and out of memory.
+The eight are things a Bot has. The **vault** is yours. It holds the website logins you saved when
+a Bot signed in, and a Bot never sees what is in it: OpenBot fills the page, and the login stays out
+of the conversation and out of memory. In the personal edition it also holds the keys OpenBot itself
+runs on, such as an AI provider's key. In the team edition those are an admin's, under Admin → Vault.
 
-Apps and the computer both draw on the vault, and neither keeps secrets of its own. There is one
-place to look for a secret, to change it and to remove it.
+The vault is not the place for an API key a service gave you. That key goes with the app it is for,
+on the Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### Fill a sign-in from 1Password
 
