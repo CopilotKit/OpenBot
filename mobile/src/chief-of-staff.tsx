@@ -5,11 +5,9 @@ import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
 import { statusFill } from "./components/status-tint";
-import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
-  coveredBotLooking,
   coversLine,
   offLine,
   ROUTES,
@@ -184,48 +182,36 @@ export function TimeZoneNotice({
   );
 }
 
-/** Each answer's badge tone, as the web app colours it: on is success, paused needs the person, off is muted. */
-const LOOKING_TONE = {
-  on: "positive",
-  paused: "caution",
-  off: "neutral",
-} as const;
-
 /**
- * One Bot the Chief of Staff can cover: its orb and name, whether it looks of its own (on, paused or off), whose it
- * is and when the person last used it, and a switch. Stacked for the phone: where what it raises goes is a row of its
- * own under it, asked only while it is covered, since a Bot switched off reports nowhere.
+ * One Bot the Chief of Staff can cover: its orb and name, whose it is and when the person last used it, and a switch.
+ * Stacked for the phone: where what it raises goes is a row of its own under it, asked only while it is covered, since
+ * a Bot switched off reports nowhere.
+ *
+ * ONE ROW, ONE SETTING. The row once showed the Bot's own "Proactivity off" beside its name, from its own Proactivity
+ * screen. Beside this switch it read as what the switch did, and no press changed it (dogfooding, 16 Dec 2026).
  */
 function CoverageRow({
   bot,
   enabled,
   seed,
   disabled,
-  off,
   onEnabled,
 }: {
   bot: ChiefOfStaffCoveredBot;
   enabled: boolean;
   seed: string;
   disabled: boolean;
-  off: string | null;
   onEnabled: (enabled: boolean) => void;
 }) {
-  const looking = coveredBotLooking(bot, off);
   return (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
       <View className="size-8 items-center justify-center">
         <BotOrb seed={seed} name={bot.name} size={28} />
       </View>
       <View className="flex-1 gap-1">
-        <View className="flex-row flex-wrap items-center gap-1.5">
-          <Text variant="label" numberOfLines={1} className="shrink">
-            {bot.name}
-          </Text>
-          {looking ? (
-            <Badge tone={LOOKING_TONE[looking.tone]}>{looking.label}</Badge>
-          ) : null}
-        </View>
+        <Text variant="label" numberOfLines={1} className="shrink">
+          {bot.name}
+        </Text>
         <Text variant="caption" tone="muted" numberOfLines={1}>
           {usedLine(bot)}
         </Text>
@@ -244,15 +230,12 @@ function CoverageRow({
 export function CoverageRows({
   bots,
   disabled,
-  off,
   pick,
   onEnabled,
   onRoute,
 }: {
   bots: readonly ChiefOfStaffCoveredBot[];
   disabled: boolean;
-  /** Who turned proactivity off for the person, or null while it is on (`ProactivityOffNotice`). */
-  off: string | null;
   /** The Bot as the row shows it: as saved, or with the person's change on top. */
   pick: (bot: ChiefOfStaffCoveredBot) => { enabled: boolean; route: string };
   onEnabled: (bot: ChiefOfStaffCoveredBot, enabled: boolean) => void;
@@ -272,7 +255,6 @@ export function CoverageRows({
               enabled={shown.enabled}
               seed={seed}
               disabled={disabled}
-              off={off}
               onEnabled={(next) => onEnabled(bot, next)}
             />
           </View>,
