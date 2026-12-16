@@ -1960,6 +1960,15 @@ mod tests {
                 .push((format!("v{version}"), release_feed_at(version, published)));
         }
 
+        /// `version` is built and signed, its own `releases/download/v<version>/latest.json` up,
+        /// and not the Latest release: a release before it is proven and made Latest.
+        fn stage(&self, version: &str, published: &str) {
+            self.releases.lock().unwrap().insert(
+                0,
+                (format!("v{version}"), release_feed_at(version, published)),
+            );
+        }
+
         /// The feed of a build at `current`, configured as a signed release is: the mirror first,
         /// then GitHub, both here.
         fn feed(&self, current: &str) -> Feed {
@@ -2145,6 +2154,47 @@ mod tests {
             let offer = feeds.feed("1.2.8").offer(None).unwrap().unwrap();
             assert_eq!((offer.version, offer.from), (v("1.2.18"), None));
         }
+    }
+
+    /**
+    The company's OpenBot updated to a release that is signed but not yet the Latest (as OpenBot
+    Cloud was on 1.2.23 for a while on 15 December 2026, before 1.2.23 was proven and made Latest):
+    the app is never offered, and never gets ready, a version past the published Latest. The
+    server's release only ever holds an offer back; it never names one. Its release's own feed is
+    not even read.
+    */
+    #[test]
+    fn a_server_ahead_of_the_latest_release_never_brings_the_app_past_the_latest() {
+        use crate::connected::fake_openbot::{FakeOpenBot, Shape};
+        let feeds = Feeds::start();
+        feeds.publish("1.2.21", "2026-12-12T10:00:00Z");
+        feeds.publish("1.2.22", "2026-12-14T10:00:00Z");
+        feeds.stage("1.2.23", "2026-12-15T21:00:00Z");
+        let openbot = FakeOpenBot::start(Shape::Current);
+        openbot.runs(Some("v1.2.23"));
+        let session = Arc::new(openbot.sign_in(crate::connected::credentials::in_memory()));
+        let server = ask_release(&openbot, &session);
+        assert_eq!(server, Some(v("1.2.23")));
+
+        let offer = feeds
+            .feed("1.2.21")
+            .offer(server.as_ref())
+            .unwrap()
+            .unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.22"), None));
+        assert_eq!(feeds.feed("1.2.22").offer(server.as_ref()), Ok(None));
+        let known = Known::default();
+        known.follow(&v("1.2.22"), server.clone());
+        known.read(&feeds.feed("1.2.22")).unwrap();
+        assert_eq!(known.newer(), None);
+        assert_eq!(known.to_get_ready(None), None);
+        assert!(
+            !feeds
+                .asked()
+                .iter()
+                .any(|path| path.contains("/releases/download/v1.2.23/")),
+            "the staged release's own feed was read"
+        );
     }
 
     /// The window is `scripts/support-window-days.ts`'s: whole UTC days, a release published on
