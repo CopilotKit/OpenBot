@@ -35,6 +35,7 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import { hasUnseenActivity, isUnread } from "@/lib/channels/unread";
 import {
   getHotkey,
   hotkeyAriaShortcuts,
@@ -140,21 +141,11 @@ export function pinnedFirst(channels: ChannelSummary[]): ChannelSummary[] {
   return [...channels].sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/**
- * Whether a Bot has said something this member has not had on screen yet.
- *
- * A Bot's message, and only a Bot's: your own message carries a null agent id and reading your own
- * words needs no marker. ISO-8601 strings compare correctly as strings, which is the same bet the
- * server's recency sort already makes.
+/*
+ * Whether a conversation is unread, the one rule every list draws by (`lib/channels/unread.ts`),
+ * kept importable from here for the lists that already read it here.
  */
-export function hasUnseenActivity(channel: ChannelSummary): boolean {
-  if (channel.lastMessageAgentId === null || channel.lastMessageAt === null) {
-    return false;
-  }
-  return (
-    channel.lastReadAt === null || channel.lastMessageAt > channel.lastReadAt
-  );
-}
+export { hasUnseenActivity, isUnread };
 
 /**
  * Whether a conversation's row says Working: a turn running in it, work it waits on (another Bot it
@@ -194,14 +185,6 @@ export function workStatus(
 
 /** No conversation's work handed out and still working: the answer before the task list is read. */
 export const NONE_DELEGATING: readonly string[] = [];
-
-/** Unseen activity somewhere you are not looking. The open channel never shows the dot. */
-export function isUnread(
-  channel: ChannelSummary,
-  openChannelId: string | undefined,
-): boolean {
-  return channel.id !== openChannelId && hasUnseenActivity(channel);
-}
 
 /**
  * A roster row that can animate.
