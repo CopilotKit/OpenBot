@@ -322,6 +322,88 @@ export function renovatePullFor(
   );
 }
 
+// ---------------------------------------------------------------------------------------------
+// Renovate proposes every watched pin.
+
+export type RenovateRule = {
+  matchManagers?: string[];
+  matchFileNames?: string[];
+  matchPackageNames?: string[];
+  matchDatasources?: string[];
+  matchUpdateTypes?: string[];
+  matchDepTypes?: string[];
+  matchDepNames?: string[];
+  enabled?: boolean;
+};
+export type RenovateConfig = {
+  enabledManagers?: string[];
+  packageRules?: RenovateRule[];
+};
+
+/**
+ * The Renovate manager that reads a package.json: `bun` when a bun lockfile sits beside it (or it
+ * is a workspace of one), `npm` when a package-lock.json does. Renovate's bun manager starts from
+ * each bun.lock and reads only the package.json beside it and its workspaces
+ * (renovatebot/renovate, lib/modules/manager/bun/extract.ts), so a package.json with an npm lock
+ * is the npm manager's or nobody's.
+ */
+export function renovateManagerOf(
+  root: string,
+  file: string,
+): "bun" | "npm" | undefined {
+  const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+  const at = (name: string) => existsSync(join(root, dir, name));
+  if (at("bun.lock") || at("bun.lockb")) return "bun";
+  if (at("package-lock.json")) return "npm";
+  const workspaces: unknown = JSON.parse(
+    readFileSync(join(root, "package.json"), "utf8"),
+  ).workspaces;
+  if (
+    Array.isArray(workspaces) &&
+    workspaces.some((pattern) =>
+      new Bun.Glob(`${pattern}/package.json`).match(file),
+    ) &&
+    existsSync(join(root, "bun.lock"))
+  )
+    return "bun";
+  return undefined;
+}
+
+/**
+ * Whether Renovate proposes a new release of a pin: its manager is enabled, and the repository's
+ * packageRules, read in order as Renovate applies them, leave it enabled. A rule that also matches
+ * on update type, dependency type, data source or dependency name is skipped: it applies to some
+ * releases of a pin, not to the pin. Without this, the daily check goes red on a pin no rule
+ * proposes, saying "none open" (December 2026: `@ag-ui/mastra` in agent-mastra/package.json).
+ */
+export function renovateProposes(
+  config: RenovateConfig,
+  pin: Pin,
+  manager: string | undefined,
+): boolean {
+  if (!manager || !(config.enabledManagers ?? [manager]).includes(manager))
+    return false;
+  const matches = (patterns: string[] | undefined, value: string) =>
+    patterns === undefined ||
+    patterns.some((pattern) => new Bun.Glob(pattern).match(value));
+  let enabled = true;
+  for (const rule of config.packageRules ?? []) {
+    if (
+      rule.matchUpdateTypes ||
+      rule.matchDepTypes ||
+      rule.matchDatasources ||
+      rule.matchDepNames ||
+      rule.enabled === undefined
+    )
+      continue;
+    if (rule.matchManagers && !rule.matchManagers.includes(manager)) continue;
+    if (!matches(rule.matchFileNames, pin.file)) continue;
+    if (!matches(rule.matchPackageNames, pin.name)) continue;
+    enabled = rule.enabled;
+  }
+  return enabled;
+}
+
 export type Report = {
   verdicts: Verdict[];
   problems: string[];

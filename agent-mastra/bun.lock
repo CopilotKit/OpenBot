@@ -13,7 +13,7 @@
       "devDependencies": {
         "@ag-ui/client": "1.0.5",
         "@ag-ui/core": "1.0.5",
-        "@ag-ui/mastra": "2.1.0",
+        "@ag-ui/mastra": "2.1.1",
         "@mastra/client-js": "1.65.0",
       },
     },
@@ -31,7 +31,7 @@
 
     "@ag-ui/encoder": ["@ag-ui/encoder@1.0.5", "", { "dependencies": { "@ag-ui/core": "1.0.5", "@ag-ui/proto": "1.0.5" }, "peerDependencies": { "zod": "^3.25.18 || ^4.0.0" } }, "sha512-SKg5jOF2FCVMcl1nSNlk4hZdX9jV5Jg2nce5+jxY7lLSsMkBNMXvEpxZdQ1oWef3YI8OJCyB3cADUI3eyzplhA=="],
 
-    "@ag-ui/mastra": ["@ag-ui/mastra@2.1.0", "", { "dependencies": { "@ag-ui/a2ui-toolkit": "0.0.5", "fast-json-patch": "^3.1.1", "rxjs": "7.8.1", "zod": "^3.25.76 || ^4.0.0" }, "peerDependencies": { "@ag-ui/client": ">=1.0.0", "@ag-ui/core": ">=1.0.0", "@copilotkit/runtime": "^1.76.0 || >=2.0.0-rc.0 <3.0.0-0", "@mastra/client-js": ">=1.0.0-0 <2.0.0-0", "@mastra/core": ">=1.29.0 <2.0.0-0" }, "optionalPeers": ["@copilotkit/runtime"] }, "sha512-UfN5Dp+Q1fIfbJZXN9z1ejAnAXPdMnrrNJH4lq/m7FVqHJC8QjtphPi09UPsND6Y/voZ7QCRvQ10lOmCXQOb0Q=="],
+    "@ag-ui/mastra": ["@ag-ui/mastra@2.1.1", "", { "dependencies": { "@ag-ui/a2ui-toolkit": "0.0.5", "fast-json-patch": "^3.1.1", "rxjs": "7.8.1", "zod": "^3.25.76 || ^4.0.0" }, "peerDependencies": { "@ag-ui/client": ">=1.0.0", "@ag-ui/core": ">=1.0.0", "@copilotkit/runtime": "^1.76.0 || >=2.0.0-rc.0 <3.0.0-0", "@mastra/client-js": ">=1.0.0-0 <2.0.0-0", "@mastra/core": ">=1.29.0 <2.0.0-0" }, "optionalPeers": ["@copilotkit/runtime", "@mastra/client-js"] }, "sha512-yEeusHfii1KEUm4V1bsguzh+zQwH5sUGRlHi73YWIIJWCy5H5xFW5VqE5KICVL1vEUQSnibvDkkQ+I/2DYtZiA=="],
 
     "@ag-ui/proto": ["@ag-ui/proto@1.0.5", "", { "dependencies": { "@ag-ui/core": "1.0.5", "@bufbuild/protobuf": "^2.2.5", "@protobuf-ts/protoc": "^2.11.1" }, "peerDependencies": { "zod": "^3.25.18 || ^4.0.0" } }, "sha512-HFtYEapXepL3VtCkN2YS1KO5wndjJ8+86d3Qag3EeGp1EKxljZW/hRWN3HiILUTVI5cJ3CqGXBycE1/IAKQsGA=="],
 
