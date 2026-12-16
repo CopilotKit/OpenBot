@@ -8,22 +8,17 @@ import type { LeftBehindWindowsVmPerson } from "./leftBehindWindowsVmPerson";
  */
 export interface LeftBehindWindowsVm {
   /**
-   * The VM's name.
-   * @pattern ^obwc-[0-9a-f]{10}$
+   * The VM's name at the cloud provider.
+   * @minLength 1
+   * @maxLength 256
    */
   vm: string;
-  /** Who it was for, as People names them. */
+  /** Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted. */
   person?: LeftBehindWindowsVmPerson;
-  /** When the VM's latest create started. */
+  /** When OpenBot started making the VM. */
   since: string;
-  /**
-   * When OpenBot last tried to delete it. Null when it has not tried yet.
-   * @nullable
-   */
-  lastTriedAt: string | null;
-  /**
-   * Why the last try failed. Null when none has.
-   * @nullable
-   */
-  error: string | null;
+  /** When OpenBot last tried to delete it. Always set: a VM is listed only after a removal failed. */
+  lastTriedAt: string;
+  /** Why the last try failed. Always set: a VM is listed only after a removal failed. */
+  error: string;
 }

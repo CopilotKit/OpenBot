@@ -23714,7 +23714,7 @@ paths:
         - Windows computer
       operationId: listLeftBehindWindowsVms
       summary: List the Windows VMs OpenBot left behind
-      description: Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in Azure clears it on the next round. Only an administrator of the organization may read them. One page, newest last try first. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in the cloud provider clears it on the next round. Only an administrator of the organization may read them. One page at a time, newest first by when OpenBot made the VM. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
       security:
         - webSession: []
         - appOAuth:
@@ -54789,15 +54789,16 @@ components:
       properties:
         vm:
           type: string
-          pattern: ^obwc-[0-9a-f]{10}$
-          description: The VM's name.
+          minLength: 1
+          maxLength: 256
+          description: The VM's name at the cloud provider.
         person:
           type: object
           additionalProperties: false
           required:
             - email
             - name
-          description: Who it was for, as People names them.
+          description: Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.
           properties:
             email:
               type: string
@@ -54810,18 +54811,14 @@ components:
         since:
           type: string
           format: date-time
-          description: When the VM's latest create started.
+          description: When OpenBot started making the VM.
         lastTriedAt:
-          type:
-            - string
-            - 'null'
+          type: string
           format: date-time
-          description: When OpenBot last tried to delete it. Null when it has not tried yet.
+          description: 'When OpenBot last tried to delete it. Always set: a VM is listed only after a removal failed.'
         error:
-          type:
-            - string
-            - 'null'
-          description: Why the last try failed. Null when none has.
+          type: string
+          description: 'Why the last try failed. Always set: a VM is listed only after a removal failed.'
     LeftBehindWindowsVmList:
       type: object
       additionalProperties: false

@@ -3,7 +3,7 @@
  */
 
 /**
- * Who it was for, as People names them.
+ * Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.
  */
 export type LeftBehindWindowsVmPerson = {
   /** The address they sign in with. */

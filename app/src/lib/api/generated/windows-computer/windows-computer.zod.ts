@@ -982,7 +982,7 @@ export const ListWindowsComputersResponse = zod.object({
 });
 
 /**
- * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in Azure clears it on the next round. Only an administrator of the organization may read them. One page, newest last try first. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in the cloud provider clears it on the next round. Only an administrator of the organization may read them. One page at a time, newest first by when OpenBot made the VM. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
  * @summary List the Windows VMs OpenBot left behind
  */
 
@@ -1022,9 +1022,8 @@ export const ListLeftBehindWindowsVmsQueryParams = zod.object({
     ),
 });
 
-export const listLeftBehindWindowsVmsResponseItemsItemVmRegExp = new RegExp(
-  "^obwc-[0-9a-f]{10}$",
-);
+export const listLeftBehindWindowsVmsResponseItemsItemVmMax = 256;
+
 export const listLeftBehindWindowsVmsResponseItemsMax = 100;
 
 export const listLeftBehindWindowsVmsResponseNextCursorMax = 4096;
@@ -1040,8 +1039,9 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
         .object({
           vm: zod
             .string()
-            .regex(listLeftBehindWindowsVmsResponseItemsItemVmRegExp)
-            .describe("The VM's name."),
+            .min(1)
+            .max(listLeftBehindWindowsVmsResponseItemsItemVmMax)
+            .describe("The VM's name at the cloud provider."),
           person: zod
             .object({
               email: zod.string().describe("The address they sign in with."),
@@ -1053,20 +1053,22 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
                 ),
             })
             .optional()
-            .describe("Who it was for, as People names them."),
+            .describe(
+              "Who it was for, as People names them. Absent when the person OpenBot made it for has been deleted.",
+            ),
           since: zod.iso
             .datetime({ offset: true })
-            .describe("When the VM's latest create started."),
+            .describe("When OpenBot started making the VM."),
           lastTriedAt: zod.iso
             .datetime({ offset: true })
-            .nullable()
             .describe(
-              "When OpenBot last tried to delete it. Null when it has not tried yet.",
+              "When OpenBot last tried to delete it. Always set: a VM is listed only after a removal failed.",
             ),
           error: zod
             .string()
-            .nullable()
-            .describe("Why the last try failed. Null when none has."),
+            .describe(
+              "Why the last try failed. Always set: a VM is listed only after a removal failed.",
+            ),
         })
         .describe(
           "A VM OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet.",
