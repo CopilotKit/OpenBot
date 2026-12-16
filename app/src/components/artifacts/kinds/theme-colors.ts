@@ -407,6 +407,20 @@ export function resolveThemeVariables(
     );
     for (const name of item.tokens) vars[name] = value;
   }
+  /*
+   * THE BRAND COLOUR DRAWN AS INK READS ON THE SURFACES (16 Dec 2026). A deck's icons, step arrows,
+   * stat callouts and the centre of its rings draw the brand colour on the slide, not as a fill under
+   * text. GPT-6.2 Sol's finance review kept its dark navy primary in its dark layer, and those all
+   * but vanished on the dark slides. So the brand colour as ink is its nearest shade that reads at
+   * 3:1 (WCAG 2.1's bar for large text and graphics, 1.4.3 and 1.4.11) on the background, the cards
+   * and muted, and the brand colour itself stays the fill. Unchanged when it reads already.
+   */
+  if (changed(["primary", "background", "card", "muted"]))
+    vars["--artifact-primary-ink"] = readableOn(
+      colors.primary ?? base.primary,
+      [surface("background"), surface("card"), surface("muted")],
+      GRAPHIC_CONTRAST,
+    );
   // Chart colours the theme doesn't name: visible on the cards they are drawn on.
   if (changed(["card", "background"])) {
     CHART_TOKENS.forEach((token, index) => {

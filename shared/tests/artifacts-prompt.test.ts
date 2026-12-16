@@ -354,3 +354,155 @@ describe("a look chosen for the subject", () => {
     }
   });
 });
+
+/*
+ * A DECK IS DESIGNED, NOT A WALL OF BULLETS (16 Dec 2026, David). With colours chosen for the
+ * subject, OpenBot's decks were still bullets, tables and bare colour blocks, where Claude's first
+ * deck for the same ask drew nine slides of ten as something to look at (icon cards with tags, steps,
+ * a raised option in a comparison, rings, stat callouts, a title visual). A Bot can only use a layout
+ * it is told about and the server takes: so the guide names which content takes which layout, the
+ * tool names each new block's shape, and a deck written that way saves. An icon outside the list is
+ * refused with the names it could use, as every other enum is.
+ */
+describe("a deck designed like a leader's first shot", () => {
+  const content = String(
+    (
+      z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS.artifact_create) as {
+        properties: { content: { description: string } };
+      }
+    ).properties.content.description,
+  );
+  const guide = flat(readGuide("artifacts", { computer: false }).text);
+
+  const DESIGNED = {
+    slides: [
+      {
+        layout: "title",
+        background: "inverse",
+        blocks: [{ type: "title", text: "OpenBot's GTM", subtitle: "Plan" }],
+      },
+      {
+        layout: "section",
+        background: "primary",
+        blocks: [
+          { type: "title", text: "Where we stand", subtitle: "The market" },
+        ],
+      },
+      {
+        layout: "title-body",
+        background: "muted",
+        blocks: [
+          { type: "title", text: "Tactics" },
+          {
+            type: "cards",
+            items: [
+              { icon: "chat", title: "Socials", text: "Reddit", tag: "Both" },
+              { icon: "code", title: "Docs", tag: "Builders" },
+              { icon: "shield", title: "Analysts", tag: "Buyers" },
+            ],
+          },
+          { type: "bullets", style: "chips", items: ["Docs", "Email"] },
+        ],
+      },
+      {
+        layout: "title-body",
+        blocks: [
+          { type: "title", text: "How it spreads" },
+          {
+            type: "cards",
+            style: "steps",
+            items: [
+              { title: "Build" },
+              { title: "Bring", icon: "home" },
+              { title: "Buy", highlight: true },
+            ],
+          },
+        ],
+      },
+      {
+        layout: "title-body",
+        blocks: [
+          { type: "title", text: "Where we sit" },
+          {
+            type: "cards",
+            style: "compare",
+            items: [
+              { title: "Hacker tools" },
+              { title: "OpenBot", highlight: true },
+              { title: "Suites" },
+            ],
+          },
+        ],
+      },
+      {
+        layout: "two-column",
+        blocks: [
+          { type: "title", text: "Audiences" },
+          {
+            type: "diagram",
+            style: "rings",
+            column: "left",
+            items: [{ label: "Buying" }, { label: "Spreading" }],
+          },
+          {
+            type: "diagram",
+            style: "funnel",
+            column: "right",
+            items: [{ label: "Try", text: "Sign up" }, { label: "Buy" }],
+          },
+        ],
+      },
+    ],
+  };
+
+  test("the guide says which content takes which designed layout, and names the icons", () => {
+    for (const words of [
+      "never a wall of bullets",
+      "a cards block, each card with an icon",
+      "cards with style steps",
+      "cards with style compare",
+      "the big-number layout",
+      "a diagram with style rings",
+      "a diagram with style funnel",
+      "bullets with style chips",
+      "a short subtitle",
+    ])
+      expect(guide).toContain(words);
+    for (const icon of ["rocket", "users", "cake", "chart-bar", "money"])
+      expect(guide).toContain(icon);
+  });
+
+  test("the tool names the shape of every designed block", () => {
+    for (const shape of [
+      '"cards"',
+      '"diagram"',
+      '"style"?: "grid" | "steps" | "compare"',
+      '"style": "rings" | "funnel"',
+      '"highlight"?',
+      '"tag"?',
+      '"icon"?',
+      '"style"?: "list" | "chips"',
+    ])
+      expect(content).toContain(shape);
+  });
+
+  test("a deck written the way the guide says saves", () => {
+    const saved = parseArtifactContent("slides", DESIGNED);
+    expect(saved.ok ? "" : saved.message).toBe("");
+  });
+
+  test("an icon outside the list is refused, naming the icons it could use", () => {
+    const deck = structuredClone(DESIGNED);
+    const cards = deck.slides[2]?.blocks[1] as
+      | { items: { icon?: string; title?: string }[] }
+      | undefined;
+    if (!cards) throw new Error("the deck's cards block moved");
+    cards.items[0] = { icon: "unicorn", title: "Socials" };
+    const saved = parseArtifactContent("slides", deck);
+    expect(saved.ok).toBe(false);
+    if (saved.ok) return;
+    const issue = saved.issues.find((entry) => entry.path.endsWith(".icon"));
+    expect(issue?.path).toBe("slides[2].blocks[1].items[0].icon");
+    expect(issue?.message).toContain('"rocket"');
+  });
+});
