@@ -16213,7 +16213,7 @@ paths:
         - Approvals
       operationId: decideApproval
       summary: Decide an approval
-      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
+      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
       security:
         - webSession: []
         - appOAuth:
@@ -16854,7 +16854,7 @@ paths:
         - Approvals
       operationId: setToolPermission
       summary: Set a person's permission for one app action
-      description: 'Set what happens when any of the person''s Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people''s own rules off, always_allow is kept but doesn''t apply; always_ask and blocked still do. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.'
+      description: 'Set what happens when any of the person''s Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people''s own rules off, always_allow is kept but doesn''t apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.'
       security:
         - webSession: []
         - appOAuth:
@@ -17128,6 +17128,111 @@ paths:
               examples:
                 payments:
                   $ref: '#/components/examples/ApprovalSettingsExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Approval rules
+      operationId: listOrganizationToolPermissions
+      summary: List the organization's tool permissions
+      description: 'Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person''s own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person''s own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approval-rules:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the organization's tool permissions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/OrganizationToolPermissionPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags:
+        - Approval rules
+      operationId: setOrganizationToolPermission
+      summary: Set one app action's permission for everybody
+      description: 'Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person''s own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approval-rules:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetOrganizationToolPermissionRequest'
+            examples:
+              blocked:
+                value:
+                  level: blocked
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermission'
+              examples:
+                blocked:
+                  $ref: '#/components/examples/OrganizationToolPermissionExample'
         '400':
           $ref: '#/components/responses/ApprovalRefused'
         '401':
@@ -43077,6 +43182,13 @@ components:
         - needs_approval
         - always_ask
         - blocked
+    OrganizationToolPermissionLevelAnswer:
+      type: string
+      description: An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.
+      x-extensible-enum:
+        - members_choose
+        - always_ask
+        - blocked
     AppTool:
       type: object
       description: One action an app offers.
@@ -43115,6 +43227,10 @@ components:
           description: 'What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.'
           allOf:
             - $ref: '#/components/schemas/ToolPermissionLevelAnswer'
+        organizationPermission:
+          description: 'What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person''s own is stricter, and an app shows the person''s choice as set by an administrator. Missing from a server without organization tool permissions.'
+          allOf:
+            - $ref: '#/components/schemas/OrganizationToolPermissionLevelAnswer'
     AppWithdrawnGrant:
       type: object
       description: An action Bots were given that the app no longer offers. No Bot can use it while the app doesn't offer it, and it comes back if the app offers it again.
@@ -49482,7 +49598,7 @@ components:
         source:
           type: string
           minLength: 1
-          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).'
+          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).'
         reason:
           type: string
         kind:
@@ -49490,6 +49606,11 @@ components:
         closed:
           type: boolean
           description: The organization set this kind to ask every time, so the only answers are allow_once and deny.
+        site:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: 'On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people''s own rules off: then only allow_once and deny.'
     ApprovalAction:
       type: object
       description: The action an approval is about.
@@ -49882,7 +50003,7 @@ components:
           $ref: '#/components/schemas/ApprovalRuleBehaviour'
     ConversationGrant:
       type: object
-      description: 'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation.'
+      description: 'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation. One given on a link ask (ApprovalPolicyOutcome site) has toolRef links/*, effect *, and the site''s host name as scope: it lets the Bot open links to that site in the conversation.'
       required:
         - id
         - threadId
@@ -50259,6 +50380,61 @@ components:
             - type: 'null'
         autoModeAvailable:
           type: boolean
+    OrganizationToolPermission:
+      type: object
+      description: One app action an administrator set a permission for, for everybody.
+      required:
+        - toolRef
+        - appId
+        - toolName
+        - level
+        - updatedAt
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    OrganizationToolPermissionPage:
+      type: object
+      required:
+        - toolPermissions
+        - nextCursor
+      properties:
+        toolPermissions:
+          type: array
+          description: Every action an administrator set to anything but members_choose, newest first.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermission'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationToolPermissionLevel:
+      type: string
+      description: 'What an administrator set for one app action, for everybody in the organization. members_choose, the default, leaves it to each person''s own permission (ToolPermissionLevel). always_ask asks on a card every time, in every mode, with allow once and deny only, whatever the person set. blocked refuses it for every Bot: the Bot is told it may not use it. Never stored as members_choose.'
+      enum:
+        - members_choose
+        - always_ask
+        - blocked
+    SetOrganizationToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - level
+      properties:
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevel'
     ApprovalRule:
       type: object
       description: A rule the organization set for everybody's Bots' actions.
@@ -76687,6 +76863,24 @@ components:
         defaultMode: auto
         defaultModeSet: false
         autoModeAvailable: true
+    OrganizationToolPermissionPageExample:
+      summary: One action blocked for everybody.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_DELETE_MESSAGE
+            appId: gmail
+            toolName: GMAIL_DELETE_MESSAGE
+            level: blocked
+            updatedAt: '2026-12-15T09:30:00Z'
+        nextCursor: null
+    OrganizationToolPermissionExample:
+      summary: No Bot in the organization may delete email in Gmail.
+      value:
+        toolRef: gmail/GMAIL_DELETE_MESSAGE
+        appId: gmail
+        toolName: GMAIL_DELETE_MESSAGE
+        level: blocked
+        updatedAt: '2026-12-15T09:30:00Z'
     ApprovalRulePageExample:
       summary: One rule of the organization's, on the last page.
       value:

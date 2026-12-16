@@ -14,6 +14,10 @@ import type {
   ApprovalRulePage,
   ApprovalSettings,
   ListApprovalRulesParams,
+  ListOrganizationToolPermissionsParams,
+  OrganizationToolPermission,
+  OrganizationToolPermissionPage,
+  SetOrganizationToolPermissionRequest,
   UpdateApprovalSettingsRequest,
 } from "../model";
 
@@ -84,6 +88,97 @@ export const updateApprovalSettings = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(updateApprovalSettingsRequest),
+    },
+  );
+};
+
+export const getListOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export const listOrganizationToolPermissions = async (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermissionPage> => {
+  return apiRequest<OrganizationToolPermissionPage>(
+    getListOrganizationToolPermissionsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSetOrganizationToolPermissionUrl = (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+export const setOrganizationToolPermission = async (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+  setOrganizationToolPermissionRequest: SetOrganizationToolPermissionRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermission> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationToolPermission>(
+    getSetOrganizationToolPermissionUrl(organizationId, appId, toolName),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(setOrganizationToolPermissionRequest),
     },
   );
 };

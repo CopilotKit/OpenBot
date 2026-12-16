@@ -54,6 +54,8 @@ export const ListApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
+
 export const listApprovalsResponseNextCursorMax = 4096;
 
 export const listApprovalsResponseNextCursorRegExp = new RegExp(
@@ -170,7 +172,7 @@ export const ListApprovalsResponse = zod.object({
                     .string()
                     .min(1)
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
                   reason: zod.string(),
                   kind: zod
@@ -192,6 +194,14 @@ export const ListApprovalsResponse = zod.object({
                     .optional()
                     .describe(
                       "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                    ),
+                  site: zod
+                    .string()
+                    .min(1)
+                    .max(listApprovalsResponseApprovalsItemActionPolicySiteMax)
+                    .optional()
+                    .describe(
+                      "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
                     ),
                 })
                 .optional()
@@ -215,7 +225,7 @@ export const ListApprovalsResponse = zod.object({
 });
 
 /**
- * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 
@@ -274,6 +284,8 @@ export const DecideApprovalBody = zod.object({
       "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
     ),
 });
+
+export const decideApprovalResponseActionPolicySiteMax = 253;
 
 export const DecideApprovalResponse = zod
   .object({
@@ -376,7 +388,7 @@ export const DecideApprovalResponse = zod
               .string()
               .min(1)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
               ),
             reason: zod.string(),
             kind: zod
@@ -398,6 +410,14 @@ export const DecideApprovalResponse = zod
               .optional()
               .describe(
                 "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+              ),
+            site: zod
+              .string()
+              .min(1)
+              .max(decideApprovalResponseActionPolicySiteMax)
+              .optional()
+              .describe(
+                "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
               ),
           })
           .optional()
@@ -1398,7 +1418,7 @@ export const ListConversationGrantsResponse = zod.object({
           createdAt: zod.iso.datetime({ offset: true }),
         })
         .describe(
-          'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation.',
+          'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation. One given on a link ask (ApprovalPolicyOutcome site) has toolRef links/*, effect *, and the site\'s host name as scope: it lets the Bot open links to that site in the conversation.',
         ),
     )
     .describe("The newest first."),
@@ -1557,7 +1577,7 @@ export const ListToolPermissionsResponse = zod.object({
 });
 
 /**
- * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
+ * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
  * @summary Set a person's permission for one app action
  */
 
@@ -1940,6 +1960,8 @@ export const ListConversationApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listConversationApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
+
 export const listConversationApprovalsResponseNextCursorMax = 4096;
 
 export const listConversationApprovalsResponseNextCursorRegExp = new RegExp(
@@ -2056,7 +2078,7 @@ export const ListConversationApprovalsResponse = zod.object({
                     .string()
                     .min(1)
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
                   reason: zod.string(),
                   kind: zod
@@ -2078,6 +2100,16 @@ export const ListConversationApprovalsResponse = zod.object({
                     .optional()
                     .describe(
                       "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                    ),
+                  site: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listConversationApprovalsResponseApprovalsItemActionPolicySiteMax,
+                    )
+                    .optional()
+                    .describe(
+                      "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
                     ),
                 })
                 .optional()
