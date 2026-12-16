@@ -15,6 +15,6 @@ export interface AiConnectionPage {
    * @nullable
    */
   nextCursor: string | null;
-  /** The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address. */
+  /** The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address. For the organization it leaves out anthropic, openai and xai where OpenBot is for more than one person: a plan or a Grok account is one person's. */
   signIns: AiConnectionPageSignInsItem[];
 }

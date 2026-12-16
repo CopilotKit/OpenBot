@@ -488,14 +488,18 @@ paths:
         connection it replaces stays kept, so it can be used again (saved).
         Recorded on the audit trail, never with a key. Only an administrator
         of the organization may change it, and not where whoever runs OpenBot
-        sets the provider. On OpenBot Cloud an administrator may also share
-        their own plan (openai, anthropic) or provider sign-in (xai)
-        as the organization's AI: send that login once they have signed in to
-        the provider through OpenBot (startPersonalAiSignIn) and the sign-in
-        is kept for them. Bots across the organization then run on that
-        sign-in for everyone with no AI of their own, and sharedSignIn names
-        whose it is. It stops working if that person removes their own
-        sign-in; another administrator can switch it at any time. With
+        sets the provider. A sign-in (a Claude or ChatGPT plan, login plan;
+        or an xAI (Grok) account, login oauth) is one person's,
+        so where OpenBot is for more than one person it is refused as
+        AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator
+        connects an API key instead. One an administrator shared before
+        (sharedSignIn names whose it is) or signed in to for the
+        organization keeps running only its own person's runs (problem
+        personal-plan); everybody else's runs, and runs with nobody in them,
+        use the organization's next connection that is no sign-in and can
+        run, an API key first, with nothing for an administrator to change.
+        It stops working if that person removes their own sign-in; another
+        administrator can switch it at any time. With
         several connections (listAiConnections) this changes the default: the
         connection saved becomes the default, in place of the provider's own
         connection where it already had one (its id stays the provider), and
@@ -557,8 +561,8 @@ paths:
                   $ref: '#/components/examples/AiConnectionExample'
                 endpoint:
                   $ref: '#/components/examples/AiConnectionEndpointExample'
-                sharedPlan:
-                  $ref: '#/components/examples/AiConnectionSharedPlanExample'
+                sharedSignIn:
+                  $ref: '#/components/examples/AiConnectionSharedSignInExample'
         '400':
           $ref: '#/components/responses/InvalidAiConnection'
         '401':
@@ -1124,8 +1128,12 @@ paths:
         conversations that picked it keep running on it. The first connection
         becomes the default; a later one does not (makeAiConnectionDefault).
         A key goes into the organization's vault and is never sent back. A
-        plan or a provider sign-in is accepted once an administrator signed
-        in to it for the organization (startAiSignIn). Recorded on the audit
+        sign-in is accepted once an administrator signed in to it for the
+        organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or
+        an xAI (Grok) account) is one person's: it is accepted
+        only where OpenBot is for one person, and refused elsewhere as
+        AI_CONNECTION_PLAN_PERSONAL.
+        Recorded on the audit
         trail, never with a key. Only an administrator of the organization
         may connect one, and not where whoever runs OpenBot sets the
         provider.
@@ -1359,7 +1367,11 @@ paths:
         connectAiConnection and login plan or oauth. The server renews it
         itself. Offered on OpenBot
         Cloud and a self-hosted OpenBot; OpenBot Desktop running its own
-        OpenBot keeps its own plan sign-in and offers none here. Only an
+        OpenBot keeps its own plan sign-in and offers none here. A sign-in (a
+        Claude or ChatGPT plan, or an xAI (Grok) account) is one
+        person's, so where OpenBot is for more than one person none is
+        offered (signIns leaves out anthropic, openai and xai) and each is refused as
+        AI_CONNECTION_PLAN_PERSONAL. Only an
         administrator of the organization may sign in for it.
       security:
         - webSession: []
@@ -2139,7 +2151,7 @@ components:
       properties:
         code:
           type: string
-          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired, out-of-credit, model-not-found, not-connected]
+          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired, out-of-credit, model-not-found, not-connected, personal-plan]
           description: >-
             sign-in-ended: the provider stopped renewing the sign-in, so it
             has to be signed in to again. key-refused: the provider refuses
@@ -2166,7 +2178,17 @@ components:
             it runs on the key with nothing else to change. provider-retired:
             OpenBot no longer offers the connection's provider at all, so it
             can't run and nothing on it fixes it. It is removed, and another AI
-            connected in its place.
+            connected in its place. personal-plan: the organization's
+            connection is a sign-in (a Claude or ChatGPT plan, or an xAI
+            (Grok) account), which is one person's, and OpenBot is for
+            more than one person. It runs only the runs of the person whose
+            sign-in it is (the administrator who shared it or signed in to
+            it). Everybody else's runs, and runs with nobody in them, use the
+            organization's next connection that is no sign-in and can run; with
+            none they don't run. Read for anybody else, and in an
+            administrator's list, it is not ready with this problem; detail
+            says whether another connection covers everybody else or an
+            administrator has to connect an API key.
         detail:
           type: string
           description: One sentence a person reads, saying what to do.
@@ -2207,7 +2229,10 @@ components:
           format: date-time
           description: When it was connected or last changed.
         sharedSignIn:
-          description: Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise.
+          description: >-
+            Whose plan or provider sign-in it shares, for an organization's
+            connection on OpenBot Cloud. Null otherwise. A shared sign-in
+            runs only that person's own runs (problem personal-plan).
           oneOf:
             - $ref: '#/components/schemas/AiConnectionSharedSignIn'
             - type: 'null'
@@ -2230,7 +2255,9 @@ components:
             The providers the server can sign in to itself for whoever owns
             this list (startAiSignIn for the organization,
             startPersonalAiSignIn for a person). Every provider not listed
-            connects with a key or an address.
+            connects with a key or an address. For the organization it leaves
+            out anthropic, openai and xai where OpenBot is for more than one
+            person: a plan or a Grok account is one person's.
           # Keep the released list's values when a key-only provider is added.
           items:
             type: string
@@ -2487,9 +2514,10 @@ components:
         sharedSignIn:
           description: >-
             Whose plan or provider sign-in the organization's AI runs on, when
-            an administrator shared their own on OpenBot Cloud. Null for a key,
-            an address, a sign-in held on this computer, or none. A server
-            older than this field leaves it out.
+            an administrator shared their own on OpenBot Cloud before
+            sign-ins became personal; it runs only that person's own runs.
+            Null for a key, an address, a sign-in held on this computer, or
+            none. A server older than this field leaves it out.
           oneOf:
             - $ref: '#/components/schemas/AiConnectionSharedSignIn'
             - type: 'null'
@@ -3097,8 +3125,12 @@ components:
         AI_CONNECTION_MODEL_UNAVAILABLE, the key can't use that model;
         AI_CONNECTION_SIGN_IN_MISSING, there's no sign-in to read;
         AI_CONNECTION_ENGINE_NOT_READY, the plan's engine isn't answering
-        yet. detail is OpenBot's own sentence, naming the provider or the
-        host, never what the provider said.
+        yet; AI_CONNECTION_PLAN_PERSONAL, a sign-in (a Claude or ChatGPT
+        plan, or an xAI (Grok) account) is one person's, so it can't be the
+        organization's AI where OpenBot
+        is for more than one person: connect an API key instead. detail is
+        OpenBot's own sentence, naming the provider or the host, never what
+        the provider said.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3160,6 +3192,18 @@ components:
                 code: AI_CONNECTION_ENGINE_NOT_READY
                 category: validation
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            planPersonal:
+              summary: A Claude or ChatGPT plan or a Grok account, which is one person's sign-in.
+              value:
+                type: https://open.bot/errors/ai-connection-refused
+                title: OpenBot couldn't use that connection.
+                status: 422
+                detail: A Claude plan is one person's sign-in, so it can't be your organization's AI. Connect an API key instead.
+                code: AI_CONNECTION_PLAN_PERSONAL
+                category: validation
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
   examples:
@@ -3322,15 +3366,15 @@ components:
             login: endpoint
             endpointHost: generativelanguage.googleapis.com
         changedAt: '2026-11-17T09:00:00.000Z'
-    AiConnectionSharedPlanExample:
-      summary: On OpenBot Cloud, an administrator's own Claude plan, shared as the organization's AI.
+    AiConnectionSharedSignInExample:
+      summary: On OpenBot Cloud, an administrator's own xAI sign-in shared as the organization's AI before sign-ins became personal, read by another administrator.
       value:
-        provider: anthropic
-        login: plan
-        model: null
+        provider: xai
+        login: oauth
+        model: grok-5
         endpointHost: null
         keySet: false
-        ready: true
+        ready: false
         source: stored
         editable: true
         saved: []

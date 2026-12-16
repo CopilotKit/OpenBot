@@ -40,6 +40,6 @@ export interface AiConnection {
    * @nullable
    */
   changedAt: string | null;
-  /** Whose plan or provider sign-in the organization's AI runs on, when an administrator shared their own on OpenBot Cloud. Null for a key, an address, a sign-in held on this computer, or none. A server older than this field leaves it out. */
+  /** Whose plan or provider sign-in the organization's AI runs on, when an administrator shared their own on OpenBot Cloud before sign-ins became personal; it runs only that person's own runs. Null for a key, an address, a sign-in held on this computer, or none. A server older than this field leaves it out. */
   sharedSignIn?: AiConnectionSharedSignIn | null;
 }
