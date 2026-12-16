@@ -191,6 +191,12 @@ export type DeploymentCapabilities = {
    */
   runHistoryByReference?: boolean;
   /**
+   * Whether a new conversation's first run may go with the request that makes it (createConversation's
+   * `run`), so the Bot starts answering without a second round trip (`lib/channels/first-run.ts`).
+   * False from a server that doesn't say, which refuses `run`: the screen posts the first run itself.
+   */
+  firstRunInCreate?: boolean;
+  /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
    * operations answer 404: a screen shows nothing about them and doesn't ask.
@@ -684,6 +690,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runHistoryByReference:
           body.runPartsByReference === true &&
           body.runHistoryByReference === true,
+        firstRunInCreate: body.firstRunInCreate === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowsComputerSelfService: body.windowsComputerSelfService === true,
         windowConnections: body.windowConnections === true,
