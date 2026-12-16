@@ -39,9 +39,9 @@ APP_NOTE_ID_PREFIXES: tuple[str, ...] = (
     "openbot:",
 )
 # Ids that are never an app note, whatever the text: an instruction turn, the person mid-turn.
-PERSON_ID_PREFIXES: tuple[str, ...] = (
-    "openbot-instruction:",
+NEVER_NOTE_ID_PREFIXES: tuple[str, ...] = (
     "mid-turn-",
+    "openbot-instruction:",
 )
 
 # What JavaScript's `String.prototype.trim` strips, which Python's `str.strip` is not: so a text
@@ -138,15 +138,14 @@ def is_app_note(message: Any) -> bool:
     """
     if message is None or not _is_user(message):
         return False
+    message_id = _field(message, "id")
+    # The person's words and a turn's ask are never notes, whatever their text or metadata.
+    if isinstance(message_id, str) and message_id.startswith(NEVER_NOTE_ID_PREFIXES):
+        return False
     if _has_metadata(message):
         return True
-    message_id = _field(message, "id")
     if isinstance(message_id, str) and message_id.startswith(APP_NOTE_ID_PREFIXES):
         return True
-    # The turn's ask and the person's own words mid-turn are never notes, whatever their text: the
-    # person may paste the tags, and an instruction may quote them.
-    if isinstance(message_id, str) and message_id.startswith(PERSON_ID_PREFIXES):
-        return False
     return is_app_note_text(_content_text(_field(message, "content")))
 
 

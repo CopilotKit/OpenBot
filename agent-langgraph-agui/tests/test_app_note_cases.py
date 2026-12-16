@@ -5,6 +5,7 @@ Every Python engine tells the person's own words from the notes OpenBot adds in 
 TypeScript one never read the same message differently.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -25,74 +26,10 @@ from app_note import (  # noqa: E402
     notes_after_results,
 )
 
-# The design's table of cases, each `(message, is an app note)`, as JSON shapes.
+# The cases `shared/app-note.ts` is held to, each `(message, is an app note)`: one file, both sides.
 CASES = [
-    ({"role": "user", "id": "p1", "content": "Book the flight"}, False),
-    ({"role": "user", "id": "openbot-send-back:progress:t5", "content": "x"}, True),
-    ({"role": "user", "id": "openbot-silent-ending:r1", "content": "x"}, True),
-    ({"role": "user", "id": "openbot:context-room:left-out", "content": "x"}, True),
-    (
-        {
-            "role": "user",
-            "id": "p2",
-            "content": "x",
-            "metadata": {"openbot.appNote": {"version": 1, "kind": "carry-on"}},
-        },
-        True,
-    ),
-    (
-        {
-            "role": "user",
-            "id": "p3",
-            "content": "<system-reminder>\nPlease continue.\n</system-reminder>",
-        },
-        True,
-    ),
-    (
-        {
-            "role": "user",
-            "id": "p4",
-            "content": [
-                {"type": "text", "text": "<system-reminder>\nx\n</system-reminder>"}
-            ],
-        },
-        True,
-    ),
-    (
-        {"role": "user", "id": "p5", "content": "I wrote <system-reminder> in my message"},
-        False,
-    ),
-    (
-        {"role": "user", "id": "openbot-instruction:routine-run:1", "content": "Run the brief"},
-        False,
-    ),
-    ({"role": "user", "id": "mid-turn-abc", "content": "also check Tuesday"}, False),
-    (
-        {
-            "role": "user",
-            "id": "mid-turn-def",
-            "content": "<system-reminder>\nmy own words\n</system-reminder>",
-        },
-        False,
-    ),
-    (
-        {
-            "role": "user",
-            "id": "openbot-instruction:routine-run:2",
-            "content": "<system-reminder>\nRun the brief\n</system-reminder>",
-        },
-        False,
-    ),
-    ({"role": "assistant", "id": "openbot-send-back:x", "content": "x"}, False),
-    (
-        {
-            "role": "tool",
-            "id": "t1",
-            "toolCallId": "c1",
-            "content": "<system-reminder>\nx\n</system-reminder>",
-        },
-        False,
-    ),
+    pytest.param(case["message"], case["isAppNote"], id=case["name"])
+    for case in json.loads((SHARED / "app-note-cases.json").read_text())
 ]
 
 
