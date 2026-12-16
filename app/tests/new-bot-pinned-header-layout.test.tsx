@@ -1,4 +1,5 @@
 import { afterAll, describe, expect } from "bun:test";
+import { BOT_TEMPLATES } from "@openbot/shared/bot-templates";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
@@ -19,6 +20,13 @@ import { test } from "./renderer-crash";
  * Measured as a person sees it, in a real browser, light and dark, on a laptop and on a phone: every
  * heading in the sheet keeps its place after the step is scrolled to its end, nothing covers it, and
  * the list did scroll under it.
+ *
+ * Every way through the sheet is walked, since every way to add a Bot or connect an agent ends in it
+ * (the Bots page, Templates, a template's Use template, a new conversation, the sidebar, the old
+ * `/agents?new`): a blank Bot; one filled in from a template, to the view that says it's ready; a
+ * deployment where no Bot can run here, whose first step leads straight to the frameworks; and the
+ * address, for an AG-UI agent, for one the server couldn't reach, and for Mastra. ASKED IN
+ * DOGFOODING (15 Dec 2026), after the fix: "is this also the case for the new agent page?"
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/new-bot-pinned-header-layout.test.tsx
  *
@@ -149,6 +157,8 @@ async function open(
   name: "chromium" | "webkit",
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  /** More of the fixture's address: `&template=<id>`, `&builtin=0`. */
+  more = "",
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   const engine = playwright[name];
@@ -175,7 +185,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/?screen=new-bot`, {
+  await page.goto(`${ORIGIN}/?screen=new-bot${more}`, {
     waitUntil: "domcontentloaded",
   });
   return page;
@@ -192,45 +202,45 @@ async function shoot(page: Page, file: string) {
  * inside every box around it that clips what overflows it, and on top at its middle, so nothing that
  * scrolled is painted over it.
  */
-function headings(page: Page): Promise<{ top: number; seen: boolean }[]> {
-  return page
-    .getByRole("dialog")
-    .getByRole("heading")
-    .evaluateAll((elements) =>
-      elements.map((element) => {
-        const box = element.getBoundingClientRect();
-        let seen =
-          box.width > 0 &&
-          box.height > 0 &&
-          box.top >= 0 &&
-          box.left >= 0 &&
-          box.bottom <= innerHeight &&
-          box.right <= innerWidth;
-        for (
-          let parent = element.parentElement;
-          seen && parent;
-          parent = parent.parentElement
-        ) {
-          const style = getComputedStyle(parent);
-          if (style.overflowY === "visible" && style.overflowX === "visible")
-            continue;
-          const clip = parent.getBoundingClientRect();
-          seen =
-            box.top >= clip.top - 0.5 &&
-            box.bottom <= clip.bottom + 0.5 &&
-            box.left >= clip.left - 0.5 &&
-            box.right <= clip.right + 0.5;
-        }
-        if (seen) {
-          const top = document.elementFromPoint(
-            box.left + Math.min(8, box.width / 2),
-            box.top + box.height / 2,
-          );
-          seen = !!top && element.contains(top);
-        }
-        return { top: Math.round(box.top), seen };
-      }),
-    );
+function headings(
+  page: Page,
+  within: Locator = page.getByRole("dialog"),
+): Promise<{ top: number; seen: boolean }[]> {
+  return within.getByRole("heading").evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      let seen =
+        box.width > 0 &&
+        box.height > 0 &&
+        box.top >= 0 &&
+        box.left >= 0 &&
+        box.bottom <= innerHeight &&
+        box.right <= innerWidth;
+      for (
+        let parent = element.parentElement;
+        seen && parent;
+        parent = parent.parentElement
+      ) {
+        const style = getComputedStyle(parent);
+        if (style.overflowY === "visible" && style.overflowX === "visible")
+          continue;
+        const clip = parent.getBoundingClientRect();
+        seen =
+          box.top >= clip.top - 0.5 &&
+          box.bottom <= clip.bottom + 0.5 &&
+          box.left >= clip.left - 0.5 &&
+          box.right <= clip.right + 0.5;
+      }
+      if (seen) {
+        const top = document.elementFromPoint(
+          box.left + Math.min(8, box.width / 2),
+          box.top + box.height / 2,
+        );
+        seen = !!top && element.contains(top);
+      }
+      return { top: Math.round(box.top), seen };
+    }),
+  );
 }
 
 /** Scroll whatever scrolls in the sheet to its end, as a person does down a long list. */
@@ -311,17 +321,110 @@ describe.skipIf(!asked)(
             // The address: its fields scroll under the headings too.
             await page.getByRole("button", { name: /^LangChain/ }).click();
             await page.getByLabel("Agent address").waitFor();
+            await stepStaysPinned(page, `address-scrolled-${at}.png`, 2);
+
+            // An address that can't be reached: the server's reason under it, the headings in place.
+            await page
+              .getByLabel("Agent address")
+              .fill("https://agent.example.com/ag-ui");
+            await page
+              .getByRole("dialog")
+              .locator("button[type=submit]")
+              .click();
+            await page
+              .getByRole("dialog")
+              .locator("input[aria-invalid=true]")
+              .waitFor();
+            await stepStaysPinned(page, `address-unreachable-${at}.png`, 2);
+
+            // Back to the list, and on to Mastra's address, which asks for its server instead.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Mastra/ }).click();
+            await page.getByLabel("Agent address").waitFor();
+            await stepStaysPinned(page, `address-mastra-${at}.png`, 2);
+            await page.close();
+          }, 90_000);
+
+          test(`a New Bot from a template keeps its title while its long instructions scroll, then says it's ready, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            // Use template on a template's details opens the sheet filled in from it.
+            const page = await open(
+              engine,
+              theme,
+              window,
+              `&template=${LONGEST_TEMPLATE.id}`,
+            );
+            await page.getByLabel("Name", { exact: true }).waitFor();
+            await stepStaysPinned(
+              page,
+              `template-first-scrolled-${at}.png`,
+              undefined,
+              true,
+            );
+
+            // Create: the sheet says the Bot is ready, its heading whole and on top.
+            await page
+              .getByRole("dialog")
+              .locator("button[type=submit]")
+              .click();
+            const ready = page.getByRole("dialog").getByRole("status");
+            await ready.getByRole("heading").waitFor();
             await styled(page);
-            const address = await headings(page);
-            expect(address.length).toBe(2);
-            await scrollToEnd(page);
-            await shoot(page, `address-scrolled-${at}.png`);
-            await expectPinned(page, address);
+            await shoot(page, `created-${at}.png`);
+            const said = await headings(page, ready);
+            expect(said.length).toBe(1);
+            expect(said.every((heading) => heading.seen)).toBe(true);
+            await page.close();
+          }, 90_000);
+
+          test(`where no Bot can run here, the first step leads straight to the frameworks under pinned headings, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            // An admin hasn't enabled Bots that run here, so every new Bot is a custom agent.
+            const page = await open(engine, theme, window, "&builtin=0");
+            const name = page.getByLabel("Name", { exact: true });
+            await name.waitFor();
+            await name.fill("Expense Review");
+            await stepStaysPinned(page, `custom-only-first-scrolled-${at}.png`);
+
+            await page
+              .getByRole("dialog")
+              .locator("button[type=submit]")
+              .click();
+            await page.getByRole("button", { name: /^LangChain/ }).waitFor();
+            await stepStaysPinned(
+              page,
+              `custom-only-frameworks-scrolled-${at}.png`,
+              2,
+              true,
+            );
             await page.close();
           }, 90_000);
         }
   },
 );
+
+/** The template with the longest instructions: its first step scrolls furthest under the title. */
+const LONGEST_TEMPLATE = [...BOT_TEMPLATES].sort(
+  (a, b) => b.instructions.length - a.instructions.length,
+)[0] as (typeof BOT_TEMPLATES)[number];
+
+/**
+ * The step on screen keeps every heading in place, whole and on top, once it is scrolled to its end:
+ * `count` headings when given, and with `scrolls` the step must really have scrolled.
+ */
+async function stepStaysPinned(
+  page: Page,
+  file: string,
+  count?: number,
+  scrolls = false,
+) {
+  await styled(page);
+  const before = await headings(page);
+  if (count !== undefined) expect(before.length).toBe(count);
+  expect(before.every((heading) => heading.seen)).toBe(true);
+  const moved = await scrollToEnd(page);
+  await shoot(page, file);
+  if (scrolls) expect(moved).toBeGreaterThan(0);
+  await expectPinned(page, before);
+}
 
 /** The first framework in the list, by its place among the sheet's buttons, and where it is. */
 async function firstListed(

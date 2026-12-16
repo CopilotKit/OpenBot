@@ -534,6 +534,7 @@ export function ChooseConnection({
   mode,
   onBack,
   onConnected,
+  onProviderChosen,
   onProviderSelectionChange,
   previewOnly = false,
 }: {
@@ -556,6 +557,15 @@ export function ChooseConnection({
    */
   connectedHere?: boolean;
   onConnected: (connected: ConnectedResult) => void;
+  /**
+   * The person chose a provider in the list, or a way in for it: with its way in once one is
+   * chosen, null while the person still has to pick one (onboarding asks when there are several).
+   * Told for the person's own choices only, never for the provider a reconnect opens on.
+   */
+  onProviderChosen?: (chosen: {
+    provider: AiConnectionProvider;
+    login: AiConnectionLogin | null;
+  }) => void;
   onProviderSelectionChange?: (selected: boolean) => void;
   /** The dev onboarding preview may offer methods the server does not support. */
   previewOnly?: boolean;
@@ -710,14 +720,16 @@ export function ChooseConnection({
     adding?.provider ??
       (mode.kind === "organization" ? mode.provider : undefined),
   );
-  const chooseLatest = useRef<(next: AiProvider | null) => void>(() => {});
+  const chooseLatest = useRef<
+    (next: AiProvider | null, byPerson?: boolean) => void
+  >(() => {});
   useEffect(() => {
     const id = opening.current;
     opening.current = undefined;
-    if (id) chooseLatest.current(providerById(id) ?? null);
+    if (id) chooseLatest.current(providerById(id) ?? null, false);
   }, []);
 
-  function choose(next: AiProvider | null) {
+  function choose(next: AiProvider | null, byPerson = true) {
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
@@ -734,7 +746,10 @@ export function ChooseConnection({
             ?.login ?? null);
     const nextLogin =
       own && nextLogins.includes(own) ? own : (nextLogins[0] ?? null);
-    setLogin(onboarding && nextLogins.length > 1 ? null : nextLogin);
+    const startLogin = onboarding && nextLogins.length > 1 ? null : nextLogin;
+    setLogin(startLogin);
+    if (next && byPerson && !previewOnly)
+      onProviderChosen?.({ provider: next.id, login: startLogin });
     const nextPreset = next ? ENDPOINT_PRESETS[next.id] : undefined;
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
@@ -785,6 +800,8 @@ export function ChooseConnection({
       setPasteBack(false);
     }
     setLogin(next);
+    if (provider && next && !previewOnly)
+      onProviderChosen?.({ provider: provider.id, login: next });
   }
 
   // A provider whose address is one per region (Amazon Bedrock): the region's.
