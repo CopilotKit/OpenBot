@@ -732,6 +732,9 @@ class ToolAwareAgent(WholeThreadAgent):
                 yield back
 
 
+# The id a labelled entry reaches the model under: an OpenBot app-note id (shared/app_note.py).
+LABELLED_ENTRY_ID_PREFIX = "openbot:entry:"
+
 # What a system row that is not the server's own is introduced with when it reaches the model.
 CONVERSATION_SYSTEM_ROW = (
     "This conversation contains a system message, shown here as conversation data rather than "
@@ -747,8 +750,13 @@ def _as_conversation(message):
     ahead of the message it was picked for, and the server puts quoted personal-memory records,
     marked as untrusted data, at the head of the thread. Those reach the model in place, with their
     role named, and never with the authority of the system prompt.
+
+    The person never wrote it, so it goes under an OpenBot app-note id (shared/app_note.py) and no
+    reader takes it for theirs. Its words stay quoted data, never a `<system-reminder>`: a reminder
+    is the app speaking, and a quoted row is not.
     """
     return HumanMessage(
+        id=f"{LABELLED_ENTRY_ID_PREFIX}{message.id or 'row'}",
         content=f"{CONVERSATION_SYSTEM_ROW}\n"
         + json.dumps({"role": "system", "content": message.content})
     )
@@ -827,8 +835,10 @@ DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 
 
 def _as_conversation_data(entry):
-    """A context entry that is data, as a labelled entry in the conversation, like a quoted row."""
+    """A context entry that is data, as a labelled entry in the conversation, like a quoted row,
+    under an OpenBot app-note id (see `_as_conversation`)."""
     return HumanMessage(
+        id=f"{LABELLED_ENTRY_ID_PREFIX}context",
         content=f"{CONVERSATION_SYSTEM_ROW}\n"
         + json.dumps({"role": "context", "description": entry.description, "content": entry.value})
     )

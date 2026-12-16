@@ -85,8 +85,23 @@ from output_limit import (  # noqa: E402  (the output-limit rule, shared with ev
     operator_output_cap,
     whole_arguments,
 )
+from app_note import app_note_metadata, app_note_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
+
+
+def _app_note(kind: str, text: str):
+    """A note this engine adds in the person's role, marked as OpenBot's (shared/app_note.py): its
+    id, its metadata where LangChain keeps it, and its words in the tags the model reads. The
+    metadata stays on the message: none of this engine's chat models (OpenAI, Anthropic, Google)
+    sends a user message's `additional_kwargs` but its `name`."""
+    from langchain_core.messages import HumanMessage
+
+    return HumanMessage(
+        id=f"openbot:model-retries:{kind}",
+        content=app_note_text(text),
+        additional_kwargs={"metadata": app_note_metadata(kind)},
+    )
 
 # The AG-UI CUSTOM event a run sends while it waits to ask its model again.
 RECONNECTING = "openbot.reconnecting"
@@ -306,7 +321,7 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
     `retries` is false for a run the server retries itself (`openbotSendOnce`): asked once.
     `mode` is "attended" or "unattended"; unset, it is this run's, as the server sent it.
     """
-    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.messages import AIMessage
     from langchain_core.runnables.config import ensure_config, merge_configs
 
     tries = Retries(mode or _run_mode())
@@ -319,9 +334,13 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
     while True:
         heard = _heard()
         if said.strip():
-            asked = [*messages, AIMessage(content=said), HumanMessage(content=note or CONTINUE)]
+            asked = [
+                *messages,
+                AIMessage(content=said),
+                _app_note("carry-on", note) if note else _app_note("continue", CONTINUE),
+            ]
         elif note:
-            asked = [*messages, HumanMessage(content=note)]
+            asked = [*messages, _app_note("carry-on", note)]
         else:
             asked = messages
         try:

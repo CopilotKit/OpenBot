@@ -35,6 +35,9 @@ from test_provider_boundaries import (
 
 from src import model_retries
 
+# shared/, on the path `model_retries` puts it on.
+from app_note import is_app_note  # noqa: E402
+
 # Real answers providers gave OpenBot, kept once for every engine's tests.
 PROVIDER_ANSWERS = {
     answer["name"]: answer
@@ -728,6 +731,8 @@ async def test_a_stream_that_breaks_after_words_carries_on_without_saying_them_t
     assert json.dumps(messages[-2]["content"]).count("Hello, ") == 1
     assert messages[-1]["role"] == "user"
     assert CONTINUE in json.dumps(messages[-1]["content"])
+    # In the person's role, but marked as the app's, never the person's (shared/app_note.py).
+    assert is_app_note({"role": "user", "content": messages[-1]["content"]})
     # The thread keeps the whole answer once.
     [snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
     reply = snapshot["messages"][-1]

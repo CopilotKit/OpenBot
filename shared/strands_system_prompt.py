@@ -29,6 +29,8 @@ from typing import Any
 
 from strands.hooks import AfterModelCallEvent, BeforeInvocationEvent, BeforeModelCallEvent
 
+from app_note import is_app_note_text
+
 # Keys of the invocation state are stripped from every RAW event the library forwards, so neither
 # reaches the browser by this route.
 KEY = "openbot_system_prompt"
@@ -100,7 +102,9 @@ def conversation_rows(messages: Any, context: Any = None) -> dict[str, Any]:
     for message in messages or []:
         role = getattr(message, "role", None)
         if role == "user":
-            users += 1
+            # The person's turns only, counted as `_is_question` counts the library's (see there).
+            if not is_app_note_text(_text(getattr(message, "content", None))):
+                users += 1
         elif role in ("system", "developer") and not is_server_instruction(message):
             content = _text(getattr(message, "content", None))
             if content.strip() and content.strip() not in given:
@@ -118,12 +122,16 @@ def invocation_state(_request: Any, input_data: Any) -> dict[str, Any]:
 
 
 def _is_question(message: Any) -> bool:
-    """A user turn the person wrote, as the library builds it: not a turn of tool results."""
+    """A user turn the person wrote, as the library builds it: not a turn of tool results, and not
+    a note OpenBot added in the person's role (shared/app_note.py). The library's turns keep no id
+    or metadata, so a note is known by its words, in `<system-reminder>` tags; `conversation_rows`
+    counts the run's turns the same way, so the two line up."""
     content = message.get("content") if isinstance(message, dict) else None
     return (
         message.get("role") == "user"
         and isinstance(content, list)
         and not any(isinstance(block, dict) and "toolResult" in block for block in content)
+        and not is_app_note_text(_text(content))
     )
 
 
