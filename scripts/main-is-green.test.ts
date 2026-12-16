@@ -545,6 +545,10 @@ describe("one list of watched workflows", () => {
         `github.event.context == '${context}'`,
       );
     expect(sweep.jobs.sweep?.permissions?.statuses).toBe("read");
+    // A finished run starts the sweep only when it is a push of this repository, never a fork's.
+    expect(sweep.jobs.sweep?.if).toContain(
+      "github.event.workflow_run.head_repository.full_name == github.repository",
+    );
     expect(
       workflow("main-is-green.yml").jobs.check?.permissions?.statuses,
     ).toBe("read");
