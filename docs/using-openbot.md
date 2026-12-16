@@ -263,8 +263,9 @@ If it calls its model through OpenBot, those calls are refused in the same words
 
 ## Where keys go
 
-Each key, token or secret goes with the thing that uses it. A Bot never sees any of them, and none
-is ever typed into a conversation.
+Where you add a key, token or secret depends on what uses it. An API key a service gave you never
+goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
+into a conversation.
 
 - **An API key or token a service gave you**, such as Luma's, goes with the app it is for. Open
   **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
