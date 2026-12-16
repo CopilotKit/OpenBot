@@ -5,6 +5,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
+import { UsagePixel } from "../components/auth/usage-pixel";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
@@ -401,6 +402,8 @@ function AuthedApp() {
           <SignedOutWatch />
           {/* That the person opened the signed-in app, once per load, session new or kept. */}
           <AppOpenedReport />
+          {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
+          <UsagePixel />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}

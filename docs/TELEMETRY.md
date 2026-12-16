@@ -80,6 +80,20 @@ Each time the web app or OpenBot Desktop's window loads signed in, it sends `POS
 
 OpenBot Cloud alone sends `signed_up` once per account, under the same pseudonym, with `signed_up_at` (when the account was made) and `signup_source` (`live` as the account is made, or `backfill` for an account made earlier, swept at start and every hour). Its event ID comes from the pseudonym, so it is one event per account. On OpenBot Cloud, `app_opened` and `signed_up` also carry `copilotkit_employee` and `test_account` as booleans, so the counts can leave those accounts out; the address they are read from is never sent.
 
+## The usage pixel (Scarf)
+
+**OpenBot Cloud and OpenBot Desktop count each load of the app with a Scarf pixel. An OpenBot a company runs itself sends Scarf nothing, and so does the personal edition run from source or from a container.**
+
+Where it is on, each time the signed-in app loads, the browser asks once for Scarf's 1x1 image at `https://static.scarf.sh/a.png`, the way open.bot counts its visits. The request carries the app's pixel id, the app's origin (`https://my.open.bot/`, or Desktop's own address on the person's computer) and a cache-bust number. It carries nothing else: no person, organization, conversation, Bot or path, and no cookie. Its `Referer` is the origin alone. Scarf reads the company the request comes from and keeps no address ([Scarf's docs](https://docs.scarf.sh/web-traffic/)).
+
+The server decides whether an app may send it, and says so to the app as `usagePixel` on `getDeployment`. It is true only on OpenBot Cloud, and on the personal edition OpenBot Desktop starts on the person's computer. No setting turns it on. Everywhere else it is false, and then the app loads nothing and sends nothing: the code that names Scarf is a separate file the page never fetches. `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true` on the server make it false too.
+
+Where it is true, the app sends it only where the person allows it, by the same rule as open.bot's own pixel:
+
+- Never in the EU or EEA, the UK or Switzerland. An app on a person's own computer has no country to read, so the app goes by the computer's time zone, and treats a time zone it can't place (such as UTC) the same way.
+- Never where the browser sends Global Privacy Control.
+- In OpenBot Desktop's window, only while Share usage data is on (it starts on), read at each load. From OpenBot's next start it also turns `usagePixel` off on the server Desktop runs, so a browser opened at Desktop's address keeps the choice.
+
 ## Connect your AI in onboarding
 
 Three events make the "Connect your AI" funnel of onboarding's Your AI step. When the list of providers opens, the web app or OpenBot Desktop's window sends `POST /api/v2/organizations/{organizationId}/onboarding-events` (`recordOnboardingEvent`) once per visit to the step, and again each time the person chooses a provider in the list, and once more when they choose its way in where there are several. It sends a strict body, with an Idempotency-Key and keepalive, and no retry:
