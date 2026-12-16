@@ -1,3 +1,7 @@
+import {
+  AUTO_REVIEW_TITLE,
+  HOST_COMMANDS_TITLE,
+} from "@openbot/shared/approval-settings-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
@@ -227,7 +231,9 @@ export function ApprovalSettings() {
                 <Separator />
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle id="auto-review-title">Auto-review</ItemTitle>
+                    <ItemTitle id="auto-review-title">
+                      {AUTO_REVIEW_TITLE}
+                    </ItemTitle>
                     <ItemDescription
                       className="line-clamp-none"
                       id="auto-review-description"
@@ -256,7 +262,7 @@ export function ApprovalSettings() {
                 <Separator />
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle>Commands on your computer</ItemTitle>
+                    <ItemTitle>{HOST_COMMANDS_TITLE}</ItemTitle>
                     <ItemDescription className="line-clamp-none">
                       {inbox.data.hostCommands &&
                       inbox.data.hostCommands !==
@@ -270,7 +276,7 @@ export function ApprovalSettings() {
                   <ItemActions>
                     <LabelSelect
                       disabled={preferences.isPending}
-                      label="Commands on your computer"
+                      label={HOST_COMMANDS_TITLE}
                       labels={HOST_LABELS}
                       onChange={(hostCommands) =>
                         preferences.mutate({ hostCommands })

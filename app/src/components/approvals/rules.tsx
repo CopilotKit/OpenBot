@@ -1,3 +1,4 @@
+import { HOST_COMMANDS_LABELS } from "@openbot/shared/approval-settings-words";
 import { ruleTitle } from "@openbot/shared/tool-name";
 import {
   type UseMutationResult,
@@ -55,11 +56,8 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export const TOOL_PATTERN_EXAMPLE = "composio-gmail/*";
 
-export const HOST_LABELS: Record<HostCommandPolicy, string> = {
-  ask: "Ask every time",
-  allow: "Always allow",
-  never: "Never",
-};
+export const HOST_LABELS: Record<HostCommandPolicy, string> =
+  HOST_COMMANDS_LABELS;
 
 /**
  * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
