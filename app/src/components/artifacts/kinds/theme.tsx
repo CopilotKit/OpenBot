@@ -36,11 +36,29 @@ import { fillScheme, resolveThemeVariables } from "./theme-colors";
  * every stack to end in a generic family (MDN, "font-family"). The theme says "Inter
  * is used otherwise", so every theme stack now ends in the app's own (`--font-sans`, Inter Variable
  * then the system's sans): a font the viewer has is used, any other falls to Inter. A stack that
- * already ends in a generic family ("Georgia, serif") is unchanged in effect.
+ * already ends in a generic family ("Georgia, serif") says what it falls to, and is kept as written.
  */
 export function themeFontStack(fonts: string): string {
-  return `${fonts}, var(--font-sans)`;
+  const last = fonts.split(",").at(-1)?.trim().toLowerCase() ?? "";
+  return GENERIC_FAMILIES.has(last) ? fonts : `${fonts}, var(--font-sans)`;
 }
+
+/** CSS's generic font families (CSS Fonts 4), which every browser draws with a font it has. */
+const GENERIC_FAMILIES = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-serif",
+  "ui-sans-serif",
+  "ui-monospace",
+  "ui-rounded",
+  "math",
+  "emoji",
+  "fangsong",
+]);
 
 /** The custom properties an override sets, for light or for dark. */
 export function themeVariables(

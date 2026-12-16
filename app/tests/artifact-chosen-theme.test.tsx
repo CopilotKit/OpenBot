@@ -101,6 +101,20 @@ test.each(CASES)(
   },
 );
 
+test("a theme's stack that ends in a generic family is kept as written", () => {
+  const deck: SlidesContent = {
+    ...DECK,
+    theme: { fontFamily: "Georgia, serif" },
+  };
+  const { container } = render(
+    <ArtifactKindView content={deck} kind="slides" mode="view" />,
+  );
+  const scope = container.querySelector<HTMLElement>(
+    '[data-slot="artifact-theme"]',
+  );
+  expect(scope?.style.fontFamily).toBe("Georgia, serif");
+});
+
 /*
  * AN INVERSE SLIDE IN A DARK DECK IS DARK. GPT-6.2 Sol gave its Q3 finance review a dark layer and
  * its title slide `"background": "inverse"`; in dark mode `inverse` is the light text colour, and the
