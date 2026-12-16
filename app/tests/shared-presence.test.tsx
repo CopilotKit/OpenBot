@@ -6,7 +6,11 @@ import { HereNow } from "@/components/channels/here-now";
 import { CONVERSATION_PRESENCE_MS } from "@/components/channels/use-conversation-presence";
 import { deliverSharedLive } from "@/lib/live/shared-live";
 import { ME_PATH, meResponse } from "./accounts-api";
-import { conversationPath } from "./conversations-api";
+import {
+  answerGroupRead,
+  conversationPath,
+  type GroupFixture,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 const CHANNEL = "shared-presence";
@@ -14,6 +18,8 @@ const ME = { id: "priya", email: "priya@example.test" };
 const PRESENCE = conversationPath(CHANNEL, "/presence");
 
 let presenceOn = true;
+/** Who is in the conversation, when a test serves its members; unserved, the read fails. */
+let group: GroupFixture | null = null;
 const here = [
   { personId: ME.id, name: "Priya", since: "2026-12-03T10:00:00Z" },
   { personId: "grace", name: "Grace", since: "2026-12-03T10:01:00Z" },
@@ -60,6 +66,10 @@ beforeAll(() => {
       return Response.json({ people: here, nextCursor: null });
     if (url.pathname === PRESENCE && method === "DELETE")
       return new Response(null, { status: 204 });
+    if (group) {
+      const read = answerGroupRead(input, init, CHANNEL, group);
+      if (read) return read;
+    }
     return new Response(null, { status: 404 });
   }) as typeof fetch;
 });
@@ -68,6 +78,7 @@ afterEach(() => {
   requests.length = 0;
   intervals.length = 0;
   presenceOn = true;
+  group = null;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -140,6 +151,44 @@ test("a presence frame replaces the list", async () => {
     }),
   );
   expect(view.queryByRole("region", { name: "Here now" })).toBeNull();
+});
+
+/*
+ * Taken out, still listed: the server lists whoever's page said it has the conversation open in the
+ * last minute, so a person just taken out stays on it until their page stops. Found in the shared
+ * conversations end-to-end run: Ines's face stayed in Morgan's header after Morgan took her out.
+ */
+test("somebody no longer in the conversation is not shown as here", async () => {
+  group = {
+    bots: [],
+    people: [
+      { userId: ME.id, email: ME.email, name: "Priya", creator: true },
+      {
+        userId: "grace",
+        email: "grace@example.test",
+        name: "Grace",
+        creator: false,
+      },
+    ],
+    messages: [],
+  };
+  const view = open();
+  await view.findByLabelText("Grace");
+  // Omar was taken out, and the server still lists him for up to a minute.
+  act(() =>
+    deliverSharedLive({
+      kind: "presence",
+      conversationId: CHANNEL,
+      present: [
+        { personId: ME.id, name: "Priya" },
+        { personId: "grace", name: "Grace" },
+        { personId: "omar", name: "Omar" },
+      ],
+    }),
+  );
+  await settleReactWork();
+  expect(view.getByLabelText("Grace")).not.toBeNull();
+  expect(view.queryByLabelText("Omar")).toBeNull();
 });
 
 test("with presence off nobody is shown and nothing is said again", async () => {
