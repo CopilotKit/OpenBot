@@ -1,7 +1,10 @@
 import { recordDesktopInstallation } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError, tryClient } from "@/lib/client";
-import type { WindowSignInFailure } from "@/lib/desktop/window-sign-in";
+import {
+  tellDesktopSignedIn,
+  type WindowSignInFailure,
+} from "@/lib/desktop/window-sign-in";
 import { signInReturnPath } from "./resume";
 
 /**
@@ -150,8 +153,8 @@ let once: Promise<WindowSessionAnswer> | null = null;
 /**
  * Take the fragment and swap its code, once per page however often the page is drawn: the code is
  * spent by the first try. Signed in, the page records the installation when Desktop gave its id,
- * without waiting for the answer, and the window goes on to `next`, replacing this page in the
- * history. A failed swap records nothing.
+ * without waiting for the answer, tells Desktop (`window_signed_in`), and the window goes on to
+ * `next`, replacing this page in the history. A failed swap records nothing.
  */
 export function finishWindowSignIn(): Promise<WindowSessionAnswer> {
   once ??= (async (): Promise<WindowSessionAnswer> => {
@@ -161,6 +164,7 @@ export function finishWindowSignIn(): Promise<WindowSessionAnswer> {
     const answer = await redeemWindowSignIn(code, codeVerifier);
     if (answer.signedIn) {
       if (installationId) void windowSessionDeps.record(installationId);
+      await tellDesktopSignedIn();
       windowSessionDeps.go(next);
     }
     return answer;
