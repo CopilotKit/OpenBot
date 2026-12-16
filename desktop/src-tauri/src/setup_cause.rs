@@ -595,15 +595,35 @@ pub fn with_causes(error: &(dyn std::error::Error + 'static)) -> String {
         }
         error.source()
     }
+    // What the operating system's error is, by its kind rather than its words: Windows translates
+    // its sentence, and the kind is the same everywhere.
+    fn kind_of(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+        use std::io::ErrorKind as K;
+        Some(match error.downcast_ref::<std::io::Error>()?.kind() {
+            K::ConnectionRefused => "connection refused",
+            K::ConnectionReset | K::ConnectionAborted => "connection reset",
+            K::TimedOut => "timed out",
+            K::HostUnreachable => "no route to host",
+            K::NetworkUnreachable => "network is unreachable",
+            _ => return None,
+        })
+    }
     let mut said = error.to_string();
-    let mut next = under(error);
+    let mut kinds = Vec::new();
+    let mut next = Some(error);
     while let Some(error) = next {
         let line = error.to_string();
         if !said.contains(&line) {
             said.push_str(": ");
             said.push_str(&line);
         }
+        kinds.extend(kind_of(error));
         next = under(error);
+    }
+    for kind in kinds {
+        if !said.to_lowercase().contains(kind) {
+            said.push_str(&format!(" ({kind})"));
+        }
     }
     said
 }
@@ -918,6 +938,24 @@ mod tests {
             SetupCause::of(&detail),
             Some(SetupCause::NetworkUnreachable),
             "{detail}"
+        );
+
+        // The operating system's own refusal is read by its kind, whatever language it says it
+        // in: the same on Linux, macOS and Windows.
+        let refused = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+        assert!(
+            with_causes(&refused)
+                .to_lowercase()
+                .contains("connection refused"),
+            "{refused}"
+        );
+        let translated = std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "Es konnte keine Verbindung hergestellt werden.",
+        );
+        assert_eq!(
+            SetupCause::of(&with_causes(&translated)),
+            Some(SetupCause::EngineNotAnswering)
         );
 
         // OpenBot's own service on this computer not answering stays the engine's.
