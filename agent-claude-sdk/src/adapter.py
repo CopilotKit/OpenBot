@@ -783,6 +783,41 @@ class _OneReply:
 # thinking in the clear.
 RAW_ASSISTANT_CONTENT = "claude:assistant_content"
 
+# CLAUDE CODE'S OWN RETRIES, SAID AS EVERY OPENBOT ENGINE SAYS THEM. Claude Code asks a failing model
+# call again itself, and the gateway steps aside for it (`OWN_RETRIES`, run_model_proxy.py). Before
+# each wait it sends `system/api_retry` with the attempt, the retries it allows and the wait
+# (code.claude.com/docs/en/headless, "Handle API retries"), which ag-ui-claude-sdk passes on as a
+# CUSTOM event named for it. The person's app reads OpenBot's one form (docs/agent-frameworks.md):
+# `openbot.reconnecting` `{attempt, attempts, retryInMs}` before the wait, and `openbot.reconnected`
+# once the answer starts. Said in that form here, in place of Claude Code's.
+API_RETRY = "system:api_retry"
+RECONNECTING = "openbot.reconnecting"
+RECONNECTED = "openbot.reconnected"
+# What shows the answer has started: its words, its thinking or a call.
+_ANSWERING = ("TEXT_MESSAGE_", "TOOL_CALL_", "REASONING_", "THINKING_")
+
+
+def retrying_said(value) -> CustomEvent | None:
+    """Claude Code's `api_retry`, in OpenBot's form; None for one that says no attempt or wait."""
+    data = value if isinstance(value, dict) else {}
+    attempt, attempts, wait = (
+        data.get("attempt"),
+        data.get("max_retries"),
+        data.get("retry_delay_ms"),
+    )
+    if not all(isinstance(number, (int, float)) for number in (attempt, attempts, wait)):
+        return None
+    return CustomEvent(
+        type=EventType.CUSTOM,
+        name=RECONNECTING,
+        value={"attempt": int(attempt), "attempts": int(attempts), "retryInMs": int(wait)},
+    )
+
+
+def answering(event) -> bool:
+    kind = getattr(event.type, "value", str(event.type))
+    return any(kind.startswith(prefix) for prefix in _ANSWERING)
+
 # What one of OpenBot's tools answers inside Claude Code before the client's real result replaces it.
 FORWARDED_TO_CLIENT = "Tool call forwarded to client"
 
@@ -938,7 +973,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         options.env = {
             **(options.env or {}),
             UNKNOWN_MODEL_WINDOW: "1",
-            **query_environment(thread_id),
+            # A query that sends each call once leaves the retries to the gateway.
+            **query_environment(thread_id, owns_retries=not once),
         }
         if once:
             options.env[MAX_RETRIES] = "0"
@@ -1215,11 +1251,22 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     step["message"] = None
                     self._hand_to_browser(turn)
 
+        # Whether Claude Code is waiting to ask its model again (`API_RETRY`).
+        retrying = False
         async for event in super()._stream_claude_sdk(
             messages(), thread_id, run_id, input_data, set()
         ):
             if event.type == EventType.CUSTOM and event.name == RAW_ASSISTANT_CONTENT:
                 continue
+            if event.type == EventType.CUSTOM and event.name == API_RETRY:
+                said = retrying_said(event.value)
+                if said is not None:
+                    retrying = True
+                    yield said
+                continue
+            if retrying and answering(event):
+                retrying = False
+                yield CustomEvent(type=EventType.CUSTOM, name=RECONNECTED, value={})
             if step["message"] is None:
                 if event.type == EventType.TEXT_MESSAGE_START:
                     step["message"] = event.message_id

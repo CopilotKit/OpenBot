@@ -894,9 +894,13 @@ pub fn compose(
              * server takes the middle of Anthropic's current line from Anthropic's own listing.
              */
         }
-        ModelCredential::ClaudePlan { token } => {
-            insert_if_given(&mut env, "CLAUDE_CODE_OAUTH_TOKEN", token);
-        }
+        /*
+         * Nothing here either: the token stays out of this file and out of the server's settings. It
+         * is handed over in a file only the person can read (`crate::ai_connection`,
+         * `hand_over_claude_sign_in`), which the server reads on every model call, as Claude Code
+         * keeps its own sign-in. The clearing above empties a token an earlier version put here.
+         */
+        ModelCredential::ClaudePlan { .. } => {}
         /*
          * Nothing here, and no engine of its own. The plan's record is a file beside this one
          * (`write_plan_store`), which the server reads, renews in place and calls OpenAI with, for
@@ -3564,10 +3568,12 @@ mod model_tests {
 
     /// The must-not case, and the reason `ModelCredential` is a choice rather than two fields.
     ///
-    /// `ANTHROPIC_API_KEY` wins over the plan's OAuth token in the Claude Agent SDK, so a stack
-    /// carrying both bills a person who signed in to a plan they already pay for. The key is
-    /// written EMPTY rather than left out, because `write` preserves lines it does not own and an
-    /// older key would otherwise survive.
+    /// A key beside the plan's sign-in decides what the person is billed for, so a stack carrying
+    /// both bills a person who signed in to a plan they already pay for. The key is written EMPTY
+    /// rather than left out, because `write` preserves lines it does not own and an older key would
+    /// otherwise survive. And the plan's own token is never in this file or the server's settings:
+    /// it is handed over in a file only the person can read (`crate::ai_connection`), and a token an
+    /// earlier version wrote here is emptied.
     #[test]
     fn a_claude_plan_never_leaves_an_anthropic_key_in_place() {
         let env = compose(
@@ -3583,10 +3589,8 @@ mod model_tests {
             None,
             &BTreeMap::new(),
         );
-        assert_eq!(
-            env.get("CLAUDE_CODE_OAUTH_TOKEN"),
-            Some(&"oauth-token".to_string())
-        );
+        assert_eq!(env.get("CLAUDE_CODE_OAUTH_TOKEN"), Some(&String::new()));
+        assert!(!env.values().any(|value| value.contains("oauth-token")));
         assert_eq!(env.get("ANTHROPIC_API_KEY"), Some(&String::new()));
     }
 
@@ -4069,11 +4073,9 @@ mod model_tests {
             None,
             &BTreeMap::new(),
         );
-        assert_eq!(
-            env.get("CLAUDE_CODE_OAUTH_TOKEN"),
-            Some(&"oauth-token".to_string())
-        );
         for cleared in [
+            // The plan's own token too: it is handed over in a file, never kept here.
+            "CLAUDE_CODE_OAUTH_TOKEN",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "OPENAI_CONTAINER_BASE_URL",
