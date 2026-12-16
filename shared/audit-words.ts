@@ -146,6 +146,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_removed": "Remove a Windows computer",
   "computer.windows_slept": "Put a Windows computer to sleep",
   "computer.windows_woken": "Wake a Windows computer",
+  "computer.windows_left_behind": "Windows VM left behind",
+  "computer.windows_left_behind_removed": "Remove a Windows VM left behind",
   "computer.secret_requested": "Ask a person to fill in a field",
   "computer.secret_supplied": "Fill in a field for a Bot",
   "computer.sign_in_requested": "Ask a person to sign in",
