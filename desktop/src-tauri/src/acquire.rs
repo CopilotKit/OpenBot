@@ -1215,7 +1215,46 @@ fn start_machine_with<H>(
     {
         return StepOutcome::stopped(Step::StartMachine, &error);
     }
+    configure_registry_mirror(&mut run);
     StepOutcome::went(Step::StartMachine, started)
+}
+
+/// Where the machine's engine reads OpenBot's mirrors, rootful and rootless alike.
+const REGISTRY_MIRROR_CONFIG: &str = "/etc/containers/registries.conf.d/90-openbot-mirror.conf";
+
+/**
+OpenBot's own machine's engine asks OpenBot's copies of Docker Hub and ghcr.io first, on every
+platform (`local_images::Mirror::registries_conf` says why). Written at every start, which costs one
+`cmp` when it is there already, and the engine's API service restarted only when it changed, as the
+host-gateway setting is. Never stops the start: without it the engine pulls from the registries
+themselves, as it did before, and the log says so.
+*/
+fn configure_registry_mirror(run: &mut impl FnMut(&[&str]) -> Result<String, String>) {
+    let script = registry_mirror_script(&crate::local_images::Mirror::standard().registries_conf());
+    if let Err(error) = run(&["machine", "ssh", MACHINE, &script]) {
+        log::warn!("[engine] could not give {MACHINE} OpenBot's image mirrors: {error}");
+    }
+}
+
+/// Through `sudo`, a no-op for root and passwordless for the machine's own user, so it holds
+/// whichever of the two `machine ssh` logs in as. Both API services are restarted on a change: a
+/// machine an older release made rootless serves its engine from the user's.
+fn registry_mirror_script(conf: &str) -> String {
+    format!(
+        "set -e; \
+         target=\"{REGISTRY_MIRROR_CONFIG}\"; \
+         tmp=\"$(mktemp)\"; \
+         cat > \"$tmp\" <<'EOF'\n{conf}EOF\n\
+         if sudo test -f \"$target\" && sudo cmp -s \"$tmp\" \"$target\"; then \
+           rm \"$tmp\"; \
+         else \
+           sudo mkdir -p \"$(dirname \"$target\")\"; \
+           sudo install -m 0644 \"$tmp\" \"$target\"; \
+           rm \"$tmp\"; \
+           sudo systemctl try-restart podman.service; \
+           systemctl --user try-restart podman.service 2>/dev/null || true; \
+         fi"
+    )
 }
 
 /**
@@ -2479,13 +2518,17 @@ mod tests {
                 .any(|call| call.iter().any(|arg| arg == "--rootful")),
             "{calls:?}"
         );
-        // Its gateway goes where its rootless engine reads it.
+        // Its gateway goes where its rootless engine reads it, just before OpenBot's image mirrors.
+        assert!(calls[calls.len() - 2]
+            .last()
+            .unwrap()
+            .contains(HOST_GATEWAY_CONFIG));
         assert!(calls
             .last()
             .unwrap()
             .last()
             .unwrap()
-            .contains(HOST_GATEWAY_CONFIG));
+            .contains(REGISTRY_MIRROR_CONFIG));
     }
 
     /**
@@ -2588,7 +2631,8 @@ mod tests {
             || (),
         );
         assert!(started.ok, "{started:?}");
-        let script = calls.last().unwrap().last().unwrap().clone();
+        // The gateway is written just before OpenBot's image mirrors, the last thing a start does.
+        let script = calls[calls.len() - 2].last().unwrap().clone();
         assert_eq!(
             script,
             rootful_host_gateway_config_script("192.168.127.254".parse().unwrap())
@@ -3696,6 +3740,15 @@ table ip nat { # handle 5
                     "openbot".to_string(),
                     host_gateway_config_script("192.168.127.254".parse().unwrap()),
                 ],
+                // Then OpenBot's image mirrors, once its engine knows the gateway.
+                vec![
+                    "machine".to_string(),
+                    "ssh".to_string(),
+                    "openbot".to_string(),
+                    registry_mirror_script(
+                        &crate::local_images::Mirror::standard().registries_conf()
+                    ),
+                ],
             ]
         );
     }
@@ -4630,5 +4683,56 @@ table ip nat { # handle 5
         );
         let stopped = StepOutcome::stopped(Step::CreateMachine, "some novel failure");
         assert_eq!(stopped.detail.as_deref(), Some("some novel failure"));
+    }
+
+    /// Issue #2461: where Docker Hub can't be reached, the CLI's engine check pulled the k3s image
+    /// from Docker Hub through the machine's engine and setup stopped at `engine-storage-check`.
+    /// Every start of OpenBot's own machine, on every platform, gives its engine OpenBot's copies
+    /// of Docker Hub and ghcr.io as mirrors, and a machine that can't take them still starts.
+    #[test]
+    fn every_start_gives_the_machines_engine_openbots_image_mirrors() {
+        for windows in [false, true] {
+            let mut ran: Vec<Vec<String>> = Vec::new();
+            let outcome = start_machine_with(
+                |args: &[&str]| {
+                    ran.push(args.iter().map(|arg| (*arg).to_string()).collect());
+                    match args {
+                        ["machine", "inspect", ..] => Ok(machine_inspect("stopped", true)),
+                        ["machine", "list", "--format", "json"] => Ok(machine_list(false)),
+                        ["machine", "ssh", _, "timeout", "3", "getent", ..] => {
+                            Ok("192.168.127.254 STREAM host.containers.internal\n".into())
+                        }
+                        ["machine", "ssh", _, script]
+                            if script.contains(REGISTRY_MIRROR_CONFIG) =>
+                        {
+                            Err("ssh refused".into())
+                        }
+                        _ => Ok(String::new()),
+                    }
+                },
+                windows,
+                || (),
+            );
+            assert!(outcome.ok, "windows={windows}: {outcome:?}");
+            let mirror = ran
+                .iter()
+                .find(|args| {
+                    args.len() == 4
+                        && args[..3] == ["machine", "ssh", MACHINE]
+                        && args[3].contains(REGISTRY_MIRROR_CONFIG)
+                })
+                .unwrap_or_else(|| panic!("windows={windows}: no mirror written in {ran:?}"));
+            let script = &mirror[3];
+            assert!(script.contains("prefix = \"docker.io\""), "{script}");
+            assert!(
+                script.contains("location = \"downloads.copilotkit.ai/docker.io\""),
+                "{script}"
+            );
+            assert!(script.contains("prefix = \"ghcr.io\""), "{script}");
+            assert!(
+                script.contains("pull-from-mirror = \"digest-only\""),
+                "{script}"
+            );
+        }
     }
 }
