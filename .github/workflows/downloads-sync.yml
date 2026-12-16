@@ -49,7 +49,13 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     permissions:
-      contents: read # read the release and download its assets
+      # Read the release and download its assets. Write, though nothing here writes to the
+      # repository: a stable release is a draft until it is Latest, and through a staged rollout
+      # (scripts/release-make-latest.sh), and GitHub shows a draft, by tag or in a list, only to a
+      # token with push access ("Only users with push access will receive listings for draft
+      # releases", docs.github.com/en/rest/releases/releases). scripts/release-draft.test.ts holds
+      # every script this job runs to reading the release, never changing it.
+      contents: write
       id-token: write # sign in to AWS as openbot-release-downloads
     env:
       GH_TOKEN: ${{ github.token }}

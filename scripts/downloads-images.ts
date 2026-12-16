@@ -488,10 +488,20 @@ async function readList(
     isPrerelease: boolean;
     assets: { name: string; digest?: string }[];
   };
-  // A candidate or a beta is copied too, so its installs find their images here; a draft is not
-  // published, and nothing installs it.
-  if (release.isDraft || !releaseTag.test(tag)) {
-    fail(`${tag} is a draft or not a release version. No image was copied.`);
+  // A candidate or a beta is copied too, so its installs find their images here. A stable release
+  // stays a draft until it is Latest, and through a staged rollout (scripts/release-make-latest.sh),
+  // so a stable draft asked for by tag is copied: the rollout's installs pull from here. Any other
+  // draft is not, and GitHub's Latest is never one.
+  if (!releaseTag.test(tag)) {
+    fail(`${tag} is not a release version. No image was copied.`);
+  }
+  if (
+    release.isDraft &&
+    (!env.DOWNLOADS_TAG || release.isPrerelease || !stableTag.test(tag))
+  ) {
+    fail(
+      `${tag} is a draft that is not a stable release asked for by tag. No image was copied.`,
+    );
   }
   if (!release.isPrerelease && !stableTag.test(tag)) {
     fail(

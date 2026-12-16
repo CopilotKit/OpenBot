@@ -683,7 +683,7 @@ test("a prerelease's images are copied, by tag or beside Latest; old ones and dr
   const draft = await run(fake, { ...env, DOWNLOADS_TAG: "v1.0.0-rc.2" });
   expect(draft.code).toBe(1);
   expect(draft.out).toContain(
-    "::error::v1.0.0-rc.2 is a draft or not a release version. No image was copied.",
+    "::error::v1.0.0-rc.2 is a draft that is not a stable release asked for by tag. No image was copied.",
   );
   expect(
     Object.keys(fake.bucket()).some((key) => key.includes("openbot-draft")),

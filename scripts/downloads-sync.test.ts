@@ -544,7 +544,7 @@ test("a prerelease never touches latest/, and asked for by tag mirrors its relea
   const draft = run(fake, { DOWNLOADS_TAG: "v0.5.0-rc.1" });
   expect(draft.code).toBe(1);
   expect(draft.out).toContain(
-    "::error::v0.5.0-rc.1 is a draft, not a published release. Nothing was mirrored.",
+    "::error::v0.5.0-rc.1 is a draft that is not a stable release, or is not the one asked for. Nothing was mirrored.",
   );
   expect(Object.keys(fake.bucket()).some((key) => key.includes("0.5.0"))).toBe(
     false,
@@ -784,9 +784,14 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   const result = promote(fake);
   expect(result.code).toBe(0);
   const calls = fake.calls();
-  expect(calls.indexOf(dispatch)).toBe(
-    calls.indexOf("gh release edit v0.3.0 -R CopilotKit/OpenBot --latest") + 1,
+  const edit = calls.indexOf(
+    "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
   );
+  // Published and made Latest, read back, then the sync.
+  expect(calls[edit + 1]).toStartWith(
+    "gh api repos/CopilotKit/OpenBot/releases/latest",
+  );
+  expect(calls.indexOf(dispatch)).toBe(edit + 2);
   // And the release freeze its cut put on main is lifted (scripts/release-freeze.test.ts).
   const unfreeze =
     "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync";
@@ -951,7 +956,7 @@ test("the sync workflow runs on main only, one at a time, with the role and noth
   expect(sync.permissions).toEqual({});
   const job = sync.jobs.sync as Job;
   expect(job.if).toBe("github.repository == 'CopilotKit/OpenBot'");
-  expect(job.permissions).toEqual({ contents: "read", "id-token": "write" });
+  expect(job.permissions).toEqual({ contents: "write", "id-token": "write" });
   expect(job.env?.DOWNLOADS_BUCKET).toBe("copilotkit-openbot-downloads");
   expect(job.env?.DOWNLOADS_DISTRIBUTION_ID).toBe("EQ4EH8L79LPGX");
   const login = job.steps?.find((step) =>

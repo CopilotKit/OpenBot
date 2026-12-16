@@ -12,8 +12,8 @@
 #                                    security floor when the release carries one; cached for five
 #                                    minutes
 #   releases/<tag>/<versioned name>  each installer under the name Tauri gave it, container-images.json,
-#                                    desktop-images.json and the Mac updater archives; never changes,
-#                                    so cached for a year
+#                                    desktop-images.json, release-manifest.json and the Mac updater
+#                                    archives; never changes, so cached for a year
 #   rollout/<tag>/<fixed name>       in a rollout only: what latest/ would hold if <tag> were Latest,
 #                                    for the edge function (scripts/downloads-rollout.js) to hand to
 #                                    a share of the viewers of latest/; cached for five minutes
@@ -47,7 +47,8 @@
 #
 # A Latest release with no signed installers at all, published before signing attached any, has
 # nothing to sync, and the run succeeds without touching AWS. Otherwise it changes nothing and fails
-# when the release is a prerelease, a draft or not a stable version, or when it lacks latest.json
+# when the release is a prerelease, a draft that is not a stable release asked for by tag, or not a
+# stable version, or when it lacks latest.json
 # or any installer under its fixed name. On a stable release only the
 # signing runs attach those, so their presence is what says each installer is signed. Each
 # versioned installer must be the same file as its fixed-name copy, so releases/<tag>/ gets the
@@ -92,9 +93,14 @@ else
   mode=release
 fi
 
+# A stable release stays a draft until it is Latest (scripts/release-make-latest.sh), and a held one
+# stays a draft through its staged rollout, so a release asked for by tag, or rolled out, may be a
+# signed draft. A tag lookup finds a draft only with push access: the workflow's `contents: write`.
+# GitHub's Latest is never a draft.
 release="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$tag" -R "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets)"
-if [ "$(jq -r '.isDraft' <<<"$release")" != false ]; then
-  echo "::error::$tag is a draft, not a published release. Nothing was mirrored."
+if [ "$(jq -r '.isDraft' <<<"$release")" != false ] &&
+  { [ "$mode" = latest ] || [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$(jq -r '.isPrerelease' <<<"$release")" != false ]; }; then
+  echo "::error::$tag is a draft that is not a stable release, or is not the one asked for. Nothing was mirrored."
   exit 1
 elif [ "$(jq -r '.isPrerelease' <<<"$release")" = true ] &&
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
@@ -195,8 +201,12 @@ done
 # The rest of what the app downloads from the release: the image list a deployment pins
 # (desktop/src-tauri/src/deployment.rs), the list of every image the app may pull for it, which an
 # older app reads to get the release's images ready before its Update click
-# (desktop/src-tauri/src/update_ready.rs), and the Mac updater's archives, which latest.json names.
-for asset in container-images.json desktop-images.json OpenBot-darwin-aarch64.app.tar.gz OpenBot-darwin-x86_64.app.tar.gz; do
+# (desktop/src-tauri/src/update_ready.rs), the release manifest, whose launcher contract the app
+# reads before it lays the release out (desktop/src-tauri/src/deployment_release.rs), and the Mac
+# updater's archives, which latest.json names. A release in a staged rollout is still a draft, whose
+# GitHub downloads answer nobody without push access, so the app finds all of these here or not at
+# all.
+for asset in container-images.json desktop-images.json release-manifest.json OpenBot-darwin-aarch64.app.tar.gz OpenBot-darwin-x86_64.app.tar.gz; do
   if grep -qxF "$asset" <<<"$names"; then
     add "releases/$tag/$asset" "$asset" "$release_cache"
   fi
