@@ -1068,7 +1068,7 @@ fn needed(cpu_short: bool, memory_short: bool, disk_short: bool) -> telemetry::R
         cpu_available_millis: None,
         memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
         memory_available_mib: None,
-        disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+        disk_needed_mib: local_eval::STACK_DISK_BYTES / MIB,
         disk_available_mib: None,
     }
 }
@@ -1082,12 +1082,15 @@ pub fn resources_of_shortfall(shortfall: &local_eval::Shortfall) -> telemetry::R
             .filter(|value| value.is_finite() && *value >= 0.0)
             .map(|value| (value * scale).floor() as u64)
     };
+    let needed = needed(shortfall.cpu, shortfall.memory, shortfall.disk);
     telemetry::Resources {
         disk_nearly_full: shortfall.nearly_full,
         cpu_available_millis: number(&shortfall.cpus, 1000.0),
         memory_available_mib: number(&shortfall.memory_gb, 1024.0),
         disk_available_mib: number(&shortfall.disk_gb, 1024.0),
-        ..needed(shortfall.cpu, shortfall.memory, shortfall.disk)
+        // What the check that found it short asked for, else setup's own figure.
+        disk_needed_mib: number(&shortfall.needed_gb, 1024.0).unwrap_or(needed.disk_needed_mib),
+        ..needed
     }
 }
 
@@ -1102,6 +1105,9 @@ pub fn resources_of_measure(
         cpu_available_millis: Some(measured.cpus.saturating_mul(1000)),
         memory_available_mib: Some(measured.memory_bytes / MIB),
         disk_available_mib: measured.free_disk_bytes.map(|free| free / MIB),
+        disk_needed_mib: measured
+            .needed_disk_bytes
+            .map_or(local_eval::STACK_DISK_BYTES / MIB, |needed| needed / MIB),
         ..needed(cpu, memory, disk)
     }
 }
@@ -1237,13 +1243,13 @@ fn engine_measured_event(
         return None;
     }
     *last = Some(size);
-    let short = local_eval::engine_shortfall(
-        measured.cpus,
-        measured.memory_bytes,
-        measured.free_disk_bytes,
-    );
+    let short = local_eval::engine_shortfall(measured.cpus, measured.memory_bytes);
+    let disk_short = measured
+        .free_disk_bytes
+        .zip(measured.needed_disk_bytes)
+        .is_some_and(|(free, needed)| free < needed);
     Some(telemetry::EventData::EngineMeasured {
-        resources: resources_of_measure(short.cpu, short.memory, short.disk, measured),
+        resources: resources_of_measure(short.cpu, short.memory, disk_short, measured),
     })
 }
 
@@ -2492,6 +2498,8 @@ mod tests {
             cpus: Some("9.8".into()),
             memory_gb: Some("18.9".into()),
             disk_gb: Some("0".into()),
+            // The CLI's "(requires 18.2)": 15 GiB and 5% of a 64 GiB disk.
+            needed_gb: Some("18.2".into()),
             ..local_eval::Shortfall::default()
         };
         let failed = report_failure(
@@ -2519,7 +2527,8 @@ mod tests {
                 cpu_available_millis: Some(9800),
                 memory_needed_mib: 4096,
                 memory_available_mib: Some(19353),
-                disk_needed_mib: 40960,
+                // What the CLI asked for, never a fixed figure of OpenBot's.
+                disk_needed_mib: 18636,
                 disk_available_mib: Some(0),
             })
         );
@@ -2577,10 +2586,13 @@ mod tests {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: local_eval::EngineMeasure {
                     cpus: 4,
                     memory_bytes: 2 * 1024 * 1024 * 1024,
                     free_disk_bytes: Some(100 * 1024 * 1024 * 1024),
+                    // A 100 GiB engine disk: the CLI's 15 GiB and 5 GiB.
+                    needed_disk_bytes: Some(20 * 1024 * 1024 * 1024),
                 },
             })
         };
@@ -2617,7 +2629,7 @@ mod tests {
                         cpu_available_millis: Some(4000),
                         memory_needed_mib: 4096,
                         memory_available_mib: Some(2048),
-                        disk_needed_mib: 40960,
+                        disk_needed_mib: 20480,
                         disk_available_mib: Some(102400),
                     }),
                     service: None,
@@ -2966,6 +2978,8 @@ mod tests {
                 cpus,
                 memory_bytes: memory_gib * gib,
                 free_disk_bytes: free_gib.map(|free| free * gib),
+                // A 64 GiB engine disk: the CLI's 15 GiB and 5% of it.
+                needed_disk_bytes: free_gib.map(|_| local_eval::needed_in_engine(64 * gib)),
             };
         let mut last = None;
         let install = || "install-a".to_string();
@@ -2976,13 +2990,14 @@ mod tests {
                 resources: telemetry::Resources {
                     cpu_short: local_eval::MIN_ENGINE_CPUS > 2,
                     memory_short: local_eval::MIN_ENGINE_MEMORY_BYTES > 4 * gib,
-                    disk_short: local_eval::MIN_ENGINE_FREE_DISK_BYTES > 100 * gib,
+                    disk_short: false,
                     disk_nearly_full: false,
                     cpu_needed_millis: local_eval::MIN_ENGINE_CPUS * 1000,
                     cpu_available_millis: Some(2000),
                     memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
                     memory_available_mib: Some(4096),
-                    disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+                    // 15 GiB and 3.2 GiB, what was judged, not a fixed 40.
+                    disk_needed_mib: 18_636,
                     disk_available_mib: Some(102_400),
                 },
             })
