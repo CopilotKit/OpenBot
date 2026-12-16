@@ -170,6 +170,45 @@ test("pinning asks with the Pinned switch before and after, then draws the switc
   expect(refused?.getByText("Not changed")).toBeTruthy();
 });
 
+/*
+ * A done card's switch and its line say the same, from one value. With no state in the result, the
+ * switch read from the action and the line from the missing state: a pinned Bot's card drew its
+ * switch on beside "Keep it at the top of your Bots list", and a paused one its switch off beside
+ * "Working for you." (found auditing every switch's words, 16 Dec 2026).
+ */
+test("pinned, hidden or paused with no state in the result, each card's line says what its switch shows", async () => {
+  const view = draw("manage-no-state");
+  await view.findByText(
+    "Under Hidden on your Bots list. Only your list changes.",
+  );
+  const [pinned, hidden, paused] = cardsOf(view.container).map((card) =>
+    within(card),
+  );
+  expect(
+    pinned
+      ?.getByRole("switch", { name: "Pinned" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(
+    pinned?.getByText("At the top of your Bots list. Only your list changes."),
+  ).toBeTruthy();
+  expect(
+    hidden
+      ?.getByRole("switch", { name: "Hidden" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(
+    paused
+      ?.getByRole("switch", { name: "Active" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  expect(
+    paused?.getByText(
+      "Paused. Nothing runs for you until you turn it back on.",
+    ),
+  ).toBeTruthy();
+});
+
 test("reset lists exactly what it deletes and delete who loses the Bot, each saying once that it can't be undone", async () => {
   const view = draw("reset");
   const regions = await view.findAllByRole("region", {

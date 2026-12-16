@@ -18,7 +18,6 @@ import {
   closedLine,
   coverageChanges,
   coverageDraft,
-  coveredBotLooking,
   coversLine,
   DEFAULT_SCHEDULE_MINUTES,
   feedbackLine,
@@ -535,23 +534,14 @@ describe("while proactivity is off for the person", () => {
     expect(nextLookLine(null)).toBe("None while proactivity is off.");
   });
 
-  test("a covered Bot's row says whether it looks by the one rule its Proactivity screen reads", () => {
-    const own = { proactive: true };
-    expect(coveredBotLooking(own, null)?.label).toBe("Proactivity on");
-    // Off for all their Bots: the notice says why, once, and no row says anything.
-    expect(coveredBotLooking(own, "admin")).toBeNull();
-    expect(coveredBotLooking(own, "person")).toBeNull();
-    // Covered with its own switch off reads off, never on (Ops Agent, test box, Dec 2026).
-    expect(coveredBotLooking({ proactive: false }, null)?.label).toBe(
-      "Proactivity off",
-    );
-    // Paused after 14 days unanswered: its switch is on, but it doesn't look.
-    expect(
-      coveredBotLooking({ proactive: true, paused: true }, null)?.label,
-    ).toBe("Proactivity paused");
-    // The screen draws the badge from this rule, not from the Bot's own setting alone.
-    expect(source("src", "chief-of-staff.tsx")).toContain(
-      "coveredBotLooking(bot, off)",
+  /*
+   * ONE ROW, ONE SETTING (dogfooding, 16 Dec 2026). A covered Bot's row showed the Bot's own "Proactivity off" beside
+   * the switch for whether the Chief of Staff covers it. A person read the badge as what the switch did: switched on,
+   * the row still said off. The row now says nothing of whether the Bot looks on its own; its Proactivity screen does.
+   */
+  test("a covered Bot's row shows only its own switch, never the Bot's proactivity beside it", () => {
+    expect(source("src", "chief-of-staff.tsx")).not.toMatch(
+      /botLookingBadge|botLookingState|coveredBotLooking/,
     );
   });
 });

@@ -178,11 +178,15 @@ test("its status, what it closed and its instructions read as its pages do", asy
   // How often it looks, as the page's Schedule section picks it (its Select's own words).
   page.getByText("Every 4 hours");
   page.getByText("Your version 3");
-  // A Bot switched off says so; one that reaches the person directly says that.
+  // A Bot switched off says so; one that reaches the person directly says that. Each in its
+  // Settings row's words, and never the Bot's own Proactivity beside it (dogfooding, Dec 2026).
   const finance = status.querySelector('[data-own="finance"]');
-  expect(finance?.textContent).toContain("Not covered");
+  expect(finance?.textContent).toContain(
+    "Your Chief of Staff doesn't hear from it",
+  );
   const recruiting = status.querySelector('[data-own="recruiting"]');
-  expect(recruiting?.textContent).toContain("Reaches me directly");
+  expect(recruiting?.textContent).toContain("Reaches you directly");
+  expect(status.querySelectorAll("[data-own] [data-looking]")).toHaveLength(0);
   expect(linksIn(status)).toEqual([
     ["Open Chief of Staff", "/settings/chief-of-staff"],
     ["Open its conversation", "/channel/conv_cos"],
@@ -243,9 +247,9 @@ test("a change waits on the person with the lines that change, and each says wha
     ),
   ).toEqual([
     "Chief of Staff",
-    "Reports to Chief of Staff",
+    "Reports to your Chief of Staff",
     "Reaches you directly",
-    "Not covered",
+    "Doesn't hear from",
   ]);
   expect(linksIn(setUp)).toContainEqual([
     "Open its conversation",
@@ -253,8 +257,8 @@ test("a change waits on the person with the lines that change, and each says wha
   ]);
   // Coverage: each Bot's before and after, in its row's words.
   const support = coverage.querySelector('[data-setting="Support"]');
-  expect(support?.textContent).toContain("Covered · Reports to Chief of Staff");
-  expect(support?.textContent).toContain("Covered · Reaches you directly");
+  expect(support?.textContent).toContain("Reports to your Chief of Staff");
+  expect(support?.textContent).toContain("Reaches you directly");
   // Saved instructions: the same lines, and the Instructions screen to open.
   within(saved).getByText("Saved");
   expect(saved.querySelector("[data-slot=instructions-diff]")).not.toBeNull();

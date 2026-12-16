@@ -194,9 +194,11 @@ Its schedule, the Bots it covers, its apps and its instructions carry over to th
 Open **Chief of Staff** in the main menu and press **Settings**. Every proactivity choice for all
 your Bots is on this one screen:
 
-- **Bots**: each Bot you use, saying where it reports, with a switch for whether it covers it. Each
-  change saves at once. Press a Bot to open its own Proactivity tab, where **Reports to** changes
-  where it reports.
+- **Bots**: each Bot you use, with a switch for whether your Chief of Staff hears from it. Under its
+  name it says where it reports, **Reports to your Chief of Staff** or **Reaches you directly**, or,
+  switched off, that your Chief of Staff doesn't hear from it. Each change saves at once. This switch
+  isn't whether the Bot looks on its own: press a Bot to open its own Proactivity tab, where
+  **Proactive** turns that on or off and **Reports to** changes where it reports.
 - **Activity**: how many looks it ran today and this week. Press it for every look, newest first,
   for every Bot or one: what woke it (its schedule, the morning brief, an app event, a Bot or Look
   now), what it read in each app, what it cost and what came of it. An app event checked and not

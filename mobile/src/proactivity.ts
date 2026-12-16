@@ -25,8 +25,6 @@ import type {
 } from "./api/generated/model";
 import {
   activityLookRun,
-  botLookingBadge,
-  botLookingState,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
@@ -448,24 +446,6 @@ export function usedLine(
   if (!bot.lastUsedAt) return `${whose} · Not used yet`;
   const when = shortWhen(bot.lastUsedAt, now);
   return `${whose} · Used ${when === "Yesterday" ? "yesterday" : when}`;
-}
-
-/**
- * What a covered Bot's row says of its proactivity beside its name: "Proactivity on", "Proactivity paused" or
- * "Proactivity off", from the one rule its Proactivity screen and the web app read (shared/bot-looking.ts). Nothing
- * while their admin or they turned proactivity off for all their Bots: the notice above says why, once.
- */
-export function coveredBotLooking(
-  bot: Pick<ChiefOfStaffCoveredBot, "proactive" | "paused">,
-  off: string | null,
-): { label: string; tone: "on" | "paused" | "off" } | null {
-  return botLookingBadge(
-    botLookingState({
-      on: bot.proactive,
-      offForAll: off !== null,
-      paused: bot.paused === true,
-    }),
-  );
 }
 
 /** The longest learned note the server keeps, in characters. */

@@ -29,3 +29,21 @@ export function useBotNames() {
 
 /** What the Bots section of its settings says under its title. */
 export const NEW_BOTS_JOIN = "Bots you start using join switched on.";
+
+/**
+ * What a Bot's row in the Bots section says under its name: what its switch is set to, and nothing
+ * else. On, where what it raises goes; off, that the Chief of Staff doesn't hear from it. Read from
+ * the same value the switch shows, so the two can't disagree, while a save is out or after one.
+ *
+ * FOUND IN DOGFOODING (16 Dec 2026). The row also showed the Bot's own "Proactivity off" beside its
+ * name, from another setting on another screen. A person read that badge as what the switch beside
+ * it did: switched on, the row still said Proactivity off, and no press changed it. Whether a Bot
+ * looks on its own is on its own Proactivity tab, which the row opens. "Not covered", the old line
+ * for off, said nothing a person could act on.
+ */
+export function coverageLine(covered: boolean, route: Route): string {
+  if (!covered) return "Your Chief of Staff doesn't hear from it";
+  return route === "direct"
+    ? "Reaches you directly"
+    : "Reports to your Chief of Staff";
+}

@@ -139,14 +139,20 @@ const actionOf = (value: unknown): ManageBotAction | undefined =>
     ? (value as ManageBotAction)
     : undefined;
 
-/** A switch on the Bot page, drawn as it now stands. Never pressable here. */
+/**
+ * A switch on the Bot page, drawn as it now stands. Never pressable here. Its line is picked by the
+ * same `on` the switch shows, so the two can't disagree: with no state from the server, the switch
+ * read from the action while the line read from the missing state, and a pinned Bot's card said
+ * "Keep it at the top" beside a switch that was on.
+ */
 function SwitchRow({
   title,
-  description,
+  said,
   on,
 }: {
   title: string;
-  description: string;
+  /** What the row says while the switch is on, and while it is off. */
+  said: { on: string; off: string };
   on: boolean;
 }) {
   return (
@@ -154,7 +160,7 @@ function SwitchRow({
       <Item size="sm">
         <ItemContent className="min-w-0">
           <ItemTitle>{title}</ItemTitle>
-          <ItemDescription>{description}</ItemDescription>
+          <ItemDescription>{on ? said.on : said.off}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <Switch
@@ -276,12 +282,11 @@ function Done({ result }: { result: ManageBotResult }) {
     case "unpin":
       return (
         <SwitchRow
-          description={
-            state?.pinned
-              ? "At the top of your Bots list. Only your list changes."
-              : "Keep it at the top of your Bots list. Only your list changes."
-          }
           on={state?.pinned ?? action === "pin"}
+          said={{
+            on: "At the top of your Bots list. Only your list changes.",
+            off: "Keep it at the top of your Bots list. Only your list changes.",
+          }}
           title="Pinned"
         />
       );
@@ -289,12 +294,11 @@ function Done({ result }: { result: ManageBotResult }) {
     case "unhide":
       return (
         <SwitchRow
-          description={
-            state?.hidden
-              ? "Under Hidden on your Bots list. Only your list changes."
-              : "On your Bots list. Only your list changes."
-          }
           on={state?.hidden ?? action === "hide"}
+          said={{
+            on: "Under Hidden on your Bots list. Only your list changes.",
+            off: "On your Bots list. Only your list changes.",
+          }}
           title="Hidden"
         />
       );
@@ -302,12 +306,11 @@ function Done({ result }: { result: ManageBotResult }) {
     case "resume":
       return (
         <SwitchRow
-          description={
-            state?.active === false
-              ? "Paused. Nothing runs for you until you turn it back on."
-              : "Working for you."
-          }
           on={state?.active ?? action === "resume"}
+          said={{
+            on: "Working for you.",
+            off: "Paused. Nothing runs for you until you turn it back on.",
+          }}
           title="Active"
         />
       );

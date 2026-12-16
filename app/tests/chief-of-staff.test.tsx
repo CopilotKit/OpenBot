@@ -1172,11 +1172,21 @@ test("Settings: each Bot opens its Proactivity tab, says where it reports, and i
     path: `${BASE}/coverage`,
     body: { bots: [{ botId: "support", enabled: false }] },
   });
+  // The switch and the line under the name say the same, from one value.
+  const support = () =>
+    view.container.querySelector<HTMLElement>(
+      "[data-row=coverage-row][data-bot-id=support]",
+    );
   await waitFor(() =>
     expect(
-      view.getByRole("link", { name: "Support proactivity" }).textContent,
-    ).toContain("Not covered"),
+      view
+        .getByRole("switch", { name: "Cover Support" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
   );
+  expect(
+    support()?.querySelector("[data-covered]")?.getAttribute("data-covered"),
+  ).toBe("false");
 
   // Every other row: Activity, the switch for all Bots, the morning brief, Schedule, Wakes when, where
   // pings go, instructions, learned, and Usage.
