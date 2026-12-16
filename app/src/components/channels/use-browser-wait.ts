@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { BrowserWait } from "@/components/computer/help-request-card";
 import { browserWaitStep, type HeldStep } from "@/lib/computers/browser-wait";
-import { useComputerControl } from "@/lib/computers/use-control";
+import { useComputerControlState } from "@/lib/computers/use-control";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import type { VisibleChatItem } from "./chat-messages";
 
@@ -25,7 +25,8 @@ export function useBrowserWait(items: readonly VisibleChatItem[]): BrowserWait {
   const watched =
     botId !== undefined &&
     steps.some((step) => step.name.startsWith("computer_"));
-  const { control } = useComputerControl(botId ?? "", watched);
+  // Only what is asked: a conversation with no computer steps reads nothing at all.
+  const { control } = useComputerControlState(botId ?? "", watched).snapshot;
   const found = watched ? browserWaitStep(steps, control) : null;
   const toolCallId = found?.toolCallId;
   return useMemo(

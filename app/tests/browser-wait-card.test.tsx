@@ -576,10 +576,12 @@ describe.skipIf(!asked)(
                 name: "Take control",
               });
               await takeOver.waitFor({ timeout: 20_000 });
-              // Longer than the run's own tail and the follow-up it may start: the card is still there.
-              await page.waitForTimeout(2_000);
+              // Once the run has stopped and the page is still, the card is still there.
+              await expectSettled(() =>
+                page.getByRole("button", { name: "Stop the Bot" }).count(),
+              ).toBe(0);
               await shoot(page, `asking-${engine}-${theme}-${size}`);
-              expect(await card(page).count()).toBe(1);
+              await expectSettled(() => card(page).count()).toBe(1);
               expect(await reachable(takeOver)).toBe(true);
               expect(await fits(page)).toBe(true);
               if (size === "390")
@@ -594,7 +596,7 @@ describe.skipIf(!asked)(
                 .getByRole("button", { name: "Take control" })
                 .waitFor({ timeout: 20_000 });
               await shoot(page, `reloaded-${engine}-${theme}-${size}`);
-              expect(await card(page).count()).toBe(1);
+              await expectSettled(() => card(page).count()).toBe(1);
 
               // Answered in the conversation on a phone, and in the Computer beside it on a wide screen: either way gone
               // from the conversation, from the Computer and from the Computer's button.
@@ -615,14 +617,14 @@ describe.skipIf(!asked)(
                 page.getByRole("button", { name: "Cancel request" }).count(),
               ).toBe(0);
               // What came of it stays in the conversation, as an answered approval does.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator(`[data-help-request="${CALL}"]`)
                   .getByRole("button")
                   .count(),
               ).toBe(0);
-              expect(
-                await page.locator(`[data-help-request="${CALL}"]`).count(),
+              await expectSettled(() =>
+                page.locator(`[data-help-request="${CALL}"]`).count(),
               ).toBe(1);
               await shoot(page, `cancelled-${engine}-${theme}-${size}`);
             } finally {
@@ -649,7 +651,7 @@ describe.skipIf(!asked)(
             });
             await takeOver.waitFor({ timeout: 20_000 });
             await shoot(page, `stock-asking-${engine}-light-${size}`);
-            expect(await card(page).count()).toBe(1);
+            await expectSettled(() => card(page).count()).toBe(1);
             expect(await reachable(takeOver)).toBe(true);
             await card(page)
               .getByRole("button", { name: "Cancel request" })
