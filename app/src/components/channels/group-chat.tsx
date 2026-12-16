@@ -65,6 +65,7 @@ import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
+import { DayDivider, MessageTime, shouldShowDayDivider } from "./message-time";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -412,8 +413,14 @@ export function GroupChat({ channelId }: { channelId: string }) {
                   Every Bot answers in turn; start with @Name to ask just one.
                 </p>
               ) : null}
-              {messages.map((message) => (
+              {messages.map((message, index) => (
                 <MessageScrollerItem key={message.id} messageId={message.id}>
+                  {shouldShowDayDivider(
+                    messages[index - 1]?.createdAt,
+                    message.createdAt,
+                  ) ? (
+                    <DayDivider createdAt={message.createdAt} />
+                  ) : null}
                   <GroupLine
                     message={message}
                     name={
@@ -607,6 +614,7 @@ function GroupLine({
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
+          <MessageTime createdAt={message.createdAt} />
         </MessageContent>
       </MessageRow>
     );
@@ -711,6 +719,10 @@ function GroupLine({
               ),
             )}
           </>
+        )}
+        {(message.status === "running" || message.status === "queued") &&
+        !message.text ? null : (
+          <MessageTime createdAt={message.createdAt} />
         )}
       </MessageContent>
     </MessageRow>
