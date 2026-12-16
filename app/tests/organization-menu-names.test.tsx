@@ -139,6 +139,8 @@ type Look = {
   /** The window's width; the strip sits at its left edge. */
   window?: number;
   also?: string[];
+  /** The stored name of the person's own organization, when not the one OpenBot gives it. */
+  own?: string;
   theme?: "light" | "dark";
   /** Another browser to draw it in, for the screenshots. */
   on?: Browser;
@@ -147,7 +149,7 @@ type Look = {
 /** The strip's account avatar, styled, for a person who shares `organization` too. */
 async function open(
   organization: string,
-  { window = 1440, also = [], theme = "light", on = browser }: Look = {},
+  { window = 1440, also = [], own, theme = "light", on = browser }: Look = {},
 ): Promise<Page> {
   const page = await on.newPage({
     viewport: { width: window, height: 520 },
@@ -171,6 +173,7 @@ async function open(
   });
   const query = new URLSearchParams({ organization });
   for (const name of also) query.append("also", name);
+  if (own !== undefined) query.set("own", own);
   await page.goto(`${ORIGIN}/?${query}`);
   await page.addStyleTag({ content: css });
   await avatar(page).waitFor();
@@ -421,6 +424,75 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
       }
     }, 60_000);
   }
+
+  /*
+   * Seen on OpenBot Cloud: a person's own organization was named after their company by the
+   * sign-up ("CopilotKit", from their address's domain). OpenBot called it "Personal" and the
+   * CopilotKit dashboard called it "CopilotKit", beside the company's own, so one organization
+   * read as two. A name the person's own organization carries, other than the one it is given,
+   * now shows beside "Personal".
+   */
+  test("the person's own organization keeps a name it was given elsewhere beside Personal", async () => {
+    const page = await open(ORGANIZATION, {
+      window: WINDOWS[0],
+      own: "CopilotKit",
+    });
+    try {
+      await openSwitcher(page);
+      await expectSettled(() =>
+        page.locator('[role="menuitemradio"]').allTextContents(),
+      ).toEqual(["Acme", ORGANIZATION, "Personal · CopilotKit"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test.skipIf(!shots)(
+    "screenshots of a named own organization in Chromium and WebKit, light and dark",
+    async () => {
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      const { webkit } = await import("playwright-core");
+      const engines: [string, Browser][] = [
+        ["chromium", browser],
+        ["webkit", await (webkit as BrowserType).launch()],
+      ];
+      try {
+        for (const [engine, on] of engines)
+          for (const theme of ["light", "dark"] as const)
+            for (const window of [WINDOWS[0], WINDOWS[2]]) {
+              const page = await open(ORGANIZATION, {
+                window,
+                own: "CopilotKit",
+                theme,
+                on,
+              });
+              try {
+                await openSwitcher(page);
+                await row(page, "Personal · CopilotKit").waitFor();
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `organization-menu-own-named-${engine}-${theme}-${window}.png`,
+                  ),
+                  clip: {
+                    x: 0,
+                    y: 0,
+                    width: Math.min(window, 820),
+                    height: 520,
+                  },
+                  animations: "disabled",
+                });
+              } finally {
+                await page.close();
+              }
+            }
+      } finally {
+        await engines[1]?.[1].close();
+      }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots in Chromium and WebKit, light and dark, wide and narrow",

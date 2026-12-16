@@ -6,6 +6,38 @@ import {
 import { ShareText } from "@/components/approvals/share-details";
 
 /**
+ * The command a computer's action would run, on the Bot's own computer or in a folder on the
+ * person's: null for any other action.
+ */
+export function commandOf(action: {
+  toolRef: string;
+  args?: unknown;
+}): string | null {
+  if (!/^(computer_|host[/_])/.test(action.toolRef)) return null;
+  const command =
+    action.args && typeof action.args === "object"
+      ? (action.args as { command?: unknown }).command
+      : undefined;
+  return typeof command === "string" && command.trim() ? command : null;
+}
+
+/**
+ * The command itself, whole, on the card that asks about it: what will happen, as Claude Code's
+ * permission prompt shows the command above "Do you want to proceed?" (code.claude.com/docs/en/
+ * permissions, read 16 Dec 2026). FOUND IN DOGFOODING (16 Dec 2026): a "Run a command" card showed
+ * only a reason written for a model, and the command it asked about was nowhere on it.
+ */
+export function CommandPreview({ command }: { command: string }) {
+  return (
+    <figure aria-label="Command">
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-foreground text-xs">
+        <code>{command}</code>
+      </pre>
+    </figure>
+  );
+}
+
+/**
  * What an app's action would do, on its approval card: where it goes, what it is called, and the
  * words it writes, as the person will read them where they land.
  *

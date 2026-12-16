@@ -1,7 +1,8 @@
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import { type AppTitleOf, approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconCircleCheck, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ActionKind,
   type ConversationGrant,
@@ -29,10 +30,10 @@ const KIND_WORDS: Record<ActionKind, string> = {
  * says the kind: "Sending to other people on chat.example.com". A plain "Click on …" would read as
  * every click.
  */
-function allowedWords(grant: ConversationGrant): string {
+function allowedWords(grant: ConversationGrant, titleOf: AppTitleOf): string {
   if (grant.toolRef.startsWith("computer_") && grant.kind)
     return `${KIND_WORDS[grant.kind]} on ${grant.scope}`;
-  const phrase = approvalPhrase(grant);
+  const phrase = approvalPhrase(grant, undefined, titleOf);
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
 
@@ -65,6 +66,9 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
   const { hidden, hide, show } = useHiddenAllowances(
     grants.map((grant) => grant.id),
   );
+  const titleOf = useAppTitleOf((lookup) =>
+    grants.map((grant) => allowedWords(grant, lookup)),
+  );
   if (grants.length === 0) return null;
   const shown = grants.filter((grant) => !hidden.has(grant.id));
   return (
@@ -73,7 +77,7 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
       className="flex flex-col gap-1 pb-2"
     >
       {shown.map((grant) => {
-        const action = allowedWords(grant);
+        const action = allowedWords(grant, titleOf);
         return (
           <div
             className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/40 py-1 pr-1 pl-2.5 text-sm"

@@ -32,6 +32,11 @@ export type ConversationActivity = {
   lastMessage?: string | null;
   /** When the newest message was written; absent when the message didn't say. */
   lastMessageAt?: string | null;
+  /**
+   * The Bot that wrote the newest message, or null when a person did (the socket's `lastMessageAgentId`); absent when
+   * the message didn't say. Whether the conversation is unread turns on it (shared-copy/unread.ts).
+   */
+  lastMessageBotId?: string | null;
 };
 
 /** A string, or null, as the message carries it; anything else is not said. */
@@ -163,6 +168,7 @@ export function readMessage(
   if (typeof message.channelId === "string" && message.channelId) {
     const lastMessage = stringOrNull(message.lastMessage);
     const lastMessageAt = stringOrNull(message.lastMessageAt);
+    const lastMessageBotId = stringOrNull(message.lastMessageAgentId);
     return {
       kind: "activity",
       activity: {
@@ -172,6 +178,7 @@ export function readMessage(
         ...(typeof message.busy === "boolean" ? { busy: message.busy } : {}),
         ...(lastMessage !== undefined ? { lastMessage } : {}),
         ...(lastMessageAt !== undefined ? { lastMessageAt } : {}),
+        ...(lastMessageBotId !== undefined ? { lastMessageBotId } : {}),
       },
     };
   }

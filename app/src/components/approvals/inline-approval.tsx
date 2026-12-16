@@ -14,6 +14,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
   ActionDetails,
+  CommandPreview,
+  commandOf,
   ShareItem,
 } from "@/components/approvals/action-details";
 import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
@@ -29,6 +31,7 @@ import {
 import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
@@ -163,8 +166,19 @@ export function InlineApproval({
             : []),
           "deny",
         ];
+  /*
+   * Whose computer, by the Bot's own name: the heading has no subject, so "its computer" read as the
+   * person's own or some other one (dogfooding, 16 Dec 2026). "The Bot" while the name is loading,
+   * and for a Bot no longer here.
+   */
+  const ownName = useBotNames({ whose: false });
+  const own = request ? ownName(request.action.botId) : "";
+  const whose = own && own !== GONE_BOT ? own : "the Bot";
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
-  const title = request ? approvalPhrase(request.action) : "";
+  const titleOf = useAppTitleOf((lookup) =>
+    request ? approvalPhrase(request.action, whose, lookup) : "",
+  );
+  const title = request ? approvalPhrase(request.action, whose, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;
   // A change to OpenBot's settings shows its before, after and who it reaches while it waits.
@@ -247,6 +261,8 @@ export function InlineApproval({
                   <ShareItem target={request.action.target} />
                   <ShareText files={share.files} text={share.text} />
                 </div>
+              ) : commandOf(request.action) ? (
+                <CommandPreview command={commandOf(request.action) ?? ""} />
               ) : isAppToolAction(request.action) ? (
                 <ActionDetails
                   args={request.action.args}

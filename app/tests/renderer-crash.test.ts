@@ -106,4 +106,56 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(goes("skipped, through skip")).toBe(0);
     expect(said).not.toContain("ERR_INVALID_THIS");
   }, 300_000);
+
+  /*
+   * A test that runs past its limit while a page wait is still out, as new-version-banner's did on
+   * CI (main run 49897857435, 16 Dec 2026): bun failed it for its time and ran it again, and the
+   * wait it had left out timed out a moment later, "Unhandled error between tests", which failed
+   * the whole file. Its limit its own, bun's, or in a concurrent block; and a go given up on after a
+   * crash, whose other pages were left open behind it.
+   */
+  test("leaves nothing running to fail after it", async () => {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      OPENBOT_APP_BROWSER: "1",
+    };
+    delete env.TEST_TIMEOUT_MS;
+    const run = Bun.spawn(
+      [
+        "bun",
+        "test",
+        "--timeout=1500",
+        join(import.meta.dir, "renderer-crash-ends.fixture.ts"),
+      ],
+      {
+        cwd: join(import.meta.dir, "..", ".."),
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const said = `${await new Response(run.stdout).text()}${await new Response(run.stderr).text()}`;
+    await run.exited;
+    const failed = (name: string) =>
+      said.split("\n").some((line) => line.startsWith(`(fail) ${name} [`));
+    const goes = (name: string) =>
+      said.split("\n").filter((line) => line.startsWith(`[go] ${name} `))
+        .length;
+
+    // Each runs out of time and fails for it, once: nothing it left out fails anything after it.
+    expect(failed("runs out of its own time with a wait out")).toBe(true);
+    expect(failed("runs out of bun's time with a wait out")).toBe(true);
+    expect(
+      failed("side by side > runs out of its own time with a wait out"),
+    ).toBe(true);
+    expect(said).toContain("this test timed out after 1500ms");
+    expect(said).not.toContain("Unhandled error between tests");
+    expect(failed("runs after the waits would have ended")).toBe(false);
+    expect(goes("runs after the waits would have ended")).toBe(1);
+    // A go given up on after a crash has the pages it opened closed before the next go.
+    expect(failed("a go given up on after a crash has its pages closed")).toBe(
+      false,
+    );
+    expect(goes("a go given up on after a crash has its pages closed")).toBe(2);
+  }, 120_000);
 });

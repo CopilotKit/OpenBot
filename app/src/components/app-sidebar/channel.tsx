@@ -138,6 +138,8 @@ export const Channel = memo(function Channel({
             }
             params={{ channelId }}
             data-slot={slot}
+            // Unread, as every list draws it (`isUnread`): what the bold title says, for whatever reads it.
+            data-unread={unread ? "" : undefined}
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
