@@ -183,28 +183,61 @@ export function sharedSendBody(
 }
 
 /**
- * A shared conversation alone with one Bot: the person and that Bot, nobody else. There, as in a one-to-one chat,
- * the Bot answers whatever is sent; once someone else is here, only when named.
+ * A shared conversation alone with one Bot: the person and that Bot, nobody else. There the server answers whatever
+ * is sent as that Bot would in a one-to-one chat; once someone else is here, a Bot answers only when named.
  */
-export function aloneWithOneBot(people: number, bots: number): boolean {
-  return people <= 1 && bots === 1;
+export function aloneWithOneBot(
+  peopleIds: readonly string[],
+  bots: number,
+  me: string | undefined,
+): boolean {
+  return bots === 1 && peopleIds.every((id) => id === me);
+}
+
+/** Whether a send owes a reply, so the screen reads as working at once: alone with one Bot, or naming a Bot. */
+export function owesReply(alone: boolean, named: Named): boolean {
+  return alone || named.botIds.length > 0;
 }
 
 /**
- * Who a message is for. Alone with one Bot, a message that names nobody goes to that Bot; otherwise it goes to the
- * Bots it names, and to nobody but the people here when it names none.
+ * The people and Bots a draft names: each one picked from the @ list whose "@Name" is still in the words, in the order
+ * written. Words that read like a mention but weren't picked name nobody, as the web app's chips do.
  */
-export function addressed(
-  named: Named,
-  room: { people: number; botIds: readonly string[] },
+export function namedIn(
+  text: string,
+  picked: readonly { kind: "bot" | "person"; id: string; name: string }[],
 ): Named {
-  if (
-    named.botIds.length === 0 &&
-    aloneWithOneBot(room.people, room.botIds.length) &&
-    room.botIds[0]
-  )
-    return { ...named, botIds: [room.botIds[0]] };
-  return named;
+  const found = picked
+    .map((one) => ({ one, at: text.indexOf(`@${one.name}`) }))
+    .filter((hit) => hit.at !== -1)
+    .sort((a, b) => a.at - b.at);
+  const ids = (kind: "bot" | "person") => [
+    ...new Set(
+      found.filter((hit) => hit.one.kind === kind).map((hit) => hit.one.id),
+    ),
+  ];
+  return { botIds: ids("bot"), personIds: ids("person") };
+}
+
+/**
+ * What is being @-typed at the end of the words: the text after an "@" that starts a word, up to the end, or null
+ * when the words don't end in one. Names can hold spaces ("General Assistant"), so the query runs to the end; past
+ * {@link MENTION_QUERY_MAX} characters it is taken as words, not a name.
+ */
+export function mentionQuery(text: string): string | null {
+  const at = text.lastIndexOf("@");
+  if (at === -1) return null;
+  if (at > 0 && !/\s/.test(text[at - 1] ?? "")) return null;
+  const query = text.slice(at + 1);
+  if (query.length > MENTION_QUERY_MAX || query.includes("\n")) return null;
+  return query;
+}
+export const MENTION_QUERY_MAX = 30;
+
+/** The words with the @ being typed replaced by the picked name, ready for more. */
+export function withMention(text: string, name: string): string {
+  const at = text.lastIndexOf("@");
+  return `${at === -1 ? text : text.slice(0, at)}@${name} `;
 }
 
 /**
@@ -216,10 +249,7 @@ export function answersQuestion(named: Named): boolean {
 }
 
 /** What an empty shared conversation says, under who is in it. */
-export function emptyLine(
-  alone: boolean,
-  botName: string | undefined,
-): string {
+export function emptyLine(alone: boolean, botName: string | undefined): string {
   return alone && botName
     ? `Say something to ${botName}. Once someone else is here, start with @ and its name to ask it.`
     : "Say something to everyone here. To ask a Bot, start with @ and its name.";

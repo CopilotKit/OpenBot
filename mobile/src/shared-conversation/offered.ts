@@ -20,6 +20,18 @@ export function sharedOffered(deployment: Deployment | undefined): boolean {
   return deployment?.sharedConversations === true;
 }
 
+/**
+ * How a conversation opens, as the web app opens it: shared, for a person it is offered to; a group, for two Bots or
+ * more, or a shared conversation shown to a person it isn't offered to; else a chat with one Bot.
+ */
+export function opensAs(
+  conversation: { botIds: readonly string[]; shared?: boolean },
+  offered: boolean,
+): "shared" | "group" | "one" {
+  if (conversation.shared === true) return offered ? "shared" : "group";
+  return conversation.botIds.length > 1 ? "group" : "one";
+}
+
 /** Whether shared conversations are offered to the signed-in person, from the deployment the phone holds. */
 export function useSharedOffered(signedIn = true): boolean {
   const deployment = useLoad(queries.deployment(), signedIn);

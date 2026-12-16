@@ -74,13 +74,22 @@ export function joined(
 const SETTLED = new Set(["completed", "failed"]);
 
 /**
- * What to ask for what is new after (`after`): the newest message held that stands as it will stay. A reply still being
- * written above it is asked for again, with everything after it. None held, the newest page is read whole.
+ * What to ask for what is new after (`after`): the newest message held below the oldest one still able to change (a
+ * reply queued, running, waiting or stopping), or the newest when none can, as the web app's group reads it
+ * (`settledAnchor`). Every reply still being written is asked for again, with everything after it, even when people
+ * went on talking under it, as they do in a group or a shared conversation while one Bot works: anchored on the newest
+ * settled message, a reply still running under it was never read again. None held, the newest page is read whole.
  */
 export function newestSettled(
   held: readonly ConversationMessage[],
 ): string | undefined {
-  return held.find((message) => SETTLED.has(message.status))?.id;
+  // Held newest first: the oldest open one is the last.
+  let open = -1;
+  held.forEach((message, at) => {
+    if (!SETTLED.has(message.status)) open = at;
+  });
+  if (open === -1) return held[0]?.id;
+  return held[open + 1]?.id;
 }
 
 /**

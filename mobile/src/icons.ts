@@ -85,6 +85,7 @@ export { default as IconThumbDown } from "@tabler/icons-react-native/IconThumbDo
 export { default as IconThumbUp } from "@tabler/icons-react-native/IconThumbUp";
 export { default as IconTool } from "@tabler/icons-react-native/IconTool";
 export { default as IconTrash } from "@tabler/icons-react-native/IconTrash";
+export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus";
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";

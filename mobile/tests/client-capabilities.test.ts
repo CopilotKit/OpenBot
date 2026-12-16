@@ -10,6 +10,7 @@ import {
   CAPABILITIES_HEADER,
   CONVERSATION_WORK_TURN,
   KNOWN_CAPABILITIES,
+  SHARED_CONVERSATIONS,
 } from "../../shared/client-capabilities";
 import { TIME_ZONE_HEADER } from "../../shared/person-time-zone";
 
@@ -40,6 +41,8 @@ test("every token the phone names is one the server knows, and the working turn 
   // Without it a conversation's work leaves out the person's own turn, and the phone shows nothing while a Bot
   // works on what was just sent.
   expect(tokens).toContain(CONVERSATION_WORK_TURN);
+  // Without it the server hides a one-Bot shared conversation from the phone and shows a shared one as a plain group.
+  expect(tokens).toContain(SHARED_CONVERSATIONS);
 });
 
 test("every request carries them, whether or not the build names a release", () => {
