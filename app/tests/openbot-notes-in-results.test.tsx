@@ -54,6 +54,7 @@ import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
+import { ADDED_RESULT } from "./settings-tool-cards-shared-conversations.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
 import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -300,6 +301,8 @@ const GITHUB_SOURCE = {
 };
 
 const MORE_ANSWERS: { tool: string; result: string }[] = [
+  // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
+  { tool: "manage_shared_conversation", result: ADDED_RESULT },
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
     tool: "get_usage",

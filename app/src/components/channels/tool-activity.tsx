@@ -44,6 +44,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { BrowserWaitFor } from "@/components/computer/help-request-card";
 import {
   commandCall,
   commandStepWords,
@@ -2097,6 +2098,7 @@ export function SubtaskRows({
       <PendingApprovals
         toolCallIds={group.steps.map((step) => step.toolCall.id)}
       />
+      <BrowserWaitFor steps={group.steps} />
     </>
   );
 }
@@ -2205,10 +2207,15 @@ export function ToolActivity({
       ))}
     </ol>
   );
+  // What waits on the person here stays out of the line: an approval's card, and the Bot's computer asking them to
+  // take over on one of these steps (`BrowserWaitFor`).
   const approvals = (
-    <PendingApprovals
-      toolCallIds={group.steps.map((step) => step.toolCall.id)}
-    />
+    <>
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+      <BrowserWaitFor steps={group.steps} />
+    </>
   );
   if (expanded) {
     return (

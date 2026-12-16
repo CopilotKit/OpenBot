@@ -22,6 +22,13 @@
  * with the surface around it. That is a known limitation of the sandbox rather than something this
  * text can fix.
  *
+ * WHY CHARTS, AND ONLY CHARTS, HAVE COLOUR (16 Dec 2026). This guide told a Bot to draw chart series
+ * in steps of grey, after the app's own charts had moved to the design system's coloured series
+ * (`chart-1` to `chart-5` in `tokens/src/scheme.ts`), so a Bot's charts came out grey beside the
+ * app's coloured ones and people asked for colour. The series are written out as hex for the reason
+ * above, in light and in dark, and `tokens/tests/html-guide-chart-colours.test.ts` holds them to the
+ * scheme so they cannot drift again. Cards, buttons and headings stay neutral, by decision.
+ *
  * WHY IN SHARED. The browser hands it to the SDK as the design skill, and a run that is also offered
  * the native catalog reads it on request instead, as `read_guide('html')` (`bot-guides.ts`).
  */
@@ -31,9 +38,9 @@ PALETTE. OpenBot is neutral by design. Use greys for structure and reserve colou
 - Light: background #fafafa, surface #ffffff, text #0a0a0a, muted text #636363, border #e5e5e5.
 - Dark: background #0a0a0a, surface #171717, text #fafafa, muted text #a1a1a1, border rgba(255,255,255,0.10).
 - Only two accents, and only when they carry meaning: #e7000b destructive and #009689 success in light, #ff6467 and #00bba7 in dark.
-- Never introduce a brand hue, gradient, or coloured header. A purple or blue accent is wrong here.
+- Outside charts, never introduce a brand hue, gradient, or coloured header. A purple or blue accent on a card, button or heading is wrong here.
 
-CHARTS. Series colours are steps of grey, not a rainbow: #d4d4d4, #737373, #525252, #404040, #262626. Distinguish series by ordering, direct labels, and shape rather than by hue. If a series means "bad", the destructive red is allowed for that one series.
+CHARTS. Charts are where colour goes. Colour bars, lines, wedges and points with OpenBot's chart series, in this order, one colour per series: light #1949c5, #cd7d04, #049d7b, #ba0135, #7b65ef; dark #3a70ee, #f79807, #03f4c0, #de3951, #aaa4ff. A chart with one series uses the first. Never colour a chart in steps of grey. Keep axes, gridlines and labels in the muted greys above, and still label series directly where you can.
 
 TYPE. font-family: Inter, ui-sans-serif, system-ui, sans-serif. Body 14px/1.5. Headings 15-16px, weight 600, no letter-spacing tricks. Numerals in tables and metrics: font-variant-numeric: tabular-nums.
 

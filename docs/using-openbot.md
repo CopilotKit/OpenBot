@@ -359,14 +359,38 @@ drag.
 
 ## Change how a deck, dashboard or document looks
 
-A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
-title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
-amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
-Bot's artifacts get it, the ones you connect included.
+A Bot gives each deck, dashboard, document or page it makes a look that fits what it is about, as
+Claude does: a company's own brand colours when it is about that company or yours, and otherwise
+colours that suit the topic, calm for a finance review and bright for a children's party. One colour
+leads, quieter tints support it, and text stays easy to read on every colour. A deck gets a strong
+title slide and coloured section slides. Every Bot is told to do this, the ones you connect
+included, and downloads as PowerPoint, Word or PDF keep the look.
 
-To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
-#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
-as a new version of the artifact, and from then on that look replaces the default for it, in full.
+An artifact made without a look of its own is drawn in OpenBot's default, **Ink and blue**: title
+slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then amber.
+Ask for "OpenBot's own look" to get it.
+
+To change the look, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". Your words always win over
+the Bot's own choice. To have every artifact use your brand, say so in your **Standing instructions**.
+The Bot saves the new look as a new version of the artifact.
+
+A Bot designs a deck the way Claude does, with something to look at on every slide rather than walls
+of bullets. The title slide draws a visual in the deck's colours, and each section slide has a short
+line saying what the part covers. Between them, each slide takes the layout that fits what it says:
+
+- **Cards**, each with an icon, a short title, a line of text and a coloured tag, for points,
+  options or channels.
+- **Steps** joined by arrows, for a process, a plan or a timeline.
+- **A comparison**, with the recommended option raised above the others.
+- **Big numbers**, for the figures that matter.
+- **Rings**, for groups inside each other, and **a funnel**, for stages that narrow.
+- **Chips**, for short labels such as channels or audiences.
+
+Tables and bullet lists stay for content that really is a grid or a list. Documents, dashboards and
+pages are designed the same way, with figures, charts, callouts and diagrams where the content has
+that shape. Ask in your own words for a different layout on any slide: "make slide 4 a comparison",
+"show these as steps".
 
 If a dashboard fails to save, expand the message in the conversation. OpenBot names the field
 that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
@@ -394,6 +418,23 @@ you ask, as you. Every Bot can, the ones you connect included.
 When OpenBot asks you first, as your approval settings say and as a delete always does, the card
 shows what will happen, a comment as it will appear included. Each change is in your activity,
 under your name and the Bot's.
+
+## When a Bot needs you in its browser
+
+Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
+passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
+**needs you**, under the step that stopped, with the Bot's screen in it:
+
+1. Press **Take control**. The Bot's browser opens, with you in control.
+2. Do what the card asks, such as passing the check.
+3. Press **Hand back**. The Bot carries on.
+
+Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+The card stays in the conversation until you answer it, on a phone too, and after you leave and come
+back. The Computer beside the conversation shows the same request: answer it in either place and
+both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
+and what came of it.
 
 ## Sign a Bot in to a site
 
@@ -428,6 +469,18 @@ the sites in the conversation, and a sign-out shows you which sites go and waits
 every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
+
+## When a Bot needs you in its browser, on your phone
+
+When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
+a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
+**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
+**Cancel request** if you don't want to, and the Bot is told nobody took over.
+
+The card stays until you answer it, also after you leave the conversation and come back. You can
+answer it on your computer instead: answering in one place clears it everywhere. Once it's
+answered, one line under the step says what came of it.
 
 ## Restore a Bot's computer from a saved copy
 
@@ -568,6 +621,23 @@ out, the bar waits until it's done.
 
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
+
+## When OpenBot Desktop's license can't renew
+
+OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
+it ends, a bar at the top says when, with **Renew**. The setup window renews it too, once it has
+ended. Renewing may ask you to sign in again, or to accept the license agreement again.
+
+The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
+the sign-in to that same organization. If you've since signed in to another organization on this
+computer (in a terminal, for example), OpenBot says which organization the license belongs to and
+which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
+your browser, and OpenBot renews the license.
+
+If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
+try again, because trying again would get the same answer. In the setup window, press **Get setup
+help** and include the logs from **Copy logs**. In OpenBot's own window, use **Report a bug** in
+**Help** ([Report a bug](#report-a-bug)).
 
 ## Save code changes to GitHub
 

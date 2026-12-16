@@ -14,7 +14,11 @@ import {
   useState,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { attentionSummary } from "@/components/bot-profile/attention";
+import {
+  attentionSummary,
+  NeedsYouCount,
+  waitingOnYou,
+} from "@/components/bot-profile/attention";
 import {
   IconChevronDown,
   IconLayoutGrid,
@@ -35,7 +39,6 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { SidebarContent } from "@/components/ui/sidebar";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useBotsConversationSearch } from "@/lib/bots/conversation-search";
 import { orderBots } from "@/lib/bots/order";
 import { BOT_CONVERSATIONS_PAGE, useOpenBot } from "@/lib/bots/panel";
@@ -45,6 +48,7 @@ import {
   channelKeys,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useBotAttention } from "@/lib/channels/unread";
 import { useConversationSearchWords } from "@/lib/deployment/queries";
 import { useKeptState } from "@/lib/kept-state";
 import { isHeld, loadFailure } from "@/lib/load-failure";
@@ -159,6 +163,7 @@ function BotConversations({ botId }: { botId: string }) {
           }
           name={channel.name}
           participantIds={channel.agentIds}
+          shared={channel.shared === true}
           pinned={channel.pinned}
           summary={channel.summary ?? undefined}
           unread={isUnread(channel, openChannelId)}
@@ -194,10 +199,16 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
  * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
- * it is open and on, light, while it is closed. While something waits on the person from it, open or
- * closed, its orb is bolded (`BotOrb`'s state `waiting`) and so is its name, as an unread
- * conversation's title is, and the row says what in words to a
- * screen reader. The caret keeps its place, open or closed.
+ * it is open and on, light, while it is closed.
+ *
+ * BOLD MEANS UNREAD, as it does on every conversation row. While one of its conversations is unread,
+ * its orb is bolded (`BotOrb`'s state `waiting`, the rim an unread conversation's orb wears) and so is
+ * its name; opening that conversation, from under it or from any other list, clears both at once
+ * (`useBotAttention`, lib/channels/unread.ts). What waits on the person from it (a question, an
+ * approval, a task to review) is not unread, and opening a conversation does not answer it: it is the
+ * count the Bots page and the Bots entry show (`waitingOnYou`), at the row's end, until it is
+ * answered. As Slack draws a channel: bold while unread, a number for what needs you. The row says
+ * all of it in words to a screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
  * is. Opening a Bot closes whichever was open. Under the open Bot, New conversation starts one with
@@ -211,13 +222,19 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 function BotRow({
   bot,
   waiting,
+  unread,
+  needsYou,
   expanded,
   onOpen,
   onClose,
 }: {
   bot: AgentProfile;
-  /** What waits on the person from this Bot, in words; empty when nothing does. */
+  /** What waits on the person from this Bot, and what of it is unread, in words; empty when nothing. */
   waiting: string;
+  /** Whether one of its conversations is unread: the row is bold while it is. */
+  unread: boolean;
+  /** How many things it is stopped on until the person acts (`waitingOnYou`). */
+  needsYou: number;
   expanded: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -234,6 +251,7 @@ function BotRow({
       <div
         className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
         data-slot="bot-row"
+        data-unread={unread ? "" : undefined}
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
@@ -244,20 +262,20 @@ function BotRow({
               type="button"
             >
               {/*
-               * The bold rim stays while the Bot is open: it says the Bot is waiting on the person,
-               * which opening it does not answer. Its unread conversations under it say so themselves.
+               * The bold rim, open or closed, while one of its conversations is unread: opening the
+               * Bot reads nothing, opening the conversation does.
                */}
               <BotOrb
                 name={bot.name}
                 seed={bot.avatarSeed}
                 size={24}
-                state={waiting ? "waiting" : "idle"}
+                state={unread ? "waiting" : "idle"}
               />
-              {/* Bold while something waits, as an unread conversation's title is. */}
+              {/* Bold while unread, as an unread conversation's title is. */}
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate",
-                  waiting && "font-semibold",
+                  unread && "font-semibold",
                 )}
               >
                 {bot.name}
@@ -278,6 +296,19 @@ function BotRow({
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
+        {/*
+         * What waits on the person from it, counted as on the Bots page and the Bots entry. Only a
+         * sign: the words are the screen reader's below, and pressing it is pressing the Bot.
+         */}
+        {needsYou > 0 ? (
+          <NeedsYouCount
+            aria-hidden="true"
+            className="ml-1 shrink-0"
+            count={needsYou}
+            data-slot="bot-needs-you"
+            label={`${needsYou} ${needsYou === 1 ? "thing needs" : "things need"} you`}
+          />
+        ) : null}
         <AnimatePresence initial={false}>
           {expanded ? (
             <motion.span
@@ -433,7 +464,7 @@ function TemplatesRow() {
 export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const bots = useQuery(agentListQueryOptions());
   const roster = useInfiniteQuery(channelListQueryOptions());
-  const attention = useQuery(botAttentionQueryOptions());
+  const attention = useBotAttention();
   const [search, setSearch] = useKeptState("bots.search", "");
 
   const ordered = useMemo(
@@ -463,10 +494,8 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
         : conversations.results.data.length === 0
           ? `No Bots or conversations match “${search.trim()}”.`
           : null;
-  const waitingOf = (botId: string) => {
-    const one = attention.data?.find((each) => each.botId === botId);
-    return one ? attentionSummary(one) : "";
-  };
+  const attentionOf = (botId: string) =>
+    attention?.find((each) => each.botId === botId);
   // Each Bot whose conversations OpenBot is holding back, said once above the list.
   const queryClient = useQueryClient();
   const [heldReads, setHeldReads] = useState<ReadonlyMap<string, unknown>>(
@@ -580,16 +609,21 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
               </div>
             ) : null}
             <ul className="flex flex-col gap-px">
-              {shown.map((bot) => (
-                <BotRow
-                  bot={bot}
-                  expanded={openId === bot.id}
-                  key={bot.id}
-                  onClose={close}
-                  onOpen={() => open(bot.id)}
-                  waiting={waitingOf(bot.id)}
-                />
-              ))}
+              {shown.map((bot) => {
+                const state = attentionOf(bot.id);
+                return (
+                  <BotRow
+                    bot={bot}
+                    expanded={openId === bot.id}
+                    key={bot.id}
+                    needsYou={state ? waitingOnYou(state) : 0}
+                    onClose={close}
+                    onOpen={() => open(bot.id)}
+                    unread={(state?.unread ?? 0) > 0}
+                    waiting={state ? attentionSummary(state) : ""}
+                  />
+                );
+              })}
             </ul>
           </HeldReads.Provider>
         )}

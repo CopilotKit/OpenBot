@@ -94,6 +94,8 @@ test("a person's theme sets the scheme's own properties, dark over light, and th
     // White reads on that blue (5.2:1): OpenBot's own text on the brand colour, kept.
     "--primary-foreground": "oklch(1 0 0)",
     "--sidebar-primary-foreground": "oklch(1 0 0)",
+    // That blue reads on OpenBot's light surfaces already, so drawn as ink it is kept as it is.
+    "--artifact-primary-ink": "#0b5fff",
     "--chart-1": "#111111",
     "--chart-2": "#222222",
     "--radius": "0.25rem",

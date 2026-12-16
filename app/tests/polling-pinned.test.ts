@@ -65,7 +65,10 @@ const POLLS: Record<string, number> = {
   // The third: the licence banner's read of OpenBot Desktop's own memory, every ten minutes, so a
   // renewal the setup window made shows. It reaches no server and the server has no hint for it.
   "lib/desktop/queries.ts": 3,
-  "lib/groups.ts": 1,
+  // A group's transcript, and a shared conversation's waits (the questions and approvals its Bots
+  // wait on): each only while a reply streams, every 1.5 seconds, and never once it ends. A turn
+  // moving is what they follow, and no hint names a turn.
+  "lib/groups.ts": 2,
   "lib/import-sync/queries.ts": 2,
   "lib/imports/queries.ts": 2,
   "lib/learning/queries.ts": 1,

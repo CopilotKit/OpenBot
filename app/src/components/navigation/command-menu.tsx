@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -265,10 +266,9 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       () =>
         void navigate({
           // Two or more Bots is a group conversation, as the sidebar opens it.
-          to:
-            channel.agentIds.length > 1
-              ? "/group/$channelId"
-              : "/channel/$channelId",
+          to: opensAsGroup(channel)
+            ? "/group/$channelId"
+            : "/channel/$channelId",
           params: { channelId: channel.id },
         }),
     ),
