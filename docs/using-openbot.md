@@ -392,6 +392,23 @@ To change the look, ask the Bot in the conversation, in your own words: "use our
 the Bot's own choice. To have every artifact use your brand, say so in your **Standing instructions**.
 The Bot saves the new look as a new version of the artifact.
 
+A Bot designs a deck the way Claude does, with something to look at on every slide rather than walls
+of bullets. The title slide draws a visual in the deck's colours, and each section slide has a short
+line saying what the part covers. Between them, each slide takes the layout that fits what it says:
+
+- **Cards**, each with an icon, a short title, a line of text and a coloured tag, for points,
+  options or channels.
+- **Steps** joined by arrows, for a process, a plan or a timeline.
+- **A comparison**, with the recommended option raised above the others.
+- **Big numbers**, for the figures that matter.
+- **Rings**, for groups inside each other, and **a funnel**, for stages that narrow.
+- **Chips**, for short labels such as channels or audiences.
+
+Tables and bullet lists stay for content that really is a grid or a list. Documents, dashboards and
+pages are designed the same way, with figures, charts, callouts and diagrams where the content has
+that shape. Ask in your own words for a different layout on any slide: "make slide 4 a comparison",
+"show these as steps".
+
 ## Ask a Bot to delete, copy or comment on an artifact
 
 What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
@@ -465,6 +482,18 @@ the sites in the conversation, and a sign-out shows you which sites go and waits
 every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
+
+## When a Bot needs you in its browser, on your phone
+
+When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
+a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
+**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
+**Cancel request** if you don't want to, and the Bot is told nobody took over.
+
+The card stays until you answer it, also after you leave the conversation and come back. You can
+answer it on your computer instead: answering in one place clears it everywhere. Once it's
+answered, one line under the step says what came of it.
 
 ## Restore a Bot's computer from a saved copy
 

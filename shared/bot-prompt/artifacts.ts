@@ -3,6 +3,10 @@
  * the person, for a run that holds the artifact or send-file tools.
  */
 
+import { ARTIFACT_ICONS } from "../artifacts/icons";
+
+/** The icon names a card takes, as the guide lists them. Typed as a plain string, kept out of the list's literal types. */
+const ICON_NAMES: string = (ARTIFACT_ICONS as readonly string[]).join(", ");
 import { ARTIFACT_CREATE_TOOL } from "../artifacts/tools";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "../send-file";
 import { asParagraphs, promptSection } from "./format";
@@ -139,6 +143,22 @@ import { asParagraphs, promptSection } from "./format";
  * as the theme of every typed artifact and in a page's CSS, and uses the person's words over its own
  * choice. Ink and blue stays the look of an artifact nobody themed. Read 16 Dec 2026.
  *
+ * DESIGNED LAYOUTS, NOT WALLS OF BULLETS (16 Dec 2026, David). With colours chosen for the subject,
+ * OpenBot's decks were still mostly bullets and tables, with section slides that were a big title on
+ * a colour block. Claude's first deck for the same ask drew nine slides of ten as something to look
+ * at: a title slide with a visual, rows of icon cards with tag chips, steps joined by arrows, a
+ * comparison with one option raised, concentric rings, stat callouts. Claude's published slide
+ * guidance says the same: "Every slide needs a visual element — image, chart, icon, or shape.
+ * Text-only slides are forgettable", "Don't repeat the same layout — vary columns, cards, and
+ * callouts across slides", "Large stat callouts", "Timeline or process flow (numbered steps,
+ * arrows)", "Comparison columns" (skills/pptx/SKILL.md, changed 2026-11-16). Most leaders fill a
+ * fixed set of layouts and pick one per slide: Gamma's per-card layouts ("timelines, icon grids,
+ * image galleries, or comparison sections"), its icon library and smart diagrams; Beautiful.ai's
+ * Smart Slides; Copilot in PowerPoint's layouts; Genspark's process flow, 2x2 and funnel. So the
+ * deck kind gained the layouts they share (cards with icons and tags, steps, a comparison, rings, a
+ * funnel, chips; the title slide draws its own visual), and this names which content takes which,
+ * and the icon names. Read 16 Dec 2026.
+ *
  * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
  * when the person asks for a file: exported from the artifact, or built on the computer when an export
  * can't make it.
@@ -202,9 +222,30 @@ export const ARTIFACT_MAKING_LINES = [
   "mode. Keep every text readable on what it sits on: dark text on light surfaces and light text on",
   "dark ones, never light on light or dark on dark. A dashboard or document sets dark too, the same",
   "hues on dark surfaces; a deck sets its own background and keeps its look in both modes, as a printed",
-  "slide does. Vary a deck's slides: give the title slide a strong ground with the slide's",
-  "background, inverse or primary; a section slide primary; a quote or a key point muted; and between",
-  "them cards, big numbers, two columns and charts rather than bullets on every slide.",
+  "slide does.",
+  "",
+  "Design a deck as a designer would: every slide shows something to look at, never a wall of",
+  "bullets. Give the title slide a strong ground (its background inverse or primary) and a subtitle;",
+  "it draws a visual of the deck's colours by itself. Give each section slide primary, with a title",
+  "and a short subtitle saying what the part covers. Choose every other slide's layout for what it",
+  "says, and vary them so no two slides in a row look alike:",
+  "points, options, channels or features: a cards block, each card with an icon, a title of a few",
+  "words and a line of text, and a tag when the cards fall into groups (Builders, Buyers);",
+  "a process, a plan or a timeline: cards with style steps, the step that matters highlighted;",
+  "options to choose between: cards with style compare, the recommended one highlighted;",
+  "headline figures: the big-number layout with up to four metric blocks;",
+  "groups nested inside each other, such as audiences or markets: a diagram with style rings;",
+  "stages that narrow: a diagram with style funnel;",
+  "short labels, such as channels or audiences: bullets with style chips;",
+  "figures over time or side by side: a chart; one line that matters: a quote slide.",
+  "Keep bullets and tables for content that truly is a list or a grid of values, on a few slides at",
+  "most. Put some content slides on muted, so the deck has a rhythm. Icons on cards are named from",
+  `this list: ${ICON_NAMES}.`,
+  "",
+  "A document, dashboard or page is designed the same way. A document uses its components where the",
+  "content has their shape (metrics for figures, a callout for a key point, a chart, a table, a",
+  "Mermaid diagram for a flow) rather than only paragraphs and bullets. A dashboard leads with its",
+  "metrics and charts. A page uses cards with icons, stat callouts and simple diagrams.",
   "",
   "A page is built with shadcn components on Tailwind, the Inter font and OpenBot's own icons",
   "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). Give it its",

@@ -20,6 +20,8 @@ import {
   Card,
   ChoiceList,
   Composer,
+  ComputerWaitCard,
+  ComputerWaitEnded,
   ConversationGone,
   ConversationRow,
   DecisionCard,
@@ -679,6 +681,29 @@ export default function Gallery() {
                 description: DECISION_WORDS[choice].description,
               }))}
               onSubmit={() => {}}
+            />
+            {/* A Bot's computer waiting on the person: open, held, and what came of it under its step. */}
+            <ComputerWaitCard
+              botName="Payroll Helper"
+              reason="This site presented a Cloudflare security challenge. Take control and complete the check, then hand control back."
+              holding={false}
+              onTakeControl={() => {}}
+              onCancel={() => {}}
+            />
+            <ComputerWaitCard
+              botName="Payroll Helper"
+              reason="This site presented a Cloudflare security challenge. Take control and complete the check, then hand control back."
+              holding
+            />
+            <ComputerWaitEnded
+              title="Taken over and handed back"
+              done
+              reason="This site presented a Cloudflare security challenge."
+            />
+            <ComputerWaitEnded
+              title="Nobody took over in time"
+              done={false}
+              reason="This site presented a Cloudflare security challenge."
             />
           </View>
         </Part>

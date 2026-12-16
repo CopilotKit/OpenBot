@@ -19,6 +19,7 @@ import { statusFill } from "@/components/ui/status-tint";
 import { WebImage } from "@/components/web-image";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { CardsView, ChipsView, DiagramView } from "./designed-blocks";
 import { ImagePlaceholder } from "./image-placeholder";
 import { ArtifactMarkdown } from "./markdown";
 import { useArtifactMedium } from "./medium";
@@ -100,6 +101,7 @@ function BulletsView({
 }: {
   block: Extract<SlideBlock, { type: "bullets" }>;
 }) {
+  if (block.style === "chips") return <ChipsView items={block.items} />;
   const List = block.ordered ? "ol" : "ul";
   return (
     <List className="space-y-3 text-xl leading-snug" data-block="bullets">
@@ -422,6 +424,10 @@ export function SlideBlockView({
       return <CalloutView block={block} />;
     case "html":
       return <HtmlView html={block.html} />;
+    case "cards":
+      return <CardsView block={block} />;
+    case "diagram":
+      return <DiagramView block={block} />;
     default:
       return null;
   }
