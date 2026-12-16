@@ -324,16 +324,24 @@ export function approvalWords(action: {
  * email on Gmail", "click on example.com", and a file as its step and its Activity row name it,
  * "save a file todo.txt in share". A step on a whole folder is "in" it.
  */
-export function approvalPhrase(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
-  account?: string;
-  /** What it would send, which names who a share goes to. */
-  args?: unknown;
-}): string {
-  const { action: words, place, joiner } = approvalParts(action);
+export function approvalPhrase(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
+    account?: string;
+    /** What it would send, which names who a share goes to. */
+    args?: unknown;
+  },
+  /**
+   * The Bot by name, for a phrase with no subject (a card's heading), so a command on its computer
+   * reads "run a command on Scout's computer". Without it, "its computer", for a line that names the
+   * Bot first.
+   */
+  whose?: string,
+): string {
+  const { action: words, place, joiner } = approvalParts(action, whose);
   if (joiner === null) return words;
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
@@ -924,13 +932,17 @@ function shareBotAsk(action: unknown, name: string): string {
   }
 }
 
-function approvalParts(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  account?: string;
-  args?: unknown;
-}): {
+function approvalParts(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    account?: string;
+    args?: unknown;
+  },
+  /** Whose computer a Bot's own computer is, by name, for words with no subject: "Scout". */
+  whose?: string,
+): {
   action: string;
   place: string;
   /** Null when the action says where on its own, so nothing is added to it. */
@@ -1065,9 +1077,18 @@ function approvalParts(action: {
    * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
    * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
    * person took it for a folder on their own computer, which no Bot there can reach.
+   *
+   * By the Bot's name where the words have no subject to say whose. FOUND IN DOGFOODING (16 Dec
+   * 2026): the card's heading read "Run a command on its computer", and the person couldn't tell
+   * whether "its" was the Bot, their own computer or some other one. A line that names the Bot
+   * first ("Scout wants to run a command on its computer") keeps "its".
    */
   if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
-    return { action: words, place: "its computer", joiner: "on" };
+    return {
+      action: words,
+      place: whose ? `${whose}'s computer` : "its computer",
+      joiner: "on",
+    };
   return { action: words, place: action.scope, joiner: "on" };
 }
 

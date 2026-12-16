@@ -1,5 +1,9 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  CommandPreview,
+  commandOf,
+} from "@/components/approvals/action-details";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import {
   decideSharedApprovalMutationOptions,
@@ -88,7 +92,9 @@ function MyApproval({
   );
   const approval = wait.approval;
   if (!approval) return null;
-  const title = approvalPhrase(approval.action);
+  // A heading with no subject names whose computer a command runs on (approvalPhrase).
+  const title = approvalPhrase(approval.action, botName || "the Bot");
+  const command = commandOf(approval.action);
   return (
     <section aria-label="Waiting for your approval">
       <DecisionCard
@@ -106,7 +112,9 @@ function MyApproval({
         ]}
         submitting={decide.isPending}
         title={title.charAt(0).toUpperCase() + title.slice(1)}
-      />
+      >
+        {command ? <CommandPreview command={command} /> : null}
+      </DecisionCard>
     </section>
   );
 }

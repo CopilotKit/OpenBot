@@ -361,6 +361,13 @@ export function approvalAsk(action: ApprovalActionWords): string {
     if (said) return `${said}${from} on ${appName(app)}`;
   }
   const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
+  /*
+   * A command on the Bot's own computer, asked about on its `workspace`, as the web card says it:
+   * whose computer, never "on workspace" (dogfooding, 8 and 16 Dec 2026). The line names the Bot
+   * first ("Scout wants to run command on its computer"), so "its" is the Bot's.
+   */
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return `${said}${from} on its computer`;
   return action.scope ? `${said}${from} on ${action.scope}` : `${said}${from}`;
 }
 
