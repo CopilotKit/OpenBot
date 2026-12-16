@@ -181,6 +181,38 @@
       "expect": { "class": "temporary", "kind": "server" }
     },
     {
+      "name": "A router with no provider key for the model: a 503 that is a setup, not an outage",
+      "source": "OpenBot Cloud log, 2026-12-15, a person's OpenAI-compatible router (asked eleven times in one run, which ended 'the provider is overloaded')",
+      "status": 503,
+      "headers": {},
+      "body": "{\"error\":{\"type\":\"service_unavailable\",\"code\":\"no_providers_configured\",\"message\":\"No provider key is set up for any provider that has this model. Add keys from more providers in Keys.\"}}",
+      "expect": { "class": "needs_person", "reason": "setup" }
+    },
+    {
+      "name": "Free models an account can't use until its owner links an account: a 429 that is a setup, not a throttle",
+      "source": "OpenBot Cloud log, 2026-12-15, a person's OpenAI-compatible address",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"type\":\"rate_limit_error\",\"code\":\"free_rate_limited\",\"message\":\"Free models are not available to this account yet. They require the workspace owner to link a GitHub account that has been registered for some time.\"}}",
+      "expect": { "class": "needs_person", "reason": "setup" }
+    },
+    {
+      "name": "A provider in maintenance: a 503 whose words say it passes",
+      "source": "OpenBot Cloud log, 2026-12-15, a person's OpenAI-compatible address",
+      "status": 503,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"CoArena is in maintenance mode. Please try again later.\"}}",
+      "expect": { "class": "temporary", "kind": "server" }
+    },
+    {
+      "name": "A request a router can't route without a header it wants: a 400, never asked again",
+      "source": "OpenBot Cloud log, 2026-12-15, OpenBot's own conversation-naming and turn-end checks through a person's OpenAI-compatible router (asked again five times a conversation, and four times a turn end)",
+      "status": 400,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"MissingSessionID\",\"message\":\"Request is missing x-opencode-session and cannot be routed efficiently. Please see https://opencode.ai/docs/console/go/#where-can-i-use-it\"}}",
+      "expect": { "class": "other" }
+    },
+    {
       "name": "Claude Code's throttle that says it is not the usage limit",
       "source": "code.claude.com/docs/en/errors, 'Server is temporarily limiting requests'",
       "status": 429,
