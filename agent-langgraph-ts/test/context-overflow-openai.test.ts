@@ -1,21 +1,23 @@
 /**
- * A chat past a real model's window, on the LangGraph engine, against OpenAI's own answers: gpt-4o-mini
- * takes 128,000 tokens, and the chat is about 150,000. OpenAI refuses it in its own words, the engine
- * reads the window from them, summarizes the earlier turns with the same model, and the Bot answers
- * from the summary (shared/context-overflow.ts, shared/context-summary.ts).
+ * A chat past a real model's window, on the LangGraph engine, against OpenAI's own answer: gpt-4o-mini
+ * takes 128,000 tokens, and the chat is about 150,000. OpenAI refuses it in its own words, and the run
+ * ends with those words and OpenAI's status, byte for byte, asked once: this engine makes no room of
+ * its own (context-room.ts). The room in front of every Bot reads the window and the count from them
+ * (shared/context-overflow.ts) and asks again cleared harder, as it does for a stock AG-UI Bot.
  *
- * OpenAI's answers (its refusal byte for byte, the summary and the reply) were recorded from its API
- * once and are replayed by aimock (test/fixtures/aimock/context-overflow-openai.json): no test calls
- * OpenAI. To record them again, outside CI (refused requests are not billed; the rest is a cent):
+ * OpenAI's refusal was recorded from its API once and is replayed by aimock
+ * (test/fixtures/aimock/context-overflow-openai.json): no test calls OpenAI. To record it again,
+ * outside CI (a refused request is not billed):
  *
  *   bun --env-file=.env scripts/record-model-fixtures.ts --provider openai --cwd agent-langgraph-ts \
  *     --fixture agent-langgraph-ts/test/fixtures/aimock/context-overflow-openai.json -- \
  *     node --import ./src/json-modules.ts --test test/context-overflow-openai.test.ts
  *
- * context-overflow.test.ts holds the same rule on refusals written by hand, for every provider.
+ * context-overflow.test.ts holds the same on refusals written by hand, for other providers.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readOverflow } from "../../shared/context-overflow.ts";
 import { recorded } from "./aimock.ts";
 import { conversation, run, withEngine } from "./helpers.ts";
 
@@ -48,9 +50,8 @@ function longChat(turns: number) {
   });
 }
 
-test("gpt-4o-mini, a chat past its 128,000 window, is refused in OpenAI's words, summarized, and answers", async () => {
+test("gpt-4o-mini, a chat past its 128,000 window: the run ends with OpenAI's own refusal, asked once, for the host to make room", async () => {
   const openai = await recorded("context-overflow-openai");
-  const warned: string[] = [];
   try {
     const result = await withEngine(
       {
@@ -60,35 +61,26 @@ test("gpt-4o-mini, a chat past its 128,000 window, is refused in OpenAI's words,
           OPENAI_BASE_URL: `${openai.url}/v1`,
           COPILOTKIT_OPENAI_API: "chat",
         },
-        log: {
-          warn: (line: unknown) => warned.push(String(line)),
-          error: (line: unknown) => warned.push(String(line)),
-        },
       },
       (base) => run(base, longChat(18)),
     );
     const end = result.events
       .filter((event) => event.type.startsWith("RUN_"))
       .at(-1);
-    assert.equal(end?.type, "RUN_FINISHED", JSON.stringify(end));
-    const said = result.events
-      .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
-      .map((event) => event.delta)
-      .join("");
-    assert.match(said, /ORCHID/);
-    // Refused, then cleared harder with the window OpenAI named.
-    assert.ok(
-      warned.some((line) => line.includes('"limit":128000')),
-      warned.join("\n"),
+    assert.equal(end?.type, "RUN_ERROR", JSON.stringify(end));
+    assert.equal(end?.code, "OPENBOT_MODEL_REFUSED");
+    assert.equal(
+      end?.message,
+      "Error code: 400 - This model's maximum context length is 128000 tokens. However, your messages resulted in 144440 tokens. Please reduce the length of the messages.",
     );
+    // What the host reads from it: the window, and what the refused request came to.
+    const overflow = readOverflow(String(end?.message));
+    assert.equal(overflow?.limit, 128_000);
+    assert.equal(overflow?.requested, 144_440);
     if (openai.mock) {
-      // The first call is the one OpenAI refused, and every call was one it answered once.
       const calls = openai.mock.getRequests();
+      assert.equal(calls.length, 1, "asked once");
       assert.equal(calls[0]?.response.status, 400);
-      assert.ok(
-        calls.every((call) => call.response.status !== 503),
-        "every call matches a recorded answer",
-      );
     }
   } finally {
     await openai.close();

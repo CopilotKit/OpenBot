@@ -25,9 +25,9 @@
  * conversation's marks that name no life are given the hour, as Claude Code asks on a subscription,
  * and a helper's stay at five minutes (the `long_lifetime_when` of the provider table's row).
  *
- * Clearing old tool results (context-room.ts) changes the prefix, which is why it clears down to a
- * low watermark and then holds the boundary still: the cache is broken once per clearing, not once
- * per step.
+ * This engine never clears or summarizes what it sends (context-room.ts): the host's room and the
+ * model gateway's compaction do, each holding what it changed still between changes, so the cache is
+ * broken once per change, not once per step.
  *
  * A proxy in front of Claude that refuses the field is remembered for the life of the process, as
  * one that refuses context editing is, and asked again without it.

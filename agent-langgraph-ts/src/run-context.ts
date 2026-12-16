@@ -11,7 +11,6 @@ import {
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { AIMessageChunk } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
-import type { RoomRule } from "../../shared/context-room.ts";
 import type { ModelAt } from "../../shared/learned-window.ts";
 import { inputTokensOf } from "./context-room.ts";
 import type { RunMode } from "./retry.ts";
@@ -52,48 +51,19 @@ export type RunContext = {
   emit: Emit;
   signal?: AbortSignal;
   /**
-   * Whether this engine answers `recall_earlier_results` itself: it does when it added the tool,
-   * and hands the call back when the caller offered its own.
-   */
-  answersRecall: boolean;
-  /**
    * The caller turned this step's tools off (`forwardedProps.openbotToolsOff`: the last step of a
    * turn its run guard wound up). The tool list goes as the step before, so the provider's cache
    * holds; `choiceNone` sends `tool_choice: "none"` where the route says so
    * (`tools.off_step` in shared/model-call-policy.json), and any call made anyway goes back to the
-   * caller, which refuses it. Even the recall is not answered here.
+   * caller, which refuses it.
    */
   toolsOff?: { choiceNone: boolean };
   /**
-   * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
-   * too-long request through is where every later step starts, so it is not refused again first.
-   */
-  room: {
-    stage: number;
-    /**
-     * Where every stage clears: late on the run's model's window, where the server said it, and
-     * lowered by a refusal (`harderTrigger`).
-     */
-    trigger: number;
-    /** The largest request of the turn the provider took, in tokens of conversation. */
-    accepted: number;
-  };
-  /**
-   * The server made room in what it sent and forwarded it (`forwardedProps.openbotContextRoom`): a
-   * step's first try goes as it came (context-room.ts).
-   */
-  serverMadeRoom: boolean;
-  /**
-   * The room the server made cleared a result or left a step out: what it sent is not what an earlier
+   * The room in front of this Bot edited what it sent (`forwardedProps.openbotContextRoom`: a result
+   * cleared, a step left out, or a harder try after a refusal): what it sent is not what an earlier
    * request was sent, so Claude's thinking is sent with its binding control (thinking-binding.ts).
    */
   serverEdited?: boolean;
-  /**
-   * The rule the run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
-   * OpenAI routes Codex's (every result cut once, nothing cleared below the hard cap). Absent: the
-   * table's rule past `room.trigger`.
-   */
-  roomRule?: RoomRule;
   /** What the run's first model call came to, as the provider counted it, for the run's report. */
   firstCallTokens?: number;
   /**

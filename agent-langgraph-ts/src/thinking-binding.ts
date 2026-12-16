@@ -17,12 +17,12 @@
  * (reasoning.ts). test/append-only.test.ts holds the recorded conversation to that. So a request is
  * sent with no control at all.
  *
- * THE CONTROL ONLY WHERE THIS ENGINE ITSELF EDITS WHAT IT SENT, and as Anthropic says to recover:
+ * THE CONTROL ONLY WHERE WHAT IS SENT WAS EDITED, and as Anthropic says to recover:
  * `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the beta
  * `thinking-binding-controls-2026-08-01`, so a block whose prefix changed is dropped rather than the
  * request refused.
- *  - A harder stage of making room (context-room.ts) cuts or summarizes earlier messages in what is
- *    sent, and clearing done here (where Anthropic's own isn't taken) rewrites old results.
+ *  - Where the host's room cleared, left out or cut harder what it sent this run (its forwarded room
+ *    says so, run.ts `editedBefore`): this engine edits nothing of its own (context-room.ts).
  *  - After a 400 that names a block "bound to a different conversation", for that conversation's
  *    later requests ("After a 400 error, send "drop_block" on that conversation's later requests to
  *    recover"), remembered for the most recent conversations.
