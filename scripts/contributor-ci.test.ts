@@ -408,10 +408,7 @@ describe("a fork's pull request CopilotKit vouches for is never starved", () => 
     // #4009: by a contributor with read access, approved by a maintainer.
     const contributors = [someonesPull({ user: { login: "jerelvelarde" } })];
     const running = fork({ id: 88, status: "in_progress" });
-    const cancelledWith = (
-      reviews: Review[],
-      pulls: Pull[] = contributors,
-    ) =>
+    const cancelledWith = (reviews: Review[], pulls: Pull[] = contributors) =>
       plan(
         real({
           active: [teamWaiting, running],
