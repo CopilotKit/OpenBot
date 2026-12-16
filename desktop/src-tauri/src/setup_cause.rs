@@ -371,11 +371,11 @@ impl SetupCause {
             }
             Self::WslUpdateNeeded => {
                 "Windows Subsystem for Linux needs an update before OpenBot can run. Open \
-                 PowerShell, run `wsl --update`, then open OpenBot again."
+                 PowerShell, run wsl --update, then open OpenBot again."
             }
             Self::LocalhostProxy => {
-                "A proxy running on this computer stops OpenBot from starting. Add \
-                 `autoProxy=false` under `[wsl2]` in the `.wslconfig` file in your user folder, \
+                "A proxy running on this computer stops OpenBot from starting. In the \
+                 .wslconfig file in your user folder, add the line autoProxy=false under [wsl2], \
                  then restart Windows."
             }
             Self::MachineRestartNeeded => {
@@ -734,6 +734,9 @@ mod tests {
             );
             for said in [cause.said(), cause.said_on_machine()] {
                 assert!(!said.contains('\u{2014}'), "{said}");
+                // The failure card shows plain text: a backtick is shown as a backtick
+                // (seen on a Windows box, around autoProxy=false).
+                assert!(!said.contains('`'), "{said}");
                 assert!(said.ends_with('.'), "{said}");
             }
         }
