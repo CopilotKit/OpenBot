@@ -2444,7 +2444,9 @@ pub enum CliFailure {
 What the engine had against what local setup needs, for a setup that stopped on it. CPUs in
 thousandths of a CPU, memory and disk in MiB. `*_short` says which resource is below; an
 `available` that was not measured is absent. `disk_nearly_full` is the back end's own disk below
-k3s's lines rather than below the 40 GiB setup needs.
+k3s's lines rather than below what setup needs. `disk_needed_mib` is what the check that stopped
+setup judged by: the CLI's "(requires N)", or 15 GiB on the drive and 15 GiB and 5% of the
+engine's disk inside it (`local_eval::needed_in_engine`).
 */
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
