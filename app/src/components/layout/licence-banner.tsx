@@ -73,6 +73,10 @@ function dismissFor(expiresAt: string | null) {
  * renews in one click where nothing is needed of the person, and asks only for what CopilotKit asks:
  * its license agreement accepted again, or the CopilotKit sign-in.
  *
+ * A license renewing can't reach from this sign-in has no Renew, which would be refused again: for
+ * another organization's license it names that organization and offers the sign-in to it (as
+ * JetBrains' IDEs ask for the account that holds the license), and otherwise it says to get help.
+ *
  * Closing it lasts for this launch, and only while more than three days are left. The same bar as
  * the update banner (`UpdateBanner`), so it reads as OpenBot's own.
  */
@@ -88,10 +92,7 @@ export function LicenceBanner() {
   if (renew.data?.step === "renewed") return null;
   if (!notice.insists && (dismissed || dismissedFor(expiresAt))) return null;
 
-  const step: LicenceRenewal["step"] | undefined = renew.isError
-    ? undefined
-    : renew.data?.step;
-  const said = sentence(notice, step);
+  const said = sentence(notice, renew.isError ? undefined : renew.data);
 
   return (
     <aside
@@ -146,7 +147,16 @@ export function LicenceBanner() {
               >
                 Sign in to renew
               </Button>
-            ) : (
+            ) : renew.data?.step === "other-organization" && !renew.isError ? (
+              <Button
+                className="px-0 text-foreground underline"
+                onClick={() => renew.mutate({ signIn: true })}
+                size="sm"
+                variant="link"
+              >
+                Sign in to {renew.data.licenceOrganization}
+              </Button>
+            ) : renew.data?.step === "get-help" && !renew.isError ? null : (
               <Button
                 // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
                 className="px-0 text-foreground underline"
@@ -185,10 +195,15 @@ export function LicenceBanner() {
 /** "Your free OpenBot license ends on Dec 23.", or what renewing waits on. */
 function sentence(
   notice: { ended: boolean; endsAt: number | null },
-  step: LicenceRenewal["step"] | undefined,
+  renewal: LicenceRenewal | undefined,
 ): string {
+  const step = renewal?.step;
   if (step === "agreement") return "To renew, accept the license agreement.";
   if (step === "sign-in") return "To renew, sign in again.";
+  if (renewal?.step === "other-organization")
+    return `This license belongs to ${renewal.licenceOrganization}, and you're signed in to ${renewal.signedInOrganization}.`;
+  if (step === "get-help")
+    return "OpenBot couldn't renew your license. Report a bug from Help to get it fixed.";
   if (notice.ended) return "Your free OpenBot license has ended.";
   const day = formatDate(notice.endsAt ?? 0, {
     day: "numeric",

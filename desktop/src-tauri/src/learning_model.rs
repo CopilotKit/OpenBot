@@ -466,6 +466,8 @@ mod tests {
             readiness,
             licence: crate::local_eval::Licence::Valid,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: readiness == crate::local_eval::Readiness::Ready,
             shortfall: None,

@@ -1660,6 +1660,68 @@ pub enum EventData {
     EngineMeasured {
         resources: Resources,
     },
+    /// One renewal of this computer's evaluation licence that OpenBot asked for
+    /// (`desktop_telemetry::licence_renewal`): `by` OpenBot on its own or with the agreement the
+    /// person accepted, how it ended by the one step it leaves the person, and the CLI's closed
+    /// reason or the desktop's closed failure category.
+    LicenceRenewal {
+        outcome: RenewalOutcome,
+        by: RenewalBy,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_reason: Option<CliReason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_failure: Option<CliFailure>,
+    },
+}
+
+/// How a licence renewal ended, by what it leaves the person to do.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalOutcome {
+    /// Renewed: nothing for the person to do.
+    Renewed,
+    /// The CopilotKit sign-in has ended: the person signs in.
+    AsksSignIn,
+    /// The licence agreement must be accepted again: the person accepts it.
+    AsksAgreement,
+    /// Not sent: the licence belongs to another organization than the CLI's sign-in
+    /// (`Reason::OtherOrganization`), and the person signs in to the licence's organization.
+    OtherOrganization,
+    /// The licence service would not renew the licence that ended (`Reason::LicenceUnverified`):
+    /// the person signs in to the licence's organization, or gets help.
+    LicenceUnverified,
+    /// Anything else: the engine, a timeout, the network, a reason not known. Retry can help.
+    Failed,
+}
+
+impl RenewalOutcome {
+    pub const ALL: [Self; 6] = [
+        Self::Renewed,
+        Self::AsksSignIn,
+        Self::AsksAgreement,
+        Self::OtherOrganization,
+        Self::LicenceUnverified,
+        Self::Failed,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Renewed => "renewed",
+            Self::AsksSignIn => "asks_sign_in",
+            Self::AsksAgreement => "asks_agreement",
+            Self::OtherOrganization => "other_organization",
+            Self::LicenceUnverified => "licence_unverified",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// Who asked for a renewal: OpenBot on its own, or the person, with the agreement they accepted.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalBy {
+    Own,
+    Accepted,
 }
 
 /// Which of the first screen's ways to an OpenBot that runs elsewhere a connection was made on.
@@ -1724,6 +1786,7 @@ impl EventData {
             Self::OpenbotConnect { .. } => "oss.desktop.openbot_connect",
             Self::SetupFinished { .. } => "oss.desktop.setup_finished",
             Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
+            Self::LicenceRenewal { .. } => "oss.desktop.licence_renewal",
         }
     }
 }
@@ -2765,7 +2828,13 @@ pub fn schema_json() -> serde_json::Value {
                 "how": crate::setup_finished::SetupHow::ALL.map(crate::setup_finished::SetupHow::as_str),
                 "first_time": "bool"
             },
-            "engine_measured": { "resources": resources }
+            "engine_measured": { "resources": resources },
+            "licence_renewal": {
+                "outcome": RenewalOutcome::ALL.map(RenewalOutcome::as_str),
+                "by": ["own", "accepted"],
+                "cli_reason": CLI_REASONS,
+                "cli_failure": CLI_FAILURES
+            }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -3320,6 +3389,77 @@ mod tests {
             schema_json()["events"]["engine_measured"]["resources"],
             schema_json()["events"]["setup_failed"]["resources"]
         );
+    }
+
+    /// A licence renewal: closed names only. Never the CLI's words, an organization's name or id,
+    /// or anything outside the schema.
+    #[test]
+    fn licence_renewal_carries_only_closed_names() {
+        let sent = serde_json::json!({
+            "kind": "licence_renewal",
+            "outcome": "licence_unverified",
+            "by": "accepted",
+            "cli_reason": "local_command_failed"
+        });
+        let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+        assert_eq!(event.event_name(), "oss.desktop.licence_renewal");
+        assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+        let failed = serde_json::json!({
+            "kind": "licence_renewal", "outcome": "failed", "by": "own", "cli_failure": "timeout"
+        });
+        assert!(serde_json::from_value::<EventData>(failed).is_ok());
+        for (field, value) in [
+            ("organization_name", serde_json::json!("Globex")),
+            ("organization_id", serde_json::json!("org_2abc")),
+            ("email", serde_json::json!("someone@example.com")),
+            (
+                "message",
+                serde_json::json!("The previous local evaluation license could not be verified."),
+            ),
+        ] {
+            let mut beside = sent.clone();
+            beside[field] = value;
+            assert!(
+                serde_json::from_value::<EventData>(beside).is_err(),
+                "{field}"
+            );
+        }
+        for (field, value) in [
+            ("outcome", "expired"),
+            ("by", "admin"),
+            ("cli_reason", "INVALID_INPUT"),
+        ] {
+            let mut worded = sent.clone();
+            worded[field] = serde_json::json!(value);
+            assert!(
+                serde_json::from_value::<EventData>(worded).is_err(),
+                "{field}"
+            );
+        }
+        let schema = &schema_json()["events"]["licence_renewal"];
+        assert_eq!(
+            schema["outcome"],
+            serde_json::json!([
+                "renewed",
+                "asks_sign_in",
+                "asks_agreement",
+                "other_organization",
+                "licence_unverified",
+                "failed"
+            ])
+        );
+        // The same closed lists `setup_failed` sends.
+        assert_eq!(
+            schema["cli_reason"],
+            schema_json()["events"]["setup_failed"]["cli_reason"]
+        );
+        assert_eq!(
+            schema["cli_failure"],
+            schema_json()["events"]["setup_failed"]["cli_failure"]
+        );
+        for outcome in RenewalOutcome::ALL {
+            assert_eq!(serde_json::to_value(outcome).unwrap(), outcome.as_str());
+        }
     }
 
     /// With usage data off, neither new event is kept or sent.
