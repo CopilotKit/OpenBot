@@ -1,19 +1,24 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
-import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  CONNECT_YOUR_AI_PATH,
+  NO_AI_CONNECTION,
+} from "@/components/channels/add-model-key-link";
 import {
   IconAlertTriangle,
   IconChevronRight,
+  IconPlugOff,
   IconSparkles,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -23,7 +28,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import {
+  useCanConnectProviders,
+  useConnectAiFix,
+} from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -128,6 +136,9 @@ export function ProvidersSettingsPage() {
    */
   const canConnect = useCanConnectProviders();
   const nothingHere = settled && !canConnect;
+  // No AI at all (a company's own OpenBot whose configuration has no key): said so, never "set up".
+  const noAi = personal.data?.uses === "none";
+  const fix = useConnectAiFix(nothingHere && noAi);
   return (
     <PageShell
       description={
@@ -138,7 +149,21 @@ export function ProvidersSettingsPage() {
       title={AI_PROVIDERS_TITLE}
     >
       {cloud ? <YourAiSection /> : null}
-      {nothingHere ? (
+      {nothingHere && noAi ? (
+        <PageEmpty
+          action={
+            fix ? (
+              <a className={buttonVariants({ size: "sm" })} href={fix.href}>
+                {fix.label}
+              </a>
+            ) : undefined
+          }
+          icon={IconPlugOff}
+          title="No AI connected yet"
+        >
+          {NO_AI_CONNECTION}
+        </PageEmpty>
+      ) : nothingHere ? (
         <PageEmpty icon={IconSparkles} title="Set by your organization">
           Your Bots run on the AI your organization's admin set up.
         </PageEmpty>
@@ -292,6 +317,17 @@ function ProviderDetails({
     : isSignIn(entry.login)
       ? "Sign in again"
       : "Replace key";
+  // What disconnecting does, said beside the button and again in the dialog that asks first.
+  const disconnectSays = !entry.isDefault
+    ? "Its models are no longer offered in conversations. The default stays as it is."
+    : onlyOne
+      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
+      : choosing
+        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
+        : noneCanTakeOver
+          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
+          : lastGoes(scope, organizationWide, personal);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -502,38 +538,16 @@ function ProviderDetails({
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {!entry.isDefault
-                    ? "Its models are no longer offered in conversations. The default stays as it is."
-                    : onlyOne
-                      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
-                      : choosing
-                        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
-                        : noneCanTakeOver
-                          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
-                          : lastGoes(scope, organizationWide, personal)}
+                  {disconnectSays}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   disabled={busy}
-                  onClick={() =>
-                    /*
-                     * Awaited rather than mutate's own onSuccess: the list read again after the
-                     * removal no longer has this connection, so this page goes before the removal
-                     * settles, and a callback passed to mutate never runs once it has.
-                     */
-                    remove
-                      .mutateAsync({
-                        id: entry.id,
-                        nextDefault: choosing
-                          ? others.find((other) => other.id === nextDefault)
-                          : undefined,
-                        desktop,
-                      })
-                      .then(afterRemoving)
-                      // Said under the button from remove.error.
-                      .catch(() => {})
-                  }
+                  onClick={() => {
+                    remove.reset();
+                    setDisconnecting(true);
+                  }}
                   size="sm"
                   variant="destructive"
                 >
@@ -566,7 +580,39 @@ function ProviderDetails({
               ) : null}
             </Item>
           </PageRows>
-          {remove.error ? (
+          <ConfirmDialog
+            action="Disconnect"
+            error={remove.error}
+            onConfirm={() =>
+              /*
+               * Awaited rather than mutate's own onSuccess: the list read again after the
+               * removal no longer has this connection, so this page goes before the removal
+               * settles, and a callback passed to mutate never runs once it has.
+               */
+              remove
+                .mutateAsync({
+                  id: entry.id,
+                  nextDefault: choosing
+                    ? others.find((other) => other.id === nextDefault)
+                    : undefined,
+                  desktop,
+                })
+                .then(() => {
+                  setDisconnecting(false);
+                  afterRemoving();
+                })
+                // Said in the dialog from remove.error.
+                .catch(() => {})
+            }
+            onOpenChange={setDisconnecting}
+            open={disconnecting}
+            pending={remove.isPending}
+            pendingAction="Disconnecting…"
+            title={`Disconnect ${name}?`}
+          >
+            <p>{disconnectSays}</p>
+          </ConfirmDialog>
+          {!disconnecting && remove.error ? (
             <p className="mt-3 text-destructive text-sm" role="alert">
               {failureSaid(remove.error)}
             </p>

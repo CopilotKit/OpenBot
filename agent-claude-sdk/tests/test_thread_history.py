@@ -279,9 +279,12 @@ def test_a_thread_over_the_budget_replays_its_newest_messages(sdk):
 
 
 def test_the_bound_never_separates_a_tool_call_from_its_result(sdk):
-    from src.replay import CHARS_PER_TOKEN, REPLAY_BUDGET_TOKENS
+    from src.replay import CHARS_PER_TOKEN, replay_budget
 
-    budget = int(REPLAY_BUDGET_TOKENS * CHARS_PER_TOKEN)
+    # The budget of a run that names no model: Claude Code's default's (`replay_budget`).
+    run_budget = replay_budget(None, None)
+
+    budget = int(run_budget * CHARS_PER_TOKEN)
     call = {
         "id": "call-big",
         "type": "function",
@@ -321,9 +324,12 @@ def test_the_bound_never_separates_a_tool_call_from_its_result(sdk):
 def test_the_bound_keeps_everything_from_the_latest_user_message_on(sdk):
     """The person's newest message, and the tool calls and results a turn has made since, are what
     the Bot is answering. They are replayed whole even when they alone are over the budget."""
-    from src.replay import CHARS_PER_TOKEN, REPLAY_BUDGET_TOKENS
+    from src.replay import CHARS_PER_TOKEN, replay_budget
 
-    budget = int(REPLAY_BUDGET_TOKENS * CHARS_PER_TOKEN)
+    # The budget of a run that names no model: Claude Code's default's (`replay_budget`).
+    run_budget = replay_budget(None, None)
+
+    budget = int(run_budget * CHARS_PER_TOKEN)
     call = {
         "id": "call-tail",
         "type": "function",
@@ -332,7 +338,8 @@ def test_the_bound_keeps_everything_from_the_latest_user_message_on(sdk):
     request = run_input(
         say("user", "OLD_QUESTION"),
         say("assistant", "OLD_ANSWER"),
-        say("user", "LATEST_QUESTION " + "l" * int(budget * 0.6)),
+        # Over the budget by itself: a result past `RESULT_CHARS` is cut, the person's words never.
+        say("user", "LATEST_QUESTION " + "l" * int(budget * 1.1)),
         say("assistant", "", id="assistant-tail", toolCalls=[call]),
         say("tool", "TAIL_RESULT " + "t" * int(budget * 0.6), id="tool-tail", toolCallId="call-tail"),
         say("assistant", "TAIL_ANSWER"),
@@ -363,7 +370,10 @@ def test_a_long_task_keeps_its_request_and_its_latest_results(sdk):
     At the turn the Bot answers, the request is still there in full, the newest result is whole,
     and the replay still fits.
     """
-    from src.replay import CHARS_PER_TOKEN, REPLAY_BUDGET_TOKENS
+    from src.replay import CHARS_PER_TOKEN, replay_budget
+
+    # The budget of a run that names no model: Claude Code's default's (`replay_budget`).
+    run_budget = replay_budget(None, None)
 
     request_text = (
         "ORIGINAL_REQUEST: connect these eight apps one at a time, and test each with one "
@@ -392,7 +402,7 @@ def test_a_long_task_keeps_its_request_and_its_latest_results(sdk):
     messages.append(say("user", "skip google calendar, email... go to the next ones", id="latest"))
     # Over the budget, or the test would prove nothing.
     assert sum(len(json.dumps(message)) for message in messages) > (
-        REPLAY_BUDGET_TOKENS * CHARS_PER_TOKEN
+        run_budget * CHARS_PER_TOKEN
     )
 
     async def scenario():
@@ -411,7 +421,7 @@ def test_a_long_task_keeps_its_request_and_its_latest_results(sdk):
                 assert f"{app} works" in prompt
             assert "more characters of this result were left out" in prompt
             assert "no longer see" not in prompt, "nothing had to be left out whole"
-            assert len(prompt) <= REPLAY_BUDGET_TOKENS * CHARS_PER_TOKEN
+            assert len(prompt) <= run_budget * CHARS_PER_TOKEN
         finally:
             await adapter.shutdown()
 

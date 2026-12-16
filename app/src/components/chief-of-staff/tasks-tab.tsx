@@ -62,6 +62,7 @@ import { ProactivityOffNotice } from "./off-notice";
 import {
   ChiefOfStaffFrame,
   clockTime,
+  RoutineRunsAreOnRoutines,
   type useChiefOfStaff,
   useLookNow,
 } from "./page-frame";
@@ -135,7 +136,7 @@ export function ChiefOfStaffTasks({
         <>
           <PageSection
             count={needs.length}
-            description="Decisions, approvals, questions and what your Bots found. What can't wait comes first, and only that is pushed to you."
+            description="Decisions, approvals, questions, tasks to read and what your Bots found. What can't wait comes first, and only that is pushed to you."
             title="Needs you"
           >
             {needs.length > 0 ? (
@@ -202,7 +203,11 @@ function DoneSection({
         </Button>
       }
       count={count}
-      description="What was finished today."
+      description={
+        <>
+          What on this list was finished today. <RoutineRunsAreOnRoutines />
+        </>
+      }
       title="Done"
     >
       {open ? <EntryRows entries={entries} /> : null}
@@ -500,7 +505,12 @@ function ItemActions({ entry }: { entry: TaskListEntry }) {
         <ItemFeedback
           disabled={act.isPending}
           give={give}
-          suggestion={{ id: entry.sourceId, botId: holder.id, feedback: null }}
+          // The rating the list read from the server, so a reload shows it as it was given.
+          suggestion={{
+            id: entry.sourceId,
+            botId: holder.id,
+            feedback: entry.feedback ?? null,
+          }}
         />
       ) : null}
       <Button

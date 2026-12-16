@@ -663,6 +663,30 @@ fn data_home_env(os: &str, args: &[&str], home: Option<&Path>) -> Option<(&'stat
     home.map(|home| ("XDG_DATA_HOME", home.to_path_buf()))
 }
 
+/**
+The machine provider every `podman` command OpenBot runs on Windows is given: WSL, by
+`CONTAINERS_MACHINE_PROVIDER`.
+
+Podman's Windows installer asks whether to use WSL or Hyper-V and writes the answer to
+`%APPDATA%\containers\containers.conf.d\99-podman-machine-provider.conf`, and `podman machine init`
+follows it when it is told nothing. With Hyper-V written there, init goes through Podman's Hyper-V
+backend: on Windows 11 Home, which has no Hyper-V, it stops with the raw WMI words `could not find
+virtual machine: failure advancing enumeration` (issue #1860), and on an edition with Hyper-V it
+makes a machine the rest of OpenBot's setup cannot use, because user-mode networking and the disk
+placement (`data_home_env`) are the WSL provider's.
+
+The variable, not `machine init --provider`: the flag is new in Podman 6.0, and a person's own older
+Podman refuses it, while the variable has been read since 4.6 (`provider.Get` in
+`pkg/machine/provider/platform_windows.go`). Every command and not init alone, as Podman Desktop
+gives it to every `podman` it runs (`extensions/podman/.../utils/util.ts`, read 2026-12-15): a
+later `machine` command then never reads another provider from the person's configuration. Podman
+6 finds a machine by name across both providers (`shim.VMExists`), so the person's own Hyper-V
+machines are still found by name. Only Podman reads it.
+*/
+fn machine_provider_env(os: &str, engine: Engine) -> Option<(&'static str, &'static str)> {
+    (os == "windows" && engine == Engine::Podman).then_some(("CONTAINERS_MACHINE_PROVIDER", "wsl"))
+}
+
 /// `podman` with `args`, wherever Podman is. `podman machine init` on Windows also puts the new
 /// machine's disk in the machine home (`data_home_env`).
 pub fn podman_command(args: &[&str]) -> Command {
@@ -724,6 +748,9 @@ fn command_configured(engine: Engine, binary: &Path, docker_config: Option<&Path
     }
     if let Some(path) = path {
         built.env("PATH", path);
+    }
+    if let Some((name, value)) = machine_provider_env(std::env::consts::OS, engine) {
+        built.env(name, value);
     }
     // A pull through the person's own configuration runs Docker Desktop's credential helper,
     // which macOS stops to ask about when OpenBot runs it. See `docker_config`.
@@ -1259,6 +1286,46 @@ fn main() {
                 "{args:?}"
             );
         }
+    }
+
+    /// Issue #1860: with Hyper-V written in Podman's own configuration, OpenBot's machine was made
+    /// by the Hyper-V backend, which Windows 11 Home does not have. Every `podman` OpenBot runs on
+    /// Windows names WSL, as Podman Desktop does, and nothing else is told a provider.
+    #[test]
+    fn every_podman_on_windows_is_told_the_wsl_provider_and_nothing_else_is() {
+        assert_eq!(
+            machine_provider_env("windows", Engine::Podman),
+            Some(("CONTAINERS_MACHINE_PROVIDER", "wsl"))
+        );
+        assert_eq!(machine_provider_env("macos", Engine::Podman), None);
+        assert_eq!(machine_provider_env("linux", Engine::Podman), None);
+        assert_eq!(machine_provider_env("windows", Engine::Docker), None);
+    }
+
+    /// The commands OpenBot really builds on Windows carry it: the machine's own and the engine's.
+    #[cfg(windows)]
+    #[test]
+    fn the_podman_commands_built_on_windows_name_the_wsl_provider() {
+        let provider = |command: &Command| {
+            command
+                .get_envs()
+                .find(|(name, _)| *name == "CONTAINERS_MACHINE_PROVIDER")
+                .and_then(|(_, value)| value)
+                .map(|value| value.to_owned())
+        };
+        let wsl = Some(std::ffi::OsString::from("wsl"));
+        assert_eq!(
+            provider(&podman_command(&["machine", "init", "openbot"])),
+            wsl
+        );
+        assert_eq!(
+            provider(&podman_command(&["machine", "start", "openbot"])),
+            wsl
+        );
+        assert_eq!(
+            provider(&Address::new(Engine::Podman, Some("openbot-root".into())).command()),
+            wsl
+        );
     }
 
     #[test]
@@ -2081,6 +2148,7 @@ pub mod local_api {
                             }
                             break;
                         }
+                        // exact-wait: polls its own Podman API child exiting.
                         std::thread::sleep(Duration::from_millis(20));
                     }
                 }

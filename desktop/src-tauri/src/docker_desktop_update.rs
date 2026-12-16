@@ -435,7 +435,9 @@ pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<(), P
             Ok(()) => break,
             Err(error) if attempts < 3 => {
                 log::warn!("[docker update] attempt {attempts} of 3: {error}");
-                std::thread::sleep(Duration::from_secs(2 * attempts));
+                // Equal jitter on the growing step, so computers that lost Docker's download
+                // server together do not all ask again at the same moment.
+                std::thread::sleep(crate::backoff::jittered(Duration::from_secs(2 * attempts)));
             }
             Err(error) => {
                 return Err(Problem::with(
@@ -506,7 +508,12 @@ fn stream_to_file(
         .map_err(|error| error.to_string())?
         .get(url)
         .send()
-        .map_err(|error| format!("could not reach {url}: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "could not reach {url}: {}",
+                crate::setup_cause::with_causes(&error)
+            )
+        })?;
     if !response.status().is_success() {
         return Err(format!("{url} answered {}", response.status()));
     }
@@ -517,7 +524,10 @@ fn stream_to_file(
     let mut received = 0u64;
     loop {
         let read = response.read(&mut buffer).map_err(|error| {
-            format!("the download did not finish after {received} bytes: {error}")
+            format!(
+                "the download did not finish after {received} bytes: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })?;
         if read == 0 {
             break;
@@ -743,6 +753,7 @@ fn wait_until(
         if Instant::now() >= until {
             return Ok(false);
         }
+        // exact-wait: polls this machine's own Docker Desktop app.
         std::thread::sleep(Duration::from_secs(2));
     }
 }

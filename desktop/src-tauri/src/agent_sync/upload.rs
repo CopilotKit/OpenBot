@@ -181,7 +181,7 @@ impl Upload for ImportApi<'_> {
             if Instant::now() >= deadline {
                 return Err("OpenBot is still importing. It will carry on.".to_owned());
             }
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(crate::backoff::jittered(Duration::from_secs(2)));
             now = self.call(
                 reqwest::Method::GET,
                 &format!("/assistant-imports/{id}"),

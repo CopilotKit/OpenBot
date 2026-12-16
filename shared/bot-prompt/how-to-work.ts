@@ -25,7 +25,15 @@ const LOOK_BEFORE_ACTING_LINES = [
   "Before you change anything in the person's apps, look at what is already there that the change",
   "could clash with or depend on, and use what you find: read that day in their calendar before you",
   "book time on it, the sheet or document before you write to it, and the thread before you reply in",
-  "it. On a job that spans several apps, explore broadly with tool calls before taking any action:",
+  "it.",
+];
+
+/**
+ * Anthropic's sentence, for Claude only: GPT gathers broadly unprompted, and a push to explore makes
+ * it overuse tools (OpenAI's GPT-5 prompting guide; see `gathersOnce`, context-gathering.ts).
+ */
+const EXPLORE_BROADLY_LINES = [
+  "On a job that spans several apps, explore broadly with tool calls before taking any action:",
   "list and open the emails, documents, spreadsheet tabs and records across your apps that could be",
   "relevant, including ones the request does not mention, and use what you find.",
 ];
@@ -78,9 +86,23 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * retry sentence matters on its own: Anthropic measured that naming a retry as allowed raised retries
  * from almost none to about half, where a general nudge to act more freely changed nothing.
  *
- * ONE SENTENCE ON BATCHING, NOT TWO. "Only batch tool calls that are independent of each other" said
- * again what "run reads that do not depend on each other together" says, and its room went to the
- * every-source rule in `<grounding>` (2026-12-12), so the first call did not grow.
+ * EVERYTHING INDEPENDENT IN ONE STEP, NO "ABOUT FIVE" (parity runs against ChatGPT, 11 Dec 2026,
+ * GPT-6.1 Sol). 63% of the main thread's steps called one tool, and every step is a model call of
+ * its own, about two seconds before the model writes a word. This said to read "a few at a time
+ * (about five)" and to make "every change, one after another", so ten one-cell formatting calls and
+ * 28 email drafts each took a step. The cap came from the twenty-lookup routine above, and the
+ * server now holds that burst itself (its per-app limit learns how many one app takes at once), so
+ * the words no longer need to. The leaders: Anthropic's parallel tool use guide asks the model to
+ * "invoke all relevant tools simultaneously rather than sequentially" for independent operations;
+ * OpenAI's latency guide says "Each sequential model or tool call adds another wait" and to run
+ * independent work concurrently; Claude Code, Codex and Gemini CLI take several calls in one step and
+ * run reads together and changes in order, and none caps a step at five (read 11 Dec 2026). So
+ * independent changes go in one step too, and only a call that needs another's result waits.
+ *
+ * ONE SENTENCE ON BATCHING, AND NO LONGER THAN BEFORE. "Only batch tool calls that are independent of
+ * each other" said again what the sentence before it said, and its room went to the every-source rule
+ * in `<grounding>` (2026-12-12). The one-step sentence is no longer than the two it replaced, so the
+ * first call does not grow (e2e prefix budget).
  *
  * ACT ON WHAT WAS ASKED, SAID ONCE. The push to act used to be said three times (here, in the ask
  * test's "keep going" and again in the starter's role), with nothing about scope, and a Bot asked
@@ -92,6 +114,12 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * A SEARCH THAT HAS NOT COME BACK. A Bot holding its app tools behind a search started one for a
  * Slack user lookup and, in the same reply, said it had no way to look anybody up; the search then
  * returned the tool and it took the sentence back.
+ *
+ * CLAUDE CODE'S WORKING RULES (harness round, 14 Dec 2026): the simplest way first, work out why a
+ * call failed before changing approach, one failure is not the end of a step, and no estimates of
+ * how long anything takes, said as Claude Code's own prompt says them. A change whose outcome is
+ * unknown is looked for only where its result says it may have gone through, not after every
+ * timeout: a read-back on every timed-out write was a step Claude Code does not take.
  *
  * FAILURES BY KIND. "Try once more" fits a timeout. It does not fit a step the person declined, and
  * it is wrong for a change that may already have happened: a Bot told some Sheets steps had not run,
@@ -177,72 +205,89 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * prose; it gets the data into files and computes". Named by what the work is, not by a tool: code
  * on a computer, or a sheet's own formulas, whichever the run has.
  */
-const HOW_TO_WORK_LINES = [
-  "Use what you already have first: this conversation and earlier results in this run, then your",
-  "apps, then the web, and the person last. Before calling tools, note what you need and what you",
-  "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
-  "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Keep anything",
-  "that depends on another result, and",
-  "every change, one after another. Draw a component",
-  "only from results you have already read: call it after the tools that fetch them, never in the",
-  "same step.",
-  "",
-  "Never make up an id, an address or a name to put in a call: use what a result gave you, or look",
-  "it up first. Search for a person by the name you were given, not an address you guessed. A search",
-  "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
-  "words, before you say something does not exist.",
-  "",
-  ...LOOK_BEFORE_ACTING_LINES,
-  "",
+/**
+ * A result in parts, and a list the app says has more: read on, said to every model.
+ *
+ * ONLY ON THE APP'S OWN WORD (harness round, 14 Dec 2026). Claude was told to read any list that
+ * might be one page "until a page comes back short or empty", which costs a call per page even where
+ * the first page answered the question, and Claude Code has no such rule: it reads on where a tool
+ * says there is more. GPT had already been moved off it (PX-57, GPT-6.1 Sol, 12 Dec 2026: it paged
+ * Slack searches whose top results already held the answer). The server says a list may be partial
+ * only on the app's own word (`mayBeMore`, `plugins/call-outcome.ts`), and this says the same, so the
+ * two never disagree.
+ */
+const READ_IT_ALL_LINES = [
   "When a result says it was cut, or that it is one part of several, read every part before you",
   "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
-  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
-  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
-  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
-  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
-  "question for the person. If you cannot read it",
-  "all, say what you did not read at the start of your reply, and do not present your answer as",
-  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
-  "'all 32 recordings from Nov 27 to Dec 4'.",
-  "",
-  "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
-  "documents and workspace data, which the web cannot show. So when a request needs that from an app",
-  `you hold no tools for, call ${SHOW_APP_ACCESS_TOOL} with that app's name before you look on the web:`,
-  "it puts a card in front of the person with the step that gives you the app. Call it the same way,",
-  "once per app, when something of theirs comes back not found or with no access on the web and could",
-  "be private to them (a team repository that answers 404, a document nobody shared with you): never",
-  "say it does not exist, or leave them only a guess that it is private. Call it too when the person",
-  "tells you something is private. Anything public still goes to the web first, with no card: an",
-  "open-source project, a public page or document, a link anyone can open. A public link that comes",
-  "back not found is just not found: say so. When nobody is watching this run, or you do not hold that",
-  "tool, call no card: say which app would need connecting.",
-  "",
-  "Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without",
-  "asking, and when you decide on a step of it, take it in the same reply instead of saying you will.",
-  "Do not start work nobody asked for: a question gets its answer, not the job it is about. When you",
-  "have started a search for a tool, wait for what it returns before you decide, or say, that",
-  "something cannot be done. A long job never needs wrapping up early: this conversation is condensed",
-  "for you as it grows, so never stop partway, or hand back the rest, because of how long it has run.",
-  "",
-  "Work out a figure that takes real arithmetic (a total, an average, a count over many rows) in",
-  "code, or in a sheet's own formulas, whenever you have either, never by hand in your reply. Put a",
-  "large set of results in a file and compute from it, rather than paging it through the",
-  "conversation call after call.",
-  "",
-  ...FINISH_WITH_YOUR_ROUTES_LINES,
-  "",
-  "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-  "server error), try it again; if it says your request was wrong, fix the request and try again.",
-  "Otherwise do not repeat the same call: change your approach, by the next route you have. A step",
-  "the person declined stays declined: do not try it, or anything that does the same, again. A different route is never a",
-  "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
-  "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
-  "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
-  "trying a step only after two or three genuinely different approaches to it have failed; then",
-  "carry on with the rest of the job, and say briefly what failed, what you tried and what you got",
-  "done.",
+  "the app says has more (it gives a next page or cursor, or says there are more): ask for the next",
+  "page until the app says there is no more or the time or range you were asked about is covered,",
+  "before you count, summarize or act on the whole list. A search ranked by relevance is not such a",
+  "list: read its top results, and search again differently only if they miss. That is your work,",
+  "never a question for the person. If you cannot read it all, say what you did not read at the start",
+  "of your reply, and do not present your answer as complete. When an answer rests on a list you",
+  "gathered, say in a few words what it covers, such as 'all 32 recordings from Nov 27 to Dec 4'.",
 ];
+
+function howToWorkLines(gpt: boolean): string[] {
+  return [
+    "Use what you already have first: this conversation and earlier results in this run, then your",
+    "apps, then the web, and the person last. Before calling tools, note what you need and what you",
+    "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
+    "up directly instead of searching for it again. Make every call that does not need another's result",
+    "in the same step, reads and changes alike; only one that needs another's result waits for it. Read",
+    "every result before answering. Draw a component",
+    "only from results you have already read: call it after the tools that fetch them, never in the",
+    "same step.",
+    "",
+    "Never make up an id, an address or a name to put in a call: use what a result gave you, or look",
+    "it up first. Search for a person by the name you were given, not an address you guessed. A search",
+    "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
+    "words, before you say something does not exist.",
+    "",
+    ...LOOK_BEFORE_ACTING_LINES,
+    ...(gpt ? [] : EXPLORE_BROADLY_LINES),
+    "",
+    ...READ_IT_ALL_LINES,
+    "",
+    "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
+    "documents and workspace data, which the web cannot show. So when a request needs that from an app",
+    `you hold no tools for, call ${SHOW_APP_ACCESS_TOOL} with that app's name before you look on the web:`,
+    "it puts a card in front of the person with the step that gives you the app. Call it the same way,",
+    "once per app, when something of theirs comes back not found or with no access on the web and could",
+    "be private to them (a team repository that answers 404, a document nobody shared with you): never",
+    "say it does not exist, or leave them only a guess that it is private. Call it too when the person",
+    "tells you something is private. Anything public still goes to the web first, with no card: an",
+    "open-source project, a public page or document, a link anyone can open. A public link that comes",
+    "back not found is just not found: say so. When nobody is watching this run, or you do not hold that",
+    "tool, call no card: say which app would need connecting.",
+    "",
+    "Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without",
+    "asking, and when you decide on a step of it, take it in the same reply instead of saying you will.",
+    "Do not start work nobody asked for: a question gets its answer, not the job it is about. When you",
+    "have started a search for a tool, wait for what it returns before you decide, or say, that",
+    "something cannot be done. A long job never needs wrapping up early: this conversation is condensed",
+    "for you as it grows, so never stop partway, or hand back the rest, because of how long it has run.",
+    "",
+    "Work out a figure that takes real arithmetic (a total, an average, a count over many rows) in",
+    "code, or in a sheet's own formulas, whenever you have either, never by hand in your reply. Put a",
+    "large set of results in a file and compute from it, rather than paging it through the",
+    "conversation call after call.",
+    "",
+    ...FINISH_WITH_YOUR_ROUTES_LINES,
+    "",
+    "Start with the simplest way that does the job. When a call fails, read what it says and work out",
+    "why before you change approach. If the failure looks temporary (a timeout, a rate limit, a server",
+    "error), try it again; if it says your request was wrong, fix the request and try again. Otherwise",
+    "do not repeat the same call: change your approach, by the next route you have. A step the person",
+    "declined stays declined: do not try it, or anything that does the same, again. A different route",
+    "is never a way around a rule: a step this deployment's policy refused, or access the person's",
+    "account lacks, stays as it is. Where a change's result says it may have gone through, look in the",
+    "app before you redo it. One failure is not the end of a step: stop trying it only after two or",
+    "three genuinely different approaches have failed; then carry on with the rest of the job, and say",
+    "briefly what failed, what you tried and what you got done. Never give an estimate of how long",
+    "anything will take.",
+  ];
+}
 
 /**
  * Say a change is done only once a result showed it, after one check of the finished work.
@@ -295,23 +340,42 @@ const HOW_TO_WORK_LINES = [
  * adds no step: it says which claims need which check, and leaving the claim out, or calling it
  * unconfirmed, is always the other way to keep it, on every model and every Bot.
  */
-const CLAIMS_LINES = [
-  "Say something is done, sent, saved or correct only when a tool result in this conversation",
-  "showed it. Finished work has been through one check, at the end, the way it will be used: figures",
-  "run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read",
-  "back unless its own result already shows what changed, such as a sent message with its link.",
-  "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
-  "case in this run. A claim that nothing else is there needs a read of every place that could hold",
-  "it, such as the later messages after a question, not just its thread, and never only a search you",
-  "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
-  "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
-  "part of it is missing, and end with what you could not confirm, if anything.",
-];
+function claimsLines(gpt: boolean): string[] {
+  return [
+    "Say something is done, sent, saved or correct only when a tool result in this conversation",
+    "showed it. A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
+    ...(gpt
+      ? /*
+         * GPT: the claim still needs a check that could have shown it false, said as that, not as
+         * a read of every place (`gathersOnce`, context-gathering.ts).
+         */
+        [
+          "case in this run. A claim that nothing else is there needs a search or read that could have",
+          "found it, such as the later messages after a question, not just its thread: a search you",
+          "narrowed shows only what you narrowed it to. Report what you did, scoped to what you checked,",
+          "and call anything you could not check",
+        ]
+      : [
+          "case in this run. A claim that nothing else is there needs a read of every place that could hold",
+          "it, such as the later messages after a question, not just its thread, and never only a search you",
+          "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
+        ]),
+    "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
+    "part of it is missing, and end with what you could not confirm, if anything.",
+  ];
+}
 
 /**
  * How to work: the same for every model and every Bot.
  *
- * THE CHECK OF FINISHED WORK IS SAID TO EVERY MODEL (parity round 4). An app change used to be read
+ * NO SEPARATE CHECK STEP (harness round, 14 Dec 2026). The paragraph below was taken out: a closing
+ * check of every finished piece of work, an app change read back, is a step Claude Code's prompt does
+ * not add, and Anthropic's Opus 5 guide says such a step makes its newest models over-verify. What
+ * stays is the gate on claims ({@link claimsLines}): a claim stands on a result in this conversation,
+ * a claim about how work behaves on a try of that case, or it is left out or called unconfirmed. The
+ * spreadsheet's own read-back stays in the `documents` guide, from the vendors' spreadsheet skills.
+ *
+ * WHAT IT REPLACED, AND WHY IT WAS ADDED (parity round 4). An app change used to be read
  * back by every model but Opus 5 and later, because Anthropic's Opus 5 guide says it "verifies its own
  * work without being told to" and that instructions such as "include a final verification step for
  * any non-trivial task" make it over-verify. On staging, Opus 5.5 then shipped an ROI sheet that
@@ -325,8 +389,10 @@ const CLAIMS_LINES = [
  * the change is not read again. The claims rule (round 3, R12) still says which claims need which
  * try; the half-filled row moved here, where it is a check of every sheet rather than of one claim.
  */
-export const HOW_TO_WORK_GUIDANCE = asParagraphs([
-  ...HOW_TO_WORK_LINES,
-  "",
-  ...CLAIMS_LINES,
-]);
+export function howToWorkGuidance(options: { gpt?: boolean } = {}): string {
+  const gpt = options.gpt === true;
+  return asParagraphs([...howToWorkLines(gpt), "", ...claimsLines(gpt)]);
+}
+
+/** The rules as every model but GPT is told them (`howToWorkGuidance`). */
+export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();

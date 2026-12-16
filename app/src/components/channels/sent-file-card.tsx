@@ -25,6 +25,7 @@ import {
 } from "./attachment-view";
 import { CopyDiffButton, DiffBody, DiffCounts, DiffFrame } from "./diff-view";
 import { FileTypeIcon } from "./file-icon";
+import { FileViewer } from "./file-viewer";
 
 /**
  * The largest text file read to be drawn as a diff in place. A diff a Bot sends to show a change is a
@@ -140,8 +141,9 @@ export function AttachedDiffButton({
  *
  * Drawn from the tool call's answer alone, so a reopened conversation draws the same card, and read
  * from the conversation's own attachment address, so every member of the conversation can open it
- * and nobody else can. The server serves it with the type it found in the bytes; only a picture
- * opens in the page, everything else downloads.
+ * and nobody else can. The server serves it with the type it found in the bytes, and only a picture
+ * opens in the page from that address; View opens any file in the app's own viewer (`FileViewer`),
+ * beside a Download that is still the share sheet on an iPhone.
  *
  * The person's own files draw as tiles in a row under their message. This is one file in the Bot's
  * answer, so it is one card the width of the column (up to a comfortable reading width), with the
@@ -178,6 +180,8 @@ export function SentFileCard({
   return (
     <figure
       aria-label={`File from the Bot: ${file.name}`}
+      // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+      data-attachment-id={file.attachmentId}
       /*
        * A diff takes the column's width, as a code block does: its lines are code, and at a reading
        * width they would scroll sideways sooner than they need to.
@@ -242,7 +246,28 @@ export function SentFileCard({
             ) : null}
           </span>
         </span>
-        {shown ? <CopyDiffButton outlined text={shown.text} /> : null}
+        {shown ? (
+          <CopyDiffButton outlined text={shown.text} />
+        ) : (
+          /*
+           * View opens the file over the conversation, with its Download (`FileViewer`). Its icon
+           * alone, as the eye on a person's own file tile is, so the card keeps its width (a Bot's
+           * picture card is drawn as wide as this one) and the file's name keeps its room. A diff
+           * drawn in place is already in view.
+           */
+          <FileViewer
+            file={file}
+            trigger={
+              <Button
+                aria-label={`View ${file.name}`}
+                size="icon-sm"
+                variant="outline"
+              />
+            }
+          >
+            <IconEye />
+          </FileViewer>
+        )}
         <Button
           aria-label={`Download ${file.name}`}
           nativeButton={false}

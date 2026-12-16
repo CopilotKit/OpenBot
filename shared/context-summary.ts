@@ -21,7 +21,8 @@
  * So: everything before the person's latest message is summarized by the run's own model, and the
  * latest message, the turn's own steps and every call still waiting on its result stay as they
  * are. The summary stands in that place only in what the model is SENT. The conversation OpenBot
- * keeps is whole, and `recall_earlier_results` still reads any earlier result back from it.
+ * keeps is whole, but a result the summary covers is not put back whole: as after Claude Code's
+ * compaction, the model works from the summary and searches a result only for one detail.
  *
  * ONCE PER CONVERSATION, NOT EVERY STEP. A step of a long turn sends the same earlier part again,
  * so the summary is kept by what it summarizes ({@link summaryCache}): the next step is sent the same
@@ -50,7 +51,7 @@ export const SUMMARY_INSTRUCTIONS = [
 
 /** How the summary starts in what the model is sent. */
 export const SUMMARY_NOTE_START =
-  "[The earlier part of this conversation was summarized to make room in the model's context window. Any earlier tool result can still be read with recall_earlier_results.]";
+  "[The earlier part of this conversation was summarized to make room in the model's context window. Work from this summary: an earlier tool result it covers is not put back whole. For one detail from one, call recall_earlier_results with a search for that detail.]";
 
 /** The summary, as the model is sent it in place of what it summarizes. */
 export function summaryNote(summary: string): string {

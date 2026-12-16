@@ -209,8 +209,14 @@ export type Shown =
   | { button: string; disabled?: boolean; count?: number }
   | { text: string; present: boolean };
 
-/** What a test presses: a switch by its label, or a button by its words or its label. */
-export type Press = { switchOf: string } | { button: string; nth?: number };
+/**
+ * What a test presses: a switch by its label, or a button by its words or its label. `inDialog`
+ * reads only the open dialog's buttons: the confirm's own action, named like the row's button that
+ * opened it.
+ */
+export type Press =
+  | { switchOf: string }
+  | { button: string; nth?: number; inDialog?: boolean };
 
 type Reader = {
   press: (press: Press) => HTMLElement | undefined;
@@ -219,11 +225,12 @@ type Reader = {
 
 /** Reads what the page shows, put in the page before it loads so every check reads it one way. */
 function installReader() {
-  const buttons = (name: string) =>
+  const buttons = (name: string, inDialog = false) =>
     [...document.querySelectorAll("button")].filter(
       (button) =>
-        button.textContent?.trim() === name ||
-        button.getAttribute("aria-label") === name,
+        (button.textContent?.trim() === name ||
+          button.getAttribute("aria-label") === name) &&
+        (!inDialog || button.closest("[role=dialog]") !== null),
     );
   const switchOf = (label: string) =>
     document.querySelector<HTMLElement>(`[role=switch][aria-label="${label}"]`);
@@ -231,7 +238,7 @@ function installReader() {
     press: (press) =>
       "switchOf" in press
         ? (switchOf(press.switchOf) ?? undefined)
-        : buttons(press.button)[press.nth ?? 0],
+        : buttons(press.button, press.inDialog)[press.nth ?? 0],
     showing: (shown) => {
       if ("switchOf" in shown) {
         const control = switchOf(shown.switchOf);
@@ -255,6 +262,24 @@ function installReader() {
   };
   (window as unknown as { __reader: Reader }).__reader = reader;
 }
+
+/**
+ * Press a button that asks first (a revoke, a disconnect, a remove, a sign-out or a delete: see
+ * components/layout/confirm-dialog.tsx), and wait for its confirm. Nothing is sent yet; the press
+ * that does it, and the one a test times, is the confirm's own button, `confirmOf(name)`.
+ */
+export async function askFirst(page: Page, name: string, nth = 0) {
+  await page.getByRole("button", { name, exact: true }).nth(nth).click();
+  await page.getByRole("dialog").getByRole("button", { name }).waitFor();
+  // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+  await style(page);
+}
+
+/** The confirm's own action, named like the button that opened it. */
+export const confirmOf = (name: string): Press => ({
+  button: name,
+  inDialog: true,
+});
 
 /**
  * Press what `press` names, in the page, and count the milliseconds to the first frame that shows

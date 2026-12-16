@@ -1,3 +1,4 @@
+import { fullJitter } from "@openbot/shared/retry-wait";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { DeletedAccount } from "@/lib/api/generated/model";
 import { requestAccountDeletion } from "@/lib/api/generated/people/people";
@@ -37,12 +38,17 @@ export function deletesWhenSentAgain(error: unknown): boolean {
 }
 
 /**
- * How long to wait before sending it again: what the server's Retry-After asked for, else 1, 2 and
- * 4 seconds, and never more than 10.
+ * How long to wait before sending it again: what the server's Retry-After asked for, else a random
+ * time up to 1, 2 and 4 seconds (`fullJitter`), and never more than 10.
  */
-export function deleteAgainAfterMs(attempt: number, error: unknown): number {
+export function deleteAgainAfterMs(
+  attempt: number,
+  error: unknown,
+  random: number = Math.random(),
+): number {
   const asked = error instanceof ClientError ? error.retryAfterMs : undefined;
-  return Math.min(asked ?? 1000 * 2 ** attempt, LONGEST_WAIT_MS);
+  if (asked !== undefined) return Math.min(asked, LONGEST_WAIT_MS);
+  return fullJitter(Math.min(1000 * 2 ** attempt, LONGEST_WAIT_MS), random);
 }
 
 /**

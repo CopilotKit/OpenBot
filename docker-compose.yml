@@ -47,8 +47,15 @@ services:
       - "[::1]:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    # Every check in this file is run directly (`CMD`), never through a shell (`CMD-SHELL`). A check
+    # that runs past its timeout is killed by the engine, and through a shell that kills only the
+    # shell: the command it started is left, and handed to the container's PID 1. Here that is the
+    # postmaster, which takes a child that exits with 2 or more for a crashed server process and
+    # restarts every process, so a database that stalled past the timeout was crash-restarted by its
+    # own check. Elsewhere it is a server that never reaps it. Proven on a real container by
+    # desktop/src-tauri/src/health_check_tests.rs; tests/compose.test.ts holds every check to it.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openbot -d openbot"]
+      test: ["CMD", "pg_isready", "-U", "openbot", "-d", "openbot"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -148,14 +155,31 @@ services:
     # IN A SHELL THAT WAITS AFTER A REFUSAL. A server that refuses to start exits 78 (EX_CONFIG) and
     # will refuse again until its settings change, and `restart: unless-stopped` below would start it
     # again at once, for ever: every second under Podman, about once a minute under Docker. So after
-    # a 78 this says why it stopped and waits five minutes before exiting 78 itself, and the engine
-    # tries again then. The server's own sentence is the line before, and in `.openbot/refusal`
-    # (OPENBOT_REFUSAL_FILE). Any other exit is passed straight on, so a crash restarts at once as
-    # before. A stop is handed to the server, so it still shuts down cleanly.
+    # a 78 this says why it stopped and waits four to six minutes, at random, before exiting 78
+    # itself, and the engine tries again then. The server's own sentence is the line before, and in
+    # `.openbot/refusal` (OPENBOT_REFUSAL_FILE). A stop is handed to the server, so it still shuts
+    # down cleanly.
+    #
+    # AND A GROWING WAIT AFTER A CRASH. Any other failed exit used to be passed straight on, and the
+    # engine started the server again at once: every few seconds for days under Podman, and under
+    # Docker too once a run lasts 10 s, which resets its own back-off. Each start asks Intelligence
+    # for every operation OpenBot calls, so on 7 Dec 2026 about 130 such installs sent it about ten
+    # requests a second. So a crash now waits up to 1 s, doubled after each crash that follows a run
+    # under 5 minutes, up to 60 s, as Docker's restart policy does; after a run of 5 minutes or more
+    # it starts at 1 s again. The wait so far is kept in the container's /tmp, which a restart of the
+    # same container keeps. Exit 0 (the server stopping on its own) is passed straight on.
+    #
+    # AND EVERY WAIT DRAWN AT RANDOM. Every install the same outage crashed would otherwise wait the
+    # same 1, 2, 4 ... 60 s and come back together, each start asking Intelligence again (the s6
+    # finish script in the server's image had the same fault). So a crash waits between half its
+    # doubling ceiling and all of it, in tenths of a second (equal jitter, AWS Builders' Library),
+    # and a refusal four to six minutes. The draw is from /dev/urandom: POSIX sh has none of its own.
     entrypoint:
       - /bin/sh
       - -c
       - |
+        backoff="$${TMPDIR:-/tmp}/openbot-server-backoff"
+        started=$$(date +%s)
         /app/bin/openbot server &
         server=$$!
         trap 'kill -TERM "$$server" 2>/dev/null' TERM INT
@@ -164,11 +188,28 @@ services:
           code=$$?
           kill -0 "$$server" 2>/dev/null || break
         done
+        draw=$$(od -An -N2 -tu2 /dev/urandom 2>/dev/null | tr -d ' ')
+        case "$$draw" in "" | *[!0-9]*) draw=0 ;; esac
         if [ "$$code" = 78 ]; then
-          echo "The server refused to start (exit 78), for the reason above. It tries again in 5 minutes; after changing the setting, run: docker compose up -d server" >&2
-          sleep 300 &
+          pause_for=$$((240 + draw % 121))
+          echo "The server refused to start (exit 78), for the reason above. It tries again in $$pause_for s; after changing the setting, run: docker compose up -d server" >&2
+          sleep "$$pause_for" &
           pause=$$!
           trap 'kill "$$pause" 2>/dev/null; exit 78' TERM INT
+          wait "$$pause"
+        elif [ "$$code" != 0 ]; then
+          ran=$$(($$(date +%s) - started))
+          waited=$$(cat "$$backoff" 2>/dev/null)
+          case "$$waited" in "" | *[!0-9]*) waited=0 ;; esac
+          if [ "$$ran" -ge 300 ] || [ "$$waited" -lt 1 ]; then delay=1; else delay=$$((waited * 2)); fi
+          if [ "$$delay" -gt 60 ]; then delay=60; fi
+          printf '%s' "$$delay" > "$$backoff" 2>/dev/null
+          tenths=$$((delay * 5 + draw % (delay * 5 + 1)))
+          pause_for="$$((tenths / 10)).$$((tenths % 10))"
+          echo "The server stopped (exit $$code) after $$ran s, for the reason above. It starts again in $$pause_for s." >&2
+          sleep "$$pause_for" &
+          pause=$$!
+          trap 'kill "$$pause" 2>/dev/null; exit "$$code"' TERM INT
           wait "$$pause"
         fi
         exit "$$code"
@@ -406,7 +447,7 @@ services:
     # OpenBot Desktop reads the sentence from `.openbot/refusal` and shows it without waiting.
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -564,7 +605,7 @@ services:
     stop_grace_period: 30s
     # `r.ok`, as the supervisor's below: a computer that answers 500 is not a healthy one.
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -642,7 +683,7 @@ services:
     # The cadence is the base one; `docker-compose.healthchecks.yml` checks once a minute after
     # start on an engine that can (see that file).
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)\""]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 5

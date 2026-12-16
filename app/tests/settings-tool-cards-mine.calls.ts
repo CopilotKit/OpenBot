@@ -22,9 +22,19 @@ export type Change = {
 
 export type MineCall = {
   id: string;
-  scene: "connections" | "membership" | "devices" | "browser" | "key";
+  scene:
+    | "connections"
+    | "membership"
+    | "devices"
+    | "browser"
+    | "key"
+    | "windows";
   ask: string;
-  tool: "manage_my_connections" | "manage_my_membership" | "update_my_settings";
+  tool:
+    | "manage_my_connections"
+    | "manage_my_membership"
+    | "update_my_settings"
+    | "create_my_windows_computer";
   args: Record<string, unknown>;
   /** The preview while it waits, and the change it made once it ran. */
   change?: Change;
@@ -252,6 +262,21 @@ export const LIST_OUTPUT = {
   ],
   screen: { label: "Apps", path: "/connections" },
 };
+
+/** Creating the person's own Windows computer, as the server's create_my_windows_computer previews it. */
+const CREATE_WINDOWS = {
+  before: { windowsComputer: null },
+  after: { windowsComputer: "creating" },
+  summary:
+    "Create your Windows computer. It takes a few minutes to be ready, and your organization pays for it while it runs.",
+  changes: [
+    { label: "Your Windows computer", before: null, after: "Being created" },
+  ],
+} as unknown as Change;
+
+/** Why a Windows computer wasn't created, in the server's words: the organization keeps it to admins. */
+export const WINDOWS_SELF_SERVICE_OFF =
+  "An administrator creates Windows computers in this organization. Ask one to create yours, or connect your own.";
 
 export const MINE_CALLS: MineCall[] = [
   ran({
@@ -512,6 +537,36 @@ export const MINE_CALLS: MineCall[] = [
     state: "refused",
     result: `Refused. ${KEY_REFUSED}`,
   },
+  {
+    id: "call-windows-waiting",
+    scene: "windows",
+    ask: "Create my Windows computer.",
+    tool: "create_my_windows_computer",
+    args: {},
+    change: CREATE_WINDOWS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-windows-done",
+    scene: "windows",
+    ask: "Allowed.",
+    tool: "create_my_windows_computer",
+    args: {},
+    change: CREATE_WINDOWS,
+    output: {
+      state: "creating",
+      screen: { label: "Windows computer", path: "/windows-computer" },
+    },
+  }),
+  {
+    id: "call-windows-refused",
+    scene: "windows",
+    ask: "Make me a Windows computer.",
+    tool: "create_my_windows_computer",
+    args: {},
+    state: "refused",
+    result: `Refused. ${WINDOWS_SELF_SERVICE_OFF}`,
+  },
 ];
 
 /** Why each tool's approval asks every time, as the server says it. */
@@ -522,6 +577,8 @@ const ASKS: Record<MineCall["tool"], string> = {
     "This changes which organizations you're in, so it asks you every time.",
   update_my_settings:
     "This stops your Bots reaching you, so it asks you every time.",
+  create_my_windows_computer:
+    "It starts a Windows computer in the cloud, which your organization pays for.",
 };
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */

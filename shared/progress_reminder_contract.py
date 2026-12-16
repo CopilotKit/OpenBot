@@ -195,6 +195,7 @@ def scripted_provider(steps: int, lines: set[int] | None = None) -> Iterator[tup
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
+        # exact-wait: polls a flag on this process's own server thread.
         time.sleep(0.01)
     try:
         yield f"http://127.0.0.1:{port}", bodies

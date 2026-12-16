@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Disconnect on Fireflies.ai's page on OpenBot Desktop, in a real browser, beside Google Sheets'.
@@ -42,7 +43,7 @@ const WIDTHS = {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "sign-in-app-disconnect-layout.fixture.tsx"),
     ],
@@ -296,6 +297,14 @@ describe.skipIf(!asked)(
               await accountRow(page)
                 .getByRole("button", { name: "Disconnect" })
                 .click();
+              // Disconnect asks first; its confirm lays out in the column too.
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              await style(page);
+              await shoot(page, "fireflies-asks", name);
+              expect(await sideways(page)).toBe(false);
+              expect(await events(page)).toEqual([]);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await accountRow(page)
                 .getByRole("button", { name: /^Connect/ })
                 .waitFor({ timeout: 15_000 });
@@ -331,6 +340,11 @@ describe.skipIf(!asked)(
               });
               await disconnect.waitFor({ timeout: 15_000 });
               await disconnect.click();
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+              await style(page);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await page
                 .getByText("To remove OpenBot from it too", { exact: false })
                 .waitFor({ timeout: 15_000 });

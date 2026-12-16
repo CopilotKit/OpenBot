@@ -364,6 +364,34 @@ describe("what runs each job whole", () => {
     expect(decision.run.partial).toBe(true);
   });
 
+  test("a pull request labelled webkit runs the whole cross-browser list where the fast path would narrow it", () => {
+    // The label asks for WebKit (scripts/ci-changes.ts, browserEngines): a suspected WebKit bug,
+    // checked across the whole list. Found by review of #3931: the fast path still turned the list
+    // off for a change that reaches one of its files, so the label ran no more than no label.
+    const files = [
+      "app/tests/checkbox-contrast.test.tsx",
+      "app/tests/a2ui-canvas.test.tsx",
+    ];
+    const labelled = pullRequest(files, {
+      labels: ["webkit"],
+      mainSince: [".github/workflows/ci.yml"],
+    });
+    expect(labelled.run.app_browser_webkit).toBe(true);
+    // The Chromium-only list still narrows; the list's own file runs there, in both engines.
+    expect(labelled.run.app_browser).toBe(false);
+    expect(labelled.browserTests).toEqual([
+      "app/tests/checkbox-contrast.test.tsx",
+    ]);
+    expect(labelled.webkitTests).not.toContain(
+      "app/tests/a2ui-canvas.test.tsx",
+    );
+    // Without the label, the same pull request narrows both.
+    const unlabelled = pullRequest(files, {
+      mainSince: [".github/workflows/ci.yml"],
+    });
+    expect(unlabelled.run.app_browser_webkit).toBe(false);
+  });
+
   test("a removed test: the suite's count is held to its floor again", () => {
     const decision = pullRequest(
       ["docker-compose.yml", "tests/compose.test.ts"],

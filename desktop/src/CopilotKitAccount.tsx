@@ -96,6 +96,7 @@ const ENGINE_WAIT_MOST_MS = 30_000;
  * nothing; these asks are cheap, and fewer the longer the wait.
  */
 export function engineWaitMs(asked: number): number {
+  // exact-wait: waits on this computer's own container engine (Podman or Docker) coming up
   return Math.min(ENGINE_WAIT_FIRST_MS * 2 ** asked, ENGINE_WAIT_MOST_MS);
 }
 

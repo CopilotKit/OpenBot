@@ -68,6 +68,8 @@ export type AuditEvent = {
    * (components/manage/audit-page.tsx, `withPeopleNamed`).
    */
   startedBy?: string;
+  /** The shared conversation a Bot's run worked for, when it worked for one. */
+  conversation?: { id: string; name: string | null };
 };
 
 type NameFor = (botId: string) => string;
@@ -613,10 +615,15 @@ export function startedByText(
       return startedByKindText(kind, deployment);
     default: {
       const person = personOf(event);
-      if (!person) return "A person";
-      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
-        ? "You"
-        : person;
+      const who = !person
+        ? "A person"
+        : viewer && person.toLowerCase() === viewer.trim().toLowerCase()
+          ? "You"
+          : person;
+      // A run that worked for a shared conversation names it, and who asked.
+      if (event.conversation)
+        return `For ${event.conversation.name ?? "a shared conversation"}, asked by ${who === "You" ? "you" : who}`;
+      return who;
     }
   }
 }

@@ -43,7 +43,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { organizationId } from "@/lib/api/request";
-import { useManagesWindowsComputers } from "@/lib/deployment/queries";
+import {
+  useManagesWindowsComputers,
+  useOffersWindowsSelfService,
+} from "@/lib/deployment/queries";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
@@ -70,7 +73,9 @@ import {
   createWindowsMachineMutationOptions,
   forgetWindowsMachineMutationOptions,
   removeWindowsMachineMutationOptions,
+  updateWindowsComputerSettingsMutationOptions,
   type WindowsComputerMachine,
+  windowsComputerSettingsQueryOptions,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
 import { windowsMachineSaid } from "@/lib/windows-computer/words";
@@ -423,6 +428,7 @@ export function WindowsComputersSection() {
       }
       title={WINDOWS_COMPUTERS_TITLE}
     >
+      <WindowsSelfService />
       {machines.data.machines.length === 0 ? (
         <p className="mt-4 text-muted-foreground text-sm">
           No Windows computers yet. Create one for a person on People.
@@ -442,6 +448,66 @@ export function WindowsComputersSection() {
 }
 
 const WINDOWS_COMPUTERS_TITLE = "Windows computers";
+
+const SELF_SERVICE_TITLE = "People make their own Windows computer";
+
+/**
+ * Whether people may have OpenBot make their own Windows computer (`getWindowsComputerSettings`), at the top of
+ * Windows computers. Only where the deployment says `windowsComputerSelfService`: elsewhere the setting isn't there
+ * (404), so nothing is drawn and nothing asked. The switch shows what the server saved, and is held while it saves.
+ * A setting that can't be read says so in place, as the list under it does.
+ */
+function WindowsSelfService() {
+  const offered = useOffersWindowsSelfService();
+  const settings = useQuery({
+    ...windowsComputerSettingsQueryOptions(),
+    enabled: offered,
+  });
+  const save = useMutation(
+    updateWindowsComputerSettingsMutationOptions(queryClient),
+  );
+  if (!offered || settings.isPending) return null;
+  // Where this OpenBot can't make Windows computers now (its cloud settings taken away), nobody can create one, so a
+  // switch saying a person can would be untrue; the section above already says it can't create them.
+  if (settings.data?.available === false) return null;
+  if (settings.error)
+    return (
+      <p className="mt-4 text-destructive text-sm" role="alert">
+        {loadFailure(
+          settings.error,
+          "Couldn't load who may create Windows computers. Try again in a moment.",
+        )}
+      </p>
+    );
+  return (
+    <>
+      <PageRows>
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>{SELF_SERVICE_TITLE}</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              On, a person can create theirs on their Windows computer page, or
+              ask a Bot to and approve it. Off, only admins create them.
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-label={SELF_SERVICE_TITLE}
+              checked={settings.data.selfService}
+              disabled={save.isPending}
+              onCheckedChange={(next) => save.mutate(next)}
+            />
+          </ItemActions>
+        </Item>
+      </PageRows>
+      {save.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 function WindowsComputerRow({
   machine,

@@ -19,6 +19,7 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import {
+  type SubtaskEnding,
   type SubtaskEndingKind,
   subtaskEnding,
 } from "@openbot/shared/subtask-ending";
@@ -43,6 +44,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { BrowserWaitFor } from "@/components/computer/help-request-card";
 import {
   commandCall,
   commandStepWords,
@@ -109,7 +111,10 @@ import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -506,6 +511,11 @@ export type StepDetails = {
      * works, and after a turn that stopped with no answer for it at all.
      */
     ending?: SubtaskEndingKind;
+    /**
+     * Why OpenBot didn't start it, where its server said in a code this app knows
+     * (`SubtaskEnding.notStarted`). Its row names the reason. Unset otherwise.
+     */
+    notStarted?: SubtaskEnding["notStarted"];
     /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
     /** Another of the person's Bots it was given to, by name, as the call named it. */
@@ -684,7 +694,10 @@ function readDetails(
    * the steps it took there. It says it was interrupted (`subtaskDetails`).
    */
   if (
-    cutOffStep(step.result) &&
+    (cutOffStep(step.result) ||
+      // A Windows step whose link closed after it may have been delivered: nobody knows either.
+      desktopStepEnding(step.toolCall.function.name, step.result) ===
+        "unknown") &&
     step.toolCall.function.name !== SUBAGENT_TOOL
   ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
@@ -703,6 +716,22 @@ function readDetails(
       interrupted: true,
       pages: 0,
       output: CUT_OFF_SENTENCE,
+    };
+  }
+  /*
+   * A step held for the check against what the Bot read: named as it was about to be ("Draft an
+   * email"), neither failed nor refused, since nothing went wrong and the Bot carried on. What the
+   * Bot was told (which items, and why) is for the Bot.
+   */
+  if (heldForCheck(step.result)) {
+    const { result: _told, ...underWay } = step;
+    const details = readDetails(underWay, folders, true, appName);
+    return {
+      ...details,
+      pending: false,
+      pages: 0,
+      inputs: [],
+      output: HELD_FOR_CHECK_SENTENCE,
     };
   }
   const args = objectOf(step.toolCall.function.arguments);
@@ -769,13 +798,17 @@ function readDetails(
   const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // A Windows step that didn't happen, or waits for its computer to start (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, step.result);
   // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
   const shownBody =
     body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed: !refused && (unoffered || toolResultFailed(step.result)),
+    failed:
+      !refused &&
+      (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
@@ -832,10 +865,16 @@ function readDetails(
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
       label:
-        (refused || (outcome.failed && ownToolFailedLabel(name))
-          ? ownToolAttempt(name)
-          : null) ?? readToolName(name, outcome.pending).label,
-      ...(folderSubject ? { detail: folderSubject } : {}),
+        desktop === "starting" && ownToolAttempt(name)
+          ? `${ownToolAttempt(name)}, not done yet`
+          : ((refused || (outcome.failed && ownToolFailedLabel(name))
+              ? ownToolAttempt(name)
+              : null) ?? readToolName(name, outcome.pending).label),
+      ...(folderSubject
+        ? { detail: folderSubject }
+        : desktop === "starting"
+          ? { detail: STILL_STARTING_DETAIL }
+          : {}),
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
@@ -1010,20 +1049,32 @@ function subtaskDetails(
    */
   const ending = answer === undefined ? undefined : subtaskEnding(answer);
   const refused = ending?.kind === "refused";
+  /*
+   * NOT STARTED IS NOT A BLOCK (EBNX14): OpenBot's own limit or rule, said in the muted colour and
+   * never counted among the line's issues. Its row says why in the person's words where the server
+   * gave a code; from a server before the codes, the server's own words are all there is.
+   */
+  const notStarted = ending?.kind === "not-started";
   const result =
-    answer === undefined || refused ? null : readSubagentResult(answer);
+    answer === undefined || refused || notStarted
+      ? null
+      : readSubagentResult(answer);
   const output = refused
     ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
-    : result && "answer" in result
-      ? result.answer
-      : result && "error" in result
-        ? result.error
-        : ending?.kind === "failed"
-          ? ending.reason
-          : ending?.kind === "unrecognised"
-            ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
-              ownStepBody(step.toolCall.function.name, answer)
-            : undefined;
+    : notStarted
+      ? ending?.notStarted
+        ? undefined
+        : ending?.reason
+      : result && "answer" in result
+        ? result.answer
+        : result && "error" in result
+          ? result.error
+          : ending?.kind === "failed"
+            ? ending.reason
+            : ending?.kind === "unrecognised"
+              ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+                ownStepBody(step.toolCall.function.name, answer)
+              : undefined;
   return {
     id: step.id,
     kind: "subtask",
@@ -1041,6 +1092,7 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       ...(ending ? { ending: ending.kind } : {}),
+      ...(ending?.notStarted ? { notStarted: ending.notStarted } : {}),
       result,
       ...(typeof args.bot === "string" && args.bot.trim()
         ? { bot: args.bot.trim() }
@@ -2046,6 +2098,7 @@ export function SubtaskRows({
       <PendingApprovals
         toolCallIds={group.steps.map((step) => step.toolCall.id)}
       />
+      <BrowserWaitFor steps={group.steps} />
     </>
   );
 }
@@ -2154,10 +2207,15 @@ export function ToolActivity({
       ))}
     </ol>
   );
+  // What waits on the person here stays out of the line: an approval's card, and the Bot's computer asking them to
+  // take over on one of these steps (`BrowserWaitFor`).
   const approvals = (
-    <PendingApprovals
-      toolCallIds={group.steps.map((step) => step.toolCall.id)}
-    />
+    <>
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+      <BrowserWaitFor steps={group.steps} />
+    </>
   );
   if (expanded) {
     return (

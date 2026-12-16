@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation reloaded a moment after its Bot answered an approved change keeps the answer, in a
@@ -233,7 +235,7 @@ async function replay(send: (name: string, payload: unknown) => void) {
 
 /** The fixture, bundled for the browser in development, where StrictMode runs effects twice. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "reload-keeps-answer.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("development") },
@@ -292,6 +294,7 @@ beforeAll(async () => {
     },
     websocket: {
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name] = JSON.parse(String(message)) as [
           string | null,
           string | null,

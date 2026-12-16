@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import {
   INSET_BESIDE_PANEL,
   SectionPanel,
@@ -139,17 +139,41 @@ export function AppFrameSkeleton({
 
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
-  const panel = sectionHasPanel(section);
+  return <FrameSkeleton section={section}>{line}</FrameSkeleton>;
+}
 
+/**
+ * THE FRAME'S PLACEHOLDER AROUND A PAGE: the strip and `section`'s panel as skeletons, from the same
+ * shell as `AppFrame`, with `children` where the page goes. `AppFrameSkeleton` draws it while the
+ * signed-in checks run; onboarding's first task draws its conversation inside it, so the app's real
+ * frame takes the placeholder's place when the first task is sent and nothing around it moves.
+ */
+export function FrameSkeleton({
+  section,
+  children,
+  busy = true,
+  className,
+  sidebarClassName,
+  insetClassName,
+}: {
+  section: SectionId;
+  children?: ReactNode;
+  /** Nothing in the page is there yet (the checks still run): said to a screen reader. */
+  busy?: boolean;
+  className?: string;
+  sidebarClassName?: string;
+  insetClassName?: string;
+}): JSX.Element {
+  const panel = sectionHasPanel(section);
   return (
     <SidebarShell
-      className="h-svh overflow-hidden"
+      className={cn("h-svh overflow-hidden", className)}
       panel={{ available: panel, reveal: () => {} }}
     >
       {/* The classes are `AppSidebar`'s (app-sidebar.tsx), which needs the person's sections. */}
       <Sidebar
         aria-hidden="true"
-        className="overflow-hidden"
+        className={cn("overflow-hidden", sidebarClassName)}
         collapsible="icon"
         variant="inset"
       >
@@ -181,10 +205,14 @@ export function AppFrameSkeleton({
         </div>
       </Sidebar>
       <SidebarInset
-        aria-busy="true"
-        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
+        aria-busy={busy ? "true" : undefined}
+        className={cn(
+          "min-h-0 overflow-hidden",
+          INSET_BESIDE_PANEL,
+          insetClassName,
+        )}
       >
-        {line}
+        {children}
       </SidebarInset>
     </SidebarShell>
   );

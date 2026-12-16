@@ -48,6 +48,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -583,6 +584,14 @@ class FakeServer {
           hostedSignIn: this.hosted,
         },
       };
+    // What onboarding's steps are decided from: no terms to agree to, nothing switched on.
+    if (path === `${ME}/terms`)
+      return {
+        status: 200,
+        json: { current: null, accepted: null, acceptanceNeeded: false },
+      };
+    if (path === `${ME}/capabilities`)
+      return { status: 200, json: { capabilities: {}, enforced: true } };
     if (path === `${ORGANIZATION}/settings/apps` && method === "GET")
       return { status: 200, json: { lockedDown: this.lockedDown } };
     if (path === `${ORGANIZATION}/bots` && method === "GET")
@@ -788,7 +797,7 @@ class FakeServer {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "moved-apps-reconnect.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.
@@ -1002,15 +1011,21 @@ const row = (page: Page, appId: string) =>
   page.locator(`[data-moved-app="${appId}"]`);
 const path = (page: Page) => new URL(page.url()).pathname;
 
+/** Onboarding's Your AI step, by its heading. */
+const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
+
 /** Connect your AI with a key, and its button. */
 async function connectAi(page: Page) {
   const chooser = page.locator("[data-ai-chooser]");
   await chooser.getByRole("button", { name: /^Anthropic/ }).click();
-  await chooser.getByRole("tab", { name: "Use an API key" }).click();
+  await chooser.getByRole("button", { name: "Use an API key" }).click();
   await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
   await chooser.getByRole("button", { name: "Connect" }).click();
   await chooser.getByRole("status").waitFor();
-  await page.locator("[data-onboarding-primary]").click();
+  await page
+    .locator('[data-onboarding-step="ai"]')
+    .getByRole("button", { name: "Continue" })
+    .click();
 }
 
 /**
@@ -1156,7 +1171,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       // Where OpenBot Desktop's "Connect your AI" opens OpenBot Cloud.
       const page = await open("/reconnect", server, engine);
       try {
-        await heading(page, "Connect your AI");
+        await heading(page, YOUR_AI);
         expect(new URL(page.url()).searchParams.get("next")).toBe("/reconnect");
         await connectAi(page);
         await heading(page, "Reconnect your apps");
@@ -1191,7 +1206,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       // Where OpenBot Desktop's Reconnect on Gmail opens OpenBot Cloud.
       const page = await open("/reconnect/gmail", server, engine);
       try {
-        await heading(page, "Connect your AI");
+        await heading(page, YOUR_AI);
         await connectAi(page);
         await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
         await page

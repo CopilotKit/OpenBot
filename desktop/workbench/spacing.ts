@@ -274,12 +274,20 @@ export function rowIssues(
         text: `${BUTTONS_LABEL}' middle is ${Math.round(Math.abs(off))} px ${off > 0 ? "above" : "below"} the middle of ${beside.label} beside them`,
       });
   }
+  /*
+   * A corner is next to the buttons when it is closer to them than the window's own edge is (their
+   * inset, 21px on a Mac), and at least within 3 × CLEARANCE_PX. Not further: in a rail the column
+   * rule puts the buttons over its middle, so the card beside the rail is exactly as far from them
+   * as the window's edge is, and a corner that far off sits in the room macOS gives them anyway.
+   */
+  const reach = Math.min(3 * CLEARANCE_PX, buttons.x - ALIGN_TOLERANCE_PX);
   for (const panel of elements) {
     if (!panel.panel) continue;
     const b = panel.box;
-    if (b.x < right(buttons) - 1 || b.x - right(buttons) > 3 * CLEARANCE_PX)
-      continue;
+    if (b.x < right(buttons) - 1 || b.x - right(buttons) >= reach) continue;
     if (b.y <= 1 || b.y >= cy || bottom(b) <= buttons.y) continue;
+    // In line with their row: a round button beside them, its middle on theirs.
+    if (Math.abs(middleY(b) - cy) <= ALIGN_TOLERANCE_PX) continue;
     issues.push({
       rule: "row",
       label: panel.label,

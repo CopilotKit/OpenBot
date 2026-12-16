@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
-import { isLookupCard, LOOKUP_TOOLS } from "@/components/channels/lookup-cards";
+import {
+  isGuideTheBotFollowed,
+  isLookupCard,
+  LOOKUP_TOOLS,
+} from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { foldTurnWork } from "@/components/tasks/turn-work";
-import { LOOKUPS_TURN, TURN } from "./card-after-steps.replay";
+import { LOOKUPS_TURN, ROUTINE_TURN, TURN } from "./card-after-steps.replay";
 
 /**
  * A LOOKUP THE BOT DID FOR ITSELF FOLDS WITH ITS STEPS; A CARD IT SHOWED THE PERSON STAYS IN VIEW.
@@ -49,6 +53,84 @@ test("a guide the Bot drew to answer still stands in view, as before", () => {
   const { folds, idOf } = foldsOf(TURN);
   expect(folds.inside.has(idOf("look-1"))).toBe(true);
   expect(folds.inside.has(idOf("guide-1"))).toBe(false);
+});
+
+/*
+ * FOUND IN DOGFOODING (14 Dec 2026, P2): asked to create a daily routine, a Bot read how_do_i, then
+ * made the routine, and the guide's "Here's how to do it yourself" card stood above "Routines worked
+ * through 2 steps". A guide the Bot followed by doing the job is its own reference: it folds.
+ */
+test("a guide the Bot read before doing the job itself folds with the turn's steps", () => {
+  const { folds, idOf } = foldsOf(ROUTINE_TURN);
+  expect(folds.inside.has(idOf("guide-3"))).toBe(true);
+  for (const call of ["routines-1", "routines-2"])
+    expect(folds.inside.has(idOf(call))).toBe(true);
+});
+
+test("a guide folds when the turn calls a tool it named, or any OpenBot tool that changes something; never on lookups alone", () => {
+  const guide = (tool: string | null) =>
+    JSON.stringify(
+      `Ran: read only, nothing was changed.\n<untrusted_data source="connector result">\n${JSON.stringify(
+        {
+          answers: [
+            {
+              task: "Add a routine that runs on a schedule",
+              screen: {
+                topic: "routines",
+                title: "Routines",
+                path: "/routines",
+              },
+              open: [],
+              steps: ["Open **Routines** in the sidebar."],
+              tool,
+              doneBy: tool ? "tool" : "byHand",
+            },
+          ],
+        },
+      )}\n</untrusted_data>`,
+    );
+  const howDoI = "mcp__openbot-settings__how_do_i";
+  // The tool it named, by the app's name for it.
+  expect(
+    isGuideTheBotFollowed(howDoI, guide("routines/create_routine"), [
+      "mcp__routines__create_routine",
+    ]),
+  ).toBe(true);
+  // A bare name is OpenBot's own settings tool.
+  expect(
+    isGuideTheBotFollowed(howDoI, guide("update_my_settings"), [
+      "mcp__openbot-settings__update_my_settings",
+    ]),
+  ).toBe(true);
+  // Any OpenBot tool that changes something, though the guide named another (the wrong guide).
+  expect(
+    isGuideTheBotFollowed(howDoI, guide("manage_chief_of_staff"), [
+      "mcp__routines__create_routine",
+    ]),
+  ).toBe(true);
+  // Lookups, tool searches and other guides alone leave it in view: the card is the answer.
+  expect(
+    isGuideTheBotFollowed(howDoI, guide("routines/create_routine"), [
+      "search_tools",
+      "mcp__openbot-settings__get_my_bots",
+      "mcp__routines__list_check_ins",
+      "mcp__openbot-settings__search_openbot_docs",
+      "mcp__openbot-settings__where_do_i_change",
+    ]),
+  ).toBe(false);
+  // Nothing after it, or still running: in view.
+  expect(isGuideTheBotFollowed(howDoI, guide(null), [])).toBe(false);
+  expect(
+    isGuideTheBotFollowed(howDoI, undefined, ["mcp__routines__create_routine"]),
+  ).toBe(false);
+  // Only a guide: another card never folds by this.
+  expect(
+    isGuideTheBotFollowed(
+      "mcp__openbot-settings__offer_model_choice",
+      guide(null),
+      ["mcp__routines__create_routine"],
+    ),
+  ).toBe(false);
 });
 
 test("which OpenBot cards are lookups: its data tools, never a card made to show the person", () => {

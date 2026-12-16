@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "openbot-aimock-install",
+      "dependencies": {
+        "@copilotkit/aimock": "1.57.4",
+      },
+    },
+  },
+  "packages": {
+    "@copilotkit/aimock": ["@copilotkit/aimock@1.57.4", "", { "peerDependencies": { "jest": ">=29", "vitest": ">=3" }, "optionalPeers": ["jest", "vitest"], "bin": { "aimock": "dist/aimock-cli.js", "llmock": "dist/cli.js" } }, "sha512-p/wBPpmF/t9eOkM5N4yLtvk3we5LT5/gfQrS3og4fvixSXZ6PcmBCFED3PAf1TL13/81AtEUt31NEK0rKIJSpQ=="],
+  }
+}

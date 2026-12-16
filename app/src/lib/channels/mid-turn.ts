@@ -7,6 +7,8 @@ import {
   withdrawMidTurnMessage,
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
+import { serverSaysNoRun } from "@/lib/copilot/run-truth";
 
 /**
  * A MESSAGE TYPED WHILE THE BOT WORKS, HANDED TO IT FOR ITS NEXT STEP.
@@ -60,8 +62,20 @@ async function send(
       { "Idempotency-Key": idempotencyKey() },
     );
     return answer.message.state !== "returned";
-  } catch {
-    // No run going there any more, or the server could not be asked: it waits for the turn's end.
+  } catch (error) {
+    /*
+     * NO RUN GOING THERE ANY MORE IS THE SERVER'S ANSWER ABOUT THE TURN, not only about this message.
+     * FOUND ON CANDIDATE 4, 12 DEC 2026: a run's events stalled and the server failed the run, the
+     * page went on showing it working, and this 409 was let go, so the message sat "Queued" behind a
+     * turn that was over. The page's watch on the run asks the server at once (`run-truth.ts`), the
+     * turn ends on its answer, and the message goes as the next one.
+     */
+    if (
+      error instanceof ClientError &&
+      error.code === "CONVERSATION_NOT_WORKING"
+    )
+      serverSaysNoRun(conversationId);
+    // It waits for the turn's end, as any queued message does.
     return false;
   }
 }

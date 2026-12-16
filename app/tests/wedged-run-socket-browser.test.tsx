@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +9,8 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { WAIT_WITHIN_MS, waitUntil } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A run whose socket stays open but goes silent is found out within seconds, and a run that failed
@@ -18,7 +21,7 @@ import { test } from "./renderer-crash";
  * the server (the model provider refused it). Nothing closed the socket, so the page's socket watch
  * (`realtime-trouble.ts`) saw no trouble, and the turn sat on "Thinking" until the 45-second quiet
  * watch asked about it, or until Phoenix's own heartbeat gave up. When it did end, it said "The Bot
- * stopped before it finished" with Carry on, though the server kept the provider's refusal and a
+ * stopped before it finished" with Continue, though the server kept the provider's refusal and a
  * reload showed it.
  *
  * Two ways:
@@ -366,7 +369,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -459,6 +462,7 @@ beforeAll(async () => {
       message(socket, message) {
         // A wedged forward passes nothing either way, heartbeats included.
         if (socket.data.wedged) return;
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as Frame;
@@ -520,7 +524,11 @@ async function start(page: Page) {
   await box.click();
   await page.keyboard.type(FIRST);
   await page.getByRole("button", { name: "Send message" }).click();
-  while (scene.listeners.size === 0) await sleep(20);
+  await waitUntil(
+    () => scene.listeners.size > 0,
+    "the page to join the run it started",
+    { every: 20 },
+  );
   expect(scene.listeners.size).toBe(1);
   await stopButton(page).waitFor();
   return box;
@@ -557,10 +565,17 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
               latestEventId: `event-${scene.events.length - 1}`,
             });
 
-          // The turn ends, in the server's words: Stop goes, and "Thinking" with it. No limit of our
-          // own: with the quiet watch out of reach, a turn the probe doesn't end meets the test's.
-          await stopButton(page).waitFor({ state: "detached", timeout: 0 });
-          await page.getByText(REFUSAL).first().waitFor({ timeout: 0 });
+          // The turn ends, in the server's words: Stop goes, and "Thinking" with it. With the quiet
+          // watch out of reach, a turn the probe doesn't end fails here at the shared wait's deadline,
+          // well inside the test's.
+          await stopButton(page).waitFor({
+            state: "detached",
+            timeout: WAIT_WITHIN_MS,
+          });
+          await page
+            .getByText(REFUSAL)
+            .first()
+            .waitFor({ timeout: WAIT_WITHIN_MS });
           const shown = await reads(page);
           const asked = scene.asks.slice(asksBefore);
           console.info(
@@ -571,7 +586,12 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
           await box.click();
           await page.keyboard.type(NEXT);
           await page.getByRole("button", { name: "Send message" }).click();
-          while (scene.runs.length < 2) await sleep(50);
+          await waitUntil(
+            () => scene.runs.length >= 2,
+            () =>
+              `the next message to start a run (${scene.runs.length} so far)`,
+            { every: 50 },
+          );
           const queued = await page
             .getByRole("button", { name: `Remove queued message: ${NEXT}` })
             .count();

@@ -5,6 +5,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { RealtimeTrouble } from "./realtime-trouble";
+import { onServerSaysNoRun, runUnheard } from "./run-truth";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -47,7 +48,7 @@ export const LIVENESS_ANSWER_MS = 60_000;
  * ONE ASK THE SERVER COULD NOT ANSWER IS NOT THE END OF THE RUN. Found on OpenBot Cloud: a long
  * answer across four apps went quiet on a slow app, the one ask about it never reached a server,
  * and the turn ended "lost touch" while the run went on, unharmed, on a server that was up all along.
- * Opened again, the conversation showed the run as it was and the notice and its Carry on were gone.
+ * Opened again, the conversation showed the run as it was and the notice and its Continue were gone.
  * So an ask that is not answered is asked again {@link UNANSWERED_RETRY_MS} later, and only
  * {@link UNANSWERED_TRIES} in a row end the turn: twenty seconds of a server that refuses every
  * ask, longer than a dropped connection or a server being replaced, and over three minutes of one
@@ -99,7 +100,7 @@ export const RUN_ENDED_UNHEARD =
  * run that never started goes quiet the same way, and nothing here can tell the two apart.
  */
 export const RUN_UNREACHABLE =
-  "OpenBot lost touch with the Bot before it finished. Carry on once OpenBot is back.";
+  "OpenBot lost touch with the Bot before it finished. Continue once OpenBot is back.";
 
 /**
  * What a join token says about the conversation it is for: the run in progress, or none, and the
@@ -162,6 +163,7 @@ export async function askRunGoing(
         id,
         // Each ask is its own: the answer is about now.
         { "Idempotency-Key": idempotencyKey() },
+        undefined,
         { signal },
       ));
   const answerMs = options.answerMs ?? askTimes.answerMs;
@@ -218,14 +220,14 @@ export async function askRunGoing(
  *
  * WAITING IS NOT STOPPED. Found in the side by side with Claude (OpenBot Cloud, 2026-12-04): a Bot
  * asked to set a highlight on a sheet, the card asked the person, and while it waited the conversation
- * said "The Bot stopped before it finished" with Carry on. The server keeps a run that ended to ask a
+ * said "The Bot stopped before it finished" with Continue. The server keeps a run that ended to ask a
  * person as `interrupted` (getConversationRun), and this page read that as a run that stopped. The
  * card on the screen is the turn's state then; when the person answers, the server carries it on.
  *
  * NOR IS A RUN THAT WAS STOPPED A RUN THAT FAILED. Found in the ChatGPT parity run on staging
  * (2026-12-12, NX-23 and NX-14): the person pressed Stop on two turns. One was the page's own run and
  * said nothing; the other was a run the page followed, which the server then kept as `cancelled`, and
- * the page read that as a run cut off and said "The Bot stopped before it finished", with Carry on. A
+ * the page read that as a run cut off and said "The Bot stopped before it finished", with Continue. A
  * run the server keeps as `cancelled` is `cancelled` here, said as a stop, quietly, as every other
  * stop is (`TURN_STOPPED`).
  */
@@ -239,7 +241,7 @@ export type RunEnding =
 
 /**
  * Whether a run ended without stopping part way: it answered, or it waits on the person. Neither is
- * said to have stopped, and neither gets Carry on.
+ * said to have stopped, and neither gets Continue.
  */
 export function endedWhole(ending: RunEnding): boolean {
   return ending === "finished" || ending === "waiting";
@@ -250,7 +252,7 @@ export function endedWhole(ending: RunEnding): boolean {
  * a long answer at the highest reasoning level finished, and its last events never reached the
  * phone, which had slept through them. When it woke, the quiet watch's time was long up, the server
  * said the conversation had no run going, and the turn ended "The Bot stopped before it finished"
- * with Carry on, under the whole answer read back from the thread.
+ * with Continue, under the whole answer read back from the thread.
  *
  * So once the server says no run is going, it is asked how the run this browser last heard start
  * ended (the API's getConversationRun), and only a run that finished is shown as finished. One the
@@ -442,7 +444,7 @@ const REFUSED_WITH_RUN_MS = 120_000;
  * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
  * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
  * said in its own words where this page heard them (`heardFailure`, for `heardRun`), and otherwise as
- * a turn that stopped part way, with Carry on. A turn the server refused (`refusedAt`) is drawn under
+ * a turn that stopped part way, with Continue. A turn the server refused (`refusedAt`) is drawn under
  * its own message, so its run is not said again here. From a server before `lastRun`, only a failure
  * the kept agent heard itself is said, once the server says that run did not finish.
  */
@@ -557,6 +559,13 @@ export function watchQuietRun(options: {
   troubleMs?: number;
   /** How long an ask on trouble waits for its answer ({@link TROUBLE_ANSWER_MS}). */
   troubleAnswerMs?: number;
+  /**
+   * The conversation the run is in. Given, what the server says of its run elsewhere reaches the
+   * watch (`run-truth.ts`): told no run is going (a message handed mid-turn answered 409), the server
+   * is asked at once; and a run the server says is going with nothing of it heard here, on a socket
+   * that has gone (`realtime`), is said (`runUnheard`), so the page can say it is reconnecting.
+   */
+  conversationId?: string;
 }): {
   heard: () => void;
   /**
@@ -628,6 +637,20 @@ export function watchQuietRun(options: {
           // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
+            /*
+             * SAID AS RECONNECTING ONLY WHEN THE STREAM HAS DROPPED. A run going with nothing heard
+             * is most often a Bot thinking, or a long call to its model: found on candidate 5 (12 Dec
+             * 2026), "Reconnecting…" stood on the turn's line through every model call over 45
+             * seconds, on a socket that answered every ping. Claude Code says it is retrying only
+             * while it gets a dropped call through again (code.claude.com/docs/en/errors). The join
+             * below still happens; the line says "Reconnecting…" only for a socket gone or wedged.
+             */
+            if (
+              !askedOnWake &&
+              options.conversationId !== undefined &&
+              options.realtime?.down() === true
+            )
+              runUnheard(options.conversationId);
             if (
               askedOnWake ||
               silentAfter === undefined ||
@@ -670,8 +693,20 @@ export function watchQuietRun(options: {
     clearTimeout(troubleTimer);
     forgetWakes();
     forgetTrouble();
+    forgetNoRun();
     settle(outcome);
   };
+  /*
+   * THE SERVER SAID NO RUN IS GOING (`serverSaysNoRun`): asked at once, as on trouble, and its answer
+   * taken as a quiet period's would be. Not while an ask is out, whose answer is as new.
+   */
+  const forgetNoRun =
+    options.conversationId === undefined
+      ? () => {}
+      : onServerSaysNoRun(options.conversationId, () => {
+          if (stopped || asking) return;
+          wait(0);
+        });
   const askOnTrouble = () => {
     troubleTimer = undefined;
     if (stopped || resting || heardSinceTrouble || troubleAsking || !realtime)
@@ -685,7 +720,11 @@ export function watchQuietRun(options: {
         troubleAsking = false;
         if (stopped || resting || heardSinceTrouble) return;
         // A run going, nothing of it heard, and the socket still gone: joined again.
-        if (answer === "live" && realtime.down()) return end("silent");
+        if (answer === "live" && realtime.down()) {
+          if (options.conversationId !== undefined)
+            runUnheard(options.conversationId);
+          return end("silent");
+        }
         // The run ended while nothing of it could reach here: read back now, not a quiet period on.
         if (answer === "over") return end("over");
       });
@@ -723,6 +762,7 @@ export function watchQuietRun(options: {
       clearTimeout(troubleTimer);
       forgetWakes();
       forgetTrouble();
+      forgetNoRun();
     },
     over,
   };

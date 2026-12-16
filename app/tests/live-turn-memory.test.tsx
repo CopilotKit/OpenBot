@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,6 +13,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { measuredPage } from "./renderer-memory";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
@@ -744,7 +746,7 @@ async function stylesheet(classes: string[]): Promise<string> {
 
 /** The conversation's fixture (the same as long-turn-reopen's), bundled for the browser. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "long-turn-reopen.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -797,6 +799,7 @@ beforeAll(async () => {
         draining.get(socket)?.();
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as [string | null, string | null, string, string, unknown];
@@ -898,20 +901,22 @@ async function openFirstStep(
   page: Page,
 ): Promise<{ whole: boolean; cut: boolean }> {
   const messages = page.getByRole("region", { name: "Messages" });
+  /*
+   * The line the turn's reads fold into ("Used Fireflies"). The DMs the person answered stay lines of
+   * their own beside it ("Allowed once: ..."), never inside it (tasks/turn-work.ts).
+   */
   await messages
-    .locator("[data-slot=worked-for] details > summary")
+    .locator("details > summary", { hasText: /Used Fireflies/ })
     .first()
     .click();
-  const first = messages
-    .locator("[data-slot=worked-for] details[open] li")
-    .first();
+  const first = messages.locator("details[open] li").first();
   await first.waitFor({ timeout: 15_000 });
   await first.locator("summary").first().click();
   try {
     await page.waitForFunction(
       (ends) =>
         document
-          .querySelector("[data-slot=worked-for] details[open] li")
+          .querySelector("details[open] li")
           ?.textContent?.includes(ends) ?? false,
       FIRST_RESULT_ENDS,
       { timeout: 15_000 },

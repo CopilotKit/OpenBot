@@ -3,8 +3,12 @@
  * in the organization they work in. A conversation's activity (a message, a Bot starting or finishing, a rename, a pin,
  * a removal), `dataChanged` (their approvals, what needs them, the Bots, a Bot's Activity, the routines, a Bot's
  * computer), which the server sends only to a socket opened with the capability `data-changed`, and `resync` when the
- * server lost changes it can't send again. The server only sends, and replays nothing: what changed while the socket
- * was closed was said to nobody, so each time it opens, the app reads again what it shows.
+ * server lost changes it can't send again. The server replays nothing: what changed while the socket was closed was
+ * said to nobody, so each time it opens, the app reads again what it shows.
+ *
+ * The app says one thing back: which conversation is on screen (`conversationView`), as the socket opens and each time
+ * it changes, so the server counts a Bot's run as watched only while its own conversation is in front of the person.
+ * The socket is open only while the app is in front, so a phone in the background watches nothing.
  *
  * It closes while the app is in the background (a phone drops it anyway) and opens again when the app is back, which
  * is when the app reads everything again. A socket that drops is opened again, waiting longer each time it fails. The
@@ -16,6 +20,7 @@
  * Everything it reaches the app and the phone through is handed to it ({@link EventsDeps}); ./live-updates.ts hands it
  * the real ones. It imports nothing from the phone, so it can be tested without one.
  */
+import { fullJitter } from "./shared-copy/retry-wait";
 
 /** A conversation's activity, as much of it as the app reads. */
 export type ConversationActivity = {
@@ -50,6 +55,7 @@ export type EventsHandlers = {
 /** The part of a socket used here. React Native's WebSocket is one. */
 export type EventsSocket = {
   close(): void;
+  send(data: string): void;
   onopen: (() => void) | null;
   onmessage: ((message: { data: unknown }) => void) | null;
   onerror: (() => void) | null;
@@ -74,7 +80,29 @@ export type EventsDeps = {
   onInFront(listener: (inFront: boolean) => void): () => void;
   /** Waits, as setTimeout does. Handed in so a test can run the waits at once. */
   later?(run: () => void, ms: number): () => void;
+  /** A draw in [0, 1) for each wait before opening again (`fullJitter`). Math.random unless a test hands its own. */
+  random?(): number;
+  /**
+   * The conversations on screen now (./on-screen.ts), and word when they change: told to the server on the socket
+   * (`conversationView`). Absent, the app says nothing, and the server counts it as watching every conversation.
+   */
+  onScreen?: {
+    conversations(): readonly string[];
+    onChange(listener: () => void): () => void;
+  };
 };
+
+/** What the app tells the server it has on screen (`conversationView` in api/asyncapi.yaml). */
+export function conversationView(
+  conversationIds: readonly string[],
+  visible: boolean,
+): string {
+  return JSON.stringify({
+    type: "conversationView",
+    conversationIds: [...conversationIds],
+    visible,
+  });
+}
 
 /** The socket's path under the organization's address. */
 export const EVENTS_PATH = "/conversation-events";
@@ -86,7 +114,10 @@ export const EVENTS_PATH = "/conversation-events";
  */
 export const CAPABILITIES = "data-changed";
 
-/** How long to wait before opening a dropped socket again, growing to the last. */
+/**
+ * The longest to wait before opening a dropped socket again, growing to the last. Each wait is drawn at random up to
+ * it (`fullJitter`): a deploy drops every phone's socket at once, and they mustn't all come back at once.
+ */
 export const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000];
 
 /** One message off the socket, as the app reads it, or nothing for one it doesn't know. */
@@ -169,11 +200,34 @@ export function watchEvents(
   let cancelRetry: (() => void) | undefined;
   /** Each opening, so an answer for an earlier one is dropped. */
   let attempt = 0;
+  /** The socket that has opened, which can be told what is on screen. */
+  let speaking: EventsSocket | undefined;
+  /** What it was last told, so the same view is not told twice. */
+  let told: string | undefined;
+
+  /** Tell the open socket what is on screen, when that changed since it was last told. */
+  const tellView = () => {
+    if (!speaking || !deps.onScreen) return;
+    const view = conversationView(
+      deps.onScreen.conversations(),
+      deps.inFront(),
+    );
+    if (view === told) return;
+    told = view;
+    try {
+      speaking.send(view);
+    } catch {
+      // A socket closing as it is told: the next one is told as it opens.
+    }
+  };
+  const leaveScreen = deps.onScreen?.onChange(tellView);
 
   const close = () => {
     attempt += 1;
     cancelRetry?.();
     cancelRetry = undefined;
+    speaking = undefined;
+    told = undefined;
     const open = socket;
     socket = undefined;
     if (open) {
@@ -191,7 +245,10 @@ export function watchEvents(
       toldUnavailable = true;
       handlers.onUnavailable();
     }
-    const ms = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)];
+    const ms = fullJitter(
+      RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] ?? 0,
+      (deps.random ?? Math.random)(),
+    );
     tries += 1;
     cancelRetry = wait(() => {
       cancelRetry = undefined;
@@ -226,6 +283,8 @@ export function watchEvents(
       !organizationId || organizationId === where.organizationId;
     opened.onopen = () => {
       tries = 0;
+      speaking = opened;
+      tellView();
       handlers.onOpened(Date.now());
     };
     opened.onmessage = (message) => {
@@ -253,6 +312,7 @@ export function watchEvents(
     stop() {
       stopped = true;
       leaveFront();
+      leaveScreen?.();
       close();
     },
     restart() {

@@ -280,6 +280,18 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask.",
       ),
+    windowsComputerSelfService: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask.",
+      ),
+    sharedConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod.int().min(1).describe("The largest image."),
@@ -315,6 +327,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
+      ),
+    conversationFiles: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -422,6 +440,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.",
+      ),
+    usagePixel: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.",
       ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
@@ -1355,6 +1379,160 @@ export const UpdateWindowsAllowlistResponse = zod
   .describe(
     "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
   );
+
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
+
+export const GetWindowsComputerSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const GetWindowsComputerSettingsResponse = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "Whether people may create their own: the organization's saved choice, or the deployment's default when none was saved.",
+      ),
+    selfServiceDefault: zod
+      .boolean()
+      .describe(
+        "What this OpenBot's deployment sets it to before an administrator chooses.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.",
+      ),
+  })
+  .describe(
+    "Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.",
+  );
+
+/**
+ * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+ * @summary Choose who may create Windows computers
+ */
+
+export const UpdateWindowsComputerSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateWindowsComputerSettingsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateWindowsComputerSettingsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateWindowsComputerSettingsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateWindowsComputerSettingsBody = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "True lets people create their own; false keeps it to administrators.",
+      ),
+  })
+  .describe("The choice to save.");
+
+export const UpdateWindowsComputerSettingsResponse = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "Whether people may create their own: the organization's saved choice, or the deployment's default when none was saved.",
+      ),
+    selfServiceDefault: zod
+      .boolean()
+      .describe(
+        "What this OpenBot's deployment sets it to before an administrator chooses.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.",
+      ),
+  })
+  .describe(
+    "Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.",
+  );
+
+/**
+ * Return whether the organization's members may use shared conversations, where this OpenBot offers them. On by default. Every member may read it. Whether shared conversations are offered to the caller is getDeployment's sharedConversations, which also holds this OpenBot's configuration; this is the organization's own switch. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read whether the organization allows shared conversations
+ */
+
+export const GetSharedConversationsSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const GetSharedConversationsSettingResponse = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "Whether the organization's members may use shared conversations, where this OpenBot offers them. On by default; it never offers them to anyone this OpenBot's configuration doesn't name. Off, getDeployment answers sharedConversations false to every member, nobody can start or join a shared conversation, and the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF.",
+    ),
+});
+
+/**
+ * Turn shared conversations on or off for the organization's members. Off, getDeployment answers sharedConversations false to every member and the operations that serve only shared conversations answer 403 SHARED_CONVERSATIONS_OFF. On, they are offered again to the people this OpenBot's configuration names. The change is recorded on the audit trail with what it was before. Only an administrator of the organization may change it.
+ * @summary Turn shared conversations on or off for the organization
+ */
+
+export const UpdateSharedConversationsSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateSharedConversationsSettingHeaderIdempotencyKeyMax = 128;
+
+export const UpdateSharedConversationsSettingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateSharedConversationsSettingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateSharedConversationsSettingBody = zod.object({
+  enabled: zod.boolean().optional().describe("On or off."),
+});
+
+export const UpdateSharedConversationsSettingResponse = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "Whether the organization's members may use shared conversations, where this OpenBot offers them. On by default; it never offers them to anyone this OpenBot's configuration doesn't name. Off, getDeployment answers sharedConversations false to every member, nobody can start or join a shared conversation, and the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF.",
+    ),
+});
 
 /**
  * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.

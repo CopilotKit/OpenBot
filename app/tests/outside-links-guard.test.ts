@@ -54,6 +54,12 @@ const ALLOWED = new Map([
   ["app/src/lib/public-address.ts", "decides the public address"],
   // The troubleshooting file names the address the app was opened at as a fact, not a link to open.
   ["app/src/lib/troubleshooting/logs.ts", "a diagnostic, not a link"],
+  /*
+   * Every Download hands over the file itself (the browser's download, the share sheet on an
+   * iPhone, OpenBot Desktop's Downloads), never a link: the window's address only tells the app's
+   * own files from another site's.
+   */
+  ["app/src/lib/downloads.ts", "hands over a file's bytes, not a link"],
 ]);
 
 function sources(dir: string, skip: string[]): string[] {

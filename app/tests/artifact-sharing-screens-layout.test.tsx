@@ -20,6 +20,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin, Artifacts and an artifact's Share dialog, in a real browser.
@@ -293,7 +294,7 @@ class World {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "artifact-sharing-screens.fixture.tsx"),
     ],

@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import React from "react";
 import {
   PageRows,
   PageSection,
@@ -7,32 +6,20 @@ import {
 } from "@/components/layout/page-shell";
 import { CompanySignInSection } from "@/components/settings/company-sign-in";
 import { DeleteAccountSection } from "@/components/settings/delete-account";
+import { KeyboardShortcutRows } from "@/components/settings/keyboard-shortcuts";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
 import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
 import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import {
   asksCompanySignIn,
   companySignInQueryOptions,
 } from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import {
-  formatHotkey,
-  HOTKEYS,
-  hotkeyCombos,
-  isHotkeyAvailable,
-  KEYBOARD_SHORTCUTS_SECTION,
-} from "@/lib/hotkeys/hotkeys";
+import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
@@ -67,7 +54,6 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function RouteComponent() {
-  const hotkeys = HOTKEYS.filter(isHotkeyAvailable);
   /*
    * The measurements that used to be written out here now live in `PageShell`, which Skills, Admin
    * and this screen all render through. The reason they match is no longer that somebody remembered
@@ -107,47 +93,9 @@ function RouteComponent() {
         </PageRows>
         <MessageListPreference />
       </PageSection>
-      {/*
-       * Drawn from the same registry the listeners match against, so this list is what the keys
-       * actually do rather than what somebody remembered they did. Read-only on purpose: these
-       * are not rebindable, and a row with nothing to click says so by having nothing to click.
-       */}
+      {/* Every app shortcut, from the registry the listeners match against. */}
       <PageSection id={KEYBOARD_SHORTCUTS_SECTION} title="Keyboard shortcuts">
-        <PageRows>
-          {hotkeys.map((hotkey, index) => (
-            <React.Fragment key={hotkey.id}>
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{hotkey.label}</ItemTitle>
-                  <ItemDescription>{hotkey.description}</ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O in OpenBot Desktop. */}
-                  <span className="flex items-center gap-1">
-                    {hotkeyCombos(hotkey).map((combo, comboIndex) => (
-                      <React.Fragment key={formatHotkey(combo).join("+")}>
-                        {comboIndex > 0 ? (
-                          <span className="px-0.5 text-muted-foreground text-xs">
-                            or
-                          </span>
-                        ) : null}
-                        {formatHotkey(combo).map((part) => (
-                          <kbd
-                            className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
-                            key={part}
-                          >
-                            {part}
-                          </kbd>
-                        ))}
-                      </React.Fragment>
-                    ))}
-                  </span>
-                </ItemActions>
-              </Item>
-              {index !== hotkeys.length - 1 && <Separator />}
-            </React.Fragment>
-          ))}
-        </PageRows>
+        <KeyboardShortcutRows />
       </PageSection>
       {/* Last, as GitHub and every settings page put it: deleting the account. */}
       <DeleteAccountSection />

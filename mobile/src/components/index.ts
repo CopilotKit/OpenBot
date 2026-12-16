@@ -18,6 +18,7 @@ export {
   type ComposerModels,
   type ComposerStop,
 } from "./composer";
+export { ConversationGone } from "./conversation-gone";
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
 export { Icon } from "./icon";
@@ -60,4 +61,9 @@ export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
 export { UndoBar } from "./undo-bar";
-export { DecisionCard, RefusalNotice, StepsLine } from "./transcript";
+export {
+  DecisionCard,
+  RefusalNotice,
+  RunGuardNotice,
+  StepsLine,
+} from "./transcript";

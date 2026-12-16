@@ -12,13 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  type BrowserJob,
   BROWSER_JOBS as BROWSER_JOB_IDS,
+  type BrowserJob,
   browserFilesAt,
   discoveryLine,
   IN_NO_JOB,
 } from "./browser-files";
 import {
+  browserEngines,
   type Change,
   CI_RULES,
   DESKTOP_RULES,
@@ -31,6 +32,7 @@ import {
   isDocs,
   isIgnored,
   isTestFile,
+  ownBase,
   PUBLISHED_IMAGES,
   type PullRequest,
   PYTHON_HARNESSES,
@@ -39,6 +41,7 @@ import {
   SUITE_RULE,
   TESTED_CHECKOUT_STEP,
   testedCheckout,
+  WEBKIT_LABELS,
   WEBKIT_SHARDS,
 } from "./ci-changes";
 
@@ -512,6 +515,8 @@ const PR: PullRequest = {
   head: "c3",
   base: "main",
 };
+/** The same pull request labelled `webkit`: its cross-browser list runs in both engines. */
+const WEBKIT_PR: PullRequest = { ...PR, labels: ["webkit"] };
 
 /**
  * A pull request's history: `c3` pushed, `c2` and `c1` its earlier pushes, `m0` the main commit it
@@ -528,8 +533,15 @@ function deps(options: {
   return {
     ancestors: () => ["c3", "c2", "c1", "m0"],
     passed: (sha) => new Set(options.passed[sha] ?? []),
+    // From the event's base (`main`), the pull request's own diff: everything it changed since any
+    // of its pushes, as on a real pull request that has not merged main in.
     diff: (from): Change[] =>
-      (options.changes[from] ?? []).map((path) => ({
+      (
+        options.changes[from] ??
+        (from === PR.base
+          ? [...new Set(Object.values(options.changes).flat())]
+          : [])
+      ).map((path) => ({
         path,
         deleted: options.deleted?.includes(path) ?? false,
       })),
@@ -674,6 +686,127 @@ describe("a pull request push", () => {
     expect(result.run.suite).toBe(false);
   });
 
+  // FOUND IN CI (16 December 2026): OpenBot #4096 merged a busy main in, its newest commits not yet
+  // passed, and its own last passing push came before the merge: everything main took on in
+  // between, 230 browser tests, went into `tests (changed files)`, past its 25-minute limit.
+  test("a pull request that merges main in runs the tests for its own changes, none of main's", () => {
+    const own = "app/tests/composer-dictation-language.test.tsx";
+    const mainBrowser = "app/tests/main-only-browser.test.tsx";
+    const mainUnit = "app/tests/main-only.test.ts";
+    const mainDoc = "docs/using-openbot.md";
+    const namesMainDoc = "app/tests/names-the-doc-browser.test.tsx";
+    const browser =
+      "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES";
+    const base = deps({
+      passed: {},
+      changes: {},
+      mentions: { [mainDoc]: [namesMainDoc] },
+      files: {
+        [own]: browser,
+        [mainBrowser]: browser,
+        [namesMainDoc]: browser,
+        ".github/workflows/ci.yml": readTracked(
+          ".github/workflows/ci.yml",
+        ) as string,
+      },
+    });
+    // The merge CI checks out, on main's line, whose two newest commits have not passed yet; and the
+    // pull request's own line, which passed at `before-merge`, before main was merged in.
+    const histories = {
+      checkout: ["checkout", "main", "main-1", "old"],
+      head: ["head", "before-merge", "old"],
+    };
+    const mainTookOn = [mainBrowser, mainUnit, mainDoc];
+    const result = decide(
+      "ci",
+      { ...PR, head: "head", checkout: "checkout", base: "main" },
+      {
+        ...base,
+        ancestors: (head) => histories[head as keyof typeof histories],
+        passed: (sha) =>
+          new Set(["before-merge", "old"].includes(sha) ? ALL_CI : []),
+        diff: (from, to) => {
+          expect(to).toBe("checkout");
+          // From the event's base, the pull request's own diff; from any earlier pass, main's too.
+          const paths =
+            from === "main"
+              ? [own]
+              : from === "before-merge"
+                ? mainTookOn
+                : [own, ...mainTookOn];
+          return paths.map((path) => ({ path, deleted: false }));
+        },
+      },
+    );
+    const owed = [...result.tests, ...result.browserTests];
+    expect(owed).toContain(own);
+    for (const file of [mainBrowser, mainUnit, namesMainDoc])
+      expect(owed).not.toContain(file);
+  });
+
+  // The same class from the other end: the event's base.sha can be older than the main commit
+  // GitHub merged the pull request with, and the diff from it then holds main's work too.
+  test("the pull request's own diff is GitHub's Files changed, in real Git, after it merges main in", () => {
+    const root = mkdtempSync(join(tmpdir(), "openbot-own-base-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", "-C", root, ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
+      });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const commit = (path: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), path);
+      git("add", path);
+      git("commit", "--quiet", "-m", path);
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "--quiet", "--initial-branch=main");
+      const forkPoint = commit("README.md");
+      git("checkout", "--quiet", "-b", "pr");
+      commit("app/src/own.ts");
+      git("checkout", "--quiet", "main");
+      const staleBase = commit("app/src/main-a.ts");
+      git("checkout", "--quiet", "pr");
+      git("merge", "--quiet", "--no-edit", "main");
+      const head = git("rev-parse", "HEAD");
+      git("checkout", "--quiet", "main");
+      commit("app/src/main-b.ts");
+      // GitHub's merge, as CI checks it out: main's newest commit, then the pull request's head.
+      git("merge", "--quiet", "--no-ff", "--no-edit", "pr");
+      const checkout = git("rev-parse", "HEAD");
+      const parentsOf = (sha: string) =>
+        git("rev-list", "--parents", "--max-count=1", sha).split(" ").slice(1);
+      const filesFrom = (base: string) =>
+        git("diff", "--name-only", base, checkout).split("\n").filter(Boolean);
+      // GitHub's Files changed: the three-dot diff from the merge base of main and the head.
+      const filesChanged = git("diff", "--name-only", `${checkout}^1...${head}`)
+        .split("\n")
+        .filter(Boolean);
+      for (const eventBase of [forkPoint, staleBase]) {
+        expect(
+          filesFrom(ownBase(eventBase, checkout, head, parentsOf)),
+        ).toEqual(["app/src/own.ts"]);
+      }
+      expect(filesChanged).toEqual(["app/src/own.ts"]);
+      // Before: from the event's base, main's own commits read as the pull request's.
+      expect(filesFrom(staleBase)).toContain("app/src/main-b.ts");
+      // Anything but a merge of the head keeps the event's base.
+      expect(ownBase(staleBase, head, head, parentsOf)).toBe(staleBase);
+      expect(ownBase(staleBase, undefined, head, parentsOf)).toBe(staleBase);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("script fixture markers stay ordinary suite tests rather than browser obligations", () => {
     const scripts = [
       "scripts/ci-changes.test.ts",
@@ -750,7 +883,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -888,9 +1021,25 @@ describe("a pull request push", () => {
       ),
     );
     for (const missing of [...checks, undefined]) {
-      const result = decide(
+      // Without a WebKit label, the list runs in Chromium alone, so only its shards must pass.
+      const chromiumOnly = decide(
         "ci",
         PR,
+        deps({
+          passed: {
+            c2: ALL_CI.filter((check) => check !== missing),
+            c1: ALL_CI,
+          },
+          changes: { c1: ["app/src/main.tsx"] },
+        }),
+      );
+      expect({ missing, run: chromiumOnly.run.app_browser_webkit }).toEqual({
+        missing,
+        run: missing?.includes("Chromium") ?? false,
+      });
+      const result = decide(
+        "ci",
+        WEBKIT_PR,
         deps({
           passed: {
             c2: ALL_CI.filter((check) => check !== missing),
@@ -1011,7 +1160,7 @@ describe("a pull request push", () => {
       [{ run, if: "matrix.shard == 1" }, false, source],
     ] as const) {
       const base = deps({ passed: { c2: ALL_CI }, changes: {} });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -1057,7 +1206,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         // The whole PR still includes the older edit; current passing baselines must supersede it.
         diff: (from, to) =>
@@ -1069,6 +1218,17 @@ describe("a pull request push", () => {
       expect(result.run.app_browser_webkit).toBe(false);
       expect(result.browserTests).toEqual(recovered ? [] : [file]);
       expect(result.webkitTests).toEqual(recovered ? [] : [file]);
+      // Without the label, the list never ran it in WebKit on this pull request: its own change
+      // is owed there, in `tests (changed files)`, however the list's Chromium shards did.
+      const unlabelled = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+      });
+      expect(unlabelled.run.app_browser_webkit).toBe(false);
+      expect(unlabelled.webkitTests).toEqual([file]);
     }
   });
 
@@ -1097,7 +1257,7 @@ describe("a pull request push", () => {
     const file = "app/tests/with-shared-engines.test.tsx";
     const result = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: {
           c2: ALL_CI.filter(
@@ -1321,10 +1481,64 @@ describe("a pull request push", () => {
     expect(decision.run.app_browser_webkit).toBe(false);
   });
 
-  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+  test("without a WebKit label, a changed WebKit test runs in WebKit on its own, not the whole list", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
     const decision = decide(
       "ci",
       PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["core/src/routes/bots.ts", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toContain(file);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("without a WebKit label, a changed WebKit test the Chromium-only list runs still runs in WebKit", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["app/src/main.tsx", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("the cross-browser list's engines: Chromium alone on a pull request, both with a WebKit label and off pull requests", () => {
+    expect(browserEngines(PR)).toEqual(["Chromium"]);
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
+    for (const label of WEBKIT_LABELS)
+      expect(browserEngines({ ...PR, labels: [label] })).toEqual([
+        "Chromium",
+        "WebKit",
+      ]);
+    expect(browserEngines({ ...PR, labels: ["documentation"] })).toEqual([
+      "Chromium",
+    ]);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      WEBKIT_PR,
       deps({
         passed: { c2: ALL_CI },
         changes: {
@@ -1455,7 +1669,7 @@ describe("a pull request push", () => {
       deps({
         // c2 skipped the harnesses; they last passed on m0, and the harness changed since.
         passed: {
-          c2: ALL_CI.filter((name) => !name.startsWith("python harness (")),
+          c2: ALL_CI.filter((name) => name !== "python harnesses"),
           m0: ALL_CI,
         },
         changes: { c2: [], m0: ["agent-crewai/src/agent.py"] },
@@ -2398,6 +2612,19 @@ describe("main's run of a push", () => {
       "steps.decide.outputs.components",
     );
   });
+
+  test("a change to the script that builds the images builds them on its pull request", () => {
+    const components = CI_RULES.find((rule) => rule.output === "components");
+    expect(components?.checks).toEqual([
+      "component list",
+      "component dockerfiles",
+    ]);
+    expect(components?.reads("scripts/component-dockerfiles.sh")).toBe(true);
+    // ci.yml's job runs that script, so the two cannot drift apart.
+    expect(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ).toContain("run: bash scripts/component-dockerfiles.sh");
+  });
 });
 
 /*
@@ -2729,11 +2956,15 @@ function jobNames(workflow: string): string[] {
     for (const [key, listed] of dimensions) {
       // The image matrix is dynamic; its source is the published-image list.
       const values: unknown = listed;
+      // The cross-browser list's engines come from `changes`: both, at most.
       const choices =
         typeof values === "string" &&
         values.includes("needs.component-list.outputs.components")
           ? PUBLISHED_IMAGES
-          : (values as unknown[]);
+          : typeof values === "string" &&
+              values.includes("needs.changes.outputs.browser_engines")
+            ? browserEngines(undefined)
+            : (values as unknown[]);
       total *= choices.length;
       expanded = expanded.flatMap((value) =>
         choices.map((choice) =>
@@ -2776,7 +3007,7 @@ describe("the rules name the jobs the workflows run", () => {
         string,
         {
           strategy?: {
-            matrix?: { engine?: string[]; shard?: number[] };
+            matrix?: { engine?: string; shard?: number[] };
             "fail-fast"?: boolean;
           };
           name?: string;
@@ -2786,7 +3017,11 @@ describe("the rules name the jobs the workflows run", () => {
       >;
     };
     const job = ci.jobs["app-browser-webkit"];
-    expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
+    // Its engines come from `changes` (browserEngines): both, but on a pull request without a
+    // WebKit label.
+    expect(job.strategy?.matrix?.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
     expect(job.strategy?.matrix?.shard).toEqual(
       Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
     );
@@ -2826,8 +3061,7 @@ describe("the rules name the jobs the workflows run", () => {
     ).toHaveLength(SHARDS);
   });
 
-  test("ci.yml: the harness matrix is every harness with tests, and the rule waits on each", () => {
-    const names = jobNames("ci.yml");
+  test("ci.yml: the harness job tests every harness with tests, and the rule waits on it", () => {
     const withTests = readdirSync(ROOT)
       .filter(
         (dir) =>
@@ -2836,9 +3070,29 @@ describe("the rules name the jobs the workflows run", () => {
       )
       .sort();
     expect([...PYTHON_HARNESSES].sort()).toEqual(withTests);
-    expect(names.filter((name) => name.startsWith("python harness ("))).toEqual(
-      PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-    );
+    const job = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as {
+        jobs: Record<
+          string,
+          {
+            name?: string;
+            steps?: { run?: string; env?: Record<string, string> }[];
+          }
+        >;
+      }
+    ).jobs["python-harness"];
+    expect(job?.name).toBe("python harnesses");
+    const step = job?.steps?.find((each) => each.env?.HARNESSES);
+    expect(step?.env?.HARNESSES?.trim().split(/\s+/)).toEqual([
+      ...PYTHON_HARNESSES,
+    ]);
+    // Each harness to its end, and each that failed named in an error of its own.
+    expect(step?.run).toContain(`wait "\${pids[$harness]}"`);
+    expect(step?.run).toContain("::error title=python harness ($harness)::");
+    const rule = CI_RULES.find((each) => each.output === "python_harness");
+    expect(rule?.checks).toContain("python harnesses");
   });
 
   test("ci.yml: each real-browser job's Playwright image is the playwright-core the root pins", () => {
@@ -3021,11 +3275,11 @@ describe("the rules name the jobs the workflows run", () => {
     expect(only.run.partial).toBe(true);
     expect(only.browserTests).toEqual([added]);
     expect(only.webkitTests).toEqual([added]);
-    // With app code too, the full jobs run, and the cross-browser matrix runs the new file in both
-    // engines: nothing is left to run again in `tests (changed files)`.
+    // With app code too, the full jobs run, and with a WebKit label the cross-browser matrix runs
+    // the new file in both engines: nothing is left to run again in `tests (changed files)`.
     const withCode = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: { m0: ALL_CI },
         changes: {
@@ -3038,6 +3292,39 @@ describe("the rules name the jobs the workflows run", () => {
     expect(withCode.run.app_browser_webkit).toBe(true);
     expect(withCode.browserTests).toEqual([]);
     expect(withCode.webkitTests).toEqual([]);
+    // Without one, the matrix runs it in Chromium, and `tests (changed files)` in WebKit too.
+    const unlabelled = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(unlabelled.run.app_browser_webkit).toBe(true);
+    expect(unlabelled.webkitTests).toEqual([added]);
+    // A file every job reads (a stylesheet) runs everything, in the matrix's engines alone: without
+    // a WebKit label, the new file still runs in WebKit in `tests (changed files)`.
+    const everything = (pr: PullRequest) =>
+      decide(
+        "ci",
+        pr,
+        deps({
+          passed: { m0: ALL_CI },
+          changes: {
+            m0: ["app/src/theme.css", added],
+            main: ["app/src/theme.css", added],
+          },
+          files,
+        }),
+      );
+    expect(everything(PR).run.app_browser_webkit).toBe(true);
+    expect(everything(PR).webkitTests).toEqual([added]);
+    expect(everything(WEBKIT_PR).webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {

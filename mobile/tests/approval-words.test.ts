@@ -427,6 +427,10 @@ test("another action's arguments read as labelled lines, as on the web", () => {
     { recipientIds: ["a", "b"], url: "https://example.test", nested: { a: 1 } },
     null,
     ["not", "an", "object"],
+    // A placeholder for the signed-in account or main calendar, and a message by its timestamp.
+    { user_id: "me", draft_id: "r-1" },
+    { calendar_id: "primary", event_id: "e-4kq9c1" },
+    { channel: "#bot-parity-testing", thread_ts: "1797096216.707399" },
     // Google Docs and Sheets edits as the parity runs' cards were given them (PX-22, PX-28).
     DOCS_LAYOUT,
     DOCS_PAGE_BREAK,

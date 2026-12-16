@@ -24,6 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MADE_EMPTY } from "@/components/chief-of-staff/made-tab";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook, TaskListEntry } from "@/lib/api/generated/model";
@@ -342,6 +343,8 @@ type Server = {
   proactive: "on" | "off";
   /** What Run now answers. */
   run: unknown;
+  /** Useful and Not useful are refused, as a server that can't save them answers. */
+  feedbackFails?: boolean;
 };
 
 let server: Server;
@@ -450,6 +453,48 @@ function serve() {
       return Response.json({
         task: task(resolved[1] as string, "Resolved", "resolved"),
       });
+    // Useful or Not useful on an item, saved on the item, which its list entry then carries.
+    const rated = /\/check-in-items\/([^/]+)\/feedback$/.exec(path);
+    if (rated && sent.method === "POST") {
+      if (server.feedbackFails)
+        return problemResponse(503, "The server is busy.");
+      const at = server.entries.findIndex(
+        (one) => one.kind === "item" && one.sourceId === rated[1],
+      );
+      const listed = server.entries[at];
+      if (!listed) return problemResponse(404, "Not found.");
+      const said = sent.body as { verdict: string };
+      const feedback = {
+        verdict: said.verdict,
+        reasons: [],
+        ownWords: null,
+        at: "2026-12-07T10:00:00Z",
+      };
+      const open = said.verdict === "useful";
+      server.entries = open
+        ? server.entries.map((one, index) =>
+            index === at ? { ...one, feedback } : one,
+          )
+        : server.entries.filter((_, index) => index !== at);
+      return Response.json({
+        checkInItem: {
+          id: listed.sourceId,
+          botId: listed.bots[0]?.id ?? "cos",
+          checkInId: "chk_cos",
+          title: listed.title,
+          detail: listed.detail ?? "",
+          sourceApp: listed.sourceApp,
+          sourceRef: null,
+          sourceLink: listed.link,
+          status: open ? "open" : "dismissed",
+          pingId: null,
+          deliveredAt: null,
+          resolvedAt: open ? null : "2026-12-07T10:00:00Z",
+          createdAt: listed.raisedAt,
+          feedback,
+        },
+      });
+    }
     const kept = /\/tasks\/([^/]+)\/keep-open$/.exec(path);
     if (kept)
       return Response.json(
@@ -635,6 +680,7 @@ function drawn(at: string) {
       route("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),
       route("/artifacts/$artifactId", stub("An artifact")),
       route("/channel/$channelId", stub("A conversation")),
+      route("/routines", stub("Routines page")),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
@@ -972,6 +1018,54 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   ).toBeTruthy();
 });
 
+/** The Useful button on the Needs you row of the item titled `title`. */
+function usefulOn(view: ReturnType<typeof drawn>["view"], title: string) {
+  const row = [
+    ...view.container.querySelectorAll<HTMLElement>(
+      "[data-slot=task-list-entry][data-entry-kind=item]",
+    ),
+  ].find((one) => one.textContent?.includes(title));
+  if (!row) throw new Error(`No item row for ${title}`);
+  return within(row).getByRole("button", { name: "Useful" });
+}
+
+test("Tasks: Useful on a Needs you item shows it rated at once, and still after a reload", async () => {
+  // Dec 14: the board drew every item as never rated, so a saved thumb up stayed an outline.
+  server.entries = FILLED;
+  const title = "Acme's renewal is due Friday";
+  const first = drawn("/chief-of-staff/tasks");
+  await first.view.findByText(title);
+  const useful = usefulOn(first.view, title);
+  expect(useful.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(useful);
+  await waitFor(() =>
+    expect(usefulOn(first.view, title).getAttribute("aria-pressed")).toBe(
+      "true",
+    ),
+  );
+  // Filled in, as a rated thumb is.
+  expect(
+    usefulOn(first.view, title).querySelector(".icon-thumb-up-filled"),
+  ).toBeTruthy();
+  // A reload reads the list again from the server, and it is still rated.
+  cleanup();
+  queryClient.clear();
+  const again = drawn("/chief-of-staff/tasks");
+  await again.view.findByText(title);
+  expect(usefulOn(again.view, title).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("Tasks: a Useful the server can't save goes back to unrated and says so", async () => {
+  server.entries = FILLED;
+  server.feedbackFails = true;
+  const title = "Acme's renewal is due Friday";
+  const { view } = drawn("/chief-of-staff/tasks");
+  await view.findByText(title);
+  fireEvent.click(usefulOn(view, title));
+  expect(await view.findByRole("alert")).toBeTruthy();
+  expect(usefulOn(view, title).getAttribute("aria-pressed")).toBe("false");
+});
+
 test("Tasks: a task its Bot says looks finished is the person's to mark done, or to keep open", async () => {
   server.entries = FILLED;
   const { view } = drawn("/chief-of-staff/tasks");
@@ -990,19 +1084,40 @@ test("Tasks: a task its Bot says looks finished is the person's to mark done, or
   expect(writes.every((write) => write.key)).toBe(true);
 });
 
-test("Made, empty and from a server from before Made: finished work shows up here", async () => {
+test("Made, empty and from a server from before Made: its artifacts show up here", async () => {
   const first = drawn("/chief-of-staff/made");
-  expect(
-    await first.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await first.view.findByText(MADE_EMPTY)).toBeTruthy();
   cleanup();
   queryClient.clear();
   server.made = "older";
   const older = drawn("/chief-of-staff/made");
-  expect(
-    await older.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await older.view.findByText(MADE_EMPTY)).toBeTruthy();
   expect(older.view.queryByRole("alert")).toBeNull();
+});
+
+/*
+ * FOUND IN DOGFOODING (14 Dec 2026): Made said "what your Chief of Staff and its Bots finished for
+ * you" beside Tasks, and a person looked there for that morning's routine run. Neither Made nor Done
+ * lists routine runs, so each says where they are, with a link a person (and a screen reader) can
+ * follow: Routines.
+ */
+test("Made and Done each point to Routines, where routine runs are", async () => {
+  const made = drawn("/chief-of-staff/made");
+  const toRoutines = await made.view.findByRole("link", { name: "Routines" });
+  expect(toRoutines.getAttribute("href")).toBe("/routines");
+  fireEvent.click(toRoutines);
+  expect(await made.view.findByText("Routines page")).toBeTruthy();
+  cleanup();
+  queryClient.clear();
+
+  server.entries = FILLED;
+  const { view } = drawn("/chief-of-staff/tasks");
+  const done = (
+    await view.findByRole("button", { name: "Show done tasks" })
+  ).closest("section") as HTMLElement;
+  expect(
+    within(done).getByRole("link", { name: "Routines" }).getAttribute("href"),
+  ).toBe("/routines");
 });
 
 test("Made, filled: newest first, each opening where it lives", async () => {

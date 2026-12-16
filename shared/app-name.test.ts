@@ -210,12 +210,23 @@ function* sources(directory: string): Generator<string> {
   }
 }
 
+/*
+ * Keyed by an app, naming none: onboarding's ten most used apps (`MOST_USED`), each key mapped to
+ * the app's bundled mark or to the first task it suggests. Every name they show still comes from
+ * `appName`.
+ */
+const KEYED_NOT_NAMED = [
+  join("app", "src", "components", "onboarding", "brand-marks.ts"),
+  join("app", "src", "lib", "onboarding", "first-task.ts"),
+];
+
 test("only the one naming rule keeps a list of app names", () => {
   const offenders = ROOTS.flatMap((root) => [
     ...sources(join(REPO, root)),
   ]).filter(
     (path) =>
       !path.endsWith(join("shared", "app-name.ts")) &&
+      !KEYED_NOT_NAMED.some((file) => path.endsWith(file)) &&
       SECOND_LIST.test(readFileSync(path, "utf8")),
   );
   expect(offenders.map((path) => relative(REPO, path))).toEqual([]);

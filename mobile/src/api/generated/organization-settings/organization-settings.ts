@@ -17,11 +17,15 @@ import type {
   OpenBotUpdate,
   OrganizationSettings,
   SetupChecklist,
+  SharedConversationsSetting,
   UpdateAppsSettingRequest,
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateSharedConversationsSettingRequest,
   UpdateWindowsAllowlistRequest,
+  UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
+  WindowsComputerSettings,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -383,6 +387,146 @@ export const updateWindowsAllowlist = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(updateWindowsAllowlistRequest),
+    },
+  );
+};
+
+export const getGetWindowsComputerSettingsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-computers`;
+};
+
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
+export const getWindowsComputerSettings = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerSettings> => {
+  return apiRequest<WindowsComputerSettings>(
+    getGetWindowsComputerSettingsUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateWindowsComputerSettingsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-computers`;
+};
+
+/**
+ * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+ * @summary Choose who may create Windows computers
+ */
+export const updateWindowsComputerSettings = async (
+  organizationId: string,
+  updateWindowsComputerSettingsRequest: UpdateWindowsComputerSettingsRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerSettings> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputerSettings>(
+    getUpdateWindowsComputerSettingsUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateWindowsComputerSettingsRequest),
+    },
+  );
+};
+
+export const getGetSharedConversationsSettingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/shared-conversations`;
+};
+
+/**
+ * Return whether the organization's members may use shared conversations, where this OpenBot offers them. On by default. Every member may read it. Whether shared conversations are offered to the caller is getDeployment's sharedConversations, which also holds this OpenBot's configuration; this is the organization's own switch. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read whether the organization allows shared conversations
+ */
+export const getSharedConversationsSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SharedConversationsSetting> => {
+  return apiRequest<SharedConversationsSetting>(
+    getGetSharedConversationsSettingUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateSharedConversationsSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/shared-conversations`;
+};
+
+/**
+ * Turn shared conversations on or off for the organization's members. Off, getDeployment answers sharedConversations false to every member and the operations that serve only shared conversations answer 403 SHARED_CONVERSATIONS_OFF. On, they are offered again to the people this OpenBot's configuration names. The change is recorded on the audit trail with what it was before. Only an administrator of the organization may change it.
+ * @summary Turn shared conversations on or off for the organization
+ */
+export const updateSharedConversationsSetting = async (
+  organizationId: string,
+  updateSharedConversationsSettingRequest: UpdateSharedConversationsSettingRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SharedConversationsSetting> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<SharedConversationsSetting>(
+    getUpdateSharedConversationsSettingUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateSharedConversationsSettingRequest),
     },
   );
 };

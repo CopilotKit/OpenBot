@@ -5,6 +5,7 @@
 @import "prompt-area/tailwind.css";
 @import "@fontsource-variable/inter";
 @import "./theme.css";
+@import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*
  * shadcn/typeset, for a Bot's words in a conversation and in a document: shadcn's file as published
@@ -147,6 +148,36 @@
  */
 :root[data-desktop-titlebar="overlay"] [data-slot="sidebar-header"] {
   padding-left: 80px;
+}
+
+/*
+ * The app's strip is where the buttons sit, over its top, so it is wide enough to hold them with the
+ * room macOS leaves on their left on their right too, and they sit over its middle, over the orb
+ * under them: 80px from 8px in, its middle 48px in, a pixel from theirs (47px: 21 to 73px). The
+ * panel's card, and the page's while the panel is folded away, start 8px past it, 23px clear of the
+ * zoom button, as the buttons are 21px clear of the window's edge. At the primitive's 56px the
+ * page's card started 72px in, under the zoom button. Native Mac apps keep the window's buttons on
+ * the sidebar's own surface, with nothing of the content beside or under them (Apple's Human
+ * Interface Guidelines, Windows: "Make sure window controls don't overlap toolbar items").
+ *
+ * On the wrapper, where the primitive sets the strip's width in its style (so `!important`), and
+ * where the shell's width reads it for the panel's floor, and on the root, for the sheet a narrow
+ * window opens the sidebar in, which is drawn outside the wrapper.
+ */
+:root[data-desktop-titlebar="overlay"],
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"] {
+  /* biome-ignore lint/complexity/noImportantStyles: the primitive sets this width in the wrapper's own style */
+  --sidebar-width-icon: calc(var(--spacing) * 20) !important;
+}
+
+/*
+ * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
+ * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the
+ * other's is, with the buttons over its middle, and its panel's title starts below them.
+ */
+:root[data-desktop-titlebar="overlay"]
+  [data-slot="sidebar"][data-mobile="true"] {
+  padding: calc(var(--spacing) * 2) 0 0 calc(var(--spacing) * 2);
 }
 
 :root[data-desktop-titlebar="overlay"]
@@ -441,6 +472,55 @@
 @keyframes history-arrive-fade {
   from {
     opacity: 0;
+  }
+}
+
+/*
+ * What Show in chat took the person to (Files and links, `lib/channels/show-in-chat.ts`): a tint
+ * laid over it, edged in `ring`, as a linked message is marked in Slack and a jump in Discord and
+ * GitLab. It stays until the person moves on (a press, a key, a scroll of theirs), then fades
+ * (`leaving`). Laid over it (`::after`, above anything the target positions inside itself) rather
+ * than behind it, so a file's tile, an artifact's card and a person's bubble, which paint their own
+ * fill, are marked as plainly as a Bot's words; and drawn outside the box, so nothing the scroller
+ * measured moves. `ring` is the app's one colour for what is picked out, the same in light and dark.
+ * Less motion asked for: it comes and goes with no fade.
+ */
+[data-shown-in-chat] {
+  position: relative;
+}
+
+[data-shown-in-chat]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: 1;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in oklab, var(--ring) 14%, transparent);
+  box-shadow: 0 0 0 2px var(--ring);
+  pointer-events: none;
+  animation: shown-in-chat-in 200ms ease-out both;
+}
+
+[data-shown-in-chat="leaving"]::after {
+  animation: shown-in-chat-out 300ms ease-in both;
+}
+
+@keyframes shown-in-chat-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes shown-in-chat-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shown-in-chat]::after,
+  [data-shown-in-chat="leaving"]::after {
+    animation: none;
   }
 }
 

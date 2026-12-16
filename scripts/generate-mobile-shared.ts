@@ -24,14 +24,21 @@
  *   worked never reads as one that didn't; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
  *   the one rule for whether a Bot looks, so a Bot's row on the phone never says it looks where its tab says it
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
- *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking.
+ *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
+ *   and `desktopStepEnding` (shared/desktop-step.ts) with `ownToolAttempt` and `ownToolFailedLabel`, so a step on a
+ *   Windows computer that didn't happen reads "Didn't open program" on the phone as on the web, never "Opened program".
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
+ * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
+ *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
+ *   one sentence, which went stale the day the sentence changed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
+ *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
@@ -44,7 +51,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts and shared/paused-look.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -54,7 +61,9 @@ export const COPIED = [
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
+  "approval-outcomes.ts",
   "outside-steps.ts",
+  "retry-wait.ts",
 ] as const;
 
 /** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
@@ -96,7 +105,8 @@ async function writeToolName() {
     entry,
     [
       'export { researchRoleOfToolName } from "../../../shared/research";',
-      'export { readToolName } from "../../../shared/tool-name";',
+      'export { ownToolAttempt, ownToolFailedLabel, readToolName } from "../../../shared/tool-name";',
+      'export { desktopStepEnding } from "../../../shared/desktop-step";',
       'export { appName } from "../../../shared/app-name";',
       'export { eventName, eventWords } from "../../../shared/event-name";',
       'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',

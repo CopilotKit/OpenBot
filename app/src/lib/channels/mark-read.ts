@@ -9,6 +9,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { hasUnseenActivity } from "@/components/app-sidebar/app-sidebar";
 import { inSight } from "@/lib/notifications/show";
 import { markChannelReadMutationOptions } from "./mutations";
+import { useConversationOnScreen } from "./on-screen";
 import {
   type ChannelPage,
   type ChannelSummary,
@@ -174,6 +175,8 @@ export function useOpenedUnread(
  * would re-fire on its own write — and with lastMessageAt ahead of this browser's clock, loop.
  */
 export function useMarkOpenChannelRead(channelId: string) {
+  // On screen while shown: the server counts a run as watched only in a conversation on screen (on-screen.ts).
+  useConversationOnScreen(channelId);
   const queryClient = useQueryClient();
   const markRead = useMutation(markChannelReadMutationOptions(queryClient));
   const roster = useInfiniteQuery(channelListQueryOptions());

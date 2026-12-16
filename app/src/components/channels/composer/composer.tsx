@@ -47,6 +47,7 @@ import {
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
+import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
@@ -230,6 +231,8 @@ export type ComposerProps = {
    * `text-lg`) goes through here, where tailwind-merge lets it beat the built-in `text-sm`.
    */
   editorClassName?: string;
+  /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
+  severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
@@ -427,6 +430,13 @@ export type ComposerProps = {
    * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
    */
   oneLine?: boolean;
+  /**
+   * True makes this the box a key typed anywhere on the page writes in, when the caret is in nothing
+   * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
+   */
+  takesPageTyping?: boolean;
+  /** The person's words changed: a shared conversation tells the others they are typing. */
+  onTyping?: () => void;
 };
 
 /**
@@ -522,9 +532,11 @@ export function Composer({
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
+  onTyping,
   className,
   editorClassName,
   compact = false,
+  severalAgents = false,
   voiceCall,
   modelPicker,
   agents = [],
@@ -550,6 +562,7 @@ export function Composer({
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
   draftKey,
+  takesPageTyping = false,
 }: ComposerProps) {
   const startsConversation =
     !channelId && (holdsFilesUntilSent || startsConversationAsked);
@@ -1961,6 +1974,8 @@ export function Composer({
   agentsRef.current = agents;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const severalAgentsRef = useRef(severalAgents);
+  severalAgentsRef.current = severalAgents;
   const [triggers] = useState(() =>
     buildTriggers({
       agents: () => agentsRef.current,
@@ -2008,16 +2023,25 @@ export function Composer({
    */
   const tooManyStaged = overCap(draft);
 
+  // The words last seen, so a change that only moves the caret or a chip is not typing.
+  const typedText = useRef(toDraft(value).text);
+  const typingRef = useRef(onTyping);
+  typingRef.current = onTyping;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
       // recognizer's later words would otherwise write over what was just typed.
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
-        enforceSingleAgent(next),
+        enforceSingleAgent(next, { several: severalAgentsRef.current }),
         commandsRef.current,
       );
       setValue(segments);
+      const typed = toDraft(segments).text;
+      if (typed !== typedText.current) {
+        typedText.current = typed;
+        if (typed.trim() !== "") typingRef.current?.();
+      }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
       for (const action of actions) {
@@ -2455,6 +2479,24 @@ export function Composer({
     if (at === null) editor.setCursorToEnd();
     else editor.setCursorPosition(at);
   }, []);
+  /*
+   * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
+   * The caret goes where the person left it in the box, or after the words when it was never there,
+   * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
+   * written in: turned off, or hidden behind a recording.
+   */
+  useTypeToFocus(
+    takesPageTyping && !disabled && !dictation.busy,
+    (character) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      const placed = editor.getSelection() !== null;
+      editor.focus();
+      if (!placed) editor.setCursorToEnd();
+      if (!writeAtCaret(character)) editor.appendText(character);
+      return true;
+    },
+  );
   const placeholder =
     dictation.live.state.phase === "listening"
       ? "Listening…"

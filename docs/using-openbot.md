@@ -1,20 +1,60 @@
 # Using OpenBot
 
-The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
-again and making it wider, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+Your first time in OpenBot, then the everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
+again and making it wider, signing a Bot in to a site, getting and waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
+
+## Your first time in OpenBot
+
+The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
+**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
+where your OpenBot runs and whether you set it up or were invited:
+
+1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
+   new version, the next time you sign in.
+2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
+   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
+3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
+   you were invited, it says which organization you're joining.
+4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
+   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
+   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
+   connect one later in Settings.
+5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
+   a new tab, which closes itself when you're done. You can add apps later too.
+6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included, and turn on notifications to hear when a
+   Bot finishes or needs your approval. Both are in Settings later.
+7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
+   team. Press **Book a demo** to talk to us, or **Maybe later**.
+8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
+   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
+   conversation, with the Bot already at work.
+
+You see these screens once. If you sign out partway, you start again where you left off.
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message box.
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
+Home greets you and holds the message box.
 Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
 yourself.
+
+You don't have to click the message box first. On Home and in a conversation, start typing anywhere
+outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
+or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
+dialog or a menu stays there.
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
 ## Find a Bot or a conversation
+
+The Bots panel lists the Bots you pinned first, then the rest, newest first: the Bot you made last or
+talked to last is at the top, so a Bot you just made is there before you've said anything to it.
+OpenBot Mobile's Bots tab lists them the same way.
 
 The search box at the top of the Bots panel (**Search Bots**), and the one on the Bots page, find
 both. Type two characters or more: the Bots whose name matches come first, then **Conversations**,
@@ -81,9 +121,35 @@ built in or connected.
 - If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
   steps, and OpenBot adds a note under it saying why it stopped.
 
-To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
-reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
+To go on, press **Continue** on the note (in the web app and OpenBot Desktop), or reply in the
+conversation to say what to try differently. Either starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
+
+## When a Bot checks what it's about to send
+
+Before a Bot sends or saves something for people, such as an email or a draft, a message, a page, a
+document, a sheet or an invitation, OpenBot checks what it cites against what the Bot read in the
+conversation. This works the same for every Bot, built in or connected.
+
+It checks:
+
+- links and ids, such as an email thread, a meeting recording or a deal;
+- email addresses;
+- a person quoted as saying or asking something;
+- a time in a recorded call, which has to fall inside a call the Bot read and before its end;
+- an amount written against a record in a table, such as a deal's value, which has to match what the
+  app says for that record. Totals and averages the Bot worked out are fine.
+
+A source is anything the Bot read: an app's answer, a helper's answer, something it read back, your
+own messages and its instructions. What the Bot wrote itself, such as a file on its computer or a
+draft it saved earlier, is not a source.
+
+If something came from nothing the Bot read, or from a lookup that came back not found, that one step
+is held. Nothing is sent or saved. The step shows as held for a check, not as an error. The Bot is told
+which items, reads them back or takes them out, and carries on. If it makes the same step again with
+the same items, the step goes through, so the check never stops something you asked for.
+
+To find out where something in a draft came from, ask the Bot.
 
 ## When a run nobody is watching pauses
 
@@ -120,8 +186,13 @@ conversation, **Look at it** opens the conversation so you can see the steps fir
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
 
 Until you answer, the run waits. It never carries on by itself. A run that goes far past its spending
-limit within one turn ends without asking, with a note saying why. Every Bot gets this, built in or
-connected over AG-UI.
+limit within one turn ends without asking. Every Bot gets this, built in or connected over AG-UI.
+
+When OpenBot ends a run at a limit, the Bot writes its answer from what it has, and OpenBot adds a
+note under it that says which limit it reached, such as "The Bot reached its limit for one run." In
+the web app, OpenBot Desktop and OpenBot Mobile the note has **Continue**, which sends the reply that
+carries the work on from where it stopped. In Slack or Teams, reply in the conversation and it carries
+on the same way.
 
 ## When the model declines to answer
 
@@ -170,6 +241,12 @@ these it is and what to do: **Add credit** (it opens your provider's billing pag
 **Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
 fix it, and the card says so.
 
+Where your company runs OpenBot itself, its configuration names the AI provider, and nobody connects
+one under **AI providers**. With no key for that provider yet, the card says so and gives an admin
+**Add a model key**: in Admin, under **Vault**, add a credential of type **Model** and paste the
+provider's API key. Bots use it from the next message. Settings, under **AI providers**, says the
+same until a key is added.
+
 Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
 again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
@@ -183,6 +260,81 @@ and nothing is refused.
 
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
+
+## View or download a file in a conversation
+
+A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
+kind and size, and two buttons: **View** (the eye) and **Download**.
+
+- **View** opens the file over the conversation: the whole screen on a phone, a large window on a
+  computer. Its name, its **Download** and **Close** are along the top. Close it with Close, Escape
+  or a click outside it.
+  - A PDF shows its pages (the first 50 of a longer one).
+  - A picture shows full size.
+  - A CSV or TSV shows as a table (its first 500 rows).
+  - A Markdown file shows formatted, and code, text, JSON or an HTML page's source shows as code.
+  - A Word, Excel or PowerPoint file, and anything else a browser can't show, says there's no
+    preview: download it to open it in another app. So does a PDF over 30 MB or a text file over
+    1 MB.
+- **Download** saves the file under its own name. On an iPhone or iPad it opens the share sheet
+  instead, where you can save it to Files, open it in another app, AirDrop it or send it.
+
+An artifact opens in the panel beside the conversation, with its own download.
+
+## Find a conversation's files and links
+
+Every conversation, with one Bot or several, has a **Files and links** button in its header (the
+files icon, beside the canvas and the Computer). It lists, newest first:
+
+- **Made in this chat**: the artifacts and files the Bots made or sent you. The newest artifact is a
+  larger card with a glimpse of it.
+- **Uploads**: the files you attached.
+- **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
+  how many times it was said.
+- **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
+  of its pages it read. Open a site to see those pages.
+
+On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
+is already there, it drops down from the button instead. On a phone it opens as a sheet.
+
+- A file opens in the file viewer, with its **Download**.
+- An artifact opens in the panel beside the conversation, as its card does.
+- A link or a page opens in a new tab.
+- **Show in chat** (the speech bubble beside each item) takes you to where it was said in the
+  conversation, reading back through older messages if it has to, and marks it until you click,
+  type or scroll. On a phone the sheet closes first.
+
+A Bot can list them too: ask "what files have we shared here?" or "find the link you sent me
+yesterday", and it shows the same list in the chat, with the same buttons. It can look in another
+of your conversations if you name it. Every Bot gets this, the ones you connect included.
+
+The list fills in from the moment your OpenBot has it: a link said, or a site read, before that isn't
+listed. Where your OpenBot doesn't have it yet, the button isn't there.
+
+## How a Bot answers: in words, drawn, or as an artifact
+
+Every Bot, the ones you connect included, picks one of three ways to answer:
+
+- **Drawn**, when the answer has a shape. Figures to compare or follow over time come as a chart,
+  several emails or files as a table or cards, a few options as a card you pick from, a to-do list
+  as a checklist, and one meeting, person or order as its own card. A Bot draws one piece per reply,
+  with a sentence about it, and doesn't draw for a quick fact or small talk.
+- **In words**, when the answer is only words: a fact, an explanation, advice, how-to steps, code,
+  a thank-you.
+- **As an artifact**, when it's something to keep: you ask it to keep, save or share an answer,
+  you ask for a document or a website, or it writes something you'll come back to and edit.
+
+Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
+an artifact you can edit and share.
+
+### Turn drawings off
+
+Tell the Bot "answer in text". It answers in words for the rest of that conversation.
+
+To keep it for every conversation and every Bot, say "answer in text from now on". The Bot adds
+that to your **Standing instructions** once you approve the change on its card. You can also
+add a line such as "Answer in text, without drawings" yourself in **Settings**, under
+**Standing instructions**. Remove the line to have Bots draw again.
 
 ## Open the canvas again
 
@@ -238,6 +390,23 @@ you ask, as you. Every Bot can, the ones you connect included.
 When OpenBot asks you first, as your approval settings say and as a delete always does, the card
 shows what will happen, a comment as it will appear included. Each change is in your activity,
 under your name and the Bot's.
+
+## When a Bot needs you in its browser
+
+Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
+passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
+**needs you**, under the step that stopped, with the Bot's screen in it:
+
+1. Press **Take control**. The Bot's browser opens, with you in control.
+2. Do what the card asks, such as passing the check.
+3. Press **Hand back**. The Bot carries on.
+
+Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+The card stays in the conversation until you answer it, on a phone too, and after you leave and come
+back. The Computer beside the conversation shows the same request: answer it in either place and
+both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
+and what came of it.
 
 ## Sign a Bot in to a site
 
@@ -297,6 +466,26 @@ You can also ask a Bot: "Stop the invoice job you gave Research Helper." It name
 Bot doing it, and waits for you to allow it. In a routine or a goal nobody is watching, it asks you
 on the card instead of stopping it by itself.
 
+## Get a Windows computer
+
+A Windows computer is one person's own: their Bots work on it, and they can watch, take over and
+record on it from their **Windows computer** page. Nothing is created without someone asking for it.
+
+- **An admin creates it for you,** from **Admin**, **People**. That is how it works unless your
+  organization has turned on **People make their own Windows computer**.
+- **You create it yourself,** where your organization has turned that on. Open your **Windows
+  computer** page and press **Create my Windows computer**, or ask a Bot: "Create my Windows
+  computer." The Bot shows what it will create and waits for you to approve it. Either way the page
+  shows **Starting your Windows computer** while OpenBot creates it, which takes a few minutes.
+- **You connect one you already have** by pressing **Make a code** on the same page and giving the
+  code to OpenBot on that computer.
+
+An admin turns **People make their own Windows computer** on or off under **Admin**, **Computers**,
+**Windows computers**. Off, only admins create them; Windows computers already created stay.
+
+Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
+connect your own with **Make a code**.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
@@ -330,12 +519,17 @@ minutes.
 
   | Shortcut | Keys |
   | --- | --- |
-  | New conversation | Shift+N. In OpenBot Desktop, also ⌘⇧O or Ctrl+Shift+O. |
+  | New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+  | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
   | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+  On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
+  Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+  and **Window → Minimize** (⌘M).
 
 - **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
@@ -378,13 +572,32 @@ phone's model and system, ready to paste into a report.
 ### When a new version is out
 
 When your OpenBot is updated while you have it open, in a browser or in OpenBot Desktop, a bar at
-the top says "A new version of OpenBot is available." Press **Reload** to load it. OpenBot never
+the top says "OpenBot has been updated." Press **Reload** to load the new version. OpenBot never
 reloads by itself, so you can finish what you're doing first, and a message you haven't sent is
-kept. Close the bar with its **×** and it stays closed until the next new version. OpenBot checks
-when you come back to the window, and every few minutes while it's in view.
+kept. A Bot's task keeps running through a reload, and you see it again when the page is back.
+Close the bar with its **×** and it stays closed until the next update. OpenBot checks when you
+come back to the window, and every few minutes while it's in view. While an update is still rolling
+out, the bar waits until it's done.
 
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
+
+## When OpenBot Desktop's license can't renew
+
+OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
+it ends, a bar at the top says when, with **Renew**. The setup window renews it too, once it has
+ended. Renewing may ask you to sign in again, or to accept the license agreement again.
+
+The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
+the sign-in to that same organization. If you've since signed in to another organization on this
+computer (in a terminal, for example), OpenBot says which organization the license belongs to and
+which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
+your browser, and OpenBot renews the license.
+
+If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
+try again, because trying again would get the same answer. In the setup window, press **Get setup
+help** and include the logs from **Copy logs**. In OpenBot's own window, use **Report a bug** in
+**Help** ([Report a bug](#report-a-bug)).
 
 ## Save code changes to GitHub
 
@@ -470,6 +683,21 @@ I added last week". The Bot shows the change on a card, before and after.
 - Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
+
+## Where you're signed in
+
+Settings → **Where you're signed in**, in the team edition, lists every browser and device signed in
+to your account: the one you're on first, marked **This device**, then the others with when each was
+last active.
+
+- To sign one out, press **Sign out** beside it, then **Sign out** again in the dialog. It's signed
+  out right away, and whoever uses it has to sign in again.
+- To sign out of all of them but this one, press **Sign out of all other devices** under the list.
+- To sign out of the device you're on, use **Sign out** in the menu under your picture.
+
+A Bot can tell you how, but never signs a device out for you: signing out cuts off a sign-in, so you
+do it on the screen. In OpenBot Desktop connected to an OpenBot elsewhere, the page opens it in your
+browser.
 
 ## Delete your account
 

@@ -236,6 +236,8 @@ Secret entry is separate from chat content. The audit trail records that a secre
 
 The Computer panel beside the conversation has two tabs. **Screen** is the live browser, proxied over a websocket (`/api/v2/organizations/{organizationId}/computers/{botId}/screen`) and gated on the same question as every other route about that Bot. **Terminal** is the Bot's one live shell on its computer: each command is typed into the same bash, so `cd` and the environment carry over, and its output streams as it runs. It is proxied the same way (`.../computers/{botId}/terminal`), and whoever may watch the screen may watch it. Both sockets are described in `api/asyncapi.yaml`. **Take control** gives a person its keyboard as it does the browser's. The Activity list is what the Bot did away from the browser: every command with its output and exit code, every file read, write and listing, newest first.
 
+A command runs for up to 2 minutes unless the Bot passes a longer `timeout`, up to 10 minutes. A command that runs past its timeout is not stopped. It carries on in the background, and the Bot is told where its output goes: a log under `.background/` in its workspace, which the Bot reads with its file tool. The Bot can also start a command in the background on purpose (`run_in_background`), such as a dev server or a long build. A background command runs for 30 minutes, or for the time the Bot asks for, up to 2 hours. The Bot stops one with `kill` on the process group its answer names. The next command's answer says which background commands have ended. A command that opens by sleeping 2 seconds or more is refused, with the way to wait instead. In one step, the Bot's file reads and listings go to the computer together, and a read that fails stops nothing else. A command or browser action that fails stops the rest of the step, and each call after it is answered as not run. This works the same for every Bot, connected ones included.
+
 Activity is read from the conversation's own tool results, so reopening the conversation shows it again, and it keeps no copy of its own. It is a window rather than a record; the record is the audit trail, which is server-side, survives restarts, and is what an investigation reads. A saved file contributes its path and size and never its contents, matching the write route, which declines to echo them because a Bot may be saving something it was told in confidence.
 
 ## Coworkers and channels
@@ -254,6 +256,34 @@ different named apps point to different unique holders, that fallback is ambiguo
 stays selected; roster order does not decide which Bot owns the conversation.
 
 A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
+
+A shared conversation (`shared` on the conversation) holds people and one or more Bots that work
+for the conversation, not for whoever asks. Each Bot has one thread there, shared by every member,
+which belongs to the conversation in Intelligence rather than to a person; the person who asked a
+turn stays its actor. A run there reaches nothing that belongs to one person (their connected
+accounts, memory, saved logins, their own conversations), so every member reads every reply as it
+is written. Only the Bots a message names with `@` answer, side by side, one turn per Bot at a time;
+a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams. Only
+the person who asked a turn can stop it, answer its question or decide its approval
+(`CONVERSATION_ONLY_ASKER`); a wait says whom it is waiting on (`askedFor`). Shared conversations are
+offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
+organization (`/settings/shared-conversations`), and an app that does not name the
+`shared-conversations` capability is never shown one. Adding people to a plain group or to a
+conversation with one Bot makes a separate shared conversation (`startedFrom`); the source is left as it
+is and none of it is copied.
+
+Every member who has a shared conversation open sees it live. The conversation events socket sends
+three frames there, only to a socket that reads `shared-conversations` and never with a `channelId`:
+a Bot's turn changing state (`conversationTurn`), who has it open (`conversationPresence`) and who is
+typing (`conversationTyping`). A turn frame reads the transcript again; while a line is running, the
+app asks a join token for that Bot (`createConversationJoinToken` with `botId`) and follows that one
+run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once.
+The gateway replays a run from its start on every join, compacted, so after a drop the app joins
+again with a new token and builds that connection's reply from nothing, drawing it once it has caught
+up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
+refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
+dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
+artifact presence; typing is said at most every 3 seconds and shown for 6.
 
 Who may reach one is decided by membership: every channel route resolves the caller in
 `channel_memberships` and refuses without a row. `channels.allowed_groups` is declared in the
@@ -432,7 +462,7 @@ Offered is not always sent. One app approval can grant a Bot hundreds of tools (
 
 The model searches in a few words, and the tools a search names are sent from its next step on, under their real names, for the next few turns. Which tools those are is read back from the search answers in the conversation itself, so nothing is held between steps or on any one replica. The runtime fixes a run's tools when it starts, so this is done by wrapping the model: every step passes through it, and it decides which tool definitions go up.
 
-Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. The providers' own tool search (`tool_search`, `defer_loading`) is not used: replayed through the runtime it breaks a conversation from its second turn, and it exists only on some models and APIs.
+Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. Where a route's row of the provider table (`shared/model-call-policy.json`, `tools.search_tool`) names the provider's own tool search (Anthropic's on Claude, OpenAI's `tool_search` on GPT from 5.4, on the API and a ChatGPT plan), an engine that loads deferred tools itself sends every waiting tool marked `defer_loading`, the provider's search finds and loads them inside the model's own response, and OpenBot's search is offered only for what the Bot could add. Everywhere else OpenBot's own search answers, as above.
 
 Before the model call, a run is counted, without what waits. A run that would still send more than Chat Completions accepts, or more than search allows, is refused with a sentence, and the audit trail records `agent.tool_limit_refused`.
 

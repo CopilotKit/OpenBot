@@ -1,10 +1,10 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { localStore } from "@openbot/shared/browser-storage";
 import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
-import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { queryClient } from "@/query-client";
-import { stagedRowId } from "./attachments";
 import { keptByThePage } from "@/lib/page-memory";
+import { stagedRowId } from "./attachments";
 
 /**
  * AN UNSENT MESSAGE, KEPT PER CONVERSATION IN THIS BROWSER.
@@ -64,12 +64,18 @@ export function savedDraftKey(draftKey: string): string | undefined {
   return personalKey(PREFIX, draftKey);
 }
 
-/** `name` under `prefix`, for this person in this organization; undefined until both are known. */
+/**
+ * `name` under `prefix`, for this person in this organization; undefined until both are known.
+ *
+ * The organization is the one the person works in now. A move to another builds every screen again
+ * for it (OrganizationBoundary), so a box opened after the move reads, and from then on writes, that
+ * organization's draft, and the one left keeps its own for the way back. Who is signed in stays known
+ * through the move (`signedInPersonId`): read from the answer the move drops, a box opened at once
+ * after it had nowhere to read its draft from or to keep one.
+ */
 export function personalKey(prefix: string, name: string): string | undefined {
   const organization = currentOrganizationId();
-  const person = queryClient.getQueryData<AuthenticatedUser>(
-    authKeys.currentUser(),
-  )?.id;
+  const person = signedInPersonId();
   if (!organization || !person) return undefined;
   return `${prefix}${encodeURIComponent(organization)}:${encodeURIComponent(person)}:${encodeURIComponent(name)}`;
 }
@@ -87,7 +93,7 @@ export function rememberSendingDraft(group: string, draftKey: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.setItem(key, draftKey);
+    localStore().setItem(key, draftKey);
   } catch {
     /* Without storage the words last as long as the page. */
   }
@@ -98,7 +104,7 @@ export function forgetSendingDraft(group: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
   } catch {
     /* Nothing was kept. */
   }
@@ -109,11 +115,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return undefined;
   try {
-    const draftKey = window.localStorage.getItem(key);
+    const draftKey = localStore().getItem(key);
     if (!draftKey) return undefined;
     const saved = savedDraftKey(draftKey);
     if (saved && readSavedDraft(saved)) return draftKey;
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
     return undefined;
   } catch {
     return undefined;
@@ -122,11 +128,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
 
 export function readSavedDraft(key: string): SavedDraft | undefined {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = localStore().getItem(key);
     if (!raw) return undefined;
     const draft = parseDraft(JSON.parse(raw));
     if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return undefined;
     }
     return draft;
@@ -139,10 +145,10 @@ export function readSavedDraft(key: string): SavedDraft | undefined {
 export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
   try {
     if (!draft || isEmptyDraft(draft)) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return;
     }
-    window.localStorage.setItem(key, JSON.stringify(draft));
+    localStore().setItem(key, JSON.stringify(draft));
     forgetOldDrafts();
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the composer does. */
@@ -169,8 +175,8 @@ let swept = false;
 function forgetOldDrafts() {
   if (swept) return;
   swept = true;
-  for (let index = window.localStorage.length - 1; index >= 0; index--) {
-    const name = window.localStorage.key(index);
+  for (let index = localStore().length - 1; index >= 0; index--) {
+    const name = localStore().key(index);
     if (!name?.startsWith(PREFIX)) continue;
     readSavedDraft(name);
   }

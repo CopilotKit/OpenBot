@@ -624,7 +624,7 @@ export function withLeftAnswers<Line extends TranscriptLine>(
 
 /**
  * Whether the conversation stopped on a call the server could not carry on from: one of `left` is
- * in it, and the person has said nothing since. Once they have (Carry on, or anything else), the
+ * in it, and the person has said nothing since. Once they have (Continue, or anything else), the
  * conversation has moved on and the turn is no longer the one that stopped.
  */
 export function stoppedOnLeft(

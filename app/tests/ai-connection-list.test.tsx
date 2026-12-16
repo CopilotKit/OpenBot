@@ -443,6 +443,21 @@ const writes = () => calls.filter((call) => call.method !== "GET");
 const at = (router: ReturnType<typeof renderAt>["router"]) =>
   `${router.state.location.pathname}${router.state.location.searchStr}`;
 
+/**
+ * Press a provider page's Disconnect and confirm it in the dialog that asks first. Nothing is sent
+ * until the dialog's Disconnect is pressed.
+ */
+async function disconnectConfirmed(
+  view: ReturnType<typeof renderAt>["view"],
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const before = writes().length;
+  await user.click(view.getByRole("button", { name: "Disconnect" }));
+  const asked = await view.findByRole("dialog");
+  expect(writes()).toHaveLength(before);
+  await user.click(within(asked).getByRole("button", { name: "Disconnect" }));
+}
+
 test("404 for the list draws today's single row, for the organization", async () => {
   const { view } = renderAt("/settings/providers");
   await view.findByText("Anthropic");
@@ -550,7 +565,7 @@ test("disconnecting the default asks on its page which takes over, and sends mak
   // In the app's colours, as the Bot's default-model choice draws its radios, not the browser's blue.
   expect(google.className).toContain("accent-foreground");
   await user.click(google);
-  await user.click(view.getByRole("button", { name: "Disconnect" }));
+  await disconnectConfirmed(view, user);
   await waitFor(() =>
     expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual([
       `POST ${ORG}/ai-connections/google/make-default`,
@@ -1094,7 +1109,7 @@ for (const isDefault of [false, true]) {
         : "/settings/providers/new",
     );
 
-    await user.click(view.getByRole("button", { name: "Disconnect" }));
+    await disconnectConfirmed(view, user);
     await waitFor(() =>
       expect(writes()).toEqual([
         { method: "DELETE", path: `${ORG}/ai-connections/retired-ai` },
@@ -1216,7 +1231,7 @@ test("removing a person's last own connection says what happens next, and sends 
   ).toBeDefined();
   // After the removal the server says the person has no AI, and one is required.
   personal = { ...PERSONAL, uses: "none" };
-  await user.click(view.getByRole("button", { name: "Disconnect" }));
+  await disconnectConfirmed(view, user);
   await waitFor(() =>
     expect(`${window.location.pathname}${window.location.search}`).toBe(
       "/onboarding?step=ai",
@@ -1259,7 +1274,7 @@ test("disconnecting the default with exactly one other left removes it alone, an
     ),
   ).toBeDefined();
   expect(view.queryByRole("radio")).toBeNull();
-  await user.click(view.getByRole("button", { name: "Disconnect" }));
+  await disconnectConfirmed(view, user);
   // The server makes the one left the default; the app asks for nothing else.
   await waitFor(() =>
     expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual([
@@ -1272,10 +1287,10 @@ test("after a disconnect the page goes back to AI providers, not to the provider
   orgList = [entry("anthropic", { isDefault: true }), entry("openai")];
   const user = userEvent.setup({ document });
   const { view, router } = renderAt("/settings/providers/openai");
-  const disconnect = await view.findByRole("button", { name: "Disconnect" });
+  await view.findByRole("button", { name: "Disconnect" });
   // The list is read again before everything the removal changed is: the page loses its entry first.
   personalDelay = 300;
-  await user.click(disconnect);
+  await disconnectConfirmed(view, user);
   await waitFor(() => expect(at(router)).toBe("/settings/providers"));
   expect(view.queryByText("OpenAI isn't connected.")).toBeNull();
 });

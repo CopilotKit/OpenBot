@@ -37,6 +37,7 @@ import {
 import { personBody } from "./accounts-api";
 import { conversationPage, problemBody } from "./conversations-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
 export const shots = process.env.OPENBOT_APP_SHOTS;
@@ -489,7 +490,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

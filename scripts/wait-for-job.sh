@@ -14,7 +14,8 @@
 #   GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT  this run, as Actions sets them
 #   WAIT_FOR_JOB_MINUTES   how long to wait (default 70)
 #   WAIT_FOR_JOB_POLL      seconds between looks (default 60: each look is a request of the
-#                          Actions token's hour; scripts/api-polls.ts holds a poll to a minute)
+#                          Actions token's hour; scripts/api-polls.ts holds a poll to a minute),
+#                          plus up to half that again at random
 set -euo pipefail
 
 name="${1:?Usage: wait-for-job.sh <job name>}"
@@ -49,5 +50,7 @@ while :; do
     echo "::error::'$name' had not finished after $minutes minutes."
     exit 1
   fi
+  # Up to half a poll more at random, so the jobs waiting on GitHub's API do not ask on one beat.
   sleep "$poll"
+  sleep "$((RANDOM % (poll / 2 + 1)))"
 done

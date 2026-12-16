@@ -52,6 +52,67 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/machine:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: createMyWindowsComputer
+      summary: Create the caller's own Windows computer
+      description: >-
+        Have OpenBot make the caller's own Windows computer, where the
+        organization lets people make their own (getWindowsComputerSettings,
+        selfService). It is made in the background, as an administrator's
+        createPersonWindowsComputer makes it: the answer, 202, says it is being
+        created (state creating), and getWindowsComputer shows it start and
+        become ready or fail, a few minutes later. One that failed is made
+        again in place. getWindowsComputer's canCreate says whether the caller
+        may do this now. WINDOWS_COMPUTER_SELF_SERVICE_OFF when the
+        organization keeps creating them to administrators; otherwise the
+        refusals are createPersonWindowsComputer's: PERSON_ACCOUNT_BEING_DELETED,
+        WINDOWS_COMPUTER_EXISTS, WINDOWS_COMPUTER_CONNECTED_BY_HAND,
+        WINDOWS_COMPUTER_LIMIT and WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only
+        where getDeployment says windowsComputerSelfService; elsewhere
+        WindowsComputerNotFound.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The caller's Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineSelfCreatingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WindowsComputerSelfServiceOff'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/windows-computer/control/take:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -753,6 +814,15 @@ components:
             - type: 'null'
         recording:
           $ref: '#/components/schemas/WindowsComputerRecording'
+        canCreate:
+          type: boolean
+          description: >-
+            True when the caller may have OpenBot make their own Windows
+            computer now (createMyWindowsComputer): the organization lets
+            people make their own, OpenBot can make Windows computers now, and
+            the caller has none that hasn't failed and none connected by hand.
+            Absent from a server older than it, where an app offers no such
+            button.
         machine:
           description: >-
             The Windows computer OpenBot manages for the caller, when it does.
@@ -1066,6 +1136,34 @@ components:
                 detail: This code has expired or was already used. Make a new one in OpenBot.
                 code: VALIDATION_ERROR
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerSelfServiceOff:
+      description: >-
+        The organization keeps creating Windows computers to its
+        administrators (WINDOWS_COMPUTER_SELF_SERVICE_OFF): ask one to create
+        yours, or connect your own with an enrollment code. Or the caller holds
+        no role in the organization, or hasn't signed in through the company's
+        identity provider where it is required (SSO_REQUIRED). Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            selfServiceOff:
+              value:
+                type: https://open.bot/errors/windows-computer-self-service-off
+                title: Only administrators create Windows computers here.
+                status: 403
+                detail: >-
+                  An administrator creates Windows computers in this
+                  organization. Ask one to create yours, or connect your own.
+                code: WINDOWS_COMPUTER_SELF_SERVICE_OFF
+                category: permission
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -1534,6 +1632,15 @@ components:
         error: null
         createdAt: '2026-11-20T09:12:00.000Z'
         createdBy: person_admin_example
+    WindowsComputerMachineSelfCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_example
     WindowsComputerMachineRemovingExample:
       value:
         personId: person_example

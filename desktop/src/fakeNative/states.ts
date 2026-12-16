@@ -129,6 +129,12 @@ function createStates(where: Where): States {
   // A relaunch whose update this computer has no room for: OpenBot's own (Windows, C: at 7.4 GB),
   // or the back end's, which the window runs first (a Mac at 8.2 GB).
   const updateShort = where.hash === "#update-short";
+  // A relaunch whose own database keeps crashing (SIGKILL, as the kernel's out-of-memory killer
+  // sends it): the update refuses to move over it and offers Repair, which then succeeds.
+  const databaseCrashing = where.hash === "#database-crashing";
+  let databaseRepaired = false;
+  // A relaunch whose Start fails, for any reason that is not room or the database: a port taken.
+  const startFails = where.hash === "#start-failed";
   const backEndShort = where.hash === "#backend-short";
   // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
   // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
@@ -178,13 +184,39 @@ function createStates(where: Where): States {
   // A relaunch whose evaluation licence ended, its backend stopped, as on a dogfooding Mac 30 days
   // after setup. CopilotKit asks for the agreement again, so the renewal OpenBot asks for on its
   // own is refused until the person accepts it in the window.
-  const licenceEnded = where.hash === "#licence-ended";
+  // `-short-disk`: on a Mac with less free disk than first setup needs (27 GB against 40 GiB), as
+  // two Macs on 1.2.22 had. The shell checks that room only for first setup (`window_terms`).
+  const licenceShortDisk = where.hash === "#licence-ended-short-disk";
+  // `?short-disk` and `?short-memory`: the Account step's check finds Docker Desktop too small, with
+  // the figures a Mac reports with Docker's 64 GB disk 12 GB free (the CLI asks 15 GB and 5% of the
+  // disk), or with Docker's memory limit at 4 GB, which leaves its containers 3.6 GB.
+  const accountShort =
+    where.search === "?short-disk"
+      ? "disk"
+      : where.search === "?short-memory"
+        ? "memory"
+        : null;
+  // `#licence-elsewhere`: the licence is Globex's, and the CopilotKit sign-in was moved to Acme in
+  // a terminal, as on a Mac on 1.2.23. The shell doesn't send a renewal that would be refused
+  // (`local_eval::renew_checked`), and says so until the person signs in to Globex.
+  // `#licence-unverified`: the licence service refuses it with the sign-in in the licence's own
+  // organization, as for a licence it withdrew.
+  const licenceElsewhere = where.hash === "#licence-elsewhere";
+  const licenceUnverified = where.hash === "#licence-unverified";
+  let signedInToLicence = false;
+  const licenceEnded =
+    where.hash === "#licence-ended" ||
+    licenceShortDisk ||
+    licenceElsewhere ||
+    licenceUnverified;
   let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
     where.hash === "#start" ||
     updatingRelaunch ||
     updateShort ||
+    databaseCrashing ||
+    startFails ||
     backEndShort ||
     localTooOld ||
     runningTooOld ||
@@ -532,10 +564,22 @@ function createStates(where: Where): States {
           !runningTooOld &&
           !launcherAhead &&
           !imageListGone &&
-          !googleSignInEnded
+          !googleSignInEnded &&
+          !startFails
           ? { from: "1.0.0", to: "1.0.1" }
           : null;
+      case "repair_database":
+        databaseRepaired = true;
+        return "OpenBot's database is repaired. Your backup is in your OpenBot folder.";
       case "upgrade_and_start":
+        if (databaseCrashing && !databaseRepaired)
+          throw {
+            said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. Your computer's container engine is running out of memory, and Repair alone may not stop it.",
+            detail:
+              "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
+            repair_database: true,
+            out_of_memory: true,
+          };
         if (updateShort)
           throw {
             said: "There isn't room on this computer for the update, so nothing changed.",
@@ -704,6 +748,8 @@ function createStates(where: Where): States {
           return new Promise((resolve) =>
             setTimeout(() => resolve({ signedIn: true }), 1500),
           );
+        // Signed in to the licence's own organization: renewing goes ahead.
+        signedInToLicence = true;
         return signingIn ? new Promise(() => {}) : { signedIn: true };
       case "copilotkit_sign_in_page":
         return signingIn
@@ -716,6 +762,28 @@ function createStates(where: Where): States {
         return true;
       case "local_eval_terms":
         if (pausing) return { status: "engine-not-ready" };
+        if (accountShort)
+          return {
+            status: "engine-too-small",
+            podman: false,
+            cpu: false,
+            memory: accountShort === "memory",
+            disk: accountShort === "disk",
+            ...(accountShort === "disk"
+              ? { diskGb: "12", neededGb: "19" }
+              : {}),
+          };
+        if (licenceShortDisk && args?.renewal !== true)
+          return {
+            status: "engine-too-small",
+            podman: true,
+            cpu: false,
+            memory: false,
+            disk: true,
+            diskGb: "26.4",
+            freeOnDrive: true,
+            mac: true,
+          };
         return {
           status: "required",
           accepted: !licence,
@@ -727,6 +795,30 @@ function createStates(where: Where): States {
         return setUp;
       // `local renew`: refused for the agreement until the person accepted it in the window.
       case "renew_local_eval":
+        if (licenceElsewhere && !signedInToLicence)
+          return {
+            outcome: "blocked",
+            stack: null,
+            reason: "other-organization",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Globex",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
+        if (licenceUnverified)
+          return {
+            outcome: "failed",
+            stack: null,
+            reason: "licence-unverified",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Acme",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
         if (typeof args?.acceptedEulaVersion !== "string")
           return {
             outcome: "blocked",
@@ -788,6 +880,11 @@ function createStates(where: Where): States {
       // Running, when the window is about to find it needs a newer app. Refused, when the release
       // laid out needs a newer launcher contract than this app speaks.
       case "start_stack":
+        if (startFails)
+          throw {
+            said: "Something else on this computer is using a port OpenBot needs. Close it, or restart the computer, and try again.",
+            detail: "Bind for 0.0.0.0:3010 failed: port is already allocated",
+          } satisfies Problem;
         if (imageListGone)
           throw {
             said: "Finish installing OpenBot's local software before signing in or starting. Return to Install and try again.",

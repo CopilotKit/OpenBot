@@ -1,5 +1,6 @@
 import { EventType, type Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import { type ChannelWork, conversationWorkNow } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import {
@@ -204,7 +205,7 @@ export type HeldTurn =
  * from the turn's first model call, and when the server running it dies, another takes the turn up
  * once it sees the first is gone: within half a minute, or up to a few minutes when only the lease
  * says so. Meanwhile no run is going, and the server that died says nothing more, so the page that
- * asked once whether a run was going heard none and said the turn was interrupted, with Carry on,
+ * asked once whether a run was going heard none and said the turn was interrupted, with Continue,
  * over a turn the server went on to answer. The conversation's own read says the server holds the
  * turn (`turn` work), so while it does the page waits, asking again soon and less often the longer
  * none comes, as the leaders' clients re-attach to a run by its id and stream what they missed.
@@ -282,7 +283,8 @@ export async function awaitHeldTurn({
         onHeld?.(turn);
       }
     }
-    await wait(waitMs);
+    // Spread at random under the doubling wait: every tab the dead server cut off asks, not at once.
+    await wait(equalJitter(waitMs));
     waitMs = Math.min(waitMs * 2, HELD_LOOK_CAP_MS);
   }
 }
@@ -340,6 +342,8 @@ export async function followCarriedRun({
             silentAfter: SILENT_AFTER_ASKS,
             // Its socket gone, which can't come back on its spent token: joined again at once.
             realtime: realtimeTrouble(agent),
+            // What the server says of the run elsewhere reaches this watch too (`run-truth.ts`).
+            conversationId,
           });
           const hearing = agent.subscribe({
             onEvent: ({ event }) => {

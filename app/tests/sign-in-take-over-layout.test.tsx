@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
-import { addStyle } from "./page-style";
 import { expectSettled } from "../../tests/support/settled-read";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { addStyle } from "./page-style";
+import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
@@ -42,7 +43,7 @@ const REFUSED =
   "The site still shows a password field, so the login was probably not accepted.";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sign-in-take-over.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -152,7 +153,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   width: keyof typeof WIDTHS,
-  state: "login" | "taken" | "refused" | "fresh" | "ended" | "back",
+  state: "login" | "taken" | "refused" | "fresh" | "ended" | "back" | "app",
   /** A phone's touch screen: taps, not a mouse. */
   touch = false,
 ): Promise<Page> {
@@ -224,6 +225,28 @@ describe.concurrent.skipIf(!asked)(
       for (const theme of ["light", "dark"] as const)
         for (const width of ["desktop", "phone"] as const) {
           const name = `${engine}-${theme}-${width}`;
+
+          test(`a sign-in the Bot's connected app made unneeded reads as that, with nothing to press, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "app");
+            try {
+              await page.getByText("No sign-in needed").waitFor({
+                timeout: 15_000,
+              });
+              await style(page);
+              await shoot(page, "connected-app", name);
+              expect(await sideways(page)).toBe(false);
+              await expectSettled(() =>
+                page.getByText("Sign-in did not complete").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
+                  .getByRole("button", { name: "Open private sign-in" })
+                  .count(),
+              ).toBe(0);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
 
           test(`taken over for Google: the card keeps its control, and the Bot's browser opens beside the conversation, in ${name}`, async () => {
             const page = await open(engine, theme, width, "taken");

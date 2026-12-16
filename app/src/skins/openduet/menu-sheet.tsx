@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -49,6 +50,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -71,7 +73,7 @@ export const MANAGE_STORAGE_KEY = "openduet.menu-manage";
 
 function rememberedOpen(key: string): boolean {
   try {
-    return window.localStorage.getItem(key) === "open";
+    return localStore().getItem(key) === "open";
   } catch {
     return false;
   }
@@ -79,7 +81,7 @@ function rememberedOpen(key: string): boolean {
 
 function rememberOpen(key: string, open: boolean) {
   try {
-    window.localStorage.setItem(key, open ? "open" : "closed");
+    localStore().setItem(key, open ? "open" : "closed");
   } catch {
     // Storage can be refused. The group still opens; it just starts closed next time.
   }
@@ -450,7 +452,7 @@ function ConversationRow({
     emphasis === "agent"
       ? [channel.name, title]
       : [title, when ? `${channel.name} · ${when}` : channel.name];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
 
   return (
     <>

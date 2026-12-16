@@ -38,6 +38,9 @@ const POLLS: Record<string, number> = {
   "components/browser/learning-next.tsx": 1,
   "components/channels/connect-app-card.tsx": 1,
   "components/computer/computer-view.tsx": 1,
+  // Onboarding's apps: an app's connections while its sign-in is open in another tab, stopped when
+  // the tab is done with (connect-in-new-tab.ts). The sign-in happens at the provider, which sends no hint.
+  "components/onboarding/apps-step.tsx": 1,
   "components/passwords/sign-in-form.tsx": 1,
   "components/plan/free-runs-heads-up-dialog.tsx": 1,
   "components/settings/this-computer-sections.tsx": 1,
@@ -48,6 +51,11 @@ const POLLS: Record<string, number> = {
   // on the computer every second, the server sends no hint for it, and the reads stop when the panel closes.
   "lib/bot-browser/queries.ts": 3,
   "lib/browser/queries.ts": 1,
+  // A conversation on screen asks when it was last spoken in, every two minutes or so while it is
+  // seen, never hidden: one row, for news a socket that went quiet without closing never brought
+  // (Friday's morning brief on Monday, dogfooding 14 Dec 2026). The socket is the hint, and this is
+  // for when it is silent, so no hint can stand in for it.
+  "lib/channels/catch-up.ts": 1,
   "lib/computers/host-access.ts": 1,
   "lib/computers/queries.ts": 1,
   "lib/copilot/sign-in-tool.tsx": 1,
@@ -57,11 +65,16 @@ const POLLS: Record<string, number> = {
   // The third: the licence banner's read of OpenBot Desktop's own memory, every ten minutes, so a
   // renewal the setup window made shows. It reaches no server and the server has no hint for it.
   "lib/desktop/queries.ts": 3,
-  "lib/groups.ts": 1,
+  // A group's transcript, and a shared conversation's waits (the questions and approvals its Bots
+  // wait on): each only while a reply streams, every 1.5 seconds, and never once it ends. A turn
+  // moving is what they follow, and no hint names a turn.
+  "lib/groups.ts": 2,
   "lib/import-sync/queries.ts": 2,
   "lib/imports/queries.ts": 2,
   "lib/learning/queries.ts": 1,
   "lib/management/queries.ts": 1,
+  // The sign-in's own tab, back from the provider: its connection until it is listed or has failed.
+  "lib/plugins/confirm-returned.ts": 1,
   "lib/plugins/connect-return.ts": 1,
   "lib/recorder/queries.ts": 3,
   "lib/subagents/queries.ts": 1,

@@ -12,6 +12,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CALLS, waitingRequests } from "./settings-tool-cards-github.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The GitHub code tools' cards (`get_code_from_github`, `save_code_to_github`) hold their layout in
@@ -80,7 +81,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-github.fixture.tsx"),
     ],

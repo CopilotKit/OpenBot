@@ -988,8 +988,8 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   // The server's executable and command, in a shell that waits after a refusal (see the test of
   // that shell below).
   expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
-  expect(services.server.entrypoint?.[2]).toStartWith(
-    "/app/bin/openbot server &\n",
+  expect(services.server.entrypoint?.[2]).toContain(
+    "\n/app/bin/openbot server &\n",
   );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
@@ -2021,16 +2021,21 @@ test("the server's, computer's and supervisor's health checks fail on an error a
       ["agent-computer", 4100],
       ["supervisor", 4300],
     ] as const) {
-      const command = checks[name]?.test;
-      expect(command?.[0]).toBe("CMD-SHELL");
-      const shell = asTheContainerSeesIt(command?.[1] ?? "").replace(
-        `127.0.0.1:${port}`,
-        `127.0.0.1:${health.port}`,
-      );
-      expect(shell).toContain(`127.0.0.1:${health.port}`);
+      const command = checks[name]?.test ?? [];
+      expect(command[0]).toBe("CMD");
+      // As the engine runs `CMD`: the words as they are, the first found on PATH, no shell.
+      const argv = command
+        .slice(1)
+        .map((word) =>
+          asTheContainerSeesIt(word).replace(
+            `127.0.0.1:${port}`,
+            `127.0.0.1:${health.port}`,
+          ),
+        );
+      expect(argv.join(" ")).toContain(`127.0.0.1:${health.port}`);
       // Not spawnSync: the answering server is in this process, and must keep running.
       const run = () =>
-        Bun.spawn(["sh", "-c", shell], {
+        Bun.spawn(argv, {
           env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
         }).exited;
       status = 500;
@@ -2050,6 +2055,63 @@ test("the server's, computer's and supervisor's health checks fail on an error a
     health.stop(true);
   }
 }, 30_000);
+
+/**
+ * Every container health check runs its command directly (`CMD`), never through a shell
+ * (`CMD-SHELL`, or a Dockerfile `HEALTHCHECK CMD` with no brackets). A check that runs past its
+ * timeout is killed by the engine, and through a shell only the shell is: the command it started is
+ * left and handed to the container's PID 1. Postgres, as PID 1, takes such a child that exits with 2
+ * or more for a crashed server process and restarts every process (proven on a real container by
+ * desktop/src-tauri/src/health_check_tests.rs); a server as PID 1 never reaps it. Every Compose file
+ * and Dockerfile in the tree, but the copies of old releases' files kept as test fixtures.
+ */
+// ci-reads: **/*compose*.yml, **/*compose*.yaml, **/Dockerfile*
+test("every health check runs its command directly, never through a shell", () => {
+  const root = join(import.meta.dir, "..");
+  const tracked = execFileSync("git", ["ls-files"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((path) => !path.startsWith("desktop/src-tauri/test-fixtures/"));
+  const composeFiles = tracked.filter((path) =>
+    /(^|\/)[^/]*compose[^/]*\.ya?ml$/.test(path),
+  );
+  expect(composeFiles).toContain("docker-compose.yml");
+  const forms: { at: string; form: string }[] = [];
+  for (const path of composeFiles) {
+    const services =
+      (
+        parse(readFileSync(join(root, path), "utf8")) as {
+          services?: Record<string, { healthcheck?: HealthCheck }>;
+        } | null
+      )?.services ?? {};
+    for (const [name, service] of Object.entries(services)) {
+      const form = service?.healthcheck?.test?.[0];
+      if (form !== undefined && form !== "NONE")
+        forms.push({ at: `${path} ${name}`, form });
+    }
+  }
+  for (const path of tracked.filter((path) =>
+    /(^|\/)Dockerfile[^/]*$/.test(path),
+  )) {
+    const instructions = readFileSync(join(root, path), "utf8").replaceAll(
+      /\\\r?\n/g,
+      " ",
+    );
+    for (const [instruction] of instructions.matchAll(
+      /^\s*HEALTHCHECK\b.*$/gm,
+    )) {
+      if (/^\s*HEALTHCHECK\s+NONE\b/.test(instruction)) continue;
+      forms.push({
+        at: path,
+        form: /\sCMD\s+\[/.test(instruction) ? "CMD" : "CMD-SHELL",
+      });
+    }
+  }
+  expect(forms.length).toBeGreaterThan(0);
+  expect(forms.filter(({ form }) => form !== "CMD")).toEqual([]);
+});
 
 /**
  * docker-compose.healthchecks.yml: once a minute after a fast start, laid over this file by
@@ -2155,9 +2217,12 @@ describe("the shell the server runs in", () => {
       `${stub} server`,
     );
   };
-  const start = (server: string) => {
+  const start = (server: string, env: Record<string, string> = {}) => {
     writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
-    const shell = Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    const shell = Bun.spawn(["sh", "-c", script()], {
+      stderr: "pipe",
+      env: { ...process.env, ...env },
+    });
     const reader = shell.stderr.getReader();
     const decoder = new TextDecoder();
     let said = "";
@@ -2198,9 +2263,78 @@ describe("the shell the server runs in", () => {
     expect(await run.all()).toContain("No licence.");
   }, 20_000);
 
-  test("passes any other exit straight on, at once", async () => {
-    expect(await start("exit 3").shell.exited).toBe(3);
-    expect(await start("exit 0").shell.exited).toBe(0);
+  test("passes the server's own clean stop straight on, at once", async () => {
+    // At once: a wait here would be a sleep the stand-in `sleep` below never stands in for, and the
+    // crash wait it would be starts at a second; the test's own timeout catches a five-minute one.
+    const run = start("exit 0");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).not.toContain("It starts again");
+  }, 20_000);
+
+  /*
+   * A crash used to be passed straight on, and the engine started the server again at once: about
+   * 130 installs did that every few seconds for days on 7 Dec 2026, each start asking Intelligence
+   * for every operation OpenBot calls. Each container (here, its own temporary directory) keeps the
+   * wait so far, and `sleep` is stood in for so the waits are read, not waited.
+   */
+  test("after a crash it waits, longer after each crash that follows a short run, up to a minute, each wait drawn at random", async () => {
+    const container = mkdtempSync(join(directory, "container-"));
+    const waits = join(container, "waits");
+    const sleep = join(container, "bin");
+    mkdirSync(sleep);
+    writeFileSync(
+      join(sleep, "sleep"),
+      `#!/bin/sh\necho "$1" >> "${waits}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const env = { TMPDIR: container, PATH: `${sleep}:${process.env.PATH}` };
+    let said = "";
+    for (let i = 0; i < 9; i++) {
+      const run = start('echo "It broke." >&2; exit 3', env);
+      said = await run.all();
+      expect(await run.shell.exited).toBe(3);
+    }
+    // A ceiling that doubles to a minute, each wait between half of it and all of it, at random
+    // (equal jitter): every install one outage crashed must not start again on the same beat.
+    const ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60];
+    const waited = readFileSync(waits, "utf8").trim().split("\n").map(Number);
+    expect(waited).toHaveLength(ceilings.length);
+    waited.forEach((wait, index) => {
+      const ceiling = ceilings[index] as number;
+      expect(wait).toBeGreaterThanOrEqual(ceiling / 2);
+      expect(wait).toBeLessThanOrEqual(ceiling);
+    });
+    // Nine draws all at the bottom or all at the top of their ranges is no draw at all.
+    expect(waited.every((wait, index) => wait === ceilings[index])).toBe(false);
+    expect(
+      waited.every((wait, index) => wait === (ceilings[index] as number) / 2),
+    ).toBe(false);
+    expect(said).toContain("It broke.");
+    expect(said).toMatch(/It starts again in \d+\.\d s\./);
+
+    // A new container starts from a second again.
+    const fresh = mkdtempSync(join(directory, "container-"));
+    expect(
+      await start("exit 3", { TMPDIR: fresh, PATH: env.PATH }).shell.exited,
+    ).toBe(3);
+    const last = Number(readFileSync(waits, "utf8").trim().split("\n").at(-1));
+    expect(last).toBeGreaterThanOrEqual(0.5);
+    expect(last).toBeLessThanOrEqual(1);
+  }, 30_000);
+
+  test("a stop during the wait after a crash ends it at once", async () => {
+    // A container that has crashed before, so the wait (30 to 60 s) outlasts the test's look at it.
+    const container = mkdtempSync(join(directory, "container-"));
+    writeFileSync(join(container, "openbot-server-backoff"), "30");
+    const run = start("exit 3", { TMPDIR: container });
+    // It says it waits, then starts its pause: from there it is waiting, not done.
+    await run.until("It starts again in ");
+    await pausing(run.shell.pid);
+    expect(run.shell.exitCode).toBeNull();
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(3);
   }, 20_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {

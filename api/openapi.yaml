@@ -20,9 +20,11 @@ info:
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml). A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found. A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
+
+    An app that starts a Bot's turn through this API (sendConversationMessage, carryOnConversation) says which of the Bot's results it draws as cards in the header `OpenBot-Cards`: a JSON object, the same one a run the web app starts sends in its forwardedProps as `openbotCards`, such as `OpenBot-Cards: {"tools":["suggest_next_step"],"appAccess":true}`. `tools` names each tool whose result the app draws as a card, by its name or its ref (`openbot-settings/add_custom_mcp`); `appAccess` says it draws the card for an app the Bot can't use yet (connect, another account). The turns that answer are told these, so a Bot points the person to a card only where the app draws one, and says the step in words, with a link, where it doesn't. Optional: without it, or with a value that isn't such an object, the turn is told no card is drawn, as for a message from Slack. Nothing is refused for it, and a server from before it ignores it.
 
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the request under, and a problem's requestId is the same id. So does every other answer under /api, the four addresses outside /api/v2 included. Quote it when reporting a failure, so the request can be found in the server's logs.
 
@@ -2749,6 +2751,204 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-computers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getWindowsComputerSettings
+      summary: Read who may create Windows computers
+      description: Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: Who may create Windows computers here.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                adminsOnly:
+                  value:
+                    selfService: false
+                    selfServiceDefault: false
+                    available: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateWindowsComputerSettings
+      summary: Choose who may create Windows computers
+      description: Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsComputerSettingsRequest'
+            examples:
+              'on':
+                value:
+                  selfService: true
+      responses:
+        '200':
+          description: Who may create Windows computers, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                'on':
+                  value:
+                    selfService: true
+                    selfServiceDefault: false
+                    available: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/shared-conversations:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getSharedConversationsSetting
+      summary: Read whether the organization allows shared conversations
+      description: Return whether the organization's members may use shared conversations, where this OpenBot offers them. On by default. Every member may read it. Whether shared conversations are offered to the caller is getDeployment's sharedConversations, which also holds this OpenBot's configuration; this is the organization's own switch. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The switch.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                defaults:
+                  value:
+                    enabled: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateSharedConversationsSetting
+      summary: Turn shared conversations on or off for the organization
+      description: Turn shared conversations on or off for the organization's members. Off, getDeployment answers sharedConversations false to every member and the operations that serve only shared conversations answer 403 SHARED_CONVERSATIONS_OFF. On, they are offered again to the people this OpenBot's configuration names. The change is recorded on the audit trail with what it was before. Only an administrator of the organization may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSharedConversationsSettingRequest'
+            examples:
+              'off':
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                'off':
+                  value:
+                    enabled: false
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/capabilities:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -3677,7 +3877,7 @@ paths:
         - Conversations
       operationId: createConversationJoinToken
       summary: Get a token to watch a conversation live
-      description: 'Make a join token for the conversation''s thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot''s runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app''s access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread''s last run and how it ended (lastRun), as a thread''s status says whether its last run failed.'
+      description: 'Make a join token for the conversation''s thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot''s runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app''s access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread''s last run and how it ended (lastRun), as a thread''s status says whether its last run failed. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.'
       security:
         - webSession: []
         - appOAuth:
@@ -3685,6 +3885,12 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationJoinTokenRequest'
       responses:
         '201':
           description: A join token, and where to use it.
@@ -3726,7 +3932,7 @@ paths:
         - Conversations
       operationId: listConversations
       summary: List conversations
-      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -3792,7 +3998,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
+      description: 'Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot''s group and task conversations, so check each one''s `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn''t, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.'
       security:
         - webSession: []
         - appOAuth:
@@ -3904,7 +4110,7 @@ paths:
         - Conversations
       operationId: getConversation
       summary: Get a conversation
-      description: Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found.
+      description: Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found. A shared conversation, here and at every address under it, is answered as shared only to a request that names the shared-conversations capability. To any other request one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -4178,7 +4384,7 @@ paths:
         - Conversations
       operationId: listConversationMembers
       summary: List who is in a group conversation
-      description: 'Return one page of a group conversation''s members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of a group conversation''s members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -4221,7 +4427,7 @@ paths:
         - Conversations
       operationId: addConversationMember
       summary: Add a person to a group conversation
-      description: Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing.
+      description: 'Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren''t offered to can''t be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group''s people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.'
       security:
         - webSession: []
         - appOAuth:
@@ -4276,7 +4482,7 @@ paths:
         - Conversations
       operationId: removeConversationMember
       summary: Leave a group conversation, or take somebody out
-      description: Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it.
+      description: Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
       security:
         - webSession: []
         - appOAuth:
@@ -4306,6 +4512,456 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/approvals/{approvalId}/decide:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ApprovalId'
+    post:
+      tags:
+        - Conversations
+      operationId: decideConversationApproval
+      summary: Allow or refuse what a Bot asks in a shared conversation
+      description: 'Allow or refuse one action a Bot of a shared conversation is holding for approval. Only the person who asked the Bot (the wait''s askedFor) may decide it: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. The answer covers that one action and is recorded under the caller''s name; a shared conversation offers no standing answer. It answers the approval in the same shape listApprovals gives it. The first answer wins: a decision on an approval already decided, sent at the same moment or later, is refused with 409 CONVERSATION_WAIT_ANSWERED, never a server error. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideConversationApprovalRequest'
+      responses:
+        '200':
+          description: The decision is taken.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+              examples:
+                example:
+                  $ref: '#/components/examples/ApprovalDecidedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationWaitAnswered'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/questions/{questionId}/respond:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/QuestionId'
+    post:
+      tags:
+        - Conversations
+      operationId: respondToConversationQuestion
+      summary: Answer a Bot's question in a shared conversation
+      description: 'Answer a question a Bot of a shared conversation asked. Only the person who asked the Bot (the wait''s askedFor) may answer it: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. The answer is written to the transcript under the caller''s name and the Bot carries on. The first answer wins: an answer to a question already answered, sent at the same moment or later, is refused with 409 CONVERSATION_WAIT_ANSWERED, never a server error. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RespondToConversationQuestionRequest'
+      responses:
+        '200':
+          description: The answer is taken.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuestionAnswer'
+              examples:
+                example:
+                  $ref: '#/components/examples/QuestionAnswerExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationWaitAnswered'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/presence:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationPresence
+      summary: List who has a shared conversation open
+      description: Return one page of the people who have the shared conversation open right now, the caller included, longest open first. Somebody counts as open until they stop saying so (joinConversationPresence) for 60 seconds. Empty while the organization has presence turned off. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the people who have it open.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPresencePage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ConversationPresenceExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Conversations
+      operationId: joinConversationPresence
+      summary: Say the caller has a shared conversation open
+      description: 'Say the caller has the shared conversation open, and keep saying it: send this on opening it and again every 20 seconds while it stays open. The server forgets a person after 60 seconds without it. It is safe to say again. A change in who has it open reaches the members who have it open as conversationPresence on the conversation events socket. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is always empty. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The people who have it open now, the first page.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPresencePage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ConversationPresenceExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Conversations
+      operationId: leaveConversationPresence
+      summary: Say the caller closed a shared conversation
+      description: Say the caller closed the shared conversation, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The caller no longer has it open.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/typing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: sendConversationTyping
+      summary: Say the caller is typing in a shared conversation
+      description: 'Say the caller is typing a message in the shared conversation. Send it at most every 3 seconds while they type. Nothing is kept: the members who have the conversation open are told, as conversationTyping on the conversation events socket, and stop showing it a few seconds after the last one. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The others who have it open are told.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/waits:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationWaits
+      summary: List what a shared conversation's Bots are waiting for
+      description: 'Return one page of the questions and approvals a shared conversation''s Bots are waiting on, oldest first. Everyone in the conversation sees every wait, and each says whom it waits on (askedFor): only that person, who asked the Bot, may answer it, on the operations beside this one. A question and an approval each come back in the same shape listQuestions and listApprovals give them, never a stored record as it is kept. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of waits.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationWaitPage'
+              examples:
+                example:
+                  $ref: '#/components/examples/ConversationWaitPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots/{botId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/BotId'
+    delete:
+      tags:
+        - Conversations
+      operationId: removeConversationBot
+      summary: Take a Bot out of a shared or group conversation
+      description: Take a Bot out of a shared conversation or a group conversation. Only the person who started the conversation, or the Bot's owner, may. A shared conversation keeps at least one Bot, and a group conversation at least two. A shared conversation answers only a request that names the shared-conversations capability. A conversation the caller is not in is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The Bot is out of the conversation.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationLastBot'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: addConversationBot
+      summary: Add a Bot to a shared or group conversation
+      description: Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddConversationBotRequest'
+      responses:
+        '201':
+          description: The Bot is in the conversation.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedConversationBot'
+              examples:
+                example:
+                  $ref: '#/components/examples/AddedConversationBotExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationBotLimit'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags:
+        - Conversations
+      operationId: stopConversationTurn
+      summary: Stop a Bot's turn in a shared conversation
+      description: 'Stop a Bot''s turn in a shared conversation, named by its line in the transcript. Only the person who asked the Bot may stop its turn, running or waiting for an answer: what the Bot wrote so far stays, marked stopped, with who stopped it. A turn still waiting for its Bot is cancelled instead. Anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren''t offered to is refused with 403 SHARED_CONVERSATIONS_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The turn is stopped, or cancelled.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationTurnNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationTurnOver'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -4315,7 +4971,7 @@ paths:
         - Conversations
       operationId: listConversationMessages
       summary: List the messages in a conversation
-      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -4378,7 +5034,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
       security:
         - webSession: []
         - appOAuth:
@@ -4434,7 +5090,7 @@ paths:
         - Conversations
       operationId: listRefusedTurns
       summary: List the caller's turns in a conversation that were refused
-      description: 'Return one page of the caller''s own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don''t have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can''t run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice''s stopped says which), or a Bot whose engine couldn''t take the run (BOT_ENGINE_UNAVAILABLE). Each says what the turn was for (the person''s message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation''s thread, so a client draws these into the transcript itself: each after the message named by afterMessageId, or after the thread''s messages where that is null. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person''s message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot''s. A missing cursor starts at the newest page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don''t have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can''t run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice''s stopped says which), a Bot whose engine couldn''t take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot''s access to was removed, which an admin''s next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person''s message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation''s thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn''t say afterMessageIds, or after the thread''s messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person''s message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot''s. A missing cursor starts at the newest page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -4465,6 +5121,63 @@ paths:
               examples:
                 lastPage:
                   $ref: '#/components/examples/RefusedTurnPageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/files:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationFiles
+      summary: List a conversation's files, artifacts and links
+      description: 'Return one page of what the conversation holds besides its words, newest first, as the conversation''s Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said, and the websites a Bot read with a web search or fetch tool (kind source), one per site with the pages read there, recorded as each tool answered. Only what the caller can read in the conversation''s transcript: in a group conversation everything said there, in any other conversation the caller''s own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said, or a site read, before the server kept them (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: kind
+          in: query
+          description: Only items of these kinds. Every kind when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              $ref: '#/components/schemas/ConversationFileKind'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the conversation's files, artifacts and links.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationFilePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ConversationFilePageLast'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -18337,7 +19050,7 @@ paths:
         - Shared use
       operationId: approveSharedUseRequest
       summary: Approve a request to use a shared app account
-      description: Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+      description: Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -18367,7 +19080,7 @@ paths:
         '403':
           $ref: '#/components/responses/AdminOnly'
         '404':
-          $ref: '#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
         '429':
@@ -18385,7 +19098,7 @@ paths:
         - Shared use
       operationId: declineSharedUseRequest
       summary: Decline a request to use a shared app account
-      description: Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+      description: Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -18415,7 +19128,7 @@ paths:
         '403':
           $ref: '#/components/responses/AdminOnly'
         '404':
-          $ref: '#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
         '429':
@@ -23132,6 +23845,55 @@ paths:
           $ref: '#/components/responses/WindowsComputerWakeUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/machine:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: createMyWindowsComputer
+      summary: Create the caller's own Windows computer
+      description: 'Have OpenBot make the caller''s own Windows computer, where the organization lets people make their own (getWindowsComputerSettings, selfService). It is made in the background, as an administrator''s createPersonWindowsComputer makes it: the answer, 202, says it is being created (state creating), and getWindowsComputer shows it start and become ready or fail, a few minutes later. One that failed is made again in place. getWindowsComputer''s canCreate says whether the caller may do this now. WINDOWS_COMPUTER_SELF_SERVICE_OFF when the organization keeps creating them to administrators; otherwise the refusals are createPersonWindowsComputer''s: PERSON_ACCOUNT_BEING_DELETED, WINDOWS_COMPUTER_EXISTS, WINDOWS_COMPUTER_CONNECTED_BY_HAND, WINDOWS_COMPUTER_LIMIT and WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only where getDeployment says windowsComputerSelfService; elsewhere WindowsComputerNotFound.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The caller's Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineSelfCreatingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WindowsComputerSelfServiceOff'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/windows-computer/control/take:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -25112,6 +25874,57 @@ paths:
       responses:
         '204':
           description: The event is accepted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/onboarding-events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Product events
+      operationId: recordOnboardingEvent
+      summary: Record what the caller did on a step of onboarding
+      description: 'Tell OpenBot what the caller did on a step of onboarding, in the organization they are onboarding in, so the steps where people stop can be counted. Today the one step is Your AI (`ai`), where a person connects the AI their Bots run on: viewed once each time its list of providers is shown, and provider_clicked each time they choose a provider there, with the way they connect when it is known. Whether the AI then connected is not sent from here: OpenBot counts that itself, only when its own check with the provider passed. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run. It is best effort: a client sends one per event with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot''s product telemetry, beside the caller''s pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop''s Share usage data is on. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardingEvent'
+            examples:
+              viewed:
+                $ref: '#/components/examples/OnboardingAiViewed'
+              providerClicked:
+                $ref: '#/components/examples/OnboardingAiProviderClicked'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
@@ -35593,6 +36406,38 @@ components:
         maxLength: 256
         pattern: \S
       example: usr_9b1c6f0e
+    ApprovalId:
+      name: approvalId
+      in: path
+      required: true
+      description: The approval's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: The question's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      description: A Bot's line in the conversation's transcript, by the id listConversationMessages gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 400
+        pattern: \S
+      example: msg_1:bot_research
     AttachmentId:
       name: attachmentId
       in: path
@@ -35837,27 +36682,6 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: 2fn8w1c6y4tq7h0mbe3s
-    ApprovalId:
-      name: approvalId
-      in: path
-      required: true
-      description: The approval's id.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 200
-        pattern: \S
-      example: 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b
-    QuestionId:
-      name: questionId
-      in: path
-      required: true
-      description: The question's id.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 200
-        pattern: \S
     ApprovalRuleId:
       name: approvalRuleId
       in: path
@@ -36763,6 +37587,11 @@ components:
             - 'null'
           format: date-time
           description: When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: 'When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.'
         builtIn:
           type: boolean
           description: Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.
@@ -37080,6 +37909,20 @@ components:
           type: string
           format: date-time
           description: When it happened.
+        conversation:
+          type: object
+          description: The shared conversation a Bot's run worked for, when it worked for one. Absent for every other event.
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+            name:
+              type:
+                - string
+                - 'null'
+              description: The conversation's name, or null when it has none.
     AuditEventPage:
       type: object
       required:
@@ -38205,6 +39048,12 @@ components:
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
+        windowsComputerSelfService:
+          type: boolean
+          description: 'Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn''t ask.'
+        sharedConversations:
+          type: boolean
+          description: 'Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven''t switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -38216,6 +39065,9 @@ components:
         attachmentsSentWithMessage:
           type: boolean
           description: Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.
+        conversationFiles:
+          type: boolean
+          description: 'Whether listConversationFiles answers: one list of a conversation''s files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn''t offer the conversation''s Files and links panel.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -38274,6 +39126,9 @@ components:
         openbotUpdates:
           type: boolean
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
+        usagePixel:
+          type: boolean
+          description: 'Whether an app counts its loads with OpenBot by CopilotKit''s usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person''s consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person''s own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.'
     AllowlistEntry:
       type: string
       minLength: 1
@@ -40423,6 +41278,51 @@ components:
           description: Programs to take off the list. One not on it changes nothing.
           allOf:
             - $ref: '#/components/schemas/WindowsAllowlistApps'
+    WindowsComputerSettings:
+      type: object
+      description: Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.
+      required:
+        - selfService
+        - selfServiceDefault
+        - available
+      properties:
+        selfService:
+          type: boolean
+          description: 'Whether people may create their own: the organization''s saved choice, or the deployment''s default when none was saved.'
+        selfServiceDefault:
+          type: boolean
+          readOnly: true
+          description: What this OpenBot's deployment sets it to before an administrator chooses.
+        available:
+          type: boolean
+          readOnly: true
+          description: Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.
+    UpdateWindowsComputerSettingsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - selfService
+      description: The choice to save.
+      properties:
+        selfService:
+          type: boolean
+          description: True lets people create their own; false keeps it to administrators.
+    SharedConversationsSetting:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the organization's members may use shared conversations, where this OpenBot offers them. On by default; it never offers them to anyone this OpenBot's configuration doesn't name. Off, getDeployment answers sharedConversations false to every member, nobody can start or join a shared conversation, and the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF.
+    UpdateSharedConversationsSettingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: On or off.
     NetworkPolicyChange:
       type: object
       additionalProperties: false
@@ -40442,6 +41342,16 @@ components:
           description: For the organization's, whether it applies to every team and group too. A team's or group's is never locked.
         authoring:
           $ref: '#/components/schemas/Authoring'
+    CreateConversationJoinTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: In a shared conversation, the Bot whose turn to join.
     ConversationRun:
       type: object
       description: One of a Bot's runs in a conversation, and how it ended.
@@ -40646,6 +41556,9 @@ components:
           description: Present and true while a Bot is working in it.
         importedFrom:
           $ref: '#/components/schemas/ConversationImportedFrom'
+        shared:
+          type: boolean
+          description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
     ConversationPage:
       type: object
       required:
@@ -40684,6 +41597,26 @@ components:
           type: boolean
           default: false
           description: 'True for a group conversation: two or more Bots answering in the order given, on one transcript.'
+        shared:
+          type: boolean
+          default: false
+          description: 'True starts a shared conversation: one or more Bots that work for the conversation, and the people named in people. group is not read. Refused where getDeployment does not offer shared conversations to the caller, and for a request that does not name the shared-conversations capability.'
+        people:
+          type: array
+          description: The email addresses of the people to add, each signed in to this OpenBot and each one shared conversations are offered to. Read only with shared.
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            format: email
+            minLength: 3
+            maxLength: 320
+        startedFrom:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: 'The group or shared conversation, by its id, that the new shared conversation was started from. Where it came from, and nothing more: nothing is copied from it (no people, Bots or history), so name every Bot and person in botIds and people. The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed. Read only with shared.'
     Conversation:
       type: object
       description: A conversation between the caller and one or more Bots.
@@ -40725,6 +41658,9 @@ components:
             $ref: '#/components/schemas/ConversationWork'
         importedFrom:
           $ref: '#/components/schemas/ConversationImportedFrom'
+        shared:
+          type: boolean
+          description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
     ConversationResponse:
       type: object
       required:
@@ -40937,6 +41873,375 @@ components:
         personId:
           type: string
           description: The person who is now in the conversation.
+    DecideConversationApprovalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - allow
+            - deny
+          description: Allow the one action, or refuse it. A shared conversation offers no standing answer.
+    ApprovalStatus:
+      type: string
+      description: Where an approval stands. pending waits for the person. approved and denied are decided, and consumed is started; the server then carries the conversation on. completed is finished.
+      x-extensible-enum:
+        - pending
+        - approved
+        - denied
+        - consumed
+        - completed
+    ApprovalDecision:
+      type: string
+      description: 'What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person''s own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.'
+      enum:
+        - allow_once
+        - allow_conversation
+        - allow_always
+        - deny
+        - handled
+    ApprovalResult:
+      type: object
+      description: What came of a decided action.
+      properties:
+        error:
+          type: string
+          description: Why the action was not done. Absent when it was.
+    ApprovalLeftKind:
+      type: string
+      description: 'Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn''t say; read message then. An app reads a value it doesn''t know as failed.'
+      x-extensible-enum:
+        - declined
+        - stopped
+        - moved_on
+        - failed
+    ApprovalLeft:
+      type: object
+      description: 'Set when the conversation could not be carried on after the approval was decided: whether the action was done, the sentence that says so, and the answer the Bot never received.'
+      required:
+        - done
+        - message
+        - answer
+      properties:
+        done:
+          type: boolean
+        message:
+          type: string
+        answer:
+          type: string
+        kind:
+          $ref: '#/components/schemas/ApprovalLeftKind'
+    ApprovalActionKind:
+      type: string
+      description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.
+      enum:
+        - deleting
+        - sending
+        - sharing
+        - publishing
+        - payments
+        - credentials
+        - security_settings
+    ApprovalPolicyOutcome:
+      type: object
+      description: Why an action asks, as the card that asks about it says.
+      required:
+        - behaviour
+        - source
+        - reason
+      properties:
+        behaviour:
+          type: string
+          enum:
+            - allow
+            - ask
+            - hand_off
+            - deny
+        source:
+          type: string
+          minLength: 1
+          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.'
+        reason:
+          type: string
+        kind:
+          $ref: '#/components/schemas/ApprovalActionKind'
+        closed:
+          type: boolean
+          description: The organization set this kind to ask every time, so the only answers are allow_once and deny.
+    ApprovalAction:
+      type: object
+      description: The action an approval is about.
+      required:
+        - botId
+        - toolRef
+        - effect
+        - scope
+        - threadId
+      properties:
+        botId:
+          type: string
+        toolRef:
+          type: string
+          description: The tool or app the action calls.
+        effect:
+          type: string
+          description: What kind of effect the action has, such as read or write.
+        scope:
+          type: string
+          description: What the action is aimed at.
+        threadId:
+          type: string
+          description: The thread of the conversation the action was asked in.
+        toolCallId:
+          type: string
+          description: The call in that conversation, so a screen draws the approval where the action was.
+        args:
+          description: What the action was called with, cut short for showing, with values that look like secrets masked. Any JSON value.
+        target:
+          description: What the action was aimed at, cut short for showing. Any JSON value.
+        account:
+          type: string
+          description: Which of the person's accounts at the app, where they hold several.
+        policy:
+          $ref: '#/components/schemas/ApprovalPolicyOutcome'
+    Approval:
+      type: object
+      description: One action a Bot asked a person about before running it.
+      required:
+        - id
+        - status
+        - decision
+        - result
+        - createdAt
+        - decidedAt
+        - consumedAt
+        - completedAt
+        - action
+      properties:
+        id:
+          type: string
+          minLength: 1
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        decision:
+          description: What the person answered. Null while it waits.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalDecision'
+            - type: 'null'
+        result:
+          description: What came of it. Null until the action has an outcome.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalResult'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        consumedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        completedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        left:
+          $ref: '#/components/schemas/ApprovalLeft'
+        action:
+          $ref: '#/components/schemas/ApprovalAction'
+    RespondToConversationQuestionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - response
+      properties:
+        response:
+          type: string
+          minLength: 1
+          maxLength: 6000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The answer. Trimmed.
+    QuestionAnswer:
+      type: object
+      required:
+        - id
+        - continueHere
+      properties:
+        id:
+          type: string
+          minLength: 1
+        continueHere:
+          type: boolean
+          description: True when the question is closed and the open conversation runs the answer as its next turn. False when the server carries the Bot's work on with the answer.
+    ConversationPresent:
+      type: object
+      description: One person who has a shared conversation open.
+      required:
+        - personId
+        - name
+        - since
+      properties:
+        personId:
+          type: string
+          description: The person.
+        name:
+          type: string
+          description: Their name, as the conversation shows it.
+        since:
+          type: string
+          format: date-time
+          description: When they opened it.
+    ConversationPresencePage:
+      type: object
+      description: One page of who has a shared conversation open right now.
+      required:
+        - people
+        - nextCursor
+      properties:
+        people:
+          type: array
+          maxItems: 100
+          description: The people who have it open, the caller included, longest open first.
+          items:
+            $ref: '#/components/schemas/ConversationPresent'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    QuestionPart:
+      type: object
+      description: One decision inside a question, answered on its own.
+      required:
+        - header
+        - question
+      properties:
+        header:
+          type: string
+        question:
+          type: string
+        options:
+          type: array
+          description: The likely answers. Absent for an answer the person types.
+          items:
+            type: string
+    Question:
+      type: object
+      description: A question a Bot asked a person, waiting for their answer.
+      required:
+        - id
+        - botId
+        - conversationBotId
+        - threadId
+        - question
+        - createdAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+        botId:
+          type: string
+          description: The Bot that asked.
+        conversationBotId:
+          type: string
+          description: 'The Bot whose conversation the question belongs to: for work one Bot handed to another, the Bot that handed it on.'
+        threadId:
+          type: string
+        channelId:
+          type: string
+          description: The conversation it was asked in, which is where it is answered.
+        question:
+          type: string
+        why:
+          type: string
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionPart'
+        createdAt:
+          type: string
+          format: date-time
+    ConversationWait:
+      type: object
+      description: A question or an approval a Bot of a shared conversation is waiting on.
+      required:
+        - kind
+        - messageId
+        - botId
+        - askedFor
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - question
+            - approval
+          description: What the Bot is waiting for. A client reads a kind it does not know as nothing it shows.
+        messageId:
+          type:
+            - string
+            - 'null'
+          description: 'The Bot''s line in the transcript that waits, when it has one. Null when the wait has no line of its own, as a question a Bot asked mid-turn may not: show it with the Bot''s latest line, or on its own.'
+        botId:
+          type: string
+          description: The Bot that asked.
+        askedFor:
+          type: string
+          description: 'The person the Bot is waiting on: the one who asked it, whose turn it was working on. Only they may answer the question or decide the approval (respondToConversationQuestion, decideConversationApproval); everyone else in the conversation sees the wait and is refused with 403 CONVERSATION_ONLY_ASKER.'
+        question:
+          description: With kind question, the question, as listQuestions gives it.
+          $ref: '#/components/schemas/Question'
+        approval:
+          description: With kind approval, the approval, as listApprovals gives it.
+          $ref: '#/components/schemas/Approval'
+    ConversationWaitPage:
+      type: object
+      required:
+        - waits
+        - nextCursor
+      properties:
+        waits:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ConversationWait'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    AddConversationBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot to add.
+    AddedConversationBot:
+      type: object
+      required:
+        - botId
+      properties:
+        botId:
+          type: string
+          description: The Bot that is in the conversation.
     DrawnComponent:
       type: object
       description: One gallery component a Bot drew in a message.
@@ -41038,6 +42343,44 @@ components:
         trigger:
           type: string
           description: For a goal, what set it off, as source/type (manual/requested, gmail/message_received).
+    ConversationMembershipEvent:
+      type: object
+      description: On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.
+      required:
+        - action
+        - actorId
+      properties:
+        action:
+          type: string
+          x-extensible-enum:
+            - added
+            - removed
+            - left
+            - bot_added
+            - bot_removed
+            - started_from
+          description: added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom. A client reads an action it doesn't know by the line's text.
+        actorId:
+          type: string
+          description: The person who made the change.
+        personId:
+          type: string
+          description: The person added or taken out, for added and removed.
+        botId:
+          type: string
+          description: The Bot added or taken out, for bot_added and bot_removed.
+        startedFrom:
+          type: string
+          description: For started_from, the conversation it was started from, as createConversation's startedFrom named it.
+    ConversationStep:
+      type: object
+      description: One tool a Bot's turn used.
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: The tool's name.
     ConversationMessage:
       type: object
       description: 'One thing said in a conversation: a person''s message, or one Bot''s reply.'
@@ -41060,7 +42403,7 @@ components:
             - bot
             - tool
             - system
-          description: Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group.
+          description: Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.
         personId:
           type:
             - string
@@ -41082,7 +42425,8 @@ components:
             - waiting
             - completed
             - failed
-          description: Where a Bot's reply stands. A person's message is completed.
+            - stopped
+          description: Where a Bot's reply stands. A person's message is completed. In a shared conversation, queued is a turn waiting for its Bot, and stopped keeps what the Bot wrote before somebody stopped it.
         createdAt:
           type:
             - string
@@ -41127,6 +42471,23 @@ components:
             $ref: '#/components/schemas/Attachment'
         origin:
           $ref: '#/components/schemas/TurnOrigin'
+        event:
+          $ref: '#/components/schemas/ConversationMembershipEvent'
+        stoppedBy:
+          type: string
+          description: On a stopped Bot reply in a shared conversation, the person who stopped it.
+        runId:
+          type: string
+          description: In a shared conversation, the run a Bot's turn is, once it has started. It is what to follow on the thread's socket.
+        askedBy:
+          type: string
+          description: 'In a shared conversation, on a Bot''s reply, the person who asked the Bot: the only one who may stop the turn or answer what it waits on.'
+        steps:
+          type: array
+          maxItems: 100
+          description: In a shared conversation, the tools a finished turn used, in order.
+          items:
+            $ref: '#/components/schemas/ConversationStep'
     ConversationMessagePage:
       type: object
       required:
@@ -41168,7 +42529,28 @@ components:
             - 'null'
           minLength: 1
           maxLength: 200
-          description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.
+          description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
+        botIds:
+          type: array
+          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        mentions:
+          type: array
+          description: In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
+            pattern: \S
     SentConversationMessage:
       type: object
       required:
@@ -41179,7 +42561,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted.
+          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -41223,7 +42605,13 @@ components:
           type:
             - string
             - 'null'
-          description: 'The id of the thread''s message the turn came after, as the app that sent it held the thread. Null where nothing says (a routine''s or a task''s turn, or the first turn of a thread): draw it after the thread''s messages.'
+          description: 'The id of the thread''s message the turn came after, as the app that sent it held the thread; for a routine''s or a task''s turn, the last message of the thread''s newest run before it, from the server''s own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it after the thread''s messages.'
+        afterMessageIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: 'The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server''s own record of the thread''s runs that started before the turn was refused, the last message each run left and the person''s message it answered, newest run first. So a turn no app sent (a routine''s or a task''s) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply''s id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message''s turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread''s messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.'
         message:
           oneOf:
             - $ref: '#/components/schemas/RefusedTurnMessage'
@@ -41244,6 +42632,7 @@ components:
             - PLAN_REQUIRED
             - AI_CONNECTION_STOPPED
             - BOT_ENGINE_UNAVAILABLE
+            - ORGANIZATION_UNAVAILABLE
           description: Why it was refused, as the refusal's problem code.
         detail:
           type: string
@@ -41268,6 +42657,222 @@ components:
           description: Newest first.
           items:
             $ref: '#/components/schemas/RefusedTurn'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    ConversationFileKind:
+      type: string
+      description: 'What one of a conversation''s items is. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in the conversation. link: a web address said in one of its messages. source: a website a Bot read in the conversation with a web search or fetch tool, one per site, with the pages it read there.'
+      enum:
+        - file
+        - artifact
+        - link
+        - source
+    ConversationFileKindAnswer:
+      type: string
+      description: What one of a conversation's items is, as the server answers it (see ConversationFileKind). A later OpenBot may add a kind; skip one you don't know.
+      x-extensible-enum:
+        - file
+        - artifact
+        - link
+        - source
+    ConversationFileProducer:
+      type: string
+      description: 'Who put a file in the conversation. person: a person attached it to their message. bot: a Bot sent it. A later OpenBot may add one; show one you don''t know as a file in the conversation.'
+      x-extensible-enum:
+        - person
+        - bot
+    ConversationFileOfFile:
+      type: object
+      description: A file a person attached or a Bot sent.
+      required:
+        - attachmentId
+        - name
+        - mimeType
+        - sizeBytes
+        - producer
+        - url
+      properties:
+        attachmentId:
+          type: string
+          description: The attachment's id (getAttachment).
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The type OpenBot recognised it as.
+        sizeBytes:
+          type: integer
+          minimum: 0
+        producer:
+          $ref: '#/components/schemas/ConversationFileProducer'
+        url:
+          type: string
+          description: Where the file is read, on this server (getAttachment), the same address the transcript's own tile or card uses.
+    ArtifactKindAnswer:
+      type: string
+      description: What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.
+      x-extensible-enum:
+        - document
+        - slides
+        - dashboard
+        - sheet
+        - diagram
+        - page
+    ConversationFileOfArtifact:
+      type: object
+      description: An artifact a Bot made in the conversation.
+      required:
+        - artifactId
+        - kind
+        - title
+      properties:
+        artifactId:
+          type: string
+          description: The artifact's id (getArtifact).
+        kind:
+          $ref: '#/components/schemas/ArtifactKindAnswer'
+        title:
+          type: string
+          description: The artifact's title as it stands now.
+    ConversationFileOfLink:
+      type: object
+      description: A web address said in the conversation's messages.
+      required:
+        - url
+        - host
+        - count
+        - lastSeenAt
+      properties:
+        url:
+          type: string
+          maxLength: 4096
+          description: The address, as it was said (http or https only).
+        host:
+          type: string
+          description: The address's host, without a leading www.
+        count:
+          type: integer
+          minimum: 1
+          description: How many messages said it.
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: When a message last said it.
+    ConversationFileSourceVia:
+      type: string
+      description: 'How a Bot came to a page. search: a web search answered with it. fetch: the Bot read the page itself. A later OpenBot may add one; show one you don''t know as a page read.'
+      x-extensible-enum:
+        - search
+        - fetch
+    ConversationFileSourcePage:
+      type: object
+      description: One page a Bot read.
+      required:
+        - url
+        - title
+        - via
+        - readAt
+        - messageId
+      properties:
+        url:
+          type: string
+          maxLength: 4096
+          description: The page's address (http or https only).
+        title:
+          type:
+            - string
+            - 'null'
+          description: The page's title, as the search or fetch answered it, when it did.
+        via:
+          $ref: '#/components/schemas/ConversationFileSourceVia'
+        readAt:
+          type: string
+          format: date-time
+          description: When the Bot read it.
+        messageId:
+          type:
+            - string
+            - 'null'
+          description: The Bot's message the search or fetch belonged to, when known, so a client can show it in the transcript.
+    ConversationFileOfSource:
+      type: object
+      description: 'A website a Bot read in the conversation, with a web search or fetch tool (any provider''s: web_search, web_fetch and the rest of shared/research.ts), recorded as the tool answered, the way Claude''s "Used in this session" lists the sites it searched.'
+      required:
+        - host
+        - pageCount
+        - pages
+      properties:
+        host:
+          type: string
+          description: The site's host, without a leading www.
+        pageCount:
+          type: integer
+          minimum: 1
+          description: How many of the site's pages the Bot read.
+        pages:
+          type: array
+          maxItems: 20
+          description: The site's pages the Bot read, newest first, at most 20 (pageCount says how many in all).
+          items:
+            $ref: '#/components/schemas/ConversationFileSourcePage'
+    ConversationFileItem:
+      type: object
+      description: 'One file, artifact, link or source of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link, source for a website a Bot read.'
+      required:
+        - id
+        - kind
+        - title
+        - createdAt
+        - messageId
+        - botId
+      properties:
+        id:
+          type: string
+          description: 'The item''s id, unique among the conversation''s items: the attachment''s id for a file, the artifact''s id for an artifact, the link''s own id for a link, the site''s own id for a source.'
+        kind:
+          $ref: '#/components/schemas/ConversationFileKindAnswer'
+        title:
+          type: string
+          description: 'What to call it in a list: the file''s name, the artifact''s title, a link''s words as its message said them ([words](address)), or the address itself where the message gave only the address, or a source''s site (its host).'
+        createdAt:
+          type: string
+          format: date-time
+          description: 'When it appeared in the conversation: the message a file was sent with, the artifact made, the link first said, or the newest page a Bot read on a source''s site (so a site read again comes back to the top).'
+        messageId:
+          type:
+            - string
+            - 'null'
+          description: 'The message it appeared in, as listConversationMessages names it, so a client can show it in the transcript. Null where the server doesn''t know the message: a client then finds the item in the transcript by its own id (a file''s attachment, an artifact''s card), or offers only to open it.'
+        botId:
+          type:
+            - string
+            - 'null'
+          description: 'The Bot whose exchange it belongs to: the Bot that sent the file, made the artifact or said the link, or that the person was talking to. Null where no one Bot is (a group conversation''s person''s message).'
+        file:
+          $ref: '#/components/schemas/ConversationFileOfFile'
+        artifact:
+          $ref: '#/components/schemas/ConversationFileOfArtifact'
+        link:
+          $ref: '#/components/schemas/ConversationFileOfLink'
+        source:
+          $ref: '#/components/schemas/ConversationFileOfSource'
+    ConversationFilePage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ConversationFileItem'
         nextCursor:
           type:
             - string
@@ -48682,179 +50287,6 @@ components:
           description: Models to take off the list, as provider/model.
           items:
             $ref: '#/components/schemas/TeamModelId'
-    ApprovalStatus:
-      type: string
-      description: Where an approval stands. pending waits for the person. approved and denied are decided, and consumed is started; the server then carries the conversation on. completed is finished.
-      x-extensible-enum:
-        - pending
-        - approved
-        - denied
-        - consumed
-        - completed
-    ApprovalDecision:
-      type: string
-      description: 'What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person''s own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.'
-      enum:
-        - allow_once
-        - allow_conversation
-        - allow_always
-        - deny
-        - handled
-    ApprovalResult:
-      type: object
-      description: What came of a decided action.
-      properties:
-        error:
-          type: string
-          description: Why the action was not done. Absent when it was.
-    ApprovalLeftKind:
-      type: string
-      description: 'Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn''t say; read message then. An app reads a value it doesn''t know as failed.'
-      x-extensible-enum:
-        - declined
-        - stopped
-        - moved_on
-        - failed
-    ApprovalLeft:
-      type: object
-      description: 'Set when the conversation could not be carried on after the approval was decided: whether the action was done, the sentence that says so, and the answer the Bot never received.'
-      required:
-        - done
-        - message
-        - answer
-      properties:
-        done:
-          type: boolean
-        message:
-          type: string
-        answer:
-          type: string
-        kind:
-          $ref: '#/components/schemas/ApprovalLeftKind'
-    ApprovalActionKind:
-      type: string
-      description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.
-      enum:
-        - deleting
-        - sending
-        - sharing
-        - publishing
-        - payments
-        - credentials
-        - security_settings
-    ApprovalPolicyOutcome:
-      type: object
-      description: Why an action asks, as the card that asks about it says.
-      required:
-        - behaviour
-        - source
-        - reason
-      properties:
-        behaviour:
-          type: string
-          enum:
-            - allow
-            - ask
-            - hand_off
-            - deny
-        source:
-          type: string
-          minLength: 1
-          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.'
-        reason:
-          type: string
-        kind:
-          $ref: '#/components/schemas/ApprovalActionKind'
-        closed:
-          type: boolean
-          description: The organization set this kind to ask every time, so the only answers are allow_once and deny.
-    ApprovalAction:
-      type: object
-      description: The action an approval is about.
-      required:
-        - botId
-        - toolRef
-        - effect
-        - scope
-        - threadId
-      properties:
-        botId:
-          type: string
-        toolRef:
-          type: string
-          description: The tool or app the action calls.
-        effect:
-          type: string
-          description: What kind of effect the action has, such as read or write.
-        scope:
-          type: string
-          description: What the action is aimed at.
-        threadId:
-          type: string
-          description: The thread of the conversation the action was asked in.
-        toolCallId:
-          type: string
-          description: The call in that conversation, so a screen draws the approval where the action was.
-        args:
-          description: What the action was called with, cut short for showing, with values that look like secrets masked. Any JSON value.
-        target:
-          description: What the action was aimed at, cut short for showing. Any JSON value.
-        account:
-          type: string
-          description: Which of the person's accounts at the app, where they hold several.
-        policy:
-          $ref: '#/components/schemas/ApprovalPolicyOutcome'
-    Approval:
-      type: object
-      description: One action a Bot asked a person about before running it.
-      required:
-        - id
-        - status
-        - decision
-        - result
-        - createdAt
-        - decidedAt
-        - consumedAt
-        - completedAt
-        - action
-      properties:
-        id:
-          type: string
-          minLength: 1
-        status:
-          $ref: '#/components/schemas/ApprovalStatus'
-        decision:
-          description: What the person answered. Null while it waits.
-          oneOf:
-            - $ref: '#/components/schemas/ApprovalDecision'
-            - type: 'null'
-        result:
-          description: What came of it. Null until the action has an outcome.
-          oneOf:
-            - $ref: '#/components/schemas/ApprovalResult'
-            - type: 'null'
-        createdAt:
-          type: string
-          format: date-time
-        decidedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        consumedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        completedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        left:
-          $ref: '#/components/schemas/ApprovalLeft'
-        action:
-          $ref: '#/components/schemas/ApprovalAction'
     ApprovalPage:
       type: object
       required:
@@ -48881,58 +50313,6 @@ components:
       properties:
         decision:
           $ref: '#/components/schemas/ApprovalDecision'
-    QuestionPart:
-      type: object
-      description: One decision inside a question, answered on its own.
-      required:
-        - header
-        - question
-      properties:
-        header:
-          type: string
-        question:
-          type: string
-        options:
-          type: array
-          description: The likely answers. Absent for an answer the person types.
-          items:
-            type: string
-    Question:
-      type: object
-      description: A question a Bot asked a person, waiting for their answer.
-      required:
-        - id
-        - botId
-        - conversationBotId
-        - threadId
-        - question
-        - createdAt
-      properties:
-        id:
-          type: string
-          minLength: 1
-        botId:
-          type: string
-          description: The Bot that asked.
-        conversationBotId:
-          type: string
-          description: 'The Bot whose conversation the question belongs to: for work one Bot handed to another, the Bot that handed it on.'
-        threadId:
-          type: string
-        channelId:
-          type: string
-          description: The conversation it was asked in, which is where it is answered.
-        question:
-          type: string
-        why:
-          type: string
-        parts:
-          type: array
-          items:
-            $ref: '#/components/schemas/QuestionPart'
-        createdAt:
-          type: string
-          format: date-time
     QuestionPage:
       type: object
       required:
@@ -48966,18 +50346,6 @@ components:
         inConversation:
           type: boolean
           description: Sent from the open conversation, which then runs the answer as its own next turn when that is where it belongs.
-    QuestionAnswer:
-      type: object
-      required:
-        - id
-        - continueHere
-      properties:
-        id:
-          type: string
-          minLength: 1
-        continueHere:
-          type: boolean
-          description: True when the question is closed and the open conversation runs the answer as its next turn. False when the server carries the Bot's work on with the answer.
     HostCommandPolicy:
       type: string
       description: 'Commands on a person''s own computer: ask each time, allow them, or never run them.'
@@ -54047,6 +55415,9 @@ components:
             - type: 'null'
         recording:
           $ref: '#/components/schemas/WindowsComputerRecording'
+        canCreate:
+          type: boolean
+          description: 'True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, OpenBot can make Windows computers now, and the caller has none that hasn''t failed and none connected by hand. Absent from a server older than it, where an app offers no such button.'
         machine:
           description: The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own.
           oneOf:
@@ -54078,6 +55449,70 @@ components:
                     - 'null'
                   description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. It is null for a ready machine whose sleep failed: the person isn''t told about a failed sleep.'
             - type: 'null'
+    WindowsComputerMachine:
+      type: object
+      additionalProperties: false
+      description: A Windows computer OpenBot manages for one person.
+      required:
+        - personId
+        - provider
+        - state
+        - stateSince
+        - error
+        - createdAt
+        - createdBy
+      properties:
+        personId:
+          type: string
+          description: The person it is for.
+        provider:
+          type: string
+          x-extensible-enum:
+            - azure
+          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+        state:
+          type: string
+          x-extensible-enum:
+            - creating
+            - ready
+            - sleeping
+            - waking
+            - failed
+            - removing
+          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
+        stateSince:
+          type: string
+          format: date-time
+          description: When it came to this state.
+        error:
+          type:
+            - string
+            - 'null'
+          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - 'null'
+          description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerRecordingStart:
       type: object
       additionalProperties: false
@@ -54165,70 +55600,6 @@ components:
         organizationId:
           type: string
           description: The organization it is connected in, the one the code was made in.
-    WindowsComputerMachine:
-      type: object
-      additionalProperties: false
-      description: A Windows computer OpenBot manages for one person.
-      required:
-        - personId
-        - provider
-        - state
-        - stateSince
-        - error
-        - createdAt
-        - createdBy
-      properties:
-        personId:
-          type: string
-          description: The person it is for.
-        provider:
-          type: string
-          x-extensible-enum:
-            - azure
-          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
-        state:
-          type: string
-          x-extensible-enum:
-            - creating
-            - ready
-            - sleeping
-            - waking
-            - failed
-            - removing
-          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
-        stateSince:
-          type: string
-          format: date-time
-          description: When it came to this state.
-        error:
-          type:
-            - string
-            - 'null'
-          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
-        createdAt:
-          type: string
-          format: date-time
-        createdBy:
-          type:
-            - string
-            - 'null'
-          description: The administrator who asked for it. Null when it was not asked for by a person.
-        person:
-          type: object
-          additionalProperties: false
-          required:
-            - email
-            - name
-          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
-          properties:
-            email:
-              type: string
-              description: The address they sign in with.
-            name:
-              type:
-                - string
-                - 'null'
-              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerMachinePage:
       type: object
       additionalProperties: false
@@ -55191,6 +56562,37 @@ components:
             - web
             - desktop
           description: Where the caller saw or answered it.
+    OnboardingEvent:
+      type: object
+      description: What the caller did on a step of onboarding. Names nothing about the person, who is the caller, and never a key, an address or anything they typed.
+      additionalProperties: false
+      required:
+        - step
+        - action
+        - connects
+      properties:
+        step:
+          type: string
+          enum:
+            - ai
+          description: 'The step: ai for Your AI, where the person connects the AI their Bots run on.'
+        action:
+          type: string
+          enum:
+            - viewed
+            - provider_clicked
+          description: viewed when the step's list of providers was shown, once each time the person comes to the step. provider_clicked when they chose a provider in it, and again when they then chose how to connect it. A viewed report names no provider; a provider_clicked report must.
+        connects:
+          type: string
+          enum:
+            - organization
+            - personal
+            - desktop
+          description: 'Whose AI the step connects: organization for the organization''s, set by an owner or admin for everyone; personal for the person''s own; desktop for OpenBot Desktop''s on this computer.'
+        provider:
+          $ref: '#/components/schemas/AiConnectionProvider'
+        login:
+          $ref: '#/components/schemas/AiConnectionLogin'
     LearningSpaceId:
       type: string
       description: A Learning space's id in the backend (its container).
@@ -57691,16 +59093,6 @@ components:
       type: string
       description: 'What an artifact is, which decides its content''s shape and how it is shown. document: Markdown. slides: a deck of slides. dashboard: charts, numbers and tables over datasets. sheet: tables of rows. diagram: a Mermaid or SVG diagram. page: a freeform HTML or React page, shown in a sandbox.'
       enum:
-        - document
-        - slides
-        - dashboard
-        - sheet
-        - diagram
-        - page
-    ArtifactKindAnswer:
-      type: string
-      description: What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.
-      x-extensible-enum:
         - document
         - slides
         - dashboard
@@ -61783,6 +63175,11 @@ components:
             - $ref: '#/components/schemas/TaskListPausedRun'
             - type: 'null'
           description: 'On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.'
+        feedback:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemFeedback'
+            - type: 'null'
+          description: On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -64154,6 +65551,154 @@ components:
                 status: 409
                 detail: That Idempotency-Key was used for a different request.
                 code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    SharedConversationRefused:
+      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question or decide its approval (CONVERSATION_ONLY_ASKER). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/shared-conversations-off
+                title: Shared conversations are off.
+                status: 403
+                detail: Shared conversations aren't available to you.
+                code: SHARED_CONVERSATIONS_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            onlyAsker:
+              value:
+                type: https://open.bot/errors/conversation-only-asker
+                title: Only the person who asked.
+                status: 403
+                detail: Only the person who asked can do that.
+                code: CONVERSATION_ONLY_ASKER
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            noRole:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Authorization required.
+                status: 403
+                detail: Authorization required.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationWaitAnswered:
+      description: Somebody in the conversation already answered the question or the approval.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/conversation-wait-answered
+                title: Already answered.
+                status: 409
+                detail: Somebody already answered that.
+                code: CONVERSATION_WAIT_ANSWERED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationLastBot:
+      description: The Bot is the conversation's last, and a conversation needs one.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/conversation-last-bot
+                title: Last Bot.
+                status: 409
+                detail: A conversation needs at least one Bot.
+                code: CONVERSATION_LAST_BOT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationBotLimit:
+      description: The conversation already holds as many Bots as a conversation may.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            limit:
+              value:
+                type: https://open.bot/errors/conversation-bot-limit
+                title: Too many Bots.
+                status: 409
+                detail: A conversation holds at most 20 Bots.
+                code: CONVERSATION_BOT_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationTurnNotFound:
+      description: The shared conversation holds no Bot line by that id.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            found:
+              value:
+                type: https://open.bot/errors/conversation-turn-not-found
+                title: Turn not found.
+                status: 404
+                detail: Couldn't find that reply in this conversation.
+                code: CONVERSATION_TURN_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationTurnOver:
+      description: The turn has already finished, so there is nothing to stop.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            over:
+              value:
+                type: https://open.bot/errors/conversation-turn-over
+                title: Turn already over.
+                status: 409
+                detail: That reply has already finished.
+                code: CONVERSATION_TURN_OVER
                 category: conflict
                 retryable: false
                 requestId: req_example
@@ -67562,8 +69107,40 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    SharedUseRequestNotFound:
+      description: No request has that id, because it was never filed or the id is not written as one can be, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that request.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SharedUseRequestDecided:
-      description: 'The request is not waiting for an answer: it was approved, declined or replaced already, or was never filed. Or the Idempotency-Key was used for a different request.'
+      description: 'The request is not waiting for an answer: it was approved, declined or replaced already. Or the Idempotency-Key was used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -68651,6 +70228,129 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    WindowsComputerSelfServiceOff:
+      description: 'The organization keeps creating Windows computers to its administrators (WINDOWS_COMPUTER_SELF_SERVICE_OFF): ask one to create yours, or connect your own with an enrollment code. Or the caller holds no role in the organization, or hasn''t signed in through the company''s identity provider where it is required (SSO_REQUIRED). Nothing was done.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            selfServiceOff:
+              value:
+                type: https://open.bot/errors/windows-computer-self-service-off
+                title: Only administrators create Windows computers here.
+                status: 403
+                detail: An administrator creates Windows computers in this organization. Ask one to create yours, or connect your own.
+                code: WINDOWS_COMPUTER_SELF_SERVICE_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreateConflict:
+      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            exists:
+              value:
+                type: https://open.bot/errors/windows-computer-exists
+                title: The person already has a Windows computer.
+                status: 409
+                detail: This person already has a Windows computer.
+                code: WINDOWS_COMPUTER_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            connectedByHand:
+              value:
+                type: https://open.bot/errors/windows-computer-connected-by-hand
+                title: The Windows computer was connected by hand.
+                status: 409
+                detail: This person connected a Windows computer by hand. Disconnect it first.
+                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountBeingDeleted:
+              value:
+                type: https://open.bot/errors/person-account-being-deleted
+                title: The person's account is being deleted.
+                status: 409
+                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
+                code: PERSON_ACCOUNT_BEING_DELETED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/windows-computer-limit
+                title: The Windows computer limit has been reached.
+                status: 409
+                detail: This OpenBot allows 10 Windows computers, and has that many.
+                code: WINDOWS_COMPUTER_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreationUnavailable:
+      description: OpenBot can't make Windows computers now. Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: This OpenBot isn't set up to create Windows computers.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     WindowsComputerConflict:
       description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
       headers:
@@ -68838,108 +70538,6 @@ components:
                 detail: That person is not here.
                 code: PERSON_NOT_FOUND
                 category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    WindowsComputerCreateConflict:
-      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
-      headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            exists:
-              value:
-                type: https://open.bot/errors/windows-computer-exists
-                title: The person already has a Windows computer.
-                status: 409
-                detail: This person already has a Windows computer.
-                code: WINDOWS_COMPUTER_EXISTS
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            connectedByHand:
-              value:
-                type: https://open.bot/errors/windows-computer-connected-by-hand
-                title: The Windows computer was connected by hand.
-                status: 409
-                detail: This person connected a Windows computer by hand. Disconnect it first.
-                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            accountBeingDeleted:
-              value:
-                type: https://open.bot/errors/person-account-being-deleted
-                title: The person's account is being deleted.
-                status: 409
-                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
-                code: PERSON_ACCOUNT_BEING_DELETED
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            limit:
-              value:
-                type: https://open.bot/errors/windows-computer-limit
-                title: The Windows computer limit has been reached.
-                status: 409
-                detail: This OpenBot allows 10 Windows computers, and has that many.
-                code: WINDOWS_COMPUTER_LIMIT
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            reused:
-              value:
-                type: https://open.bot/errors/idempotency-key-conflict
-                title: That Idempotency-Key was used for a different request.
-                status: 409
-                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
-                code: IDEMPOTENCY_KEY_CONFLICT
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
-                requestId: req_example
-                traceId: trace_example
-    WindowsComputerCreationUnavailable:
-      description: OpenBot can't make Windows computers now. Nothing was done.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            unavailable:
-              value:
-                type: https://open.bot/errors/windows-computer-creation-unavailable
-                title: Windows computer creation is unavailable.
-                status: 503
-                detail: This OpenBot isn't set up to create Windows computers.
-                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
-                category: dependency
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -72508,6 +74106,7 @@ components:
         runStateByReference: true
         runHistoryByReference: true
         managedWindowsComputers: false
+        windowsComputerSelfService: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -73128,6 +74727,71 @@ components:
       summary: The person who was added.
       value:
         personId: usr_2f4a8c1b
+    ApprovalDecidedExample:
+      summary: The same send, allowed once.
+      value:
+        id: 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b
+        status: approved
+        decision: allow_once
+        result: null
+        createdAt: '2026-11-14T09:12:44.501Z'
+        decidedAt: '2026-11-14T09:13:02.118Z'
+        consumedAt: null
+        completedAt: null
+        action:
+          botId: research-assistant
+          toolRef: mcp/gmail/send_email
+          effect: write
+          scope: gmail
+          threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+          toolCallId: call_8c1f
+          args:
+            to: sam.okafor@acme.com
+            subject: Q4 numbers
+          target:
+            app: gmail
+          account: dana.whitfield@acme.com
+          policy:
+            behaviour: ask
+            source: safety
+            reason: Sending a message asks first.
+            kind: sending
+    QuestionAnswerExample:
+      summary: The server carries the Bot's work on with the answer.
+      value:
+        id: question_3b9a5f8e
+        continueHere: false
+    ConversationPresenceExample:
+      summary: Two people have the conversation open.
+      value:
+        people:
+          - personId: usr_9b1c6f0e
+            name: Ana Ruiz
+            since: '2026-11-14T12:00:00.000Z'
+          - personId: usr_2c4d8a1b
+            name: Sam Lee
+            since: '2026-11-14T12:01:10.000Z'
+        nextCursor: null
+    ConversationWaitPageExample:
+      summary: One question a Bot is waiting on, asked while it worked for one person.
+      value:
+        waits:
+          - kind: question
+            messageId: m1:research-assistant
+            botId: research-assistant
+            askedFor: usr_9b1c6f0e
+            question:
+              id: question_3b9a5f8e
+              botId: research-assistant
+              conversationBotId: research-assistant
+              threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+              question: Which quarter should the report cover?
+              createdAt: '2026-11-14T12:00:30.000Z'
+        nextCursor: null
+    AddedConversationBotExample:
+      summary: The Bot that was added.
+      value:
+        botId: research-assistant
     ConversationMessagePageExample:
       summary: A person's message and a Bot's reply, newest first.
       value:
@@ -73160,6 +74824,9 @@ components:
             botId: research-assistant
             threadId: thread_9k2m
             afterMessageId: msg_7d1e
+            afterMessageIds:
+              - msg_7d1e
+              - msg_6b0c
             message:
               id: msg_8a2f
               text: Summarize the Q3 pipeline.
@@ -73168,6 +74835,65 @@ components:
             detail: This Bot uses GPT-4.1, which your team's models don't include. Ask an admin to change your team's models.
             model: openai/gpt-4.1
             createdAt: '2026-11-23T16:20:05.000Z'
+        nextCursor: null
+    ConversationFilePageLast:
+      summary: A conversation with a site read, a link, an artifact and an attached file.
+      value:
+        items:
+          - id: 7a3c9e15-2b8d-4f60-a1c4-9e0b5d7f2c68
+            kind: source
+            title: example.org
+            createdAt: '2026-12-14T16:23:15.000Z'
+            messageId: msg_9c3d
+            botId: research-assistant
+            source:
+              host: example.org
+              pageCount: 2
+              pages:
+                - url: https://example.org/reports/q3-market
+                  title: Q3 market report
+                  via: fetch
+                  readAt: '2026-12-14T16:23:15.000Z'
+                  messageId: msg_9c3d
+                - url: https://example.org/blog/pricing-trends
+                  title: Pricing trends
+                  via: search
+                  readAt: '2026-12-14T16:22:58.000Z'
+                  messageId: msg_9c3d
+          - id: 4b7e2c91-0d3a-4f6e-9a12-7c5e8b3f1d20
+            kind: link
+            title: Q3 pricing announcement
+            createdAt: '2026-12-14T16:22:40.000Z'
+            messageId: msg_9c3d
+            botId: research-assistant
+            link:
+              url: https://example.com/news/q3-pricing
+              host: example.com
+              count: 2
+              lastSeenAt: '2026-12-14T16:31:02.000Z'
+          - id: 2d9f0a6b-5e1c-4c8b-b7a3-1f6e0c2d9a84
+            kind: artifact
+            title: Q3 plan
+            createdAt: '2026-12-14T16:21:10.000Z'
+            messageId: null
+            botId: research-assistant
+            artifact:
+              artifactId: 2d9f0a6b-5e1c-4c8b-b7a3-1f6e0c2d9a84
+              kind: document
+              title: Q3 plan
+          - id: 8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
+            kind: file
+            title: q3-notes.pdf
+            createdAt: '2026-12-14T16:20:05.000Z'
+            messageId: msg_8a2f
+            botId: research-assistant
+            file:
+              attachmentId: 8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
+              name: q3-notes.pdf
+              mimeType: application/pdf
+              sizeBytes: 48213
+              producer: person
+              url: /api/v2/organizations/org_example/attachments/8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
         nextCursor: null
     AttachmentExample:
       summary: A spreadsheet held for the next message.
@@ -75611,35 +77337,6 @@ components:
                 reason: Sending a message asks first.
                 kind: sending
         nextCursor: null
-    ApprovalDecidedExample:
-      summary: The same send, allowed once.
-      value:
-        id: 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b
-        status: approved
-        decision: allow_once
-        result: null
-        createdAt: '2026-11-14T09:12:44.501Z'
-        decidedAt: '2026-11-14T09:13:02.118Z'
-        consumedAt: null
-        completedAt: null
-        action:
-          botId: research-assistant
-          toolRef: mcp/gmail/send_email
-          effect: write
-          scope: gmail
-          threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
-          toolCallId: call_8c1f
-          args:
-            to: sam.okafor@acme.com
-            subject: Q4 numbers
-          target:
-            app: gmail
-          account: dana.whitfield@acme.com
-          policy:
-            behaviour: ask
-            source: safety
-            reason: Sending a message asks first.
-            kind: sending
     QuestionPageExample:
       summary: One question waiting, on the last page.
       value:
@@ -75659,11 +77356,6 @@ components:
                   - Q4
             createdAt: '2026-11-14T09:20:00.000Z'
         nextCursor: null
-    QuestionAnswerExample:
-      summary: The server carries the Bot's work on with the answer.
-      value:
-        id: question_3b9a5f8e
-        continueHere: false
     ApprovalPreferencesExample:
       summary: Asks before changes, with commands held to ask by the organization.
       value:
@@ -76896,6 +78588,15 @@ components:
             pending: 0
             rejected: 0
           gaps: 0
+    WindowsComputerMachineSelfCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_example
     WindowsComputerControlTakenExample:
       value:
         holder: human
@@ -77191,6 +78892,20 @@ components:
         action: clicked
         place: card
         surface: desktop
+    OnboardingAiViewed:
+      summary: The caller was shown the providers on Your AI, to connect their own AI.
+      value:
+        step: ai
+        action: viewed
+        connects: personal
+    OnboardingAiProviderClicked:
+      summary: The caller chose Anthropic on Your AI, and to connect it with an API key.
+      value:
+        step: ai
+        action: provider_clicked
+        connects: personal
+        provider: anthropic
+        login: api-key
     LearningConfigurationExample:
       summary: Learning on, every Bot learning into the space OpenBot assigned, people reviewing their own.
       value:

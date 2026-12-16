@@ -35,6 +35,11 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import {
+  getHotkey,
+  hotkeyAriaShortcuts,
+  hotkeyHint,
+} from "@/lib/hotkeys/hotkeys";
 import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
@@ -62,6 +67,12 @@ const MAX_ANIMATED_ROWS = 60;
 
 /** No conversations loaded yet, as one array so a render with none hands nothing new on. */
 const NO_CHANNELS: ChannelSummary[] = [];
+
+/** New conversation's tooltip, with its keys where it has any here: "New conversation (⌘N)". */
+function newConversationTitle(): string {
+  const keys = hotkeyHint(getHotkey("new-chat"));
+  return keys ? `New conversation (${keys})` : "New conversation";
+}
 
 /**
  * The loaded roster, narrowed to what the person typed.
@@ -247,6 +258,7 @@ function ChannelRow({
         emphasis={emphasis}
         channelId={channel.id}
         participantIds={channel.agentIds}
+        shared={channel.shared === true}
         name={channel.name}
         summary={channel.summary ?? undefined}
         untitled={untitledLine(channel)}
@@ -520,10 +532,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       title="Conversations"
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+        // Its keys from the shortcuts registry, so the button says what the keys do here: ⌘N in
+        // OpenBot Desktop on a Mac, and none in a browser, which keeps ⌘N for itself.
         <Button
           aria-label="New conversation"
-          aria-keyshortcuts="Shift+N"
-          title="New conversation (Shift+N)"
+          aria-keyshortcuts={hotkeyAriaShortcuts(getHotkey("new-chat"))}
+          title={newConversationTitle()}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"

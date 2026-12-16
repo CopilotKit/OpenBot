@@ -20,7 +20,7 @@ import {
   recordMinutes,
 } from "./browser-timings";
 import { browserFilesAt, discoveryLine } from "./browser-files";
-import { WEBKIT_SHARDS } from "./ci-changes";
+import { browserEngines, WEBKIT_SHARDS } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (2 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -143,10 +143,15 @@ describe("ci.yml's cross-browser shards", () => {
     // when every i from 1 to n runs and all of them name the same n.
     const workflow = job as unknown as {
       name: string;
-      strategy: { matrix: { engine: string[]; shard: number[] } };
+      strategy: { matrix: { engine: string; shard: number[] } };
       env: Record<string, string>;
     };
-    expect(workflow.strategy.matrix.engine).toEqual(["Chromium", "WebKit"]);
+    // The engines come from `changes` (scripts/ci-changes.ts, browserEngines): each of them runs
+    // every shard.
+    expect(workflow.strategy.matrix.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
     expect(workflow.strategy.matrix.shard).toEqual(
       Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
     );

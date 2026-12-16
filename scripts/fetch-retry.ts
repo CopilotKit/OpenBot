@@ -5,7 +5,8 @@
  *
  * A download in CI failed to connect once on 10 Dec 2026 and turned a main branch red. A request
  * that throws (refused, reset, timed out, DNS) or answers 408 or 5xx is tried again, five tries in
- * all, waiting 1, 2, 4 and 8 seconds between them; any other answer, good or bad, is returned as it
+ * all, waiting a random time up to 1, 2, 4 and 8 seconds between them (full jitter, as the AWS
+ * Builders' Library draws it); any other answer, good or bad, is returned as it
  * is for the caller to judge. After the last try the last error is thrown, or the last answer
  * returned, so a caller that needs the request still fails. scripts/ci-downloads.test.ts holds every
  * CI script to it.
@@ -40,6 +41,8 @@ export type RetryOptions = {
   maxRateLimitWaitMs?: number;
   /** The clock, in seconds, a reset is measured from. */
   nowSeconds?: () => number;
+  /** A draw in [0, 1) for each wait. Default: Math.random. */
+  random?: () => number;
 };
 
 const RETRIED = new Set([408, 500, 502, 503, 504, 522, 524]);
@@ -92,8 +95,9 @@ export function reserveText(quota: Quota, percent = RESERVE_PERCENT): string {
  * How long to wait, in seconds, before calling again when an answer is a rate limit, in GitHub's
  * documented order: `retry-after` when it is given; `x-ratelimit-reset` when the quota is spent
  * (`x-ratelimit-remaining: 0`); otherwise at least a minute, doubling with each retry (`attempt`
- * from 0). A 403 or 429 that is neither (a 403 for want of permission) is not a rate limit:
- * undefined.
+ * from 0), plus up to a tenth more at random (`random`, a draw in [0, 1)), as scripts/gh.sh adds,
+ * so jobs a limit hit together don't call again together. What GitHub asks for is kept as it is. A
+ * 403 or 429 that is neither (a 403 for want of permission) is not a rate limit: undefined.
  */
 export function rateLimitWait(
   status: number,
@@ -101,6 +105,7 @@ export function rateLimitWait(
   body: string,
   attempt: number,
   nowSeconds: number,
+  random: number = Math.random(),
 ): number | undefined {
   if (status !== 403 && status !== 429) return undefined;
   const after = Number(headers["retry-after"]);
@@ -110,8 +115,10 @@ export function rateLimitWait(
     const reset = Number(headers["x-ratelimit-reset"]);
     if (Number.isFinite(reset)) return Math.max(reset - nowSeconds, 1);
   }
-  if (status === 429 || /rate limit|abuse detection/i.test(body))
-    return 60 * 2 ** attempt;
+  if (status === 429 || /rate limit|abuse detection/i.test(body)) {
+    const least = 60 * 2 ** attempt;
+    return least + Math.round((least / 10) * random);
+  }
   return undefined;
 }
 
@@ -157,10 +164,14 @@ export async function fetchWithRetry(
   const wait = options.wait ?? ((ms: number) => Bun.sleep(ms));
   const maxWait = options.maxRateLimitWaitMs ?? defaultMaxWaitMs();
   const now = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+  const random = options.random ?? Math.random;
   let limitedWaits = 0;
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
-    let pause = firstDelay * 2 ** (attempt - 1);
+    // A random wait up to the doubling ceiling (full jitter): every job a blip failed together
+    // doesn't ask again in the same second. Drawn here, not with shared/retry-wait.ts: workflows
+    // check this file out on its own (images.yml, release-freeze.yml).
+    let pause = Math.round(firstDelay * 2 ** (attempt - 1) * random());
     try {
       const signal = init.signal
         ? AbortSignal.any([init.signal, AbortSignal.timeout(timeout)])
@@ -186,6 +197,7 @@ export async function fetchWithRetry(
           body,
           limitedWaits,
           now(),
+          random(),
         );
         if (seconds === undefined) return response;
         if (attempt >= tries || waitedMs + seconds * 1000 > maxWait)

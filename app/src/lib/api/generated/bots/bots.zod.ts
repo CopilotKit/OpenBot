@@ -222,6 +222,12 @@ export const ListBotsResponse = zod.object({
           .describe(
             "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
           ),
+        createdAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe(
+            "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+          ),
         builtIn: zod
           .boolean()
           .describe(
@@ -581,6 +587,12 @@ export const CreateBotResponse = zod.object({
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -782,6 +794,12 @@ export const GetBotResponse = zod.object({
         .nullish()
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -1125,6 +1143,12 @@ export const UpdateBotResponse = zod.object({
         .nullish()
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -1497,6 +1521,12 @@ export const ReadBotsResponse = zod.object({
           .describe(
             "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
           ),
+        createdAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe(
+            "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+          ),
         builtIn: zod
           .boolean()
           .describe(
@@ -1712,6 +1742,12 @@ export const DuplicateBotResponse = zod.object({
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -1925,6 +1961,12 @@ export const HideBotResponse = zod.object({
         .nullish()
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2140,6 +2182,12 @@ export const UnhideBotResponse = zod.object({
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -2354,6 +2402,12 @@ export const PinBotResponse = zod.object({
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -2567,6 +2621,12 @@ export const UnpinBotResponse = zod.object({
         .nullish()
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2824,6 +2884,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -3037,6 +3103,12 @@ export const RemoveBotKeyResponse = zod.object({
         .nullish()
         .describe(
           "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
