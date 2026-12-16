@@ -395,7 +395,7 @@ def fake_provider(
     keys: list[str] | None = None,
     gate: PassGate | None = None,
     refuse_cache_key: bool = False,
-    headers: list[tuple[str, dict]] | None = None,
+    headers: list[dict] | None = None,
     overloaded: int = 0,
 ) -> Iterator[tuple[str, list[dict]]]:
     """An OpenAI- and Anthropic-compatible model on localhost that answers "ok" and records bodies.
@@ -406,7 +406,7 @@ def fake_provider(
     (`Authorization: Bearer`) or Anthropic's (`x-api-key`). Given `gate`, the gateway's passes
     stand in front of it (`PassGate`). With `refuse_cache_key`, an OpenAI call that carries
     `prompt_cache_key` is refused as an OpenAI-compatible address that does not know it refuses it.
-    Given `headers`, writes down each request's path and headers. With `overloaded`, the first that
+    Given `headers`, writes down each Messages call's headers. With `overloaded`, the first that
     many Messages calls are answered as Anthropic answers a model at capacity (529,
     `overloaded_error`).
     """
@@ -431,12 +431,10 @@ def fake_provider(
             status_code=400,
         )
 
-    if keys is not None or gate is not None or headers is not None:
+    if keys is not None or gate is not None:
 
         @app.middleware("http")
         async def presented(request: Request, call_next):
-            if headers is not None:
-                headers.append((request.url.path, dict(request.headers)))
             bearer = request.headers.get("authorization", "")
             key = (
                 bearer[len("Bearer ") :]
@@ -548,6 +546,8 @@ def fake_provider(
     async def messages(request: Request):
         body = await request.json()
         bodies.append(body)
+        if headers is not None:
+            headers.append(dict(request.headers))
         if busy["left"] > 0:
             busy["left"] -= 1
             return JSONResponse(
