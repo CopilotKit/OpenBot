@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An organization's name reads whole in the account menu's organization switcher, and the switcher
@@ -47,7 +48,7 @@ const LONG_ORGANIZATION =
   "Alexandria Montgomery-Fitzwilliam's organization for northern research";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "organization-menu-names.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

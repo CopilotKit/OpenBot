@@ -31,6 +31,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
 import { answerTeamsApi } from "./team-grants-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Admin screens where a rule or a grant names a team hold their layout, wide and on a phone, in
@@ -609,7 +610,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "team-grants-screens.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

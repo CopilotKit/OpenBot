@@ -17,6 +17,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
@@ -187,7 +188,7 @@ function answer(path: string, search: URLSearchParams): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bots-panel-start-conversation.fixture.tsx"),
     ],

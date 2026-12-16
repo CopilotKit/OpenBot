@@ -292,6 +292,13 @@ read of the day, what needs you with Now first, and what your Bots are working o
 first step for you to review, such as a reply. Nothing is sent until you say so. Open the
 conversation later and the brief shows what has been done since.
 
+**On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
+only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
+your brief comes once as soon as it is back, whatever the time, like Claude's and the Mac's own
+scheduled tasks. A few missed days bring one brief, not one for each day. On OpenBot Cloud and a
+server your organization runs, a brief more than an hour late is skipped, and the next workday's comes
+at its time.
+
 "Your time" is your time zone, which OpenBot takes from the first device you use it on (the web
 app, OpenBot Desktop or the phone app) or from your Slack or Teams profile. Until it knows your
 time zone, your brief still comes, at its best guess of your morning: the zone of your newest

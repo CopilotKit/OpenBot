@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Report a bug, in a real browser, in light and in dark, at a desktop window's width and a phone's.
@@ -44,7 +45,7 @@ const NOTE =
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bug-reports-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -242,7 +243,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         try {
           if (source === "stopped") {
             const notice = page.getByTestId("transcript-stopped");
-            await notice.getByRole("button", { name: "Carry on" }).waitFor();
+            await notice
+              .getByRole("button", { name: "Continue", exact: true })
+              .waitFor();
             await notice.getByRole("button", { name: "Report a bug" }).click();
           } else {
             await page
@@ -277,7 +280,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       );
       try {
         const notice = page.getByTestId("transcript-stopped");
-        await notice.getByRole("button", { name: "Carry on" }).waitFor();
+        await notice
+          .getByRole("button", { name: "Continue", exact: true })
+          .waitFor();
         await expectSettled(() =>
           notice.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);

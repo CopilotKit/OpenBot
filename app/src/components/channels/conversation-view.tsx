@@ -189,14 +189,14 @@ export function ConversationView({
   /** Drawn under `stopped`, or else the latest refusal (the transcript's `stoppedNotice`). */
   stoppedNotice?: ReactNode;
   /**
-   * What Carry on says for the person, for a turn that was cut off part way: a button beside
+   * What Continue says for the person, for a turn that was cut off part way: a button beside
    * `stopped`. Sent as a message from the composer is, so one pressed while a turn is in flight is
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
   /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
-   * transcript's `onContinueStopped`). Sent as Carry on is.
+   * transcript's `onContinueStopped`). Sent as Continue is.
    */
   continueStopped?: string;
   /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
@@ -741,7 +741,7 @@ export function ConversationView({
    * CARRY ON IS SENT AS A MESSAGE TYPED HERE IS: at once while the conversation is free, parked
    * while a turn is in flight, and sent once that turn is over, by the drain below.
    *
-   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Carry on, pressed
+   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Continue, pressed
    * then, was refused because the Bot still had the turn. The refusal was dropped, so the press did
    * nothing at all: no message, no run, nothing on screen. A send refused that way here is parked
    * the same way (`StillWorkingError`), and goes again as soon as the Bot is free. Any other failure
@@ -749,7 +749,7 @@ export function ConversationView({
    *
    * Offered once: not while its words are already waiting, nor while the send a press started is
    * going, so two presses never become two turns. Only that send: a turn the person typed that is
-   * cut off says so with its Carry on at once, while its stream is still closing, as it always has.
+   * cut off says so with its Continue at once, while its stream is still closing, as it always has.
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
@@ -806,7 +806,7 @@ export function ConversationView({
    *
    * The ask goes to the Bot as an ordinary message from the person, which any Bot answers by making
    * the artifact with the `artifact_create` it already holds: a Bot connected over plain AG-UI gets
-   * exactly what a built-in one does. Like Carry on, it goes at once while the conversation is free
+   * exactly what a built-in one does. Like Continue, it goes at once while the conversation is free
    * and waits as queued while a turn is in flight. Pressed again while the same ask is waiting or
    * still being sent, it does nothing, so two presses never become two artifacts.
    */

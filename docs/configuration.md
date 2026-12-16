@@ -388,6 +388,10 @@ it.
   already connected, and those people are asked to connect a key.
 
 The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → AI providers.
+Its key can be set there too, or added by an admin in Admin → Vault as a credential of type Model,
+which is used ahead of the configuration's. With no key in either and `OPENBOT_PERSONAL_AI` unset,
+every run is refused before it starts with "This organization doesn't have an AI connection yet. An admin can add a model key in
+Admin, under Vault.", and an admin is offered **Add a model key** wherever that is said.
 OpenBot Cloud always lets each person connect their own, and there a person has to have one before
 Bots run for them.
 

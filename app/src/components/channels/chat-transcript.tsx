@@ -411,12 +411,12 @@ type ChatTranscriptProps = {
    */
   stoppedNotice?: React.ReactNode;
   /**
-   * Carry on with a turn that was cut off part way, drawn as a button beside `stopped`. Absent for
+   * Continue with a turn that was cut off part way, drawn as a button beside `stopped`. Absent for
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
   /**
-   * Carry on work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
+   * Continue work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
    * it is the conversation's last word. Absent where nothing can be sent.
    */
   onContinueStopped?: () => void;
@@ -886,7 +886,7 @@ function Stopped({
         {held || history ? null : onCarryOn ? (
           <>
             <Button onClick={onCarryOn} size="sm" variant="outline">
-              Carry on
+              Continue
             </Button>
             <ChatReportAction
               kind="stopped"
@@ -955,7 +955,7 @@ function Stopped({
  * turn." comes with Continue (platform.claude.com/docs/en/build-with-claude/handling-stop-reasons,
  * `pause_turn`), Cursor's 25-call stop with its resume, ChatGPT's cut-off answer with Continue
  * generating. The note already says a reply carries the work on; Continue is that reply in one
- * press, sent as the person, as Carry on is for a cut-off turn, so any Bot, built-in or connected
+ * press, sent as the person, as Continue is for a cut-off turn, so any Bot, built-in or connected
  * over plain AG-UI, picks the work up from what it did.
  */
 function RunGuardNotice({
@@ -984,7 +984,7 @@ function RunGuardNotice({
         </ItemDescription>
       </ItemContent>
       {onContinue ? (
-        // On a phone the button drops to a line of its own, as Carry on's does.
+        // On a phone the button drops to a line of its own, as Continue's does.
         <ItemActions className="max-sm:order-last max-sm:basis-full">
           <Button onClick={onContinue} size="sm" variant="outline">
             Continue

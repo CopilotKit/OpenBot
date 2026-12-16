@@ -952,7 +952,7 @@ fn a_page_load_the_relay_refused_enters_the_relay_again_by_itself() {
     desktop_connected::watch_relay_load(shell.handle(), &page, true);
     let again = shell.window.url().unwrap();
     assert_eq!(again.path(), openbot_desktop_lib::connected::relay::ENTER_PATH);
-    assert!(again.query().unwrap().ends_with("&to=/connections"), "{again}");
+    assert_eq!(entry_page(&again).as_deref(), Some("/connections"), "{again}");
     assert_eq!(enter_the_relay(&again), cookie);
     assert_ne!(page_load(page.as_str(), Some(&cookie)).1, RELAY_REFUSAL);
 
@@ -991,8 +991,16 @@ fn the_windows_page_asking_without_the_cookie_enters_the_relay_again() {
         shell.window.url().unwrap().path() == openbot_desktop_lib::connected::relay::ENTER_PATH
     });
     let again = shell.window.url().unwrap();
-    assert!(again.query().unwrap().ends_with("&to=/connections"), "{again}");
+    assert_eq!(entry_page(&again).as_deref(), Some("/connections"), "{again}");
     assert_eq!(enter_the_relay(&again), cookie);
+}
+
+/// The page the relay's entry at `entry` opens: its `to`, as the relay reads it.
+fn entry_page(entry: &tauri::Url) -> Option<String> {
+    entry
+        .query_pairs()
+        .find(|(name, _)| name == "to")
+        .map(|(_, page)| page.into_owned())
 }
 
 /**

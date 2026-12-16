@@ -239,6 +239,14 @@ struct State {
     kept_homes: usize,
     /// What that page reported, in order.
     kept: Vec<serde_json::Value>,
+    /// Whether the home page, shown through the relay, runs a Bot's task while the OpenBot is
+    /// updated under it (`run_at_home`, `HOME_RUNS`).
+    run_at_home: bool,
+    /// Whether the OpenBot has been updated mid-run: its release moved on, and the read of the
+    /// person's organization's `deployment` is answered "not found", as a server mid-roll answered.
+    rolled: bool,
+    /// What the running page reported, in order (`ran`).
+    ran: Vec<serde_json::Value>,
     /// The release getPerson says the server runs (`openbotVersion`, `v1.2.10`), changed by `runs`
     /// as an admin's upgrade changes it. None is a server built without one, which says null.
     release: Option<String>,
@@ -385,6 +393,76 @@ const HOME_KEEPS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot<
     body: JSON.stringify({ origin: location.origin, before, now: "__KEPT__" }),
   });
   setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 2500);
+})();
+</script>"#;
+
+/// Where the running page reports how its task went.
+const RAN_PATH: &str = "/test/ran";
+
+/// The person's organization's `deployment`, as the running page reads it while its task runs.
+const OWN_DEPLOYMENT_PATH: &str = "/api/v2/organizations/org_ada/deployment";
+
+/// The OpenBot's release before and after it is updated mid-run.
+pub const RELEASE_BEFORE: &str = "v1.2.22";
+pub const RELEASE_AFTER: &str = "v1.2.23";
+
+/// How many events the task's answer streams, and how far apart.
+pub const RUN_EVENTS: u8 = 12;
+const RUN_EVENT_EVERY: Duration = Duration::from_millis(300);
+
+/**
+The home page shown through the relay, when it runs (`run_at_home`): a Bot's task, the way the web
+app holds one. It opens a conversation with a pane open (`/channel/...?watch=browser`, as the router
+does, without a page load), and the task's answer streams in. Meanwhile it reads the OpenBot's
+`deployment` every half second, as the web app's release check does, and the OpenBot is updated
+under it (`rolled`): the release moves on and the read is answered "not found", as a server mid-roll
+answered. On that answer the page does what the web app of OpenBot Desktop 1.2.22 did: it reads
+the `deployment` again at `default` without its cookies. Every report carries this load's own id, so
+a page loaded again is a second id. Once the answer has streamed in whole, it waits long enough for
+the desktop app to have loaded it again if it was going to, says so, and quits through the page's
+own Quit.
+*/
+const HOME_RUNS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Running</p>
+<script>
+(async () => {
+  const load = Math.random().toString(36).slice(2);
+  const report = (said, more) => fetch("/test/ran", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ load, at: location.pathname + location.search, said, ...more }),
+  }).catch(() => {});
+  if (location.pathname === "/") history.replaceState(null, "", "/channel/channel_1ed78a89?watch=browser");
+  await report("started");
+  const releases = [];
+  let askedWithoutCookies = 0;
+  const check = setInterval(async () => {
+    const read = await fetch("/api/v2/organizations/org_ada/deployment").catch(() => null);
+    if (read && read.ok) {
+      const release = (await read.json()).release;
+      if (!releases.includes(release)) releases.push(release);
+    } else if (read && read.status === 404) {
+      if (!releases.includes("not found")) releases.push("not found");
+      askedWithoutCookies += 1;
+      await fetch("/api/v2/organizations/default/deployment", { credentials: "omit" }).catch(() => {});
+    }
+  }, 500);
+  const answer = await fetch("/api/v2/run");
+  const reader = answer.body.getReader();
+  const decoder = new TextDecoder();
+  let streamed = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    streamed += decoder.decode(value, { stream: true });
+  }
+  clearInterval(check);
+  const events = streamed.split("\n\n").filter((event) => event.startsWith("data: ")).length;
+  await report("streamed", { events, releases, askedWithoutCookies });
+  setTimeout(async () => {
+    await report("still here");
+    window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit");
+  }, 5000);
 })();
 </script>"#;
 
@@ -665,6 +743,18 @@ impl FakeOpenBot {
     /// What the keeping page reported, in order: `{ origin, before, now }`.
     pub fn kept(&self) -> Vec<serde_json::Value> {
         self.state.lock().unwrap().kept.clone()
+    }
+
+    /// From now on the home page, shown through the relay, runs a Bot's task (`HOME_RUNS`): its
+    /// answer streams in while the OpenBot is updated under it, and the page reports how it went,
+    /// then quits.
+    pub fn run_at_home(&self, runs: bool) {
+        self.state.lock().unwrap().run_at_home = runs;
+    }
+
+    /// What the running page reported, in order: `{ load, at, said, ... }`.
+    pub fn ran(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().ran.clone()
     }
 
     /// The `openbot:download` events the download page heard, as it reported them.
@@ -1169,6 +1259,63 @@ async fn answer(
             state.heard.extend(list("heard"));
             state.page_rejections.extend(list("rejections"));
             json(StatusCode::OK, serde_json::json!({}))
+        }
+        ("GET", page)
+            if shape == Shape::Current
+                && state.lock().unwrap().run_at_home
+                && (page == "/" || page.starts_with("/channel/")) =>
+        {
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(HOME_RUNS))
+                .unwrap()
+        }
+        ("POST", RAN_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().ran.push(said);
+            json(StatusCode::OK, serde_json::json!({}))
+        }
+        ("GET", OWN_DEPLOYMENT_PATH) if shape == Shape::Current && authorized.is_some() => {
+            if state.lock().unwrap().rolled {
+                json(
+                    StatusCode::NOT_FOUND,
+                    serde_json::json!({ "status": 404, "code": "ORGANIZATION_NOT_FOUND" }),
+                )
+            } else {
+                json(
+                    StatusCode::OK,
+                    serde_json::json!({ "edition": "team", "release": RELEASE_BEFORE }),
+                )
+            }
+        }
+        ("GET", "/api/v2/run") if authorized.is_some() => {
+            // A Bot's answer, streaming in; a few events in, the OpenBot is updated under it.
+            let rolling = state.clone();
+            let events = futures_util::stream::unfold(0u8, move |sent| {
+                let rolling = rolling.clone();
+                async move {
+                    if sent == RUN_EVENTS {
+                        return None;
+                    }
+                    if sent > 0 {
+                        tokio::time::sleep(RUN_EVENT_EVERY).await;
+                    }
+                    if sent == 5 {
+                        let mut rolling = rolling.lock().unwrap();
+                        rolling.rolled = true;
+                        rolling.release = Some(RELEASE_AFTER.to_owned());
+                    }
+                    let event = Bytes::from(format!("data: {sent}\n\n"));
+                    Some((Ok::<_, Infallible>(Frame::data(event)), sent + 1))
+                }
+            });
+            Response::builder()
+                .header("content-type", "text/event-stream")
+                .header("cache-control", "no-store")
+                .body(BodyExt::boxed(StreamBody::new(events)))
+                .unwrap()
         }
         ("GET", "/") if shape == Shape::Current && state.lock().unwrap().keep_at_home => {
             let (signs_out, served) = {

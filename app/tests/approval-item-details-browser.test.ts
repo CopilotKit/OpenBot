@@ -7,6 +7,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * AN APPROVAL CARD FOR AN ACTION ON SOMETHING NAMED BY ITS ID SAYS WHAT IT IS, IN A REAL BROWSER, AT
@@ -49,7 +50,7 @@ const DRAFT_ID = "r-3635166802825465024";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "approval-item-details.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

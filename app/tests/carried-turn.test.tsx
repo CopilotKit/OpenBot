@@ -651,10 +651,10 @@ test("a turn the server carried on while this page slept shows every step and th
   // Every step, drawn from the result the server gave it, as it reads opened.
   await stepSays(view, SAVED);
   await stepSays(view, PRINTED);
-  // No notice, no Carry on, and nothing run here or asked of the Bot again.
+  // No notice, no Continue, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
@@ -867,7 +867,7 @@ test("a run going on the server whose stream here goes silent is joined again, a
   );
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
@@ -877,7 +877,7 @@ test("a run going on the server whose stream here goes silent is joined again, a
  * handed the work to five subagents at once. Subagents work on the server in threads of their own,
  * so nothing of the run reached the page for minutes, and while they worked the server took 10 to 30
  * seconds to answer anything. The run succeeded, twice, and both times the page said "The Bot
- * stopped before it finished" with Carry on, and never told Desktop the Bot had finished.
+ * stopped before it finished" with Continue, and never told Desktop the Bot had finished.
  *
  * Played here at a hundredth of the time: the page's own times (`atScale`), the subagents' minutes,
  * and the seconds the server takes to answer.
@@ -1008,7 +1008,7 @@ async function answeredWithNoNotice(view: ReturnType<typeof render>) {
   expect(notice()).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
   expect(view.queryByText(RUN_UNREACHABLE)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stops).toHaveLength(0);
   expect(runs).toHaveLength(1);
 }
@@ -1250,13 +1250,13 @@ test("a routine firing into an open conversation streams its words as it runs, w
 /*
  * FOUND ON OPENBOT CLOUD (Travis, dogfooding). The server running a turn went away: this page's next
  * request got no answer and the turn said "The Bot stopped before it finished because OpenBot's
- * backend stopped answering", with Carry on. Another server took the turn up (`carried-turn-claimed`)
- * and the conversation's work said so, but the notice stayed over it, and Carry on, refused while the
+ * backend stopped answering", with Continue. Another server took the turn up (`carried-turn-claimed`)
+ * and the conversation's work said so, but the notice stayed over it, and Continue, refused while the
  * server had the turn, did nothing at all. While the server carries the turn the conversation reads
- * as working, with no notice and no Carry on, and a turn it carries to its answer says nothing of
+ * as working, with no notice and no Continue, and a turn it carries to its answer says nothing of
  * having stopped.
  */
-test("a turn cut off here that the server carries on reads as working, with no notice or Carry on, and ends on its answer", async () => {
+test("a turn cut off here that the server carries on reads as working, with no notice or Continue, and ends on its answer", async () => {
   let whole: Message[] = [];
   let asked = 0;
   onRun = (input) => {
@@ -1294,7 +1294,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
     { timeout: 15_000 },
   );
   expect(notice.textContent).toContain(TURN_CUT_OFF);
-  expect(within(notice).getByRole("button", { name: "Carry on" })).toBeTruthy();
+  expect(within(notice).getByRole("button", { name: "Continue" })).toBeTruthy();
   expect(runs).toHaveLength(2);
 
   // Another server takes the turn up: the conversation's work says so, before its run starts.
@@ -1302,7 +1302,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
   await waitFor(() =>
     expect(view.queryByTestId("transcript-stopped")).toBeNull(),
   );
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
 
@@ -1340,7 +1340,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
   );
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   // Nothing asked of the Bot again from here.
   expect(runs).toHaveLength(2);
 }, 30_000);

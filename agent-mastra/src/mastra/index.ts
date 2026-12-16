@@ -14,6 +14,10 @@
  */
 import { Agent } from "@mastra/core/agent";
 import { Mastra } from "@mastra/core/mastra";
+import {
+  isMalformedFunctionCallError,
+  StreamErrorRetryProcessor,
+} from "@mastra/core/processors";
 import { registerApiRoute } from "@mastra/core/server";
 import { listenPort } from "../../../shared/listen-port";
 import { passFetch, RunPass } from "../../../shared/model-pass";
@@ -346,12 +350,32 @@ const openbot = new Agent({
     const pass = runPassFrom(requestContext);
     return pass ? buildModel(pass) : deploymentModel;
   },
-  // A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
-  // adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
-  // error processors alongside it.
-  errorProcessors: [progressReminder],
+  /*
+   * A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
+   * adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
+   * error processors alongside it, except its stream retry, which this one takes the place of (the
+   * same id).
+   *
+   * NO RETRY BENEATH OPENBOT'S. Mastra and the AI SDK each ask a 429 or 5xx again by status alone
+   * (Mastra's stream retry twice more after 3 s, the AI SDK twice more), and neither reads
+   * `x-should-retry: false`. On OpenBot's model gateway, which has already asked as often as
+   * OpenBot's one retry policy allows (shared/model-retry.ts), each final answer was asked three
+   * times. So both are off: the stream retry keeps only a malformed tool call, which is the model's
+   * answer asked for again, not a provider's failure.
+   */
+  errorProcessors: [
+    progressReminder,
+    new StreamErrorRetryProcessor({
+      maxRetries: 0,
+      // retry-policy: a malformed tool call is the model's answer asked again, never a provider failure
+      matchers: [{ match: isMalformedFunctionCallError, maxRetries: 2 }],
+    }),
+  ],
   // Mastra's own cap once error processors are configured, said here so it is not a warning.
   maxProcessorRetries: 3,
+  // The AI SDK's own retries, said on the agent: Mastra reads an agent's own value, 0 included,
+  // over a call's.
+  maxRetries: 0,
 });
 
 /** The one header OpenBot's server sends, compared without leaking length through timing. */

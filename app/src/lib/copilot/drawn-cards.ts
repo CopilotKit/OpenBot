@@ -82,7 +82,7 @@ export function drawnCards(): { tools: string[]; appAccess: true } {
 
 /**
  * The same declaration, for a request that asks the server to start a turn: a group conversation's
- * message (sendConversationMessage) and Carry on (carryOnConversation). The server starts those
+ * message (sendConversationMessage) and Continue (carryOnConversation). The server starts those
  * turns, so without it they were told no card is shown, though this app draws every one of them.
  *
  * Not when embedded: the page then talks to an OpenBot on another origin, which may be older and
