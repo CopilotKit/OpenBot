@@ -27,15 +27,14 @@ TOKEN_HEADER = "x-openbot-agent-token"
 
 
 class _BotLiteLLM(LiteLLM):
-    """LiteLLM, sending the thread with earlier steps as real tool calls and results, and a
-    reminder to say a line on a long job (`sent.py`). The AG-UI workflow's own messages are left
-    as they were: only what each call sends changes."""
+    """LiteLLM, sending the thread with earlier steps as real tool calls and results (`sent.py`).
+    The AG-UI workflow's own messages are left as they were: only what each call sends changes."""
 
     def _prepare_chat_with_tools(self, tools, user_msg=None, chat_history=None, **kwargs):
         prepared = super()._prepare_chat_with_tools(
             tools, user_msg=user_msg, chat_history=list(chat_history or []), **kwargs
         )
-        prepared["messages"] = as_sent(prepared["messages"], self.model)
+        prepared["messages"] = as_sent(prepared["messages"])
         return prepared
 
 

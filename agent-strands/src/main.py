@@ -13,8 +13,6 @@ from strands_system_prompt import RunSystemPrompt
 from ag_ui_strands import StrandsAgent
 from strands import Agent
 
-from src.reminders import ProgressReminder
-
 BOT = "agent-strands"
 
 
@@ -28,13 +26,13 @@ class Bot(WithoutForwardedProps, StrandsAgent):
 
 app = create_app("strands")
 # The role arrives as system messages on every run and becomes that run's system prompt; see
-# `strands_system_prompt.py` for why the integration cannot be left to do it. A word now and then
-# on a long job: see `reminders.py`.
+# `strands_system_prompt.py` for why the integration cannot be left to do it. Progress reminders
+# on a long job come from OpenBot's server, in the person's turn, like any AG-UI Bot's.
 serve(
     app,
     Bot(
         name="openbot",
         agent=Agent(model=WordsAsSaid(model_id=_model_id())),
-        hooks=[RunSystemPrompt(), ProgressReminder()],
+        hooks=[RunSystemPrompt()],
     ),
 )

@@ -6,7 +6,8 @@
  * the next run): a `search_tools` call whose found tool comes back in the search's answer and is
  * called through `call_found_tool` (the server turns that call into one of the tool itself, so the
  * next run's history names the tool), two parallel calls, a `recall_earlier_results` answered inside the engine, a stretch of silent steps long enough
- * for the progress reminder, the turn's answer, and a second turn from the person. Each provider is
+ * for the progress reminder (added by the caller, in the person's turn, as OpenBot's server adds it;
+ * the engine adds none of its own), the turn's answer, and a second turn from the person. Each provider is
  * spoken to on its own wire (test/fake-provider.ts), with Claude's signed thinking and Gemini's
  * thought signatures in its answers.
  *
@@ -34,6 +35,10 @@ import {
   WEATHER_TOOL,
   withEngine,
 } from "./helpers.ts";
+
+/** The progress reminder OpenBot's server adds after five silent tool steps, in the person's turn. */
+const HOST_REMINDER =
+  "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
 
 const SEARCH_TOOL = {
   name: "search_tools",
@@ -178,7 +183,7 @@ const SCRIPT: Step[] = [
     ],
   },
   { calls: [{ id: "call-rome", name: "get_weather", args: { city: "Rome" } }] },
-  // Runs 4 and 5: still nothing said to the person, so the reminder comes due.
+  // Runs 4 and 5: still nothing said to the person, so the caller's reminder comes due.
   { calls: [{ id: "call-oslo", name: "get_weather", args: { city: "Oslo" } }] },
   { calls: [{ id: "call-lima", name: "get_weather", args: { city: "Lima" } }] },
   // Run 6: the turn's answer.
@@ -266,6 +271,13 @@ async function converse(provider: Provider): Promise<Recorded[]> {
         const thread = (await threadAfter(input, events)).map(asFoundTool);
         const answered = results(events);
         const messages: unknown[] = [...thread, ...answered];
+        // Five silent steps by run 4's results: the server adds its note in the person's turn.
+        if (runIndex === 4)
+          messages.push({
+            id: "host-progress-reminder",
+            role: "user",
+            content: HOST_REMINDER,
+          });
         // Turn 2 starts after run 6's answer.
         if (runIndex === 6)
           messages.push({

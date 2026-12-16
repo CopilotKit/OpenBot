@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
 from run_model_key import prompt_cache_key
 from test_model_choice import run, run_body
-from test_progress_reminder import (  # noqa: F401 (`environment` is this module's autouse fixture)
+from test_reminder_from_host import (  # noqa: F401 (`environment` is this module's autouse fixture)
     environment,
     responses_answer,
 )

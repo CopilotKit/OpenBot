@@ -55,8 +55,7 @@ def test_a_line_said_alongside_a_tool_call_streams_once(monkeypatch, provider):
 def test_a_thread_holding_the_placeholder_is_replayed_without_it(monkeypatch, provider):
     """A thread from before the fix holds the placeholder as the Bot's own words, step after step.
 
-    Replayed as it stands, it teaches the model to say it again. Each such step is a silent step,
-    so the reminder still comes after the fifth; the placeholder never counted as a line.
+    Replayed as it stands, it teaches the model to say it again.
     """
     base, state = provider
     state["script"] = lambda index: {"text": "The total overdue is 5,305."}
@@ -94,5 +93,5 @@ def test_a_thread_holding_the_placeholder_is_replayed_without_it(monkeypatch, pr
     steps = [m["content"] for m in request["messages"] if m["role"] == "assistant"]
     assert len(steps) == 6
     assert all([block["type"] for block in content] == ["tool_use"] for content in steps), steps
-    assert len(reminders_in(request)) == 1, "six silent steps, reminded once"
+    assert reminders_in(request) == [], "six silent steps: the reminder is the host's to send"
     assert _said(response.text) == ["The total overdue is 5,305."]

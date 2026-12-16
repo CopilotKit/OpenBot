@@ -47,7 +47,6 @@ from uuid import uuid4
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
-from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
@@ -417,8 +416,8 @@ class StepWords:
     """What the model said in each of its calls in one turn, from the words it streamed.
 
     CrewAI keeps a step that called tools with `content: None`, whatever the model said with the
-    calls, so a line on a long job ("Ten records read so far") never reached the person, and the
-    progress reminder counted the step as silent. The words still stream past as the model's chunks,
+    calls, so a line on a long job ("Ten records read so far") never reached the person. The words
+    still stream past as the model's chunks,
     which CrewAI sends in order, as they arrive (`call_id` tells its calls apart).
     """
 
@@ -1053,29 +1052,6 @@ def _for_provider(conversation: list[dict[str, Any]], provider: str) -> list[dic
     return shaped
 
 
-def _with_reminders(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
-    """The conversation with the progress reminder in it, where CrewAI keeps it in place.
-
-    `with_litellm_reminders` places it after the latest results: as a system message for OpenAI's
-    own models, and otherwise as a note in the person's turn, a user message. CrewAI takes the
-    newest user message for the turn's request ("Current Task"), so as a user message the note would
-    become the task and the person's request history. In that form it is added to the result it
-    follows instead, which Claude reads in the same turn as the results, as LiteLLM sends it.
-    """
-    originals = {id(message) for message in conversation}
-    sent: list[dict[str, Any]] = []
-    for message in with_litellm_reminders(conversation, model):
-        note = id(message) not in originals and message.get("role") == "user"
-        if note and sent and sent[-1].get("role") == "tool":
-            result = sent[-1]
-            words = result.get("content")
-            words = words if isinstance(words, str) else _text(words)
-            sent[-1] = {**result, "content": f"{words}\n\n{message['content']}"}
-            continue
-        sent.append(message)
-    return sent
-
-
 def _signed_calls(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
     """Each call's thought signature where the model reads one, and on no other request.
 
@@ -1208,12 +1184,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
         if not any(message.get("role") != "system" for message in conversation):
             raise ValueError("A turn needs at least one message")
         model = _model()
-        # Each step with only the words the model said (shared/empty_turns.py), and after five
-        # silent tool steps in a row a reminder to say a line, in what the model is sent only
-        # (shared/progress_reminder.py).
-        conversation = _with_reminders(
-            without_empty_turns(_with_request_media(conversation)), model
-        )
+        # Each step with only the words the model said (shared/empty_turns.py).
+        conversation = without_empty_turns(_with_request_media(conversation))
         conversation = _signed_calls(
             _for_provider(conversation, bot_settings("agent-crewai").provider), model
         )

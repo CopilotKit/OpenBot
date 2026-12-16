@@ -18,8 +18,6 @@ from agent_framework_ag_ui import add_agent_framework_fastapi_endpoint
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from src.reminders import ProgressReminder, form_for
-
 TOKEN_HEADER = "x-openbot-agent-token"
 
 # A tool call handed back to Gemini 3 without its thought signature is refused; see
@@ -43,18 +41,16 @@ def _client() -> AnthropicClient | OpenAIChatClient | OpenAIChatCompletionClient
     settings = bot_settings("agent-microsoft")
     provider = settings.provider
     model = settings.model
-    # A word now and then on a long job: see reminders.py.
-    middleware = [ProgressReminder(form_for(provider, model))]
     if provider == "anthropic":
         # Compose exports missing overrides as ""; the SDK only defaults an absent URL.
         base_url = (os.environ.get("ANTHROPIC_BASE_URL") or "").strip() or "https://api.anthropic.com"
-        return AnthropicClient(model=model, base_url=base_url, middleware=middleware)
+        return AnthropicClient(model=model, base_url=base_url)
     # The same "" for OPENAI_BASE_URL, which Compose writes whenever the model screen chose a plain
     # OpenAI key. The SDK only defaults an absent URL; given "", every request fails to connect.
     base_url = (os.environ.get("OPENAI_BASE_URL") or "").strip() or "https://api.openai.com/v1"
     if openai_api(model) == "responses":
-        return OpenAIChatClient(model, base_url=base_url, middleware=middleware)
-    return OpenAIChatCompletionClient(model, base_url=base_url, middleware=middleware)
+        return OpenAIChatClient(model, base_url=base_url)
+    return OpenAIChatCompletionClient(model, base_url=base_url)
 
 
 agent = _client().as_agent(
