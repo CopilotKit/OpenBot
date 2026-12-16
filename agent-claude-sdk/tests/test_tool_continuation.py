@@ -90,6 +90,7 @@ def sdk(monkeypatch, tool_name):
             self.options = options
             self.queries = []
             self.results = {}
+            self.beside = {}
             self.interrupted = False
             self.models_set = []
             self.disconnected = False
@@ -203,9 +204,12 @@ def sdk(monkeypatch, tool_name):
                             call.id,
                             {},
                         )
-                        result = update.get("hookSpecificOutput", {}).get(
-                            "updatedMCPToolOutput", result
-                        )
+                        output = update.get("hookSpecificOutput", {})
+                        result = output.get("updatedMCPToolOutput", result)
+                        # The CLI puts a hook's added context beside the result, in a system
+                        # reminder of its own (https://code.claude.com/docs/en/hooks).
+                        if "additionalContext" in output:
+                            self.beside[call.id] = output["additionalContext"]
                 self.results[call.id] = result
                 assert result is None or isinstance(result, (str, list)), (
                     "CLI MCP hook output must be content blocks, not a {content: ...} response envelope"
@@ -586,6 +590,85 @@ def test_person_message_after_a_pending_tool_is_answered_not_dropped(sdk, model_
                 )
                 for snapshot in snapshots
             ), "the thread kept after the turn must still hold the person's message"
+        finally:
+            await adapter.shutdown()
+
+    asyncio.run(scenario())
+
+
+# A note OpenBot adds in the person's role, each way it can be marked (shared/app_note.py): its id,
+# its metadata, its words in the tags.
+APP_NOTES = {
+    "id": {"id": "openbot-send-back:progress:t5", "content": "Say a line about where you are."},
+    "metadata": {
+        "id": "note-2",
+        "content": "Say a line about where you are.",
+        "metadata": {"openbot.appNote": {"version": 1, "kind": "progress-reminder"}},
+    },
+    "text": {
+        "id": "note-3",
+        "content": "<system-reminder>\nSay a line about where you are.\n</system-reminder>",
+    },
+}
+
+
+@pytest.mark.parametrize("marked", sorted(APP_NOTES))
+@pytest.mark.parametrize("model_only", [False, True])
+def test_a_note_after_a_pending_tool_resumes_the_query_with_the_note_beside_the_result(
+    sdk, model_only, marked
+):
+    """A note OpenBot adds after a step's results (a reminder to say a line) is not the person.
+
+    Read as the person writing, every such note stopped the waiting query and replayed the whole
+    thread from scratch. The query goes on with the result as the browser sent it, and the note
+    goes beside it, the way Claude Code puts its own reminders next to a tool's result.
+    """
+
+    async def scenario():
+        adapter = OpenBotClaudeAgentAdapter(name="test", model_only=model_only)
+        try:
+            first = await events(adapter, request())
+            assert any(event.type == "TOOL_CALL_END" for event in first)
+            follow_up = request(run="run-2", results=[("thread-a-tool-0", "R1: paid.")])
+            follow_up.messages.append(
+                follow_up.messages[0].model_copy(update={**APP_NOTES[marked]})
+            )
+            resumed = await events(adapter, follow_up)
+            assert len(sdk) == 1, "no fresh query replays the thread"
+            assert sdk[0].queries == [("1", "thread-a")], "the waiting query goes on"
+            assert sdk[0].results["thread-a-tool-0"] == [
+                {"type": "text", "text": "R1: paid."}
+            ], "the result goes back as the browser sent it"
+            assert sdk[0].beside["thread-a-tool-0"] == "Say a line about where you are.", (
+                "the note goes beside the result, without tags Claude Code adds itself"
+            )
+            assert resumed[-1].type == "RUN_FINISHED"
+        finally:
+            await adapter.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("marked", sorted(APP_NOTES))
+def test_a_note_with_no_result_for_the_waiting_query_starts_a_fresh_one(sdk, marked):
+    """A note that comes with no result for the waiting query has nothing to go beside.
+
+    It is answered as it was before notes were told apart: a fresh query from the thread. Kept
+    on the waiting query, the run ended with an error that no result was supplied.
+    """
+
+    async def scenario():
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        try:
+            await events(adapter, request())
+            # The thread's last step is a result the waiting query never handed out.
+            follow_up = request(run="run-2", results=[("another-call", "done")])
+            follow_up.messages.append(
+                follow_up.messages[0].model_copy(update={**APP_NOTES[marked]})
+            )
+            resumed = await events(adapter, follow_up)
+            assert all(event.type != "RUN_ERROR" for event in resumed)
+            assert len(sdk) == 2, "a fresh query answers the thread"
         finally:
             await adapter.shutdown()
 

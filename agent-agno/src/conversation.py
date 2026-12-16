@@ -43,6 +43,11 @@ from context_window import (  # noqa: E402
     litellm_route,
 )
 from model_call_policy import WORST_CHARS_PER_TOKEN  # noqa: E402
+from app_note import app_note_text, is_app_note, is_person_message, notes_after_results  # noqa: E402
+
+# The id a labelled entry goes to Agno under: an OpenBot app-note id (shared/app_note.py), so no
+# reader takes the entry for the person's words.
+LABELLED_ENTRY_ID_PREFIX = "openbot:entry:"
 
 # AG-UI roles that are not conversation: a reasoning trace or an activity card the browser drew.
 _NOT_CONVERSATION = {"reasoning", "activity"}
@@ -150,13 +155,22 @@ def _message(message) -> Message | None:
         text = _text(message.content)
         return Message(role="system", content=text) if text else None
     if role in ("system", "developer"):
+        # The person never wrote it: it goes in their role only because a conversation has no other
+        # place for it, marked by its id as OpenBot's. Its words stay labelled data, not a reminder.
         entry = json.dumps(message.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)
-        return Message(role="user", content=f"{LABELLED_ENTRY}\n{entry}")
+        return Message(
+            id=f"{LABELLED_ENTRY_ID_PREFIX}{message.id}",
+            role="user",
+            content=f"{LABELLED_ENTRY}\n{entry}",
+        )
     if role == "user":
         images, audio, videos, files = extract_media([message])
+        text = _text(message.content)
         return Message(
             role="user",
-            content=_text(message.content),
+            # A note OpenBot added in the person's role keeps its mark in the one place an Agno
+            # message carries it, its words (shared/app_note.py), whichever way it came marked.
+            content=app_note_text(text) if is_app_note(message) else text,
             images=images or None,
             audio=audio or None,
             videos=videos or None,
@@ -210,7 +224,9 @@ def replay_start(messages: list[Message], costs: list[int], budget: int) -> int:
             inside.add(index)
             if message.tool_call_id in called_at:
                 inside.update(range(called_at[message.tool_call_id] + 1, index + 1))
-    users = [index for index, message in enumerate(messages) if message.role == "user"]
+    # The person's latest message, never a note OpenBot added in their role (shared/app_note.py): a
+    # reminder mid-turn is no new request, and the turn it came in is still the one being answered.
+    users = [index for index, message in enumerate(messages) if is_person_message(message)]
     start = users[-1] if users else len(messages) - 1
     while start > 0 and start in inside:
         start -= 1
@@ -236,7 +252,7 @@ def conversation_input(messages):
     """
     converted = [m for m in (_message(message) for message in messages or []) if m is not None]
     instructions = [m for m in converted if m.role == "system"]
-    thread = [m for m in converted if m.role != "system"]
+    thread = notes_after_results([m for m in converted if m.role != "system"])
     start = replay_start(thread, [estimated_tokens(m) for m in thread], _budget)
     if start:
         instructions.append(
@@ -284,14 +300,18 @@ def add_run_context(run_input, run_context, agent) -> None:
     messages = run_input.input_content
     if not run_context.dependencies or not isinstance(messages, list):
         return
-    for message in reversed(messages):
-        if isinstance(message, Message) and message.role == "user":
-            message.content = (
-                f"{message.content or ''}\n\n<additional context>\n"
-                f"{convert_dependencies_to_string(agent, run_context.dependencies)}\n"
-                "</additional context>"
-            )
-            return
+    users = [m for m in messages if isinstance(m, Message) and m.role == "user"]
+    # The person's newest message, not a note OpenBot added after it (shared/app_note.py); a run
+    # with no message of the person's still gets its context, on the newest user message.
+    people = [m for m in users if is_person_message(m)]
+    if not users:
+        return
+    message = (people or users)[-1]
+    message.content = (
+        f"{message.content or ''}\n\n<additional context>\n"
+        f"{convert_dependencies_to_string(agent, run_context.dependencies)}\n"
+        "</additional context>"
+    )
 
 
 class PausedRunsDb(InMemoryDb):

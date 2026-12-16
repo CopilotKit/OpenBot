@@ -248,3 +248,56 @@ def test_the_store_keeps_no_finished_run(monkeypatch):
     )
     assert session is not None, "the session itself is kept: it is what a thread's runs belong to"
     assert not session.runs
+
+
+# A note OpenBot adds in the person's role mid-turn (shared/app_note.py), marked by its id only, as
+# the server marks a progress reminder.
+REMINDER = ("user", "REMINDER_NOTE", {"id": "openbot-send-back:progress:t1"})
+
+
+def test_a_reminder_mid_turn_is_not_where_the_persons_turn_starts(monkeypatch):
+    """The replay keeps everything from the person's latest message on. A reminder OpenBot added
+    mid-turn is no new message of theirs: read as one, the replay started at the reminder, and the
+    request the whole turn answers was left out."""
+    budget = BUDGET_CHARS
+    first = {"id": "call-1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    second = {"id": "call-2", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    _, seen = _runs(
+        monkeypatch,
+        _thread(
+            ("user", "OLD_QUESTION"),
+            ("assistant", "OLD_ANSWER"),
+            ("user", "LATEST_QUESTION " + "l" * int(budget * 0.2)),
+            ("assistant", "", {"toolCalls": [first]}),
+            ("tool", "FIRST_RESULT " + "f" * int(budget * 0.5), {"toolCallId": "call-1"}),
+            REMINDER,
+            ("assistant", "", {"toolCalls": [second]}),
+            ("tool", "SECOND_RESULT " + "s" * int(budget * 0.6), {"toolCallId": "call-2"}),
+            ("assistant", "TAIL_ANSWER"),
+        ),
+    )
+    sent = _sent(seen)
+    kept = ("LATEST_QUESTION", "FIRST_RESULT", "REMINDER_NOTE", "SECOND_RESULT", "TAIL_ANSWER")
+    assert _shown(sent, *kept, "OLD_QUESTION") == {
+        **{marker: True for marker in kept},
+        "OLD_QUESTION": False,
+    }
+
+
+def test_the_runs_context_goes_on_the_persons_message_not_a_note_after_it(monkeypatch):
+    """The run's context (learned skills, the person's memory) rides on the person's newest
+    message. A note OpenBot added after it is not theirs, and keeps its mark as a note."""
+    call = {"id": "call-1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    run = _thread(
+        ("user", "LATEST_QUESTION"),
+        ("assistant", "", {"toolCalls": [call]}),
+        ("tool", "THE_RESULT", {"toolCallId": "call-1"}),
+        REMINDER,
+    )
+    run["context"] = [{"description": "Run context", "value": "RUN_CONTEXT_7f3a"}]
+    _, seen = _runs(monkeypatch, run)
+    users = [m for m in seen[-1]["messages"] if m["role"] == "user"]
+    carrying = [json.dumps(m) for m in users if "RUN_CONTEXT_7f3a" in json.dumps(m)]
+    assert len(carrying) == 1 and "LATEST_QUESTION" in carrying[0], carrying
+    note = next(json.dumps(m) for m in users if "REMINDER_NOTE" in json.dumps(m))
+    assert "<system-reminder>" in note, "the note reaches the model marked as OpenBot's"

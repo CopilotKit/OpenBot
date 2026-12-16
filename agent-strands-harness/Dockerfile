@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 COPY agent-strands-harness/src ./src
 COPY shared/model_providers.py shared/model-providers.json shared/model_call_policy.py shared/model-call-policy.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json \
      shared/gemini_signatures.py shared/empty_turns.py \
-     shared/strands_bot.py shared/strands_system_prompt.py /shared/
+     shared/strands_bot.py shared/strands_system_prompt.py shared/app_note.py /shared/
 
 ENV PORT=4217
 EXPOSE 4217

@@ -175,6 +175,35 @@ def test_every_other_system_row_reaches_the_model_as_conversation_data(monkeypat
     assert memory not in streamed and skill not in streamed, "the browser is not sent the rows back"
 
 
+def test_a_row_goes_into_the_persons_turn_never_into_a_note_after_it(monkeypatch):
+    """A row after the person's newest message goes into that message, the turn being answered.
+
+    OpenBot adds notes in the person's role that the person never wrote (shared/app_note.py). A
+    note after the person's message was counted as their newest turn, and the row went into the
+    note, labelled as part of what the app said instead of beside the person's request.
+    """
+    late = "CONTRACT_LATE_ROW_7f3a"
+    note = "CONTRACT_APP_NOTE_7f3a"
+    body = conversation()
+    body["messages"] += [
+        {"id": "late-row-1", "role": "system", "content": f"A late row. {late}"},
+        {
+            "id": "openbot-send-back:progress:t1",
+            "role": "user",
+            "content": f"<system-reminder>\nSay a line. {note}\n</system-reminder>",
+        },
+    ]
+
+    with fake_provider() as (base, bodies):
+        _post(TestClient(_app(monkeypatch, openai_environment, base)), body)
+
+    assert bodies, "the model was never called"
+    row_turn = _turn_with(bodies[-1], late)
+    assert LATEST_QUESTION in row_turn, "the row is in the person's newest turn"
+    assert note not in row_turn, "not in the note after it"
+    assert note in json.dumps(bodies[-1]), "the note still reaches the model"
+
+
 def test_a_row_the_run_also_sends_as_context_is_said_once(monkeypatch):
     """The server sends the person's memory twice: as a system row and as AG-UI context.
 

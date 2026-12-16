@@ -70,6 +70,12 @@ from model_call_policy import (  # noqa: E402
     WORST_CHARS_PER_TOKEN,
     route_policy,
 )
+from app_note import (  # noqa: E402
+    app_note_metadata,
+    app_note_text,
+    is_app_note,
+    is_person_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -375,10 +381,13 @@ def with_room(messages, room, recall):
                 len(kept),
             )
         )
+        # An app note, marked all three ways (`shared/app_note.py`): its id, its metadata, and its
+        # words in the tags the model reads as the app's, not the person's.
         note = UserMessage(
             id=LEFT_OUT_ID,
             role="user",
-            content=left_out_note(plan.left_out_steps, recall),
+            content=app_note_text(left_out_note(plan.left_out_steps, recall)),
+            metadata=app_note_metadata("left-out"),
         )
         kept.insert(at, note)
     return kept
@@ -639,6 +648,9 @@ def condensed(messages):
         for call in getattr(message, "tool_calls", None) or []:
             calls.append(call.function.name)
         words = _words(message)
+        # Not a note OpenBot added in the person's role: the digest is what the person said.
+        if is_app_note(message):
+            continue
         if words and message.role in ("user", "assistant", "system"):
             flush()
             lines.append(
@@ -751,8 +763,10 @@ def estimated_tokens(blocks):
 
 
 def _is_request(message):
-    """A message the person wrote: not the room's note on steps left out, which stands after one."""
-    return message.role == "user" and message.id != LEFT_OUT_ID
+    """A message the person wrote: not a note OpenBot added in their role (`shared/app_note.py`),
+    such as the room's note on steps left out, which stands after one, or a reminder mid-turn. Read
+    as the person's, a reminder started a new turn at itself."""
+    return is_person_message(message)
 
 
 def _first_request(messages):
