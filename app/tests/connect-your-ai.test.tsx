@@ -3107,14 +3107,17 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           tops.filter((top) => top > low + 2 && top < high - (high - low) / 10)
             .length,
         ).toBeGreaterThanOrEqual(5);
-        const speeds = frames
+        // Each frame took at least the time its step needs at 4px a millisecond. Bounded from
+        // below, as a real clock may be: load only lengthens a frame.
+        const spare = frames
           .slice(1)
           .map(
             (frame, at) =>
-              Math.abs(frame.top - frames[at].top) /
-              Math.max(frame.at - frames[at].at, 1),
+              frame.at -
+              frames[at].at -
+              Math.abs(frame.top - frames[at].top) / 4,
           );
-        expect(Math.max(...speeds)).toBeLessThan(4);
+        expect(Math.min(...spare)).toBeGreaterThanOrEqual(0);
         await cdp?.send("Emulation.setCPUThrottlingRate", { rate: 1 });
         await cdp?.detach();
 
