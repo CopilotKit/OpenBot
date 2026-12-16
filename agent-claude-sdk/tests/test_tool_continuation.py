@@ -649,6 +649,32 @@ def test_a_note_after_a_pending_tool_resumes_the_query_with_the_note_beside_the_
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("marked", sorted(APP_NOTES))
+def test_a_note_with_no_result_for_the_waiting_query_starts_a_fresh_one(sdk, marked):
+    """A note that comes with no result for the waiting query has nothing to go beside.
+
+    It is answered as it was before notes were told apart: a fresh query from the thread. Kept
+    on the waiting query, the run ended with an error that no result was supplied.
+    """
+
+    async def scenario():
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        try:
+            await events(adapter, request())
+            # The thread's last step is a result the waiting query never handed out.
+            follow_up = request(run="run-2", results=[("another-call", "done")])
+            follow_up.messages.append(
+                follow_up.messages[0].model_copy(update={**APP_NOTES[marked]})
+            )
+            resumed = await events(adapter, follow_up)
+            assert all(event.type != "RUN_ERROR" for event in resumed)
+            assert len(sdk) == 2, "a fresh query answers the thread"
+        finally:
+            await adapter.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_model_last_step_carries_on_its_query_and_may_call_nothing(sdk):
     """The last step of a turn (`openbotAnswerOnly`) is answered by the query that waits on it.
 

@@ -1691,9 +1691,12 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # not the person speaking: the query resumes, and the note goes back beside the next
         # result, as Claude Code puts its own reminders beside a tool's result. Read as the person,
         # every reminder stopped the query and replayed the whole thread.
+        # A note with no result for the query to take goes to a fresh query from the thread, as
+        # before: there is nothing for it to go beside.
         trailing = _trailing_user_messages(input_data.messages or [])
-        person_spoke = turn is not None and any(
-            is_person_message(message) for message in trailing
+        person_spoke = turn is not None and (
+            any(is_person_message(message) for message in trailing)
+            or (bool(trailing) and not self._pending_results(turn, input_data))
         )
         if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
             await self.interrupt(thread_id)
