@@ -235,6 +235,7 @@ export function AiOnboardingStep({
               <div key={`${owner}:${entry.provider}`}>
                 <ConnectedRow
                   connection={entry}
+                  plain
                   ready={entry.ready}
                   owner={owner === "personal" ? "you" : "organization"}
                 />

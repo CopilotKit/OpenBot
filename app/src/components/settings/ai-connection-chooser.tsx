@@ -28,6 +28,8 @@ import {
   IconCircleCheckFilled,
   IconCloud,
   IconExternalLink,
+  IconKey,
+  IconPlug,
   IconSparkles,
 } from "@/components/icons";
 import {
@@ -308,8 +310,8 @@ function ProviderPanel({ children }: { children: ReactNode }) {
 }
 
 /**
- * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
- * plain row leaves the mark's space open when there's no approved mark for the provider.
+ * A provider's mark on the row's tile, or a cloud for a custom endpoint. Onboarding uses
+ * connection-type icons for providers whose marks OpenBot doesn't bundle.
  */
 export function ProviderTile({
   plain = false,
@@ -320,6 +322,7 @@ export function ProviderTile({
   provider: AiProvider | undefined;
   header?: boolean;
 }) {
+  const ConnectionIcon = provider?.logins.some(isSignIn) ? IconPlug : IconKey;
   const lettered =
     !plain &&
     provider &&
@@ -338,7 +341,9 @@ export function ProviderTile({
       variant={plain ? "default" : "icon"}
     >
       {provider?.id === "openai-compatible" ? (
-        <IconCloud />
+        <IconCloud aria-hidden />
+      ) : plain && provider?.mark === null ? (
+        <ConnectionIcon aria-hidden />
       ) : lettered ? (
         <span
           aria-hidden="true"
@@ -2207,10 +2212,12 @@ function ShareMine({
 export function ConnectedRow({
   connection,
   owner = "you",
+  plain = false,
   ready = true,
 }: {
   connection: DescribedConnection;
   owner?: AiConnectionOwner;
+  plain?: boolean;
   ready?: boolean;
 }) {
   // Who is reading, only to say "your" of a sign-in they shared themselves.
@@ -2221,7 +2228,10 @@ export function ConnectedRow({
   const described = describeConnection(connection, owner, viewer?.id);
   return (
     <Item role="status" size="sm" variant="muted">
-      <ProviderTile provider={providerById(connection.provider)} />
+      <ProviderTile
+        plain={plain}
+        provider={providerById(connection.provider)}
+      />
       <ItemContent>
         <ItemTitle>{described?.provider}</ItemTitle>
         <ItemDescription>{described?.summary}</ItemDescription>
