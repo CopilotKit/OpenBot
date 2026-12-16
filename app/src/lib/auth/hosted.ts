@@ -18,8 +18,11 @@ export const HOSTED_SIGN_OUT_PATH = "/api/auth/hosted/sign-out";
 export function hostedSignInAddress(
   returnTo: string,
   invitation?: HostedInvitation,
+  attribution?: SignUpAttribution,
 ): string {
   const query = [`returnTo=${encodeURIComponent(returnTo)}`];
+  for (const [name, value] of Object.entries(attribution ?? {}))
+    query.push(`${name}=${encodeURIComponent(value)}`);
   if (invitation) {
     if (invitation.ticket)
       query.push(`invitationTicket=${encodeURIComponent(invitation.ticket)}`);
@@ -54,4 +57,87 @@ export type HostedInvitation =
  */
 export function hostedSignOutAddress(returnTo: string): string {
   return `${HOSTED_SIGN_OUT_PATH}?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+/**
+ * The ad click open.bot hands OpenBot Cloud with its link (`?utm_source=…&gclid=…&download_id=…&hutk=…`),
+ * only after the visitor allowed tracking on open.bot, by these names. HubSpot's visitor cookie
+ * (`hutk`) is taken off the return address but never handed on, since anybody can put one on a link.
+ * The server keeps the rest through the hosted sign-in, never sends them on to it, and tells them for
+ * a new account only (docs/TELEMETRY.md). The app neither keeps nor reads them: it hands them on.
+ */
+export const SIGN_UP_ATTRIBUTION_FIELDS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "fbclid",
+  "li_fat_id",
+  "rdt_cid",
+  "landing_path",
+  "referrer_host",
+  "first_seen_at",
+  "download_id",
+  "hutk",
+] as const;
+/** The longest value the server keeps of each field; a longer one is left out, not sent. */
+const SIGN_UP_ATTRIBUTION_MAX: Record<
+  (typeof SIGN_UP_ATTRIBUTION_FIELDS)[number],
+  number
+> = Object.fromEntries(
+  SIGN_UP_ATTRIBUTION_FIELDS.map((name) => [
+    name,
+    name === "download_id" || name === "hutk" ? 64 : 512,
+  ]),
+) as Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], number>;
+export type SignUpAttribution = Partial<
+  Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], string>
+>;
+
+/**
+ * The page sign-in brings the person back to, without the ad click its query carried, and the click
+ * apart, for `hostedSignInAddress`. A visitor from an ad lands on this OpenBot with the click on the
+ * address, and the signed-in gate carries that address to the sign-in screen (`?next=`): so the click
+ * goes to the sign-in as its own, and the person lands back on the page without it. An address with
+ * no click, or one that isn't an address, comes back as it was.
+ */
+export function withoutSignUpAttribution(resumeUrl: string): {
+  returnTo: string;
+  attribution?: SignUpAttribution;
+} {
+  let url: URL;
+  try {
+    url = new URL(resumeUrl);
+  } catch {
+    return { returnTo: resumeUrl };
+  }
+  const attribution: SignUpAttribution = {};
+  let removed = false;
+  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
+    const value = url.searchParams.get(name);
+    if (value !== null) removed = true;
+    // Within the server's bound for the field, or left out: never a reason for the sign-in to fail.
+    // HubSpot's visitor cookie is taken off and never handed on: anybody can put one on a link.
+    if (
+      name !== "hutk" &&
+      value !== null &&
+      value.length > 0 &&
+      value.length <= SIGN_UP_ATTRIBUTION_MAX[name]
+    )
+      attribution[name] = value;
+    url.searchParams.delete(name);
+  }
+  // Nothing of the click on it: the address exactly as it was.
+  if (!removed) return { returnTo: resumeUrl };
+  // Home with nothing left on it is the origin, as every other way home is (`resumeUrlFor`).
+  const returnTo =
+    url.pathname === "/" && !url.search && !url.hash ? url.origin : url.href;
+  // Taken off even when none of it is handed on (only a visitor cookie, say, or only values too long).
+  return Object.keys(attribution).length > 0
+    ? { returnTo, attribution }
+    : { returnTo };
 }
