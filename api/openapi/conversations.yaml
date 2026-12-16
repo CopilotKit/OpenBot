@@ -2902,6 +2902,78 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/onboarding-events:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Product events
+      operationId: recordOnboardingEvent
+      summary: Record what the caller did on a step of onboarding
+      description: >-
+        Tell OpenBot what the caller did on a step of onboarding, in the
+        organization they are onboarding in, so the steps where people stop
+        can be counted. Today the one step is Your AI (`ai`), where a person
+        connects the AI their Bots run on: viewed once each time its list of
+        providers is shown, and provider_clicked each time they choose a
+        provider there, with the way they connect when it is known. Whether
+        the AI then connected is not sent from here: OpenBot counts that
+        itself, only when its own check with the provider passed. OpenBot
+        reads which app it was from the `OpenBot-Client` header, as it does
+        for a run. It is best effort: a
+        client sends one per event with a new Idempotency-Key and keepalive,
+        waits on nothing, and treats any answer but 204 alike, never
+        retrying, so a server without the operation, which answers 404,
+        changes nothing. Each accepted report goes out with the rest of
+        OpenBot's product telemetry, beside the caller's pseudonym, never
+        their email or account id. Inside OpenBot Desktop, the window sends
+        it only while Desktop's Share usage data is on. Where this OpenBot
+        has product telemetry switched off, a valid report is accepted and
+        dropped.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardingEvent'
+            examples:
+              viewed:
+                $ref: '#/components/examples/OnboardingAiViewed'
+              providerClicked:
+                $ref: '#/components/examples/OnboardingAiProviderClicked'
+      responses:
+        '204':
+          description: >-
+            The report is accepted, including where product telemetry is
+            switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     ConversationLimit:
@@ -3614,6 +3686,49 @@ components:
             - web
             - desktop
           description: Where the caller saw or answered it.
+    OnboardingEvent:
+      type: object
+      description: >-
+        What the caller did on a step of onboarding. Names nothing about the
+        person, who is the caller, and never a key, an address or anything
+        they typed.
+      additionalProperties: false
+      required:
+        - step
+        - action
+        - connects
+      properties:
+        step:
+          type: string
+          enum:
+            - ai
+          description: >-
+            The step: ai for Your AI, where the person connects the AI their
+            Bots run on.
+        action:
+          type: string
+          enum:
+            - viewed
+            - provider_clicked
+          description: >-
+            viewed when the step's list of providers was shown, once each time
+            the person comes to the step. provider_clicked when they chose a
+            provider in it, and again when they then chose how to connect it.
+            A viewed report names no provider; a provider_clicked report must.
+        connects:
+          type: string
+          enum:
+            - organization
+            - personal
+            - desktop
+          description: >-
+            Whose AI the step connects: organization for the organization's,
+            set by an owner or admin for everyone; personal for the person's
+            own; desktop for OpenBot Desktop's on this computer.
+        provider:
+          $ref: './model-connections.yaml#/components/schemas/AiConnectionProvider'
+        login:
+          $ref: './model-connections.yaml#/components/schemas/AiConnectionLogin'
     DesktopInstallation:
       type: object
       description: >-
@@ -5781,6 +5896,12 @@ components:
     NudgeClicked:
       summary: "The caller opened OpenBot's repository from the star card, in OpenBot Desktop."
       value: {"nudge": "star-on-github", "action": "clicked", "place": "card", "surface": "desktop"}
+    OnboardingAiViewed:
+      summary: "The caller was shown the providers on Your AI, to connect their own AI."
+      value: {"step": "ai", "action": "viewed", "connects": "personal"}
+    OnboardingAiProviderClicked:
+      summary: "The caller chose Anthropic on Your AI, and to connect it with an API key."
+      value: {"step": "ai", "action": "provider_clicked", "connects": "personal", "provider": "anthropic", "login": "api-key"}
     AppErrorBoundary:
       summary: "An error the web app's error screen caught."
       value: {"source": "error_boundary", "type": "TypeError", "message": "Cannot read properties of undefined (reading 'title')", "stack": "TypeError: Cannot read properties of undefined (reading 'title')\n    at BotCard (/assets/route-app-secondary.js:12:345)", "surface": "web", "appVersion": "1.1.0-rc.2", "route": "/bots/$botId", "pageLanguage": "ja", "pageTranslated": true, "browserLanguage": "ja-JP", "browserName": "Chrome", "browserVersion": "141", "osName": "Windows", "osVersion": "11"}
