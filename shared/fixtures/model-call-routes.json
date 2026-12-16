@@ -304,7 +304,15 @@
       "base_url": "https://openrouter.ai/api/v1",
       "model": "google/gemini-3.8-flash",
       "route": "openrouter-gemini",
-      "min_cacheable_tokens": 4096
+      "min_cacheable_tokens": 4096,
+      "marks_apply": false
+    },
+    {
+      "name": "Gemini behind a LiteLLM proxy: no mark, which LiteLLM would turn into a paid explicit cache",
+      "base_url": "https://llm.example.com/v1",
+      "model": "gemini-3.8-flash",
+      "route": "compat-gemini",
+      "marks_apply": false
     },
     {
       "name": "GPT behind OpenRouter",

@@ -416,7 +416,7 @@ describe("what every route says, once its extends are merged", () => {
     }
   });
 
-  test("Claude behind OpenRouter keeps Claude's four marks, Gemini its one at the moving end", () => {
+  test("Claude behind OpenRouter keeps Claude's four marks; Gemini behind any proxy is sent none", () => {
     const claude = MODEL_CALL_ROUTES["openrouter-claude"].cache.marks;
     const compat = MODEL_CALL_ROUTES["compat-claude"].cache.marks;
     expect(claude?.places).toEqual([
@@ -430,9 +430,13 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["openrouter-claude"].context.room_rule).toBe(
       "claude_code",
     );
-    const gemini = MODEL_CALL_ROUTES["openrouter-gemini"].cache.marks;
-    expect(gemini).toEqual(MODEL_CALL_ROUTES["compat-gemini"].cache.marks);
-    expect(gemini?.places).toEqual(["moving_end"]);
+    // A cache_control mark on Gemini makes OpenRouter (and LiteLLM) create a paid explicit cache:
+    // live on 14 Dec 2026 it cost 15.6% more on a conversation's first call and read nothing implicit
+    // caching didn't. Gemini behind a proxy caches implicitly, as Gemini direct does.
+    for (const id of ["openrouter-gemini", "compat-gemini"] as const) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      expect([id, cache.mode, cache.marks]).toEqual([id, "automatic", null]);
+    }
     expect(MODEL_CALL_ROUTES.openrouter.cache.marks).toBeNull();
   });
 

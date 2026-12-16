@@ -1433,17 +1433,11 @@
       "label": "Gemini behind an OpenAI-compatible address",
       "family": "gemini",
       "cache": {
-        "mode": "explicit_marks",
+        "mode": "automatic",
         "key_field": "prompt_cache_key",
         "key_refusable": true,
         "session_headers": ["x-session-id", "x-session-affinity"],
-        "marks": {
-          "max": 1,
-          "field": "cache_control",
-          "places": ["moving_end"],
-          "automatic_top_level": false,
-          "refusable": true
-        },
+        "marks": null,
         "instructions_placement": "first_system_message",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": null,
@@ -1457,7 +1451,8 @@
         ]
       },
       "sources": [
-        "openrouter.ai/docs/features/prompt-caching: Gemini on OpenRouter needs explicit cache_control breakpoints; only the last one is used; writes live 5 minutes (read 2026-12-11)"
+        "No cache mark, implicit caching only, as Gemini direct (the gemini-api row). A cache_control mark on Gemini makes the proxy create a paid explicit cache. OpenRouter: Gemini 'cache_control breakpoints' are explicit caching, 'Cache write cost = Input token price + (Cache storage price x (5 minutes / 60 minutes))', while 'Gemini 2.5 series models and newer support implicit caching' with 'No cache write or storage costs' (openrouter.ai/docs/guides/best-practices/prompt-caching, read 2026-12-15). LiteLLM: a cache_control block on a gemini/ model is sent to Google's /cachedContents and the call carries cachedContent, with Google's default expiry of about an hour (docs.litellm.ai/docs/providers/gemini, read 2026-12-15). Google: 'Implicit caching is enabled by default on all Gemini 2.5 and newer models', 'You pay no storage fees'; explicit caches bill storage per hour ($0.50 per 1M tokens per hour on Gemini 3.8 Flash); 'All Gemini 4 models support implicit caching only' (aistudio.google.com/docs/caching and /docs/pricing, read 2026-12-15)",
+        "Live on OpenRouter, 14 Dec 2026, gemini-3.8-flash, a 7,601-token prompt: with the one moving-end mark the first call wrote an explicit cache (prompt_tokens 15,203, cached 7,602, written 7,602) and cost 15.6% more; the second call read the same 5,568 tokens with or without the mark. gemini-4-hydrogen ignored the mark"
       ]
     },
     "azure-openai": {
@@ -1597,7 +1592,7 @@
         ]
       },
       "sources": [
-        "openrouter.ai/docs/guides/best-practices/prompt-caching (read 2026-12-12): 'OpenRouter will use only the last breakpoint for Gemini caching across normal message content', so compat-gemini's one moving-end mark stays",
+        "No cache mark, as compat-gemini: on OpenRouter a Gemini cache_control mark buys an explicit cache write ('Input token price + (Cache storage price x (5 minutes / 60 minutes))') and no read implicit caching doesn't already give (openrouter.ai/docs/guides/best-practices/prompt-caching, read 2026-12-15; measured live 14 Dec 2026)",
         "Sticky routing as the openrouter row: session_id in the body, x-session-id, prompt_cache_key, one value"
       ]
     },
