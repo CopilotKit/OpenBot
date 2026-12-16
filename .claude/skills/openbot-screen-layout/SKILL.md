@@ -244,7 +244,9 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
    shadcn's scrollable dialog does. Never one scroller around the whole popup: a long list then takes
    the title off the top (FOUND IN DOGFOODING, 15 Dec 2026: the New Bot sheet's list of agent
    frameworks scrolled both its headings away). A sheet with steps keys its scroller by the step, so
-   each step opens at its top.
+   each step opens at its top. Its layout test walks every step and every way in, not only the one
+   reported: the next question was "is this also the case for the new agent page?", and
+   `app/tests/new-bot-pinned-header-layout.test.tsx` now walks them all.
 
 ## Units
 
