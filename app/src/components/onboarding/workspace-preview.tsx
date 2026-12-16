@@ -2,6 +2,7 @@ import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { ProviderTile } from "@/components/settings/ai-connection-chooser";
+import { Card } from "@/components/ui/card";
 import { providerById } from "@/lib/ai-connection/providers";
 import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
@@ -72,7 +73,7 @@ export function WorkspacePreview({
     : rows.filter((row) => row.id.startsWith("app:") && row.sidebarName);
   return (
     <div
-      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-sidebar pt-6 pl-8 xl:pl-10"
+      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-muted pt-6 pl-8 xl:pl-10"
       data-workspace-preview=""
     >
       <p className="pr-24 text-sm text-muted-foreground">
@@ -81,7 +82,7 @@ export function WorkspacePreview({
           : `Your ${product}, so far`}
       </p>
       {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
-      <div className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-tl-lg border-t border-l bg-background">
+      <Card className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg">
         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
           <span className="size-2 rounded-full bg-muted" />
           <span className="size-2 rounded-full bg-muted" />
@@ -91,7 +92,7 @@ export function WorkspacePreview({
           </span>
         </div>
         <div className="flex min-h-0 flex-1">
-          <div className="flex w-44 shrink-0 flex-col gap-5 border-r bg-sidebar p-4 text-sidebar-foreground">
+          <div className="flex w-44 shrink-0 flex-col gap-5 border-r bg-background p-4 text-foreground">
             <span className="flex items-center gap-2 text-sm font-semibold">
               <OpenBotLogo aria-hidden className="size-4 shrink-0" />
               <span className="truncate">
@@ -147,7 +148,7 @@ export function WorkspacePreview({
             <ActivityRows revealEntries rows={example ? examples : rows} />
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
