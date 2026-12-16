@@ -639,7 +639,7 @@ const NO_LINES: ConversationMessage[] = [];
 const NO_WAITS: ConversationWait[] = [];
 
 /** The Bots' orbs and the people's faces, overlapping, as the header and an empty conversation show who is in it. */
-function Faces({
+export function Faces({
   bots,
   people,
   size,
@@ -669,7 +669,7 @@ function Faces({
 }
 
 /** The header's title: who is in it, and the way to the people in it, as iMessage's group header is. */
-function SharedHeading({
+export function SharedHeading({
   title,
   bots,
   working,
@@ -715,7 +715,7 @@ function SharedHeading({
 }
 
 /** A membership line: small, muted and centred, as Slack and Teams draw who joined and left. */
-const MembershipLine = memo(function MembershipLine({
+export const MembershipLine = memo(function MembershipLine({
   run,
   names,
 }: {
@@ -735,7 +735,7 @@ const MembershipLine = memo(function MembershipLine({
 });
 
 /** A person's line: the reader's on the right; anyone else's on the left, with their face and name. */
-const PersonLine = memo(function PersonLine({
+export const PersonLine = memo(function PersonLine({
   line,
   names,
 }: {
@@ -760,7 +760,7 @@ const PersonLine = memo(function PersonLine({
  * A Bot's line: its orb and name, who asked it, and for that person only its Cancel or Stop. Running and followed, the
  * stream's words; stopped, its words and who stopped it.
  */
-const BotLine = memo(function BotLine({
+export const BotLine = memo(function BotLine({
   line,
   bot,
   names,
@@ -874,7 +874,7 @@ const BotLine = memo(function BotLine({
  * What the Bots wait on, over the box. Only the person who asked answers: their approval card here, and their question
  * by what they send next. Everyone else reads one quiet line, with nothing to press.
  */
-function Waits({
+export function Waits({
   waits,
   me,
   names,
@@ -952,7 +952,7 @@ function Waits({
 }
 
 /** The @ list over the box: the people and Bots in the conversation whose names match what is typed after @. */
-function MentionList({
+export function MentionList({
   choices,
   bots,
   onPick,
