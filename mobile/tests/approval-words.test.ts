@@ -296,7 +296,8 @@ function functionBody(name: string): string {
     new RegExp(`^(?:export )?function ${name}\\(`, "m"),
   );
   const end = sharedToolName.indexOf("\n}\n", start);
-  if (start < 0 || end < 0) throw new Error(`No ${name} in shared/tool-name.ts`);
+  if (start < 0 || end < 0)
+    throw new Error(`No ${name} in shared/tool-name.ts`);
   return sharedToolName.slice(start, end);
 }
 
