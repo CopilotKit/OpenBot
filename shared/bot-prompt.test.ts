@@ -21,6 +21,7 @@ import {
   textAnswersGuidance,
   workingGuidance,
 } from "./bot-prompt";
+import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_DESCRIPTION } from "./web-fetch";
 
 const WITH_SEARCH = computerGuidance({ search: true });
 const WITHOUT_SEARCH = computerGuidance({ search: false });
@@ -689,6 +690,32 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // The policy refusal a Bot meets in its browser is still not to be got around.
     expect(flat(COMPUTER_GUIDE)).toContain(
       "trying that action again or another way would only get around the rule",
+    );
+  });
+
+  /*
+   * FOUND IN THE HARNESS ROUND'S FINAL MEASUREMENT (16 Dec 2026): told "when you are asked to ...
+   * read a particular web page, call computer_navigate", every Bot opened an address that answered
+   * 404 in its browser, 3 to 7 steps where Claude Code made one or two plain fetches.
+   */
+  test("a run holding the plain fetch reads pages with it, and keeps the browser for clicking, forms and sign-ins", () => {
+    for (const search of [false, true]) {
+      const said = flat(computerGuidance({ search, fetch: true }));
+      expect(said).toContain(
+        `to read a web page or an address that answers with data, call ${WEB_FETCH_TOOL}`,
+      );
+      expect(said).toContain(
+        "open a page in your browser with computer_navigate only to click, fill in a form or sign in",
+      );
+      expect(said).not.toContain(
+        "read a particular web page, call computer_navigate",
+      );
+      // A run without it is never pointed at a tool it lacks.
+      expect(flat(computerGuidance({ search }))).not.toContain(WEB_FETCH_TOOL);
+    }
+    // The tool says the same on itself, for a Bot with no computer section at all.
+    expect(flat(WEB_FETCH_TOOL_DESCRIPTION)).toContain(
+      "use your browser only to click, fill in a form or sign in",
     );
   });
 

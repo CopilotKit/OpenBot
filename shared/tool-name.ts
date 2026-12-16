@@ -51,6 +51,7 @@ import { SUBAGENT_TOOL } from "./subagent";
 import { formatDateTime } from "./time-text";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
+import { WEB_FETCH_TOOL } from "./web-fetch";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -1868,6 +1869,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Checking the time",
     done: "Checked the time",
     answersTheModel: true,
+  },
+  // Reading a web page without the browser (`web-fetch.ts`), in the words a research app's page read has.
+  [WEB_FETCH_TOOL]: {
+    running: "Reading a web page",
+    done: "Read a web page",
+    attempted: "Read a web page",
+    failed: "Didn't read a web page",
   },
   /*
    * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making

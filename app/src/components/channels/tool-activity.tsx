@@ -32,6 +32,7 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
+import { WEB_FETCH_TOOL } from "@openbot/shared/web-fetch";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -860,6 +861,28 @@ function readDetails(
       pages: 0,
     };
   }
+  if (name === WEB_FETCH_TOOL) {
+    /*
+     * OpenBot's own page read, drawn as a research app's is: the site it read beside the words, and
+     * opened, the page as a source card (its title, its site, a few lines of it), never the Markdown
+     * the Bot was handed. Failed or refused, it says what was tried.
+     */
+    const [url] = urlsOf(args);
+    const href = url && /^https?:\/\//.test(url) ? url : undefined;
+    const sources =
+      !outcome.failed && !refused && body ? readResearchSources(body) : null;
+    return {
+      ...outcome,
+      kind: "fetch",
+      label:
+        (refused || outcome.failed ? ownToolAttempt(name) : null) ??
+        readToolName(name, outcome.pending).label,
+      ...(url ? { detail: hostOf(url) } : {}),
+      ...(href ? { href } : {}),
+      ...(sources ? { sources } : {}),
+      pages: 1,
+    };
+  }
   if (!name.startsWith("mcp__")) {
     // A tool search opens to the tools it found, in words, as its line of its own does.
     const found =
@@ -1657,6 +1680,8 @@ export function appOfCall(name: string): string | undefined {
 function serverStepKind(name: string): StepKind {
   // A part of an attached file read: a file, as the folded row draws it.
   if (name === READ_ATTACHMENT_TOOL) return "file";
+  // OpenBot's own page read: a page read, as a research app's is.
+  if (name === WEB_FETCH_TOOL) return "fetch";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";

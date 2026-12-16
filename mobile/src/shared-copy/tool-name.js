@@ -30,6 +30,17 @@ __export(exports_iso, {
   time: () => time2
 });
 
+var WEB_FETCH_TOOL = "openbot_web_fetch";
+var WEB_FETCH_WINDOW = 48000;
+var WEB_FETCH_NOTE_OPENING = `[${WEB_FETCH_TOOL} note:`;
+var WEB_FETCH_TOOL_DESCRIPTION = [
+  "Reads a web page or any address that answers with text (an API's JSON, a text, Markdown or XML file) and returns its readable text, with the page's address and title.",
+  "Use it to read, look up or check something at a URL: it is fast and needs no browser. HTML comes back as Markdown.",
+  `A page longer than ${WEB_FETCH_WINDOW.toLocaleString("en-US")} characters comes back in parts, and the answer says the offset to call again with for the rest.`,
+  "Use your browser only to click, fill in a form or sign in, for a page this tool says needs a browser, or when the person asks to see a page in your browser.",
+  "It reads public addresses only: no sign-ins, cookies or private networks. If it fails, its answer says what to try next."
+].join(" ");
+
 var PARALLEL = Object.freeze({
   search: "web_search",
   fetch: "web_fetch",
@@ -69,6 +80,8 @@ var RESEARCH_ROLES = [
   { ref: `${RESEARCH_ROLE_PREFIX}/fetch`, label: RESEARCH_ROLE_LABELS.fetch }
 ];
 function researchRoleOfToolName(name) {
+  if (name === WEB_FETCH_TOOL)
+    return "fetch";
   if (!name.startsWith("mcp__"))
     return null;
   const rest = name.slice("mcp__".length);
@@ -7037,12 +7050,26 @@ function readToolName(given, running = false) {
   }
   if (rawServer === SETTINGS_APP) {
     const tool = rest.join("__");
-    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : Object.hasOwn(SETTINGS_GUIDE_TOOLS, tool) ? SETTINGS_GUIDE_TOOLS[tool] : undefined;
     if (words)
       return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_GUIDE_TOOLS = {
+  how_do_i: {
+    running: "Looking up how to do it",
+    done: "Looked up how to do it"
+  },
+  where_do_i_change: {
+    running: "Looking up where to change it",
+    done: "Looked up where to change it"
+  },
+  search_openbot_docs: {
+    running: "Searching OpenBot's docs",
+    done: "Searched OpenBot's docs"
+  }
+};
 var SETTINGS_ELSEWHERE_TOOLS = {
   get_code_from_github: {
     running: "Getting code from GitHub",
@@ -7197,6 +7224,12 @@ var OWN_TOOLS = {
     running: "Checking the time",
     done: "Checked the time",
     answersTheModel: true
+  },
+  [WEB_FETCH_TOOL]: {
+    running: "Reading a web page",
+    done: "Read a web page",
+    attempted: "Read a web page",
+    failed: "Didn't read a web page"
   },
   [READ_GUIDE_TOOL]: {
     running: "Checking how to do this",
