@@ -344,7 +344,7 @@ function recordFrames() {
     const box = document.querySelector('[data-intro="box"]');
     if (heading && box) {
       const hint = [...document.querySelectorAll("p")].find((line) =>
-        line.textContent?.startsWith("OpenBot picks"),
+        line.textContent?.endsWith("Type @ to choose."),
       );
       const hidden = !hint || getComputedStyle(hint).visibility === "hidden";
       frames.push({
@@ -553,7 +553,8 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
               if (!first || !last) throw new Error("no frame was recorded");
               expect(first.hint?.visibility).toBe("hidden");
               expect(last.hint?.visibility).toBe("visible");
-              expect(last.hint?.text).toContain("OpenBot picks the right Bot");
+              // Names the default Bot once there is one.
+              expect(last.hint?.text).toMatch(/^.+ answers\./);
               expect(Math.abs(last.boxHeight - first.boxHeight)).toBeLessThan(
                 0.5,
               );

@@ -160,7 +160,7 @@ export const getRouteConversationMessageUrl = (organizationId: string) => {
 };
 
 /**
- * Say which of the caller's Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller's default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.
+ * Say which of the caller's Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller's default Bot (the Bot they last talked to, else their own default). No model is asked, and a Bot's name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.
  * @summary Choose the Bot for a message
  */
 export const routeConversationMessage = async (

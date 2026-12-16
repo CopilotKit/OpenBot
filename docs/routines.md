@@ -22,7 +22,7 @@ and goals together (`app/src/lib/routines/merged.ts`, given no check-ins).
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
-Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
+Bot with **@**; with no @, it goes to your default Bot, as on Home (see [The box](#the-box)). Below the
 box are the person's routines and goals in one group per Bot (`BotGroupSection`), then the Proactivity rows. A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
 The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
@@ -126,10 +126,9 @@ until the server has read the sentence and the answers pass the form's own rules
 
 **The Bot.** There is no Bot picker. The box is Home's message box (`Composer`) with only its `@`
 menu and no `/` skills; `@` lists your Bots, one per sentence, as a chip, and the sentence sent to
-the read is the words without the chip. A sentence with no @ goes to the Bot OpenBot picks, as it
-does on Home (`pickBotFor` with `routeMessage`, falling back to the default Bot the same way), and
-the line then names the Bot that took it, so a wrong pick shows. When two Bots share the name the
-sentence used, routing refuses, and the line says so in its own words and keeps the sentence.
+the read is the words without the chip. A sentence with no @ goes to your default Bot, as it does
+on Home (`pickBotFor`, in the app, with no request and no model), and the line then names the Bot
+that took it.
 
 **The read.** The box sends the Bot, the sentence (at most 2,000 characters) and the browser's time
 zone to `readRoutineSentence` (`POST /api/v2/organizations/{organizationId}/routines/read`, in

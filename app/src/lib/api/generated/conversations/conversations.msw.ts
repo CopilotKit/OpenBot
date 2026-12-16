@@ -97,10 +97,9 @@ export const getCreateConversationResponseMock = (): ConversationResponse => ({
 export const getRouteConversationMessageResponseMock = (): RoutedMessage => ({
   botId: "general-assistant",
   name: "General Assistant",
-  reason: "fallback",
+  reason: "your default Bot",
   fallback: true,
   viaMention: false,
-  undecided: null,
 });
 
 export const getGetConversationResponseMock = (): ConversationResponse => ({

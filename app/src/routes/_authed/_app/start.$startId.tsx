@@ -53,7 +53,7 @@ function RouteComponent() {
   /*
    * The Bot an `@` named, from the roster the home page already loaded, so its name, avatar and
    * intro are on the first frame rather than after a request. A Bot the roster hides (reached by
-   * name, not listed) is fetched on its own. With nobody named, the Bot OpenBot picks, the moment
+   * name, not listed) is fetched on its own. With nobody named, the default Bot, the moment
    * it is picked (`notePendingStartBot`), while the conversation is still being made.
    */
   const picked = useSyncExternalStore(onPendingStartBot, () =>
