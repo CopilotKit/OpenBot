@@ -1,15 +1,21 @@
-//! The images the two plans run on, and where a ChatGPT plan's engine is.
+//! The image a Claude plan's model service runs on.
 //!
 //! Both plans sign in natively, with nothing in a container: a Claude plan in `claude_sign_in`,
 //! a ChatGPT plan in `chatgpt_sign_in` (OpenAI's Sign in with ChatGPT plan usage). The browser comes
 //! back to a loopback listener of Desktop's own, and nothing is pasted.
+//!
+//! Neither plan picks the Bot: every Bot runs on OpenBot's own engine, whatever the sign-in. A
+//! ChatGPT plan runs nothing of its own, because the server reads its Sign in with ChatGPT record
+//! and calls OpenAI's Responses API itself (`OPENBOT_CHATGPT_SIGN_IN_FILE`), which is how OpenAI
+//! documents the plan token being used. A Claude plan still runs its model service beside the Bot
+//! (`crate::ai_connection::CLAUDE_PLAN_SERVICE`).
 
 /**
-The published name of the Claude Agent SDK harness image: the Bot a Claude plan runs on.
+The published name of the Claude Agent SDK harness image: what a Claude plan's model service runs.
 
 Named for the sign-in it once ran, which no longer needs it: the Claude plan's sign-in is native
 (`claude_sign_in`). Install pulls it only for an installation on a Claude plan
-(`preparation::PLAN_IMAGES`), and Start pulls it when a plan picks it.
+(`preparation::PLAN_IMAGES`), and Start pulls it when the plan's service runs.
 
 A NAME, NOT A REFERENCE. This was `openbot-harness-claude-sdk:test`, which is what a development
 tree builds: it resolved locally on the machine it was written on and, on a machine that had never
@@ -18,28 +24,14 @@ release's manifest by `crate::deployment::reference`, like every other image.
 */
 pub const SIGN_IN_IMAGE: &str = "agent-claude-sdk";
 
-/// The published name of a ChatGPT plan's engine: OpenAI's own Agents SDK, served over AG-UI, on
-/// the plan's Sign in with ChatGPT token (`agent-openai-agents/`).
-///
-/// The sign-in itself no longer runs in an image: Desktop runs it natively (`chatgpt_sign_in`).
-/// Kept under this name because Install, the release's image list and Start all reach the plan's
-/// engine image through it.
-///
-/// A name, not a reference: see `SIGN_IN_IMAGE`.
-pub const CHATGPT_SIGN_IN_IMAGE: &str = "agent-openai-agents";
+/**
+The Compose service a ChatGPT plan ran its own engine in, in earlier releases: the OpenAI Agents SDK
+(`agent-openai-agents`). Retired: the server carries a ChatGPT plan's model calls itself.
 
-/// The Compose service that runs a signed-in ChatGPT plan's engine.
-///
-/// The OpenAI Agents SDK engine, which is the plan's Bot (`harness::speaking_for("openai")`) and,
-/// at the same address, the plan's model for the server's own Bots on that plan. A service of its
-/// own behind its own profile, started only on a ChatGPT plan, at Start or alone when the plan is
-/// chosen in the app (`crate::ai_connection::Plan`).
-pub const CHATGPT_PLAN_SERVICE: &str = "agent-chatgpt-plan";
-
-/// Where the server reaches that service: its name on the Compose network and the port its
-/// Dockerfile fixes. Written to `.env` as `CHATGPT_PLAN_HARNESS_URL` on every Start, so a plan
-/// chosen in the app reaches it with no restart.
-pub const CHATGPT_PLAN_URL: &str = "http://agent-chatgpt-plan:4216";
+Named only so Start removes a container of it an earlier release left running
+(`stack::remove_retired_containers`). Nothing starts it.
+*/
+pub const RETIRED_CHATGPT_PLAN_SERVICE: &str = "agent-chatgpt-plan";
 
 /**
 Let a redirect OpenBot's page asks Desktop to catch (`sign_in_redirect`) have port 1455.

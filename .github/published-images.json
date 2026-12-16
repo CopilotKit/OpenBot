@@ -8,7 +8,6 @@
   "agent-pydantic-ai",
   "agent-microsoft",
   "agent-claude-sdk",
-  "agent-openai-agents",
   "agent-strands",
   "agent-strands-harness",
   "agent-ag2",

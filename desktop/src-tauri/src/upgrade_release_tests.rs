@@ -599,19 +599,23 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     installation.lay_out().expect("the release lays out");
 
     /*
-     * The plans' engines this tree's release runs. A tree's own are published only with its
-     * release, so the release before's stand in for them: published, named by the new release's
-     * list, and not downloaded by an installation that is not on a plan, as after an update to
-     * 1.2.20, where Connect then stopped at "No such image".
+     * The plans' model services this tree's release runs (a Claude plan's; a ChatGPT plan runs
+     * none). A tree's own are published only with its release, so the release before's stand in
+     * for them: published, named by the new release's list, and not downloaded by an installation
+     * that is not on a plan, as after an update to 1.2.20, where Connect then stopped at "No such
+     * image".
      */
     let mut listed: serde_json::Value = serde_json::from_str(&images).expect("a JSON image list");
     let mut plan_engines = Vec::new();
-    for plan in crate::ai_connection::Plan::ALL {
-        match deployment::reference(&installation.root, plan.published_image()) {
+    for (plan, service) in crate::ai_connection::Plan::ALL
+        .into_iter()
+        .filter_map(|plan| Some((plan, plan.service()?)))
+    {
+        match deployment::reference(&installation.root, service.published_image) {
             Ok(reference) => {
-                listed["images"][plan.published_image()] =
+                listed["images"][service.published_image] =
                     serde_json::json!({ "reference": reference });
-                plan_engines.push((plan, reference));
+                plan_engines.push((plan, service, reference));
             }
             Err(said) => println!("{from} publishes no {plan:?} plan engine: {said}"),
         }
@@ -697,9 +701,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         &BTreeMap::new(),
     )
     .unwrap();
-    // The ChatGPT plan's sign-in folder, which its engine mounts.
-    std::fs::create_dir_all(installation.root.join(".langchain")).unwrap();
-    for (plan, reference) in &plan_engines {
+    for (plan, service, reference) in &plan_engines {
         assert!(
             !crate::preparation::image_present(&installation.address, reference).unwrap(),
             "{reference} was already on the engine: the upgrade proves nothing about Connect"
@@ -707,7 +709,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         if let Err(problem) = stack::start_alone(
             &installation.address,
             &installation.root,
-            plan.alone(),
+            service.alone,
             &settings,
         ) {
             panic!(
@@ -717,16 +719,15 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
             );
         }
         assert!(crate::preparation::image_present(&installation.address, reference).unwrap());
-        let service = plan.alone().service;
         let health = installation.compose(&[
             "--profile",
-            plan.alone().profile,
+            service.alone.profile,
             "ps",
             "--format",
             "{{.Health}}",
-            service,
+            service.alone.service,
         ]);
-        assert_eq!(health, "healthy", "{service}");
+        assert_eq!(health, "healthy", "{}", service.alone.service);
     }
     assert_eq!(
         installation.preference(Preferences::People),
@@ -737,7 +738,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     println!(
         "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once; plan engines started: {:?}",
         pin.version,
-        plan_engines.iter().map(|(plan, _)| plan).collect::<Vec<_>>()
+        plan_engines.iter().map(|(plan, ..)| plan).collect::<Vec<_>>()
     );
 }
 

@@ -24,7 +24,6 @@ import catalogue from "./harnesses.json";
 export type Credential =
   | "any-provider"
   | "anthropic"
-  | "chatgpt-plan"
   | "google"
   | "their-endpoint";
 export type Maintainer = "first-party" | "partnership" | "community";
@@ -52,9 +51,11 @@ export type Harness = {
    * Whether the web create API can actually make this row work. A row it can't would make a Bot
    * that appears, accepts a grant, and answers nothing, so the dialog leaves it out.
    *
-   * True for every row today. Mastra was the last to arrive: the server reaches it through the
-   * `@ag-ui/mastra` bridge, and a create that names it is now proved against Mastra's own API and
-   * saved as a Mastra Bot. See {@link reachedThroughMastra}.
+   * True for every row but the OpenAI Agents SDK's, which names no image and stays only as a
+   * framework the API accepts for an agent somebody runs themselves. Mastra was the last to
+   * arrive: the server reaches it through the `@ag-ui/mastra` bridge, and a create that names it
+   * is now proved against Mastra's own API and saved as a Mastra Bot. See
+   * {@link reachedThroughMastra}.
    */
   webCreate: boolean;
 };

@@ -5918,20 +5918,14 @@ async fn start_stack_inner<R: tauri::Runtime>(
     let credential = start_stack_credential(&root, model)?;
 
     /*
-     * A PLAN CHOOSES ITS OWN BOT, because only one Bot can spend it.
-     *
-     * Every harness takes any model through a key, so the Bot step and the model step are
-     * independent there. A subscription is not: it buys that vendor's own models through a path
-     * that speaks that vendor's subscription auth, and nothing else. Signing in to a Claude plan
-     * and keeping the default Bot produced a clean start and a Bot whose log said "Missing
-     * credentials. Please pass an `api_key`" — the person had answered both screens correctly and
-     * had no way to know which answer to change.
-     *
-     * Nobody is asked to know this, which is the audience rule. The plan re-points the Bot, and
-     * the window says which Bot it will be while there is still a screen to say it on.
+     * NO SIGN-IN CHOOSES THE BOT, a plan included: every Bot runs on the engine the window asked
+     * for, OpenBot's own unless the person chose otherwise. A plan is a way to reach a model, as
+     * OpenAI documents Sign in with ChatGPT for an agent of one's own and as the coding agents that
+     * take a plan do: the server's model gateway carries a ChatGPT plan's calls, and a Claude plan's
+     * go to the plan's model service (`stack::plan_engine`), whichever Bot runs them. What the
+     * window asked for is what Start requires, runs and records.
      */
     let requested_harness = harness.clone();
-    let harness = harness::for_credential(&credential, harness);
     /*
      * A deployment missing its image list is an unfinished install, said as one, so the window
      * runs Install (which downloads only the list again) and starts. Asked before the Bot's image is
@@ -6256,30 +6250,24 @@ async fn start_stack_inner<R: tauri::Runtime>(
         report_running_plain(&app, "services", "Starting OpenBot's services.");
 
         // Only an installed harness needs the local service; a BYO endpoint is already running
-        // elsewhere, and a Bot a plan's own engine serves runs there (`stack::plan_engine`).
+        // elsewhere.
         let installed_harness = picked
             .as_ref()
             .and_then(|picked| picked.installed_port())
-            .is_some()
-            && openbot_desktop_lib::ai_connection::Plan::serving(&credential, picked.as_ref())
-                .is_none();
+            .is_some();
         /*
-         * What this Start runs that Install may not have pulled: a plan's image
-         * (`preparation::PLAN_IMAGES`), as the Bot a plan picks or the plan's own engine
-         * (`stack::plan_engine`). An installation that installed on an API key and now runs on a
-         * plan downloads it here, shown as Install shows it, because `up` never pulls.
+         * What this Start runs that Install may not have pulled: the Bot, and a Claude plan's model
+         * service's image (`preparation::PLAN_IMAGES`, `stack::plan_engine`). An installation that
+         * installed on an API key and now runs on a Claude plan downloads it here, shown as Install
+         * shows it, because `up` never pulls.
          */
         let mut runs = Vec::new();
         if let Some(openbot_env::PickedHarness::Installed { image, .. }) = picked.as_ref() {
             runs.push(image.clone());
         }
-        if let Some(engine) = stack::plan_engine(&root) {
-            let image = if engine.service == openbot_desktop_lib::plan::CHATGPT_PLAN_SERVICE {
-                openbot_desktop_lib::plan::CHATGPT_SIGN_IN_IMAGE
-            } else {
-                openbot_desktop_lib::plan::SIGN_IN_IMAGE
-            };
-            let reference = deployment::reference(&root, image).map_err(Problem::from)?;
+        if let Some(service) = stack::plan_engine(&root) {
+            let reference =
+                deployment::reference(&root, service.published_image).map_err(Problem::from)?;
             if !runs.contains(&reference) {
                 runs.push(reference);
             }
@@ -20031,7 +20019,7 @@ mod tests {
 
         let image = sign_in_reference(
             &selected,
-            openbot_desktop_lib::plan::CHATGPT_SIGN_IN_IMAGE,
+            openbot_desktop_lib::plan::SIGN_IN_IMAGE,
             |root, published| {
                 *reference_root.borrow_mut() = Some((root.to_path_buf(), published.to_string()));
                 Ok(format!("{}@{}", published, root.display()))
@@ -20043,7 +20031,7 @@ mod tests {
             reference_root.into_inner(),
             Some((
                 selected.clone(),
-                openbot_desktop_lib::plan::CHATGPT_SIGN_IN_IMAGE.to_string()
+                openbot_desktop_lib::plan::SIGN_IN_IMAGE.to_string()
             ))
         );
         assert!(image.contains(&selected.to_string_lossy().to_string()));
@@ -27680,14 +27668,11 @@ fn main() {
         }
         let root = temp_root("openbot-harness-start-ipc");
         write_installed_deployment(&root);
-        // A release's Compose file defines each plan's engine, and Start raises one only where the
-        // file does (`stack::plan_engine`).
+        // A release's Compose file defines the Claude plan's model service, and Start raises it only
+        // where the file does (`stack::plan_engine`). It defines no ChatGPT plan engine.
         std::fs::write(
             root.join("docker-compose.yml"),
-            format!(
-                "{INSTALLED_COMPOSE}  {}: {{}}\n  agent-claude-plan: {{}}\n",
-                openbot_desktop_lib::plan::CHATGPT_PLAN_SERVICE
-            ),
+            format!("{INSTALLED_COMPOSE}  agent-claude-plan: {{}}\n"),
         )
         .unwrap();
         let mut images: deployment::Images =
@@ -27697,7 +27682,6 @@ fn main() {
             "agent-langgraph-ts",
             "agent-langgraph-agui",
             "agent-claude-sdk",
-            "agent-openai-agents",
         ] {
             images.images.insert(
                 name.into(),
@@ -27764,19 +27748,31 @@ fn main() {
             }
             "chatgpt-plan" => {
                 model = serde_json::json!({"provider":"openai", "login":"plan", "token":"{\"client_id\":\"oaiapp_synthetic\",\"access_token\":\"synthetic-access\",\"refresh_token\":\"synthetic-plan\",\"scopes\":[\"chatgpt.tokens.use.direct\"]}"});
-                // The plan's own engine is the OpenAI Agents SDK Bot the plan picked, as for a Claude
-                // plan: no container of the Bot's own.
-                ("compose --profile chatgpt-plan up -d --no-build --pull never postgres agent-computer server agent-chatgpt-plan", Some("agent-openai-agents"))
+                choice = serde_json::json!({"id": harness::DEFAULT_HARNESS});
+                // The Bot the window asked for, in its own container, and nothing of the plan's
+                // own: the server carries the plan's model calls.
+                ("compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness", Some("agent-langgraph-ts"))
+            }
+            // An update from a release that ran a ChatGPT plan on its own engine: the installation
+            // saved that engine as its Bot and its `.env` still names the engine. It runs the
+            // default Bot now, downloads nothing for the plan, and keeps none of those settings.
+            "chatgpt-plan-updated" => {
+                model = serde_json::json!({"provider":"openai", "login":"plan", "token":"{\"client_id\":\"oaiapp_synthetic\",\"access_token\":\"synthetic-access\",\"refresh_token\":\"synthetic-plan\",\"scopes\":[\"chatgpt.tokens.use.direct\"]}"});
+                choice = serde_json::json!({"id":"openai-agents-sdk"});
+                ("compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness", Some("agent-langgraph-ts"))
+            }
+            // Off a ChatGPT plan, onto a key: the plan's record is emptied, so the server, which
+            // still knows where the record is, finds no plan in it.
+            "off-chatgpt-plan" => {
+                choice = serde_json::json!({"id": harness::DEFAULT_HARNESS});
+                ("compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness", Some("agent-langgraph-ts"))
             }
             "claude-plan" | "claude-plan-switched" => {
                 model = serde_json::json!({"provider":"anthropic", "login":"plan", "token":"synthetic-claude-plan"});
-                // The plan's own engine is the Claude Agent SDK Bot the plan picked: no container of
-                // the Bot's own, and the plan token in no container but that engine.
-                ("compose --profile claude-plan up -d --no-build --pull never postgres agent-computer server agent-claude-plan", Some("agent-claude-sdk"))
-            }
-            "chatgpt-plan-switched" => {
-                model = serde_json::json!({"provider":"openai", "login":"plan", "token":"{\"client_id\":\"oaiapp_synthetic\",\"access_token\":\"synthetic-access\",\"refresh_token\":\"synthetic-plan\",\"scopes\":[\"chatgpt.tokens.use.direct\"]}"});
-                ("compose --profile chatgpt-plan up -d --no-build --pull never postgres agent-computer server agent-chatgpt-plan", Some("agent-openai-agents"))
+                choice = serde_json::json!({"id": harness::DEFAULT_HARNESS});
+                // The Bot the window asked for, in its own container, and beside it the plan's
+                // model service, which holds the plan token and nothing else.
+                ("compose --profile harness --profile claude-plan up -d --no-build --pull never postgres agent-computer server agent-harness agent-claude-plan", Some("agent-langgraph-ts"))
             }
             _ => panic!("unknown test case"),
         };
@@ -27787,7 +27783,6 @@ fn main() {
          */
         let switched_to = match case {
             "claude-plan-switched" => Some("localhost/agent-claude-sdk@sha256:00"),
-            "chatgpt-plan-switched" => Some("localhost/agent-openai-agents@sha256:00"),
             _ => None,
         };
         if let Some(image) = switched_to {
@@ -27804,6 +27799,27 @@ fn main() {
             std::fs::write(
                 root.join(".env"),
                 "PICKED_HARNESS_IMAGE=localhost/old-image@sha256:00\nPICKED_HARNESS_PORT=4206\n",
+            )
+            .unwrap();
+        }
+        if case == "off-chatgpt-plan" {
+            std::fs::create_dir_all(root.join(".langchain")).unwrap();
+            std::fs::write(
+                root.join(openbot_env::CHATGPT_STORE_FILE),
+                "{\"client_id\":\"oaiapp_synthetic\",\"access_token\":\"synthetic-access\",\"refresh_token\":\"synthetic-plan\",\"scopes\":[\"chatgpt.tokens.use.direct\"]}\n",
+            )
+            .unwrap();
+        }
+        // What the earlier release wrote for its ChatGPT plan engine.
+        if case == "chatgpt-plan-updated" {
+            std::fs::write(
+                root.join(".env"),
+                "PICKED_HARNESS_IMAGE=localhost/agent-openai-agents@sha256:00\n\
+                 PICKED_HARNESS_PORT=4216\n\
+                 PICKED_HARNESS_URL=http://agent-chatgpt-plan:4216\n\
+                 CHATGPT_PLAN_HARNESS_URL=http://agent-chatgpt-plan:4216\n\
+                 CHATGPT_PLAN_IMAGE=localhost/agent-openai-agents@sha256:00\n\
+                 CHATGPT_AUTH_FILE=/root/.langchain/chatgpt-auth.json\n",
             )
             .unwrap();
         }
@@ -27992,8 +28008,21 @@ fn main() {
         assert!(!std::fs::read_to_string(root.join(".env"))
             .unwrap()
             .contains("OPENBOT_DESKTOP_HOST_TOKEN"));
-        // Compose's bind mount does not create the sign-in folder, so Start must have.
+        // Compose's bind mount does not create the sign-in folder, so Start must have, and the
+        // folder of a ChatGPT plan's record beside it, as the person.
         assert!(root.join(".openbot").is_dir());
+        assert!(root.join(".langchain").is_dir(), "case={case}");
+        // Nothing of a ChatGPT plan's own engine is downloaded, started or named, on any sign-in.
+        for line in commands.lines().filter_map(|line| line.split_once('\t')) {
+            let command = line.1;
+            if command.starts_with("ps ") || command.starts_with("--connection") {
+                continue;
+            }
+            assert!(
+                !command.contains("openai-agents") && !command.contains("chatgpt-plan"),
+                "case={case}: {command}"
+            );
+        }
         // Each Bot's computer goes on the network the server container is on.
         assert_eq!(
             openbot_env::read_already_set(&root.join(".env"), &["COMPUTER_NETWORK"])
@@ -28010,17 +28039,48 @@ fn main() {
                 "PICKED_HARNESS_URL",
                 "PICKED_HARNESS_KIND",
                 "PICKED_HARNESS_IMAGE",
-                "CHATGPT_PLAN_HARNESS_URL",
                 "LANGGRAPH_IMAGE",
+                "CLAUDE_PLAN_HARNESS_URL",
+                "OPENBOT_CHATGPT_SIGN_IN_FILE",
+                "CHATGPT_PLAN_HARNESS_URL",
+                "CHATGPT_PLAN_IMAGE",
+                "CHATGPT_AUTH_FILE",
             ],
         )
         .unwrap();
-        // A ChatGPT plan's model calls go to the plan's own engine, which a ChatGPT-plan start
-        // raised beside the Bot (`expected_up`). Every start names its address, so a plan chosen
-        // in the app reaches it with no restart.
+        // Every start names where each plan is reached, so a plan chosen in the app reaches the
+        // server with no restart: the Claude plan's model service, and the ChatGPT plan's record,
+        // which the server reads. What an earlier release wrote for a ChatGPT plan's own engine is
+        // written empty.
         assert_eq!(
-            settings.get("CHATGPT_PLAN_HARNESS_URL").map(String::as_str),
-            Some(openbot_desktop_lib::plan::CHATGPT_PLAN_URL),
+            settings.get("CLAUDE_PLAN_HARNESS_URL").map(String::as_str),
+            Some("http://agent-claude-plan:4212"),
+            "case={case}"
+        );
+        assert_eq!(
+            settings
+                .get("OPENBOT_CHATGPT_SIGN_IN_FILE")
+                .map(String::as_str),
+            Some(".langchain/chatgpt-auth.json"),
+            "case={case}"
+        );
+        for retired in [
+            "CHATGPT_PLAN_HARNESS_URL",
+            "CHATGPT_PLAN_IMAGE",
+            "CHATGPT_AUTH_FILE",
+        ] {
+            assert_eq!(
+                settings.get(retired).map(String::as_str).unwrap_or(""),
+                "",
+                "case={case}: {retired}"
+            );
+        }
+        // On a ChatGPT plan the record is where that setting says, for the server to read.
+        let record_said =
+            std::fs::read_to_string(root.join(openbot_env::CHATGPT_STORE_FILE)).unwrap_or_default();
+        assert_eq!(
+            record_said.contains("synthetic-access"),
+            case.starts_with("chatgpt-plan"),
             "case={case}"
         );
         assert_eq!(
@@ -28128,9 +28188,9 @@ fn main() {
     }
 
     #[test]
-    fn chatgpt_plan_harness_start_ipc_overrides_remote_choice() {
+    fn chatgpt_plan_start_ipc_runs_the_default_bot_and_no_plan_engine() {
         if crate::test_support::isolated_process(
-            "tests::chatgpt_plan_harness_start_ipc_overrides_remote_choice",
+            "tests::chatgpt_plan_start_ipc_runs_the_default_bot_and_no_plan_engine",
         ) {
             return;
         }
@@ -28138,9 +28198,29 @@ fn main() {
     }
 
     #[test]
-    fn claude_plan_harness_start_ipc_overrides_remote_choice() {
+    fn an_update_over_a_chatgpt_plan_engine_start_ipc_runs_the_default_bot() {
         if crate::test_support::isolated_process(
-            "tests::claude_plan_harness_start_ipc_overrides_remote_choice",
+            "tests::an_update_over_a_chatgpt_plan_engine_start_ipc_runs_the_default_bot",
+        ) {
+            return;
+        }
+        harness_start_ipc_case("chatgpt-plan-updated");
+    }
+
+    #[test]
+    fn leaving_a_chatgpt_plan_start_ipc_empties_its_record() {
+        if crate::test_support::isolated_process(
+            "tests::leaving_a_chatgpt_plan_start_ipc_empties_its_record",
+        ) {
+            return;
+        }
+        harness_start_ipc_case("off-chatgpt-plan");
+    }
+
+    #[test]
+    fn claude_plan_start_ipc_runs_the_default_bot_beside_the_plan_service() {
+        if crate::test_support::isolated_process(
+            "tests::claude_plan_start_ipc_runs_the_default_bot_beside_the_plan_service",
         ) {
             return;
         }
@@ -28148,23 +28228,13 @@ fn main() {
     }
 
     #[test]
-    fn a_switch_to_a_claude_plan_downloads_its_bot_before_start() {
+    fn a_switch_to_a_claude_plan_downloads_its_model_service_before_start() {
         if crate::test_support::isolated_process(
-            "tests::a_switch_to_a_claude_plan_downloads_its_bot_before_start",
+            "tests::a_switch_to_a_claude_plan_downloads_its_model_service_before_start",
         ) {
             return;
         }
         harness_start_ipc_case("claude-plan-switched");
-    }
-
-    #[test]
-    fn a_switch_to_a_chatgpt_plan_downloads_its_model_service_before_start() {
-        if crate::test_support::isolated_process(
-            "tests::a_switch_to_a_chatgpt_plan_downloads_its_model_service_before_start",
-        ) {
-            return;
-        }
-        harness_start_ipc_case("chatgpt-plan-switched");
     }
 
     #[test]

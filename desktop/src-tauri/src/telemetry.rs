@@ -1699,14 +1699,13 @@ pub enum ComposeService {
     Supervisor,
     AgentHarness,
     AgentClaudePlan,
-    AgentChatgptPlan,
     AgentLanggraphAgui,
     AgentLanggraphTs,
     Other,
 }
 
 impl ComposeService {
-    pub const ALL: [ComposeService; 16] = [
+    pub const ALL: [ComposeService; 15] = [
         Self::Postgres,
         Self::ObjectStorage,
         Self::ObjectStorageInit,
@@ -1719,7 +1718,6 @@ impl ComposeService {
         Self::Supervisor,
         Self::AgentHarness,
         Self::AgentClaudePlan,
-        Self::AgentChatgptPlan,
         Self::AgentLanggraphAgui,
         Self::AgentLanggraphTs,
         Self::Other,
@@ -1739,7 +1737,6 @@ impl ComposeService {
             Self::Supervisor => "supervisor",
             Self::AgentHarness => "agent_harness",
             Self::AgentClaudePlan => "agent_claude_plan",
-            Self::AgentChatgptPlan => "agent_chatgpt_plan",
             Self::AgentLanggraphAgui => "agent_langgraph_agui",
             Self::AgentLanggraphTs => "agent_langgraph_ts",
             Self::Other => "other",
