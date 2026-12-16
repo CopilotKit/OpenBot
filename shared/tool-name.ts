@@ -415,6 +415,8 @@ function settingsAsk(
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
+    case "manage_bot_model_gateway":
+      return modelGatewayAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -908,6 +910,22 @@ function shareBotAsk(action: unknown, name: string): string {
       return `stop pinning ${bot} on a team's Bots lists`;
     default:
       return `change who can use ${bot}`;
+  }
+}
+
+/**
+ * What `manage_bot_model_gateway` asks to do, as the switch on the Bot's Setup says it: "let Scout
+ * use this OpenBot's models".
+ */
+function modelGatewayAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "turn_on":
+      return `let ${bot} use this OpenBot's models`;
+    case "turn_off":
+      return `stop ${bot} using this OpenBot's models`;
+    default:
+      return `change whether ${bot} uses this OpenBot's models`;
   }
 }
 
