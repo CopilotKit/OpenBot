@@ -178,7 +178,7 @@ export function HelpRequestCard({
       {silent ? (
         <ItemActions>
           <Button onClick={() => ask?.("Please carry on.")} size="sm">
-            Carry on
+            Continue
           </Button>
         </ItemActions>
       ) : null}

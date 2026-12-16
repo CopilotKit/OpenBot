@@ -38,6 +38,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -446,7 +447,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-providers-connection.fixture.tsx"),
     ],

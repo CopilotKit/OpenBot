@@ -20,6 +20,7 @@ import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -41,7 +42,7 @@ const WIDTHS = [390, 1200] as const;
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "artifact-kinds-browser.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },

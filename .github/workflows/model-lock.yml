@@ -83,7 +83,15 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          # A pull request's own changes: from main as GitHub merged it, the checked-out merge's first
+          # parent, to the merge. The event's base can be an older main commit, and once the pull
+          # request merges main in, the diff from it holds main's work as the pull request's
+          # (scripts/ci-changes.ts, ownBase).
+          if [ "$(git rev-parse --verify --quiet HEAD^2 || true)" = "$HEAD_SHA" ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+          else
+            changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          fi
           # The harnesses the check runs: the published ones, and every engine the lock names,
           # published yet or not, that has a row in shared/harnesses.json.
           checked=$(bun scripts/model-compat.ts harnesses)

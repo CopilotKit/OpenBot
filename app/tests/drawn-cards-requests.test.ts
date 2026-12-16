@@ -2,7 +2,7 @@
  * A TURN THIS APP ASKS THE SERVER TO START IS TOLD THE CARDS THIS APP DRAWS.
  *
  * A run the app starts declares its cards in `forwardedProps` (lib/copilot/drawn-cards.ts). A message
- * in a group conversation and Carry on go through the API instead, and the server starts the turn,
+ * in a group conversation and Continue go through the API instead, and the server starts the turn,
  * so it was told no card is shown and a Bot spelled out the step beside the card the app had drawn.
  * Both requests now name the same cards in `OpenBot-Cards`. Not when embedded: the page then talks to
  * an OpenBot on another origin, whose CORS may not list the header.
@@ -54,7 +54,7 @@ async function carryOn() {
 
 test.each([
   ["a message in a group conversation", sendToGroup, "/messages"],
-  ["Carry on", carryOn, "/carry-on"],
+  ["Continue", carryOn, "/carry-on"],
 ])("%s names the cards this app draws", async (_, ask, path) => {
   await ask();
   const request = sent.find(({ url }) => url.includes(path));

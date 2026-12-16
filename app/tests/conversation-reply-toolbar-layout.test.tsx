@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation's finished reply carries the Bot chat page's own toolbar, drawn as it is there.
@@ -41,7 +42,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-reply-toolbar-layout.fixture.tsx"),
     ],

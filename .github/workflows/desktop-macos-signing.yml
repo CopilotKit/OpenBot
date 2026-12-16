@@ -619,10 +619,11 @@ jobs:
   # signing lists in the same file (scripts/release-update-feed.sh).
   #
   # This job, or Desktop Windows signing's, is also where a stable release becomes Latest:
-  # publish-release.yml publishes it not Latest, so `releases/latest` keeps serving the previous
-  # signed installers until both signing runs have attached theirs, and whichever finishes second
-  # marks it (scripts/release-make-latest.sh). A candidate or beta attaches its pinned .dmg files
-  # and nothing else. The details are in desktop/scripts/publish-signed-mac.sh.
+  # publish-release.yml creates it as a draft, not Latest, so `releases/latest` keeps serving the
+  # previous signed installers until both signing runs have attached theirs, and whichever finishes
+  # second publishes it and marks it Latest in one edit (scripts/release-make-latest.sh). A
+  # candidate or beta attaches its pinned .dmg files and nothing else. The details are in
+  # desktop/scripts/publish-signed-mac.sh.
   publish:
     name: Publish latest.json
     # The signed builds, once the regressions passed, here or on this exact tree before (`reuse`).

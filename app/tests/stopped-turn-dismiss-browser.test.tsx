@@ -13,6 +13,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -220,7 +221,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -479,12 +480,14 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await shoot(page, name("3-reloaded"));
               await expectSettled(() => stopped.count()).toBe(0);
 
-              // The person types to the Bot, and the next turn's notice is said, with Carry on.
+              // The person types to the Bot, and the next turn's notice is said, with Continue.
               await type(page, CARRY_ON_TYPED);
               await stopped.waitFor({ timeout: 15_000 });
               expect(scene.runs).toBe(2);
               await expectSettled(() =>
-                stopped.getByRole("button", { name: "Carry on" }).count(),
+                stopped
+                  .getByRole("button", { name: "Continue", exact: true })
+                  .count(),
               ).toBe(1);
               await shoot(page, name("4-next-turn"));
             } finally {

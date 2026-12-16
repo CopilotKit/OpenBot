@@ -14,8 +14,12 @@ import {
   desktopAiSupportQueryOptions,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import type { AiConnectionProvider } from "@/lib/api/generated/model";
+import type {
+  AiConnectionLogin,
+  AiConnectionProvider,
+} from "@/lib/api/generated/model";
 import type { AiStepKind } from "@/lib/onboarding/steps";
+import { reportAiStep } from "@/lib/onboarding/telemetry";
 import { AiWayOut } from "./ai-way-out";
 import { SETTLE_EASE, Stage } from "./stage";
 import type { StepProps } from "./step-props";
@@ -67,6 +71,14 @@ export function AiOnboardingStep({
   const [open, setOpen] = React.useState(false);
   // Once open: drawn without clipping, so a focus ring or a menu at its edge shows whole.
   const [opened, setOpened] = React.useState(false);
+  // The funnel's first step: the providers shown, once per visit to the step (a ref, so React's
+  // development double effects don't count it twice). Never in the dev preview.
+  const viewed = React.useRef(false);
+  React.useEffect(() => {
+    if (!open || previewSignIn || viewed.current) return;
+    viewed.current = true;
+    void reportAiStep({ action: "viewed", connects: kind });
+  }, [open, previewSignIn, kind]);
   React.useEffect(() => {
     if (!said) return;
     if (reduce) {
@@ -80,6 +92,16 @@ export function AiOnboardingStep({
   const [scope, setScope] = React.useState<"organization" | "personal">(
     kind === "personal" ? "personal" : "organization",
   );
+  // The funnel's second step: a provider chosen, with whose AI it connects as the list stands.
+  const providerChosen = (chosen: {
+    provider: AiConnectionProvider;
+    login: AiConnectionLogin | null;
+  }) =>
+    void reportAiStep({
+      action: "provider_clicked",
+      connects: kind === "desktop" ? "desktop" : scope,
+      ...chosen,
+    });
   const [connected, setConnected] = React.useState<DescribedConnection | null>(
     null,
   );
@@ -122,6 +144,7 @@ export function AiOnboardingStep({
             signIns: previewSignIn ? PREVIEW_SIGN_INS : (own?.signIns ?? []),
           }}
           onConnected={(result) => setConnected(result.connection)}
+          onProviderChosen={providerChosen}
           onProviderSelectionChange={setHasSelection}
           previewOnly={previewSignIn}
         />
@@ -138,6 +161,7 @@ export function AiOnboardingStep({
           share,
         }}
         onConnected={(result) => setConnected(result.connection)}
+        onProviderChosen={providerChosen}
         onProviderSelectionChange={setHasSelection}
         previewOnly={previewSignIn}
       />

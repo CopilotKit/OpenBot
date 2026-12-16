@@ -1,0 +1,625 @@
+/*!
+Why a setup step failed: one fixed list of causes, read from the real error on this computer.
+
+ONE PLACE NAMES CAUSES. Each cause picks both what the person reads (`said`, and `said_on_machine` for
+the steps that prepare OpenBot's own machine) and the name usage data records (`as_str`, and the
+broader `class`). Both come from the same cause, so the window and the usage data can never say two
+different things about one failure. Before this, the window's sentence was chosen here and there from
+the engine's words (`problem::said_about`, `acquire::explain_machine_error`), and the usage data's
+class from a fixed sentence that had already replaced those words, so a full disk or a refused
+proxy reached PostHog as `unknown` or as `engine_unavailable`.
+
+Only the cause leaves this computer, never the words it was read from (desktop/TELEMETRY.md). That
+is what OpenTelemetry asks of `error.type`: a predictable value from a short list, with a fallback
+for anything else (here, no cause at all).
+
+To add a cause: a variant, its name in `ALL` and `as_str`, the words that say it in `of` (from a real
+failure, with the failure in a test), its sentence in `said`, and its class in `class`. The tests at
+the bottom hold every variant to all five.
+*/
+
+use serde::{Deserialize, Serialize};
+
+use crate::telemetry::SetupErrorClass;
+
+/// A cause setup knows how to name. Sent as its snake_case name.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupCause {
+    /// WSL's own network inside OpenBot's machine is not up yet: a Windows restart finishes it.
+    WindowsRestartNeeded,
+    /// OpenBot was opened as an administrator, and WSL refuses to run that way
+    /// (`WSL_E_LOCAL_SYSTEM_NOT_SUPPORTED`).
+    OpenedAsAdministrator,
+    /// A Windows feature WSL needs was just turned on and waits for a restart
+    /// (`WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED`).
+    WslFeatureRestartNeeded,
+    /// A Windows service WSL needs is turned off (`Wsl/0x80070422`, the same in every language).
+    WslServiceDisabled,
+    /// The engine's machine has to restart to take up user-mode networking, and can't while it
+    /// runs.
+    MachineRestartNeeded,
+    /// Windows' ssh refuses the machine's key, because other accounts can read it.
+    MachineKeyShared,
+    /// The disk ran out: "no space left on device", or the engine's own disk that stopped writing
+    /// because the drive under it filled (`problem::disk_full`).
+    DiskFull,
+    /// Memory ran out.
+    OutOfMemory,
+    /// A registry refused an image: not published, or not found.
+    ImageUnavailable,
+    /// A registry turned the download away: a pull rate limit, or a sign-in it wanted.
+    RegistryRefused,
+    /// The computer's proxy refused or dropped the connection (Go's `proxyconnect`).
+    ProxyFailed,
+    /// A secure connection was refused because the certificate is not trusted, as a company's
+    /// network inspection causes.
+    CertificateUntrusted,
+    /// The network did not answer: a name that did not resolve, a connection reset, no route.
+    NetworkUnreachable,
+    /// A download failed with nothing more specific said.
+    DownloadFailed,
+    /// Something else on this computer is using a port OpenBot needs.
+    PortInUse,
+    /// The container engine didn't answer.
+    EngineNotAnswering,
+    /// Permission to something was refused.
+    PermissionDenied,
+    /// A step ran out of time.
+    TimedOut,
+}
+
+/// What a person reads for a failure of OpenBot's own machine that no cause explains.
+pub const MACHINE_FAILED: &str = "OpenBot couldn't prepare this computer to run it. Try again.";
+
+/// What a person reads for engine output that no cause explains.
+pub const SOMETHING_FAILED: &str = "Something went wrong while setting OpenBot up. The details \
+                                    below are worth sending to whoever set this up.";
+
+/// The words Podman says when user-mode networking in OpenBot's machine is not up yet
+/// (`acquire::NETWORK_NOT_UP`).
+pub(crate) const NETWORK_NOT_UP: &str = "user-mode networking is not working in the openbot VM";
+
+/// What OpenBot's own check says when Windows' ssh will not use the machine's key
+/// (`acquire::KEY_SHARED`).
+pub(crate) const KEY_SHARED: &str =
+    "Windows' ssh will not use the machine's key, because other accounts can read it";
+
+const DOWNLOAD_SAID: &str = "OpenBot couldn't download the software it needs. Check your internet \
+                             connection, proxy or firewall, and try again.";
+
+impl SetupCause {
+    pub const ALL: [Self; 18] = [
+        Self::WindowsRestartNeeded,
+        Self::OpenedAsAdministrator,
+        Self::WslFeatureRestartNeeded,
+        Self::WslServiceDisabled,
+        Self::MachineRestartNeeded,
+        Self::MachineKeyShared,
+        Self::DiskFull,
+        Self::OutOfMemory,
+        Self::ImageUnavailable,
+        Self::RegistryRefused,
+        Self::ProxyFailed,
+        Self::CertificateUntrusted,
+        Self::NetworkUnreachable,
+        Self::DownloadFailed,
+        Self::PortInUse,
+        Self::EngineNotAnswering,
+        Self::PermissionDenied,
+        Self::TimedOut,
+    ];
+
+    /// The name usage data records.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WindowsRestartNeeded => "windows_restart_needed",
+            Self::OpenedAsAdministrator => "opened_as_administrator",
+            Self::WslFeatureRestartNeeded => "wsl_feature_restart_needed",
+            Self::WslServiceDisabled => "wsl_service_disabled",
+            Self::MachineRestartNeeded => "machine_restart_needed",
+            Self::MachineKeyShared => "machine_key_shared",
+            Self::DiskFull => "disk_full",
+            Self::OutOfMemory => "out_of_memory",
+            Self::ImageUnavailable => "image_unavailable",
+            Self::RegistryRefused => "registry_refused",
+            Self::ProxyFailed => "proxy_failed",
+            Self::CertificateUntrusted => "certificate_untrusted",
+            Self::NetworkUnreachable => "network_unreachable",
+            Self::DownloadFailed => "download_failed",
+            Self::PortInUse => "port_in_use",
+            Self::EngineNotAnswering => "engine_not_answering",
+            Self::PermissionDenied => "permission_denied",
+            Self::TimedOut => "timed_out",
+        }
+    }
+
+    /**
+    The cause the real error names, or None. Read from what Podman, Docker, WSL, a registry, the
+    operating system or the backend's command-line tool said, never from a sentence OpenBot wrote:
+    those are chosen from the cause, so reading one back would only find the cause again or a wrong
+    one.
+
+    First match wins, most specific first: Windows' own codes, then what ran out, then what a
+    registry or the network said, then the engine, a permission, and a timeout last.
+    */
+    pub fn of(error: &str) -> Option<Self> {
+        let lower = error.to_lowercase();
+        let any = |needles: &[&str]| needles.iter().any(|needle| lower.contains(needle));
+
+        if lower.contains(&NETWORK_NOT_UP.to_lowercase()) {
+            return Some(Self::WindowsRestartNeeded);
+        }
+        if any(&["wsl_e_local_system_not_supported"]) {
+            return Some(Self::OpenedAsAdministrator);
+        }
+        if any(&["wsl_e_wsl_optional_component_required"]) {
+            return Some(Self::WslFeatureRestartNeeded);
+        }
+        // WSL keeps this code across display languages (the report in #1513 was Portuguese). It
+        // does not identify the disabled service, so no service is guessed.
+        if any(&["wsl/0x80070422"]) {
+            return Some(Self::WslServiceDisabled);
+        }
+        if any(&["without podman user-mode networking"]) {
+            return Some(Self::MachineRestartNeeded);
+        }
+        if lower.contains(&KEY_SHARED.to_lowercase()) {
+            return Some(Self::MachineKeyShared);
+        }
+        if disk_ran_out(&lower) {
+            return Some(Self::DiskFull);
+        }
+        if any(&[
+            "out of memory",
+            "cannot allocate memory",
+            "insufficient memory",
+            "oom-kill",
+            "oomkilled",
+        ]) {
+            return Some(Self::OutOfMemory);
+        }
+        // A pull that is refused reads as a permissions problem, and is almost always an image
+        // this release did not publish.
+        if any(&[
+            "pull access denied",
+            "repository does not exist",
+            "manifest unknown",
+            "not found: manifest",
+            "manifest for",
+            "no matching manifest",
+        ]) {
+            return Some(Self::ImageUnavailable);
+        }
+        if any(&["toomanyrequests", "unauthorized: authentication required"]) {
+            return Some(Self::RegistryRefused);
+        }
+        if any(&["proxyconnect"]) {
+            return Some(Self::ProxyFailed);
+        }
+        if any(&[
+            "x509:",
+            "certificate verify failed",
+            "certificate signed by unknown authority",
+            "unable to get local issuer certificate",
+        ]) {
+            return Some(Self::CertificateUntrusted);
+        }
+        // A registry that did not answer, while the engine did: the engine is what reports it, so
+        // the "connection refused" in it is the registry's, not the engine's. Podman's Docker API
+        // answers a pull that never started with only the root cause, so a refused registry reads,
+        // in full, "Error response from daemon: connection refused". A response is the engine
+        // answering.
+        let daemon_answered_with_network = lower.contains("error response from daemon")
+            && [
+                "dial tcp",
+                "connection refused",
+                "no such host",
+                "i/o timeout",
+                "network is unreachable",
+                "no route to host",
+                "connection reset",
+            ]
+            .iter()
+            .any(|cause| lower.contains(cause));
+        if daemon_answered_with_network {
+            return Some(Self::NetworkUnreachable);
+        }
+        // The engine itself not answering, said before the network words its error carries: Podman
+        // reports a stalled machine as "Cannot connect to Podman ... ssh: handshake failed: read
+        // tcp ...: connection reset by peer", which is the machine, not the internet.
+        if any(&[
+            "cannot connect to podman",
+            "unable to connect to podman",
+            "cannot connect to the docker daemon",
+            "is the docker daemon running",
+            "docker daemon is not running",
+            "podman machine is not running",
+        ]) {
+            return Some(Self::EngineNotAnswering);
+        }
+        if any(&[
+            "failed to resolve reference",
+            "failed to do request",
+            "pinging container registry",
+            "no such host",
+            "could not resolve",
+            "temporary failure in name resolution",
+            "name resolution",
+            "network is unreachable",
+            "no route to host",
+            "tls handshake timeout",
+            "i/o timeout",
+            "dial tcp",
+            "connection reset",
+            "econnreset",
+            "enotfound",
+            "eai_again",
+            "offline",
+        ]) {
+            return Some(Self::NetworkUnreachable);
+        }
+        if any(&[
+            "error pulling",
+            "failed to pull",
+            "error response from daemon: pull",
+        ]) {
+            return Some(Self::DownloadFailed);
+        }
+        if any(&["port is already allocated", "address already in use"]) {
+            return Some(Self::PortInUse);
+        }
+        if any(&[
+            "cannot connect",
+            "is the docker daemon running",
+            "docker daemon is not running",
+            "connection refused",
+            "engine is not answering",
+            "podman machine is not running",
+        ]) {
+            return Some(Self::EngineNotAnswering);
+        }
+        if any(&["timeout", "timed out", "deadline exceeded"]) {
+            return Some(Self::TimedOut);
+        }
+        if any(&[
+            "permission denied",
+            "access is denied",
+            "access denied",
+            "operation not permitted",
+            "eacces",
+            "eperm",
+            "requires administrator",
+            "not an administrator",
+            "unauthorized",
+        ]) {
+            return Some(Self::PermissionDenied);
+        }
+        None
+    }
+
+    /// What the person reads, in their words, with what to do next.
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::WindowsRestartNeeded => {
+                "Windows needs to restart to finish setting up the software OpenBot runs on. \
+                 Restart Windows, then open OpenBot again."
+            }
+            Self::OpenedAsAdministrator => {
+                "OpenBot was opened as an administrator, and this step can't run that way. Quit \
+                 OpenBot and open it again normally."
+            }
+            Self::WslFeatureRestartNeeded => {
+                "Windows needs a restart to finish turning on a feature OpenBot needs. Restart \
+                 Windows, then open OpenBot again."
+            }
+            Self::WslServiceDisabled => {
+                "Windows couldn't start a service OpenBot needs. Ask your Windows admin to check \
+                 that the services for Windows Subsystem for Linux are turned on, then try again."
+            }
+            Self::MachineRestartNeeded => {
+                "OpenBot needs to restart the software it runs on, and can't while it runs. Quit \
+                 OpenBot, restart your computer, then open OpenBot again."
+            }
+            Self::MachineKeyShared => {
+                "Windows won't use a file OpenBot needs, because other accounts on this computer \
+                 can open it. Open Technical details to see the file and the account. Remove that \
+                 account's access, then Retry."
+            }
+            Self::DiskFull => {
+                "This computer has run out of disk space, so OpenBot could not finish. Free some \
+                 space and try again."
+            }
+            Self::OutOfMemory => {
+                "This computer didn't have enough free memory, so OpenBot could not finish. \
+                 Close some apps and try again."
+            }
+            Self::ImageUnavailable => {
+                "OpenBot could not download one of the parts it needs. That version may not have \
+                 been published yet. Check for an OpenBot update, and try again."
+            }
+            Self::RegistryRefused
+            | Self::ProxyFailed
+            | Self::CertificateUntrusted
+            | Self::NetworkUnreachable
+            | Self::DownloadFailed => DOWNLOAD_SAID,
+            Self::PortInUse => {
+                "Something else on this computer is using a port OpenBot needs. Close it, or \
+                 restart the computer, and try again."
+            }
+            Self::EngineNotAnswering => {
+                "OpenBot can't reach the software it runs on. If you use Docker Desktop, open it \
+                 and wait for it to start. Then try again."
+            }
+            Self::PermissionDenied => {
+                "OpenBot was refused permission for something it needed. The details below say \
+                 what, and are worth sending to whoever set this up."
+            }
+            Self::TimedOut => {
+                "That took too long and stopped. It is usually a slow or interrupted connection, \
+                 so trying again often works."
+            }
+        }
+    }
+
+    /// What the person reads when preparing or starting OpenBot's own machine stopped on this
+    /// cause. The machine is OpenBot's, so a sentence that sends the person to Docker Desktop, or
+    /// one about a slow connection for a machine that didn't answer, is not said here.
+    pub fn said_on_machine(self) -> &'static str {
+        match self {
+            Self::EngineNotAnswering | Self::TimedOut => MACHINE_FAILED,
+            Self::DiskFull => {
+                "There isn't enough disk space to prepare this computer for OpenBot. Free up \
+                 some space, then try again."
+            }
+            cause => cause.said(),
+        }
+    }
+
+    /// The broader class `setup_failed` has always carried, for the causes that say more than the
+    /// step does. A timeout says nothing of what was slow, so the step's own class stands.
+    pub fn class(self) -> Option<SetupErrorClass> {
+        use SetupErrorClass as C;
+        Some(match self {
+            Self::WindowsRestartNeeded
+            | Self::WslFeatureRestartNeeded
+            | Self::WslServiceDisabled
+            | Self::MachineRestartNeeded
+            | Self::EngineNotAnswering => C::EngineUnavailable,
+            Self::OpenedAsAdministrator | Self::MachineKeyShared | Self::PermissionDenied => {
+                C::PermissionDenied
+            }
+            Self::DiskFull | Self::OutOfMemory => C::InsufficientResources,
+            Self::ImageUnavailable | Self::RegistryRefused | Self::DownloadFailed => {
+                C::ImagePullFailed
+            }
+            Self::ProxyFailed | Self::CertificateUntrusted | Self::NetworkUnreachable => {
+                C::NetworkUnavailable
+            }
+            Self::PortInUse => C::InvalidConfiguration,
+            Self::TimedOut => return None,
+        })
+    }
+}
+
+/**
+Whether engine output says the disk ran out. Not only "no space left on device": once the drive under
+a Docker or Podman machine's disk fills, the machine's own file system stops writing ("EXT4-fs error
+... Detected aborted journal"), and every write and read of the engine's store after it fails as an
+input/output error. A Mac updating to 1.1.0 with 7.5 GB free showed only those:
+`write /var/lib/desktop-containerd/daemon/io.containerd.metadata.v1.bolt/meta.db: input/output error`,
+and the same for an image's blob under `io.containerd.content.v1.content/blobs`.
+*/
+pub(crate) fn disk_ran_out(lower: &str) -> bool {
+    let engine_store = [
+        "containerd",
+        "/var/lib/docker/",
+        "/var/lib/containers/storage",
+    ]
+    .iter()
+    .any(|store| lower.contains(store));
+    lower.contains("no space left")
+        || lower.contains("not enough space")
+        || lower.contains("disk is full")
+        || lower.contains("insufficient disk")
+        || lower.contains("ext4-fs error")
+        || lower.contains("aborted journal")
+        || (engine_store && lower.contains("input/output error"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Real failures, word for word, each with the cause it names. From the repository's own
+    /// reports (#1513's Portuguese WSL service, the full Mac on 1.1.0), Podman and WSL as they
+    /// print, and the engines' and registries' own errors.
+    const REAL: &[(&str, Option<SetupCause>)] = &[
+        (
+            "Error: user-mode networking is not working in the openbot VM",
+            Some(SetupCause::WindowsRestartNeeded),
+        ),
+        (
+            "The operation could not be started because a required feature is not installed. \
+             Error code: Wsl/Service/CreateInstance/WSL_E_LOCAL_SYSTEM_NOT_SUPPORTED exit status \
+             0xffffffff",
+            Some(SetupCause::OpenedAsAdministrator),
+        ),
+        (
+            "Error code: Wsl/WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED",
+            Some(SetupCause::WslFeatureRestartNeeded),
+        ),
+        (
+            "podman machine init exited with status 125; stdout: O serviço não pode ser iniciado \
+             porque está desativado ou não tem dispositivos ativados associados. Código de erro: \
+             Wsl/0x80070422; stderr: Error: the WSL import of guest OS failed",
+            Some(SetupCause::WslServiceDisabled),
+        ),
+        (
+            "openbot was started without Podman user-mode networking",
+            Some(SetupCause::MachineRestartNeeded),
+        ),
+        (
+            "Windows' ssh will not use the machine's key, because other accounts can read it: \
+             C:\\Users\\someone\\.local\\share\\containers\\podman\\machine\\machine",
+            Some(SetupCause::MachineKeyShared),
+        ),
+        (
+            "failed to register layer: write /usr/lib/x: no space left on device",
+            Some(SetupCause::DiskFull),
+        ),
+        (
+            "write /var/lib/desktop-containerd/daemon/io.containerd.metadata.v1.bolt/meta.db: \
+             input/output error",
+            Some(SetupCause::DiskFull),
+        ),
+        (
+            "EXT4-fs error (device vda1): ext4_journal_check_start:83: Detected aborted journal",
+            Some(SetupCause::DiskFull),
+        ),
+        (
+            "Error: There is not enough space on the disk.",
+            Some(SetupCause::DiskFull),
+        ),
+        (
+            "fork/exec /usr/bin/crun: cannot allocate memory",
+            Some(SetupCause::OutOfMemory),
+        ),
+        (
+            "Error response from daemon: pull access denied for openbot-agent-langgraph-agui, \
+             repository does not exist or may require 'docker login'",
+            Some(SetupCause::ImageUnavailable),
+        ),
+        (
+            "Error response from daemon: manifest for ghcr.io/copilotkit/openbot-server:1.0.0 not \
+             found: manifest unknown",
+            Some(SetupCause::ImageUnavailable),
+        ),
+        (
+            "toomanyrequests: You have reached your pull rate limit.",
+            Some(SetupCause::RegistryRefused),
+        ),
+        (
+            "Error: initializing source docker://quay.io/podman/machine-os-wsl:5.6: pinging \
+             container registry quay.io: Get \"https://quay.io/v2/\": proxyconnect tcp: dial tcp \
+             10.20.30.40:8080: connect: connection refused",
+            Some(SetupCause::ProxyFailed),
+        ),
+        (
+            "Get \"https://ghcr.io/v2/\": tls: failed to verify certificate: x509: certificate \
+             signed by unknown authority",
+            Some(SetupCause::CertificateUntrusted),
+        ),
+        (
+            "Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no \
+             such host",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "net/http: TLS handshake timeout",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "Error response from daemon: connection refused",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "Bind for 0.0.0.0:4202 failed: port is already allocated",
+            Some(SetupCause::PortInUse),
+        ),
+        // A registry that answered the pull with a server error: the download, not the network.
+        (
+            "failed to pull image \"ghcr.io/copilotkit/openbot-server:1.2.23\": rpc error: code = \
+             Unknown desc = failed to copy: httpReadSeeker: failed open: unexpected status code \
+             500 Internal Server Error",
+            Some(SetupCause::DownloadFailed),
+        ),
+        (
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker \
+             daemon running?",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        (
+            "Cannot connect to Podman. Please verify your connection to the Linux system using \
+             `podman system connection list`, or try `podman machine init` and `podman machine \
+             start` to manage a new Linux VM",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        // A Mac whose Podman machine's VM process stopped: the machine, not the internet.
+        (
+            "Error: unable to connect to Podman socket: failed to connect: ssh: handshake failed: \
+             read tcp 127.0.0.1:51828->127.0.0.1:50205: read: connection reset by peer",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        (
+            "dial unix /var/run/docker.sock: connect: connection refused",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        (
+            "permission denied while trying to connect to the Docker daemon socket at \
+             unix:///var/run/docker.sock",
+            Some(SetupCause::PermissionDenied),
+        ),
+        ("Access is denied.", Some(SetupCause::PermissionDenied)),
+        (
+            "Error: machine did not transition into running state: ssh error: context deadline \
+             exceeded",
+            Some(SetupCause::TimedOut),
+        ),
+        // What no cause names stays without one. The general sentence, and no label but the
+        // step's: being vague is fixable, being confidently wrong about somebody's computer is
+        // not.
+        ("exit status 0xffffffff", None),
+        ("Error 0x80070422", None),
+        ("Wsl/0x800701bc", None),
+        ("some novel failure", None),
+        // OpenBot's own sentences are never a cause's words.
+        ("This part stopped. What happened is said below.", None),
+        ("Part of OpenBot stopped during startup.", None),
+    ];
+
+    #[test]
+    fn real_errors_name_their_cause() {
+        for (error, cause) in REAL {
+            assert_eq!(SetupCause::of(error), *cause, "{error}");
+        }
+    }
+
+    /// No sentence a cause makes names a cause of its own: the window's words can be logged
+    /// beside the error without changing what the error is read as.
+    #[test]
+    fn what_a_cause_says_is_never_read_as_a_cause() {
+        for cause in SetupCause::ALL {
+            for said in [cause.said(), cause.said_on_machine()] {
+                assert_eq!(SetupCause::of(said), None, "{cause:?}: {said}");
+            }
+        }
+        assert_eq!(SetupCause::of(MACHINE_FAILED), None);
+        assert_eq!(SetupCause::of(SOMETHING_FAILED), None);
+    }
+
+    /// Every cause is listed, sent by the name serde gives it, named by some real error, and
+    /// says something a person can act on: no em dash, no engine's name where a person reads it
+    /// on a machine step.
+    #[test]
+    fn every_cause_is_listed_named_and_said() {
+        for cause in SetupCause::ALL {
+            assert_eq!(
+                serde_json::to_value(cause).unwrap(),
+                serde_json::json!(cause.as_str())
+            );
+            assert!(
+                REAL.iter().any(|(_, named)| *named == Some(cause)),
+                "{cause:?} has no real error in the tests"
+            );
+            for said in [cause.said(), cause.said_on_machine()] {
+                assert!(!said.contains('\u{2014}'), "{said}");
+                assert!(said.ends_with('.'), "{said}");
+            }
+        }
+        let mut names: Vec<_> = SetupCause::ALL.iter().map(|cause| cause.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), SetupCause::ALL.len());
+    }
+}

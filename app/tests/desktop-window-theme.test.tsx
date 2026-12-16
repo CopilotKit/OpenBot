@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { browserBuild } from "./browser-bundle";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -53,7 +54,7 @@ beforeAll(async () => {
   const found = main.match(/const APP_THEME_PAGE: &str = r#"([\s\S]*?)"#;/);
   if (!found) throw new Error("main.rs has no APP_THEME_PAGE");
   windowScript = found[1];
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "theme-follows-system.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

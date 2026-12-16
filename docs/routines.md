@@ -343,6 +343,12 @@ because the clock had already moved on before that firing was attempted. A serve
 loses more than that: every occurrence whose stamp ages past the grace window while nothing can
 carry it out is skipped, not just the one that was in flight.
 
+OpenBot Desktop is different, because its server runs only while the computer is awake and the app
+is open. There, a routine whose time passed while the computer slept or the app was closed runs once
+as soon as it is back, for the most recent time it missed, as Claude Code Desktop's scheduled tasks and
+the Mac's own do. Its next run is counted from then, so a week away is one run, not one per missed
+time. A time missed by more than seven days is skipped.
+
 ## What fires them
 
 The server does. It sweeps for due routines itself, inside its own process, alongside the rest of

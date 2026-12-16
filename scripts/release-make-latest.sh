@@ -14,15 +14,21 @@
 #   FEED_RETRY_DELAY   seconds between reads of the update feed (default 15)
 #   HOLD_LATEST        the repository variable RELEASE_HOLD_LATEST: release tags, separated by
 #                      spaces or commas, that are signed and published but kept from Latest for a
-#                      staged rollout, such as `v1.1.0`
+#                      staged rollout, such as `v1.1.0`. Its rollout starts here.
 #
-# A release is also held while the branch release-hold-latest/<tag> exists in the repository, read
-# here, at the moment the release would become Latest. The variable is not: a run sees it as it was
-# when the run was dispatched. On 11 December 2026 v1.2.17 was added to RELEASE_HOLD_LATEST while its
-# signing runs were building, before either attach job started, and the attach job still read the old
-# value and made v1.2.17 Latest. To hold a release whose signing has already started, push the branch
-# (docs/releasing.md, "Staged rollout"). A failed read of the branch fails the run rather than
-# making the release Latest unasked; run it again.
+# Two holds, for two jobs:
+# - The branch release-hold-latest/<tag> holds a release for a check by hand, such as the signed
+#   Mac build's proof. While it exists the release stays exactly as it is, a draft: nothing is
+#   published and nothing is copied to downloads.copilotkit.ai. Deleting it and running this again
+#   publishes the release and makes it Latest. The branch is read here, at the moment the release
+#   would become Latest; the variable is not, since a run sees it as it was when the run was
+#   dispatched. On 11 December 2026 v1.2.17 was added to RELEASE_HOLD_LATEST while its signing runs
+#   were building, and the attach job still read the old value and made v1.2.17 Latest. So a hold
+#   decided after signing started is the branch. A failed read of it fails the run rather than
+#   publishing the release unasked; run it again.
+# - RELEASE_HOLD_LATEST starts a staged rollout: the release is published not Latest and its
+#   rollout files are copied (docs/releasing.md, "Staged rollout"). A rollout is only ever asked
+#   for, never a side effect of the branch.
 #
 # A stable release is signed when it carries every fixed download name and a latest.json that lists
 # every platform (scripts/release-update-feed.sh --platforms). On a stable release only the signing
@@ -37,6 +43,21 @@
 # sync, so downloads.copilotkit.ai serves the same signed installers; the job needs `actions: write`.
 # And it removes the installers of every older release from GitHub
 # (scripts/release-older-installers.sh), with the job's `contents: write`.
+#
+# A stable release is a draft until this script publishes it (publish-release.yml creates it as one).
+# Nobody without push access sees a draft, its assets or its download addresses, so nothing on it
+# can be downloaded before it is signed, checked and Latest. This is the one place a stable release
+# is published (scripts/release-draft.test.ts holds every workflow and script to it), in one of two
+# ways, each a single edit:
+# - made Latest: published and marked Latest together (`--draft=false --latest`), so there is no
+#   moment where it is public and not yet Latest;
+# - published not Latest (`--draft=false --latest=false`) once it carries every signed installer and
+#   a full feed, when its staged rollout starts here (RELEASE_HOLD_LATEST), or when a newer release
+#   is already Latest (a patch to an older line), so it can never be Latest.
+# Everything that copies a release elsewhere, Downloads sync above all, reads it only once it is
+# published, with a read-only token (scripts/release-draft.test.ts holds the sync to that). A
+# release held by its branch, and a run that does not make the release Latest (signed again by hand,
+# make-latest unset), leave a draft a draft.
 set -euo pipefail
 
 : "${RELEASE_TAG:?RELEASE_TAG must name the release}"
@@ -77,7 +98,12 @@ latest_tag() {
   fi
 }
 
-if [ "$make_latest" = true ]; then
+# Whether the release is still a draft. A tag lookup finds a draft only with push access, which the
+# attach jobs' `contents: write` gives. Assigned first: a failure inside a command's argument would
+# not stop the script.
+draft="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+
+if [ "$make_latest" = true ] || [ "$draft" = true ]; then
   # Assigned first: a failure inside a command's argument would not stop the script.
   attached="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   required="$("$root/scripts/release-download-names.sh" --all)"
@@ -98,9 +124,11 @@ if [ "$make_latest" = true ]; then
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "$RELEASE_TAG is not Latest yet: it still needs the signed ${missing[*]}. The signing run that attaches the last of them makes it Latest."
+    if [ "$draft" = true ]; then echo "$RELEASE_TAG stays a draft until then."; fi
   else
     becomes="$(VERSION="$RELEASE_TAG" PRERELEASE=false "$root/scripts/release-becomes-latest.sh")"
     held=false
+    proof_hold=false
     holds="${HOLD_LATEST:-}"
     for hold in ${holds//,/ }; do
       if [ "$hold" = "$RELEASE_TAG" ]; then held=true; fi
@@ -111,24 +139,50 @@ if [ "$make_latest" = true ]; then
       echo "::error::Could not read whether $RELEASE_TAG is held back from Latest (release-hold-latest/$RELEASE_TAG): $markers. It is left as it is; run this again."
       exit 1
     fi
-    if grep -qxF "refs/heads/release-hold-latest/$RELEASE_TAG" <<<"$markers"; then held=true; fi
-    if [ "$becomes" = true ] && [ "$held" = true ]; then
-      # A staged rollout: the release stays published, signed and not Latest, so releases/latest,
+    if grep -qxF "refs/heads/release-hold-latest/$RELEASE_TAG" <<<"$markers"; then proof_hold=true; fi
+    if [ "$proof_hold" = true ]; then
+      # A hold for a by-hand check, such as the signed Mac build's proof: the release stays exactly
+      # as it is, a draft, with nothing published and nothing copied to downloads.copilotkit.ai,
+      # whatever RELEASE_HOLD_LATEST says. Deleting the branch and running this again publishes it
+      # and makes it Latest (docs/releasing.md, "Which release is Latest").
+      echo "$RELEASE_TAG is held for a check by hand (release-hold-latest/$RELEASE_TAG), so it stays as it is (draft: $draft), and nothing is copied. Delete the branch and run this again to publish it."
+    elif [ "$becomes" = true ] && [ "$held" = true ] && [ "$make_latest" = true ]; then
+      # A staged rollout: the release is not Latest, so releases/latest,
       # downloads.copilotkit.ai/latest/ and both update feeds keep serving the release before it.
-      # Its signed files go to rollout/<tag>/ instead, which the edge function hands to the share
-      # of viewers its key value store names (docs/releasing.md, "Staged rollout").
+      # Its signed files go to rollout/<tag>/, which the edge function hands to the share of viewers
+      # its key value store names (docs/releasing.md, "Staged rollout"). The rollout starts here, so
+      # the release is published here, not Latest, now that it carries every signed installer and a
+      # full feed: Downloads sync, which copies it, reads releases with a read-only token, and GitHub
+      # shows a draft to nothing less than push access.
+      if [ "$draft" = true ]; then
+        bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
+      fi
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
-      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST or release-hold-latest/$RELEASE_TAG), so $kept stays Latest."
+      echo "$RELEASE_TAG is held back from Latest for a staged rollout (RELEASE_HOLD_LATEST), so $kept stays Latest and $RELEASE_TAG is published, not Latest, for its staged rollout."
       bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
         -f tag="$RELEASE_TAG" -f rollout=true
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."
+    elif [ "$held" = true ]; then
+      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST), so it stays as it is."
+    elif [ "$becomes" = true ] && [ "$make_latest" != true ]; then
+      # Signed again by hand without make-latest: Latest is not this run's to move, and a draft is
+      # published only as it becomes Latest.
+      echo "$RELEASE_TAG was not asked to become Latest (make-latest), so it stays as it is."
     elif [ "$becomes" = true ]; then
       # The security floor stays where the apps read it, beside latest.json on the Latest release
       # (scripts/release-security-floor.sh), so it is carried to this release before it becomes Latest.
       "$root/scripts/release-security-floor.sh" "$RELEASE_TAG"
-      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
-      echo "$RELEASE_TAG is now the latest release."
+      # Published and made Latest in one edit: a draft is never public before it is Latest.
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+      # Read back: GitHub never makes a draft Latest, so an edit that left it one would otherwise
+      # end here green, with the previous release still Latest and nobody told.
+      now="$(latest_tag)"
+      [ "$now" = "$RELEASE_TAG" ] || {
+        echo "::error::$RELEASE_TAG was published and marked Latest, but GitHub's Latest release is still ${now:-none}. Mark it Latest on its release page, or run this again."
+        exit 1
+      }
+      echo "$RELEASE_TAG is now published and the latest release."
       # downloads.copilotkit.ai mirrors the Latest release (scripts/downloads-sync.sh). An edit made
       # with the workflow's token starts no workflow, and a dispatch does, so the sync is started
       # here rather than by the release changing. It also runs every six hours in case this fails.
@@ -146,6 +200,11 @@ if [ "$make_latest" = true ]; then
       if ! "$root/scripts/release-older-installers.sh" github; then
         older_failed=true
       fi
+    elif [ "$draft" = true ]; then
+      # A newer release is Latest, so this one never will be. It carries every signed installer and
+      # a full feed, so it is published now, not Latest, and stays below the newer one.
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
+      echo "A newer release is already Latest, so $RELEASE_TAG is published, not Latest."
     else
       echo "A newer release is already Latest, so $RELEASE_TAG stays as it is."
     fi

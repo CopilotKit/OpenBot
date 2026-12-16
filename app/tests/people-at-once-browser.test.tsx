@@ -20,6 +20,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A person's role and membership answer the press, not the network: Admin's People and Organization
@@ -58,7 +59,7 @@ const MEMBERS_PATH = `${ORGANIZATION}/members`;
 const THEMES = ["light", "dark"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "people-at-once-browser.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

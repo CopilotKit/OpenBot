@@ -21,6 +21,7 @@ import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every list of approval rules in a real browser: Admin → Approvals' organization rules, Settings →
@@ -229,7 +230,7 @@ function answer(method: string, url: URL): Response | undefined {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "approval-rules-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

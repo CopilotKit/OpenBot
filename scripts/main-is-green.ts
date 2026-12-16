@@ -20,6 +20,13 @@
  * WATCHED is this repository's list, below; a repository that runs this file from here names its own
  * with MAIN_IS_GREEN_WATCHED, the path of a module that exports WATCHED ({ file, name }[]).
  *
+ * AND A CHECK THAT RUNS OUTSIDE THIS REPOSITORY (15 Dec 2026). The server's end-to-end journeys run
+ * on each commit of main once it lands, and post the commit status `journeys on main` to it
+ * (WATCHED_STATUSES). OpenBot PR 4005 broke a journey and nothing held main here until a person
+ * noticed. RED also when the newest commit of main with a decided status of a watched context
+ * (success or failure; pending and error decide nothing) is failure. Chromium's tree closes the same
+ * way on its post-submit builders' failures.
+ *
  * When main changes colour, the sweep (.github/workflows/main-is-green-sweep.yml, on each watched
  * workflow's finished run on main) runs the check again on each open pull request whose last answer
  * no longer holds, as the release freeze's sweep does (scripts/release-freeze.ts).
@@ -50,6 +57,70 @@ export const WATCHED: readonly Watched[] = [
   { file: "ci.yml", name: "CI" },
   { file: "desktop.yml", name: "Desktop" },
 ];
+
+/** A commit status, posted on main's commits by a check that runs elsewhere, by its context. */
+export type WatchedStatus = { context: string };
+
+/**
+ * The commit statuses on main's commits that say whether main is green: `journeys on main`, posted
+ * by OpenBot's server once the end-to-end journeys a commit can break have run on it. This
+ * repository's list; one that names its own WATCHED (MAIN_IS_GREEN_WATCHED) names its own here too,
+ * or none.
+ */
+export const WATCHED_STATUSES: readonly WatchedStatus[] = [
+  { context: "journeys on main" },
+];
+
+/** How many of main's newest commits are read for a watched status. */
+export const STATUS_COMMITS = 30;
+
+/** Main's newest commits with their statuses, as STATUS_QUERY returns them. */
+export type StatusCommit = {
+  oid: string;
+  status: {
+    contexts: { context: string; state: string; createdAt: string }[];
+  } | null;
+};
+
+export const STATUS_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    ref(qualifiedName: "refs/heads/main") {
+      target { ... on Commit { history(first: ${STATUS_COMMITS}) { nodes { oid status { contexts { context state createdAt } } } } } }
+    }
+  }
+}`;
+
+/**
+ * Each watched status's verdict, as a run of main would give it: the newest commit whose status of
+ * that context is success or failure. Pending (still running) and error (did not finish) decide
+ * nothing, as a run in progress or a cancelled one; the commit before them stands.
+ */
+export function statusVerdicts(
+  repository: string,
+  commits: StatusCommit[],
+  watched: readonly WatchedStatus[],
+): Map<string, Run> {
+  const out = new Map<string, Run>();
+  for (const { context } of watched) {
+    for (const commit of commits) {
+      const status = commit.status?.contexts.find((s) => s.context === context);
+      if (status?.state !== "SUCCESS" && status?.state !== "FAILURE") continue;
+      out.set(`status:${context}`, {
+        id: 0,
+        name: context,
+        event: "push",
+        status: "completed",
+        conclusion: status.state === "SUCCESS" ? "success" : "failure",
+        head_branch: "main",
+        head_sha: commit.oid,
+        html_url: `https://github.com/${repository}/commit/${commit.oid}`,
+        created_at: status.createdAt,
+      });
+      break;
+    }
+  }
+  return out;
+}
 
 /** A finished run's conclusions that mean main is red (scripts/main-red.ts has the same). */
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
@@ -210,14 +281,85 @@ export function readMain(
   return found;
 }
 
-/** The repository's watched workflows: this file's, or the module MAIN_IS_GREEN_WATCHED names. */
-async function watchedList(): Promise<readonly Watched[]> {
+/** GitHub's GraphQL API, through scripts/gh.sh. */
+function graphql<T>(query: string, variables: Record<string, string>): T {
+  const run = spawnSync(
+    GH[0] as string,
+    [
+      ...GH.slice(1),
+      "api",
+      "graphql",
+      ...Object.entries(variables).flatMap(([key, value]) => [
+        "-f",
+        `${key}=${value}`,
+      ]),
+      "-f",
+      `query=${query}`,
+    ],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (run.status === RATE_LIMITED)
+    throw new RateLimited("graphql: GitHub's rate limit.");
+  if (run.status !== 0)
+    throw new Error(
+      `graphql: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
+    );
+  return JSON.parse(run.stdout) as T;
+}
+
+/** The watched statuses' verdicts, in one request; none and no request when none is watched. */
+export function readStatuses(
+  repository: string,
+  watched: readonly WatchedStatus[],
+  query: <T>(query: string, variables: Record<string, string>) => T = graphql,
+): Map<string, Run> {
+  if (!watched.length) return new Map();
+  const [owner = "", name = ""] = repository.split("/");
+  const answer = query<{
+    data?: {
+      repository?: {
+        ref?: { target?: { history?: { nodes: StatusCommit[] } } } | null;
+      } | null;
+    };
+  }>(STATUS_QUERY, { owner, name });
+  const commits = answer.data?.repository?.ref?.target?.history?.nodes;
+  if (!commits) throw new Error(`Could not read ${repository} main's commits.`);
+  return statusVerdicts(repository, commits, watched);
+}
+
+/**
+ * The repository's watched workflows and statuses: this file's, or those of the module
+ * MAIN_IS_GREEN_WATCHED names (its WATCHED_STATUSES, or none).
+ */
+async function watchedList(): Promise<{
+  workflows: readonly Watched[];
+  statuses: readonly WatchedStatus[];
+}> {
   const path = process.env.MAIN_IS_GREEN_WATCHED;
-  if (!path) return WATCHED;
-  const mod = (await import(resolve(path))) as { WATCHED?: readonly Watched[] };
+  if (!path) return { workflows: WATCHED, statuses: WATCHED_STATUSES };
+  const mod = (await import(resolve(path))) as {
+    WATCHED?: readonly Watched[];
+    WATCHED_STATUSES?: readonly WatchedStatus[];
+  };
   if (!mod.WATCHED?.length)
     throw new Error(`${path} exports no WATCHED list of workflows.`);
-  return mod.WATCHED.map(({ file, name }) => ({ file, name }));
+  return {
+    workflows: mod.WATCHED.map(({ file, name }) => ({ file, name })),
+    statuses: (mod.WATCHED_STATUSES ?? []).map(({ context }) => ({ context })),
+  };
+}
+
+/** Main's red runs, and its red watched statuses as runs. */
+function redOnMain(
+  repository: string,
+  watched: Awaited<ReturnType<typeof watchedList>>,
+): Run[] {
+  return redRuns(
+    new Map([
+      ...readMain(repository, watched.workflows),
+      ...readStatuses(repository, watched.statuses),
+    ]),
+  );
 }
 
 /** The pull request from the event that started this run (no request), or through the API. */
@@ -271,7 +413,7 @@ async function main(command: string | undefined, rest: string[]) {
   const watched = await watchedList();
   if (command === "check" && rest.length === 1) {
     const pull = readPull(repository, rest[0] as string);
-    const red = redRuns(readMain(repository, watched));
+    const red = redOnMain(repository, watched);
     const result = answer(pull, red);
     for (const run of red)
       console.log(
@@ -285,7 +427,7 @@ async function main(command: string | undefined, rest: string[]) {
       );
     if (!result.pass) process.exit(1);
   } else if (command === "sweep" && rest.length === 0) {
-    const red = redRuns(readMain(repository, watched));
+    const red = redOnMain(repository, watched);
     const pulls = openPulls(repository);
     const runs = checkRuns(repository, new Set(pulls.map((p) => p.head.sha)));
     const again = stale(pulls, runs, red);
@@ -299,7 +441,7 @@ async function main(command: string | undefined, rest: string[]) {
       `${repository}: ${again.length} of ${pulls.length} open pull requests' checks run again (${say(red)}).`,
     );
   } else if (command === "status" && rest.length === 0) {
-    console.log(say(redRuns(readMain(repository, watched))));
+    console.log(say(redOnMain(repository, watched)));
   } else {
     throw new Error("Usage: main-is-green.ts check <number> | sweep | status");
   }

@@ -7,6 +7,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The artifact error notice fits a conversation's column, at a phone's width and a desktop's, in
@@ -29,7 +30,7 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [360, 720];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "artifact-error-notice-layout.fixture.tsx"),
     ],

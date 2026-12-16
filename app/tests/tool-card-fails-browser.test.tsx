@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CORRECTION, FIND_CHANNELS, STILL_GOING } from "./tool-card-fails.data";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A tool call whose card throws as it draws, in a real browser.
@@ -102,7 +103,7 @@ const brokenParts: BunPlugin = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "tool-card-fails.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
