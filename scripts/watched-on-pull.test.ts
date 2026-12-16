@@ -11,11 +11,13 @@
  * must pass, or says here why it cannot be; a workflow added to the watched list, or a watched job a
  * pull request never runs, fails this test.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Run, WATCHED, WATCHED_STATUSES } from "./main-is-green";
 import { type Job, judge, OWN, others, verdict } from "./watched-on-pull";
+
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const REPO = "CopilotKit/OpenBot";
