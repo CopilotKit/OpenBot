@@ -2158,6 +2158,16 @@ components:
             send the run again with every message. Absent or false, send
             every message, as an OpenBot from before this refuses a run that
             names its history (400).
+        firstRunInCreate:
+          type: boolean
+          description: >-
+            Whether createConversation takes `run`: the conversation's first
+            run, started on the server in the same request that makes the
+            conversation, so the Bot starts answering without a second round
+            trip (as ChatGPT and the AI SDK's chat template start a new chat's
+            answer with the request that creates it). Absent or false, an
+            OpenBot from before this refuses `run` (400): create the
+            conversation, then post its first run to the chat runtime.
         managedWindowsComputers:
           type: boolean
           description: >-
@@ -3837,6 +3847,7 @@ components:
         runPartsByReference: true
         runStateByReference: true
         runHistoryByReference: true
+        firstRunInCreate: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:
