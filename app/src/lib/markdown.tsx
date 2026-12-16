@@ -45,8 +45,7 @@ import {
   type SlackNames,
 } from "@/lib/slack/mentions";
 import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
-import { cn } from "@/lib/utils";
-import { rehypeHoldWebResources } from "@/lib/web-resources";
+import { HELD_IMAGE_TAG, rehypeHoldWebResources } from "@/lib/web-resources";
 
 /**
  * Shared markdown rendering for Bot prose and tool results.
@@ -477,7 +476,7 @@ function botRehypePlugins(
       rehypeDiffFences,
       /*
        * Last, on what is left to draw: nothing from another host loads until the person asks
-       * (lib/web-resources.ts). A picture keeps its place as Show image (`BotImage`).
+       * (lib/web-resources.ts). A picture keeps its place as Show image (`BotHeldImage`).
        */
       rehypeHoldWebResources,
     ] as NonNullable<StreamdownProps["rehypePlugins"]>;
@@ -516,36 +515,24 @@ function FileLink({
 }
 
 /**
- * A picture in a Bot's words. One from another host arrives with no address to load
- * (`rehypeHoldWebResources` moved it to `data-web-image`) and is drawn as Show image; one of this
- * OpenBot's own draws at once.
+ * A picture from another host in a Bot's words: `rehypeHoldWebResources` made it a `<web-image>`
+ * with its address in `data-web-image`, and it is drawn as Show image. A picture of this OpenBot's
+ * own is still an `img`, drawn by Streamdown as before.
  */
-export function BotImage({
-  node: _node,
+export function BotHeldImage({
   "data-web-image": held,
-  src,
   alt,
-  className,
-  ...rest
-}: ComponentProps<"img"> & { node?: unknown; "data-web-image"?: unknown }) {
-  if (typeof held === "string")
-    return (
-      <WebImage
-        alt={alt ?? ""}
-        className="my-4 max-w-sm rounded-lg"
-        imageClassName="my-4 block max-w-full rounded-lg"
-        src={held}
-      />
-    );
-  if (typeof src !== "string" || src === "") return null;
+}: {
+  "data-web-image"?: unknown;
+  alt?: unknown;
+}) {
+  if (typeof held !== "string") return null;
   return (
-    <img
-      {...rest}
-      alt={alt}
-      className={cn("my-4 block max-w-full rounded-lg", className)}
-      decoding="async"
-      loading="lazy"
-      src={src}
+    <WebImage
+      alt={typeof alt === "string" ? alt : ""}
+      className="my-4 max-w-sm rounded-lg"
+      imageClassName="my-4 inline-block max-w-full rounded-lg"
+      src={held}
     />
   );
 }
@@ -913,9 +900,13 @@ export function BotMarkdown({
   useEffect(() => {
     if (wantsMaths && !math) void loadMathPlugin();
   }, [wantsMaths, math]);
-  // A picture is `BotImage` unless the surface draws its own; either way a held one has no address.
+  // A picture from another host is Show image, unless the surface draws its own (an artifact's).
   const withImages = useMemo(
-    () => ({ img: BotImage, ...components }),
+    () =>
+      ({
+        [HELD_IMAGE_TAG]: BotHeldImage,
+        ...components,
+      }) as StreamdownProps["components"],
     [components],
   );
   return (

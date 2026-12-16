@@ -343,11 +343,18 @@ const WORDS = new Set([
 export const HELD_IMAGE_ATTRIBUTE = "data-web-image";
 
 /**
+ * The element a held picture becomes in a Bot's Markdown, drawn by the `web-image` component as
+ * Show image. Not an `img`, so a picture of OpenBot's own is still Streamdown's (its download
+ * button, its "not available" line).
+ */
+export const HELD_IMAGE_TAG = "web-image";
+
+/**
  * A rehype plugin: in a Bot's words, after the sanitizer, nothing loads from another host until the
- * person asks. A picture from another host keeps its place with its address moved to
- * `data-web-image` (no `src`, so nothing fetches it), for the `img` component to draw as Show image.
- * Every other address that would load by itself is taken off, CSS included. See the top of this
- * file.
+ * person asks. A picture from another host keeps its place as a `<web-image>` with its address in
+ * `data-web-image` (no `src`, so nothing fetches it), for the `web-image` component to draw as Show
+ * image. Every other address that would load by itself is taken off, CSS included. See the top of
+ * this file.
  *
  * NO OPTIONS. Streamdown keeps one processor per set of plugins, keyed by their options; this one
  * reads this OpenBot's own origin from the page each time it runs.
@@ -368,6 +375,7 @@ export function rehypeHoldWebResources() {
         const properties = { ...(node.properties ?? {}) };
         if (tag === "img" && typeof properties.src === "string") {
           if (!own(properties.src)) {
+            node.tagName = HELD_IMAGE_TAG;
             // hast's name for `data-web-image`.
             properties.dataWebImage = properties.src;
             delete properties.src;

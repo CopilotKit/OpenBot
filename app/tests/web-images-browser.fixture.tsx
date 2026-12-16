@@ -72,8 +72,9 @@ const MERMAID = [
   "flowchart LR",
   `  A@{ img: "${OUT}/mermaid-image.png?d=SECRET", label: "Logo", pos: "t", w: 60, h: 60, constraint: "on" }`,
   "  B[Plan] --> A",
-  `  style B fill:url(${OUT}/mermaid-style.png)`,
-  `  classDef far fill:url(${OUT}/mermaid-class.png)`,
+  // Mermaid reads a `:` in a style as the next property, so an address in one has no scheme.
+  "  C[Budget] --> A",
+  "  style C stroke:#888,fill:url(//outside.test/mermaid-style.png)",
 ].join("\n");
 
 const DOCUMENT: DocumentContent = {

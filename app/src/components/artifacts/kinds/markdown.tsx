@@ -15,6 +15,7 @@ import {
 } from "@/lib/markdown";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { cn } from "@/lib/utils";
+import { HELD_IMAGE_TAG } from "@/lib/web-resources";
 import { ImagePlaceholder } from "./image-placeholder";
 import { useArtifactMedium, usePrintHold } from "./medium";
 import { ArtifactAssetsContext } from "./theme";
@@ -66,17 +67,29 @@ export function ArtifactMarkdown({
   const components = useMemo(
     () => ({
       ...(page ? replyMarkdownComponents : markdownComponents),
-      img: ({
-        src,
-        alt,
-        "data-web-image": held,
-      }: ComponentProps<"img"> & { "data-web-image"?: unknown }) => (
+      img: ({ src, alt }: ComponentProps<"img">) => (
         <MarkdownImage
           alt={alt ?? ""}
-          held={typeof held === "string" ? held : undefined}
+          held={undefined}
           onPaper={onPaper}
           sources={sources}
           src={src}
+        />
+      ),
+      // A picture from another host, and a stored one's stand-in address (lib/web-resources.ts).
+      [HELD_IMAGE_TAG]: ({
+        alt,
+        "data-web-image": held,
+      }: {
+        alt?: unknown;
+        "data-web-image"?: unknown;
+      }) => (
+        <MarkdownImage
+          alt={typeof alt === "string" ? alt : ""}
+          held={typeof held === "string" ? held : undefined}
+          onPaper={onPaper}
+          sources={sources}
+          src={undefined}
         />
       ),
     }),
