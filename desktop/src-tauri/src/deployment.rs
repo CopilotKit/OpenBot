@@ -822,7 +822,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
             Failed::ForNow(if timed_out(&error) && !error.is_connect() {
                 format!("{url} sent nothing for {}", said(stall))
             } else {
-                format!("could not reach {url}: {error}")
+                format!(
+                    "could not reach {url}: {}",
+                    crate::setup_cause::with_causes(&error)
+                )
             })
         })?;
     let status = response.status();
@@ -845,7 +848,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
                 body.len()
             )
         } else {
-            format!("the download did not finish: {error}")
+            format!(
+                "the download did not finish: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })
     })?;
     Ok(body)

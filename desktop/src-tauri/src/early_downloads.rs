@@ -405,9 +405,12 @@ fn attempt(
         if let Some(token) = &token {
             request = request.bearer_auth(token);
         }
-        let response = request
-            .send()
-            .map_err(|error| Failed::ForNow(format!("could not reach {source}: {error}")))?;
+        let response = request.send().map_err(|error| {
+            Failed::ForNow(format!(
+                "could not reach {source}: {}",
+                crate::setup_cause::with_causes(&error)
+            ))
+        })?;
         // A registry answers an anonymous download with the token to ask for (quay.io does).
         if response.status() == reqwest::StatusCode::UNAUTHORIZED && token.is_none() {
             token = Some(anonymous_token(&client, &response).ok_or_else(|| {
@@ -490,8 +493,9 @@ fn attempt(
             Err(error) => {
                 let _ = have.file.flush();
                 return Err(Failed::ForNow(format!(
-                    "the download stopped after {} bytes: {error}",
-                    have.bytes
+                    "the download stopped after {} bytes: {}",
+                    have.bytes,
+                    crate::setup_cause::with_causes(&error)
                 )));
             }
         };

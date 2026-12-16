@@ -50,7 +50,8 @@ pub enum SetupCause {
     ImageUnavailable,
     /// A registry turned the download away: a pull rate limit, or a sign-in it wanted.
     RegistryRefused,
-    /// The computer's proxy refused or dropped the connection (Go's `proxyconnect`).
+    /// The computer's proxy refused or dropped the connection (Go's `proxyconnect`, reqwest's
+    /// `tunnel error`).
     ProxyFailed,
     /// A secure connection was refused because the certificate is not trusted, as a company's
     /// network inspection causes.
@@ -194,7 +195,9 @@ impl SetupCause {
         if any(&["toomanyrequests", "unauthorized: authentication required"]) {
             return Some(Self::RegistryRefused);
         }
-        if any(&["proxyconnect"]) {
+        // Go's engines say `proxyconnect`; OpenBot's own downloads (reqwest) say `tunnel error` when
+        // the HTTPS proxy refused or dropped the connection it was asked to open.
+        if any(&["proxyconnect", "tunnel error"]) {
             return Some(Self::ProxyFailed);
         }
         if any(&[
@@ -202,6 +205,8 @@ impl SetupCause {
             "certificate verify failed",
             "certificate signed by unknown authority",
             "unable to get local issuer certificate",
+            // rustls, under OpenBot's own downloads.
+            "invalid peer certificate",
         ]) {
             return Some(Self::CertificateUntrusted);
         }
@@ -225,6 +230,20 @@ impl SetupCause {
         if daemon_answered_with_network {
             return Some(Self::NetworkUnreachable);
         }
+        // OpenBot's own download that got no answer: reqwest's "error sending request for url
+        // (...)", whatever lies under it (refused, a name not found, a reset). That is the network,
+        // never the engine, though "connection refused" is in it. A request to this computer's own
+        // address is a local service not answering, read as before; and one that ran out of time
+        // is a timeout.
+        let to_this_computer = ["//127.0.0.1", "//localhost", "//[::1]"]
+            .iter()
+            .any(|host| lower.contains(host));
+        if lower.contains("error sending request")
+            && !to_this_computer
+            && !any(&["timed out", "timeout"])
+        {
+            return Some(Self::NetworkUnreachable);
+        }
         // The engine itself not answering, said before the network words its error carries: Podman
         // reports a stalled machine as "Cannot connect to Podman ... ssh: handshake failed: read
         // tcp ...: connection reset by peer", which is the machine, not the internet.
@@ -243,6 +262,7 @@ impl SetupCause {
             "failed to do request",
             "pinging container registry",
             "no such host",
+            "dns error",
             "could not resolve",
             "temporary failure in name resolution",
             "name resolution",
@@ -427,6 +447,43 @@ pub(crate) fn disk_ran_out(lower: &str) -> bool {
         || (engine_store && lower.contains("input/output error"))
 }
 
+/**
+An error with everything under it, as `outer: inner: innermost`, for the detail a cause is read from.
+
+reqwest says only "error sending request for url (...)" at the top and keeps the reason in its
+`source()` chain (seanmonstar/reqwest#2210): a proxy that refused ("tunnel error"), a name that
+did not resolve ("dns error"), a certificate. Written with `{error}`, every one of those reached the
+detail, and the usage data, as the same top line with no cause (a dead system proxy on Windows,
+seen on a test machine). So every download error a setup step reports goes through here.
+
+An `io::Error` a read returns carries reqwest's error without giving it as its `source()`, so the
+one it carries is followed too. A line already said by the one above it is not said twice.
+*/
+pub fn with_causes(error: &(dyn std::error::Error + 'static)) -> String {
+    fn under<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<&'a (dyn std::error::Error + 'static)> {
+        if let Some(carried) = error
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref)
+        {
+            return Some(carried);
+        }
+        error.source()
+    }
+    let mut said = error.to_string();
+    let mut next = under(error);
+    while let Some(error) = next {
+        let line = error.to_string();
+        if !said.contains(&line) {
+            said.push_str(": ");
+            said.push_str(&line);
+        }
+        next = under(error);
+    }
+    said
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,11 +629,95 @@ mod tests {
         ("exit status 0xffffffff", None),
         ("Error 0x80070422", None),
         ("Wsl/0x800701bc", None),
+        // OpenBot's own download on Windows, through a system proxy nothing answered on, as it
+        // reached the detail before (the top line only), and as it reads with its causes.
+        (
+            "https://github.com/docker/compose/releases/download/v5.5.1/docker-compose-windows-\
+             x86_64.exe: could not reach https://github.com/docker/compose/releases/download/\
+             v5.5.1/docker-compose-windows-x86_64.exe: error sending request for url \
+             (https://github.com/docker/compose/releases/download/v5.5.1/docker-compose-windows-\
+             x86_64.exe) (6 attempts)",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "could not reach https://downloads.copilotkit.ai/compose: error sending request for \
+             url (https://downloads.copilotkit.ai/compose): client error (Connect): tunnel error: \
+             failed to create underlying connection: tcp connect error: No connection could be \
+             made because the target machine actively refused it. (os error 10061) (6 attempts)",
+            Some(SetupCause::ProxyFailed),
+        ),
+        (
+            "could not reach https://downloads.copilotkit.ai/compose: error sending request for \
+             url (https://downloads.copilotkit.ai/compose): client error (Connect): tcp connect \
+             error: Connection refused (os error 61)",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "could not reach https://downloads.copilotkit.ai/compose: error sending request for \
+             url (https://downloads.copilotkit.ai/compose): client error (Connect): invalid peer \
+             certificate: UnknownIssuer",
+            Some(SetupCause::CertificateUntrusted),
+        ),
+        (
+            "error sending request for url (http://127.0.0.1:3010/health): client error \
+             (Connect): tcp connect error: Connection refused (os error 61)",
+            Some(SetupCause::EngineNotAnswering),
+        ),
         ("some novel failure", None),
         // OpenBot's own sentences are never a cause's words.
         ("This part stopped. What happened is said below.", None),
         ("Part of OpenBot stopped during startup.", None),
     ];
+
+    /// The real client, failing the way it does on a person's computer, read as setup reads it.
+    /// A system proxy that nothing answers on (a proxy app set, then quit): reqwest's top line
+    /// alone named no cause, so the usage data got none. Its whole chain names the proxy. Nothing
+    /// leaves this computer: the proxy is a closed local port, and `.invalid` never resolves.
+    #[test]
+    fn a_download_that_fails_under_the_real_client_names_its_cause() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let url = "https://github.com/docker/compose/releases/download/v5.5.1/compose";
+        let proxied = reqwest::blocking::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).unwrap())
+            .build()
+            .unwrap();
+        let refused = proxied.get(url).send().unwrap_err();
+        let detail = format!("could not reach {url}: {}", with_causes(&refused));
+        assert_eq!(
+            SetupCause::of(&detail),
+            Some(SetupCause::ProxyFailed),
+            "{detail}"
+        );
+
+        let direct = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let unresolved = direct
+            .get("https://nothing.invalid/compose")
+            .send()
+            .unwrap_err();
+        let detail = with_causes(&unresolved);
+        assert_eq!(
+            SetupCause::of(&detail),
+            Some(SetupCause::NetworkUnreachable),
+            "{detail}"
+        );
+
+        // OpenBot's own service on this computer not answering stays the engine's.
+        let local = direct
+            .get(format!("http://127.0.0.1:{port}/health"))
+            .send()
+            .unwrap_err();
+        let detail = with_causes(&local);
+        assert_eq!(
+            SetupCause::of(&detail),
+            Some(SetupCause::EngineNotAnswering),
+            "{detail}"
+        );
+    }
 
     #[test]
     fn real_errors_name_their_cause() {
