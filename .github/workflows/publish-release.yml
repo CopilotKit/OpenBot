@@ -662,8 +662,9 @@ jobs:
             # its download addresses, so nothing of it can be downloaded before it is signed and
             # Latest. The signing run that attaches its last signed installer publishes it and marks
             # it Latest in one edit, following `verify`'s decision (BECOMES_LATEST), or keeps it a
-            # draft while it is held for a staged rollout (scripts/release-make-latest.sh, the one
-            # place a stable release is published; scripts/release-draft.test.ts). Its tag exists
+            # draft while it is held for a staged rollout (the make-Latest script, the one place a
+            # stable release is published; see "Which release is Latest" in docs/releasing.md,
+            # and the test there that holds every other path to a draft). Its tag exists
             # already (`release refs`), so the source archive and the tag's commit are there for
             # the signing runs. A re-run leaves the release as it is, draft or not: a signing run
             # may already have published it and moved Latest here.
