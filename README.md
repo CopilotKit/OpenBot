@@ -1,6 +1,9 @@
 <div align="center">
 
-<h1><img src="docs/assets/readme/openbot-header.svg" alt="OpenBot" width="400"></h1>
+<h1>
+  <a href="https://open.bot/#gh-light-mode-only"><img src="docs/assets/readme/openbot-header-light.svg" alt="OpenBot" width="400"></a>
+  <a href="https://open.bot/#gh-dark-mode-only"><img src="docs/assets/readme/openbot-header-dark.svg" alt="OpenBot" width="400"></a>
+</h1>
 
 ### AI coworkers. Ready for the enterprise.
 
