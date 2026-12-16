@@ -2857,7 +2857,9 @@ type ToolRowProps = {
   folds?: boolean;
   /**
    * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
-   * nothing and that its reply made good (`mendedSends`).
+   * nothing and that its reply made good (`mendedSends`), or any card or line of a call that didn't
+   * work and that its turn got past (`recoveredSteps`): a settings card that read "Couldn't be read"
+   * above the retry that worked.
    */
   workAlone?: boolean;
   /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
@@ -4504,9 +4506,13 @@ export function ChatTranscript({
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
           recovered={recovered}
-          workAlone={mended.has(
-            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
-          )}
+          workAlone={
+            mended.has(
+              item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+            ) ||
+            // A lone call's card that didn't work and that its turn got past is the line of work.
+            (item.kind === "tool" && recovered.has(item.toolCall.id))
+          }
           {...(thinkingInLine && index === items.length - 1
             ? { thinking: thinkingInLine }
             : {})}
