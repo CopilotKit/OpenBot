@@ -561,7 +561,7 @@ async function keptHolds(page: Page, key: string, text: string) {
       return typeof value === "string" && value.includes(text);
     },
     [DATABASE, key, text] as const,
-    { polling: 250, timeout: 0 },
+    { polling: 250, timeout: 30_000 },
   );
 }
 
