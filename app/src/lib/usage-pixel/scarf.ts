@@ -23,10 +23,10 @@ export const SCARF_PIXEL_URL = "https://static.scarf.sh/a.png";
 
 /**
  * The app's own pixel, separate from open.bot's so app use is counted apart from site visits. A
- * pixel's id is public, not a secret: it is in every page that sends it. Empty until CopilotKit's
- * Scarf account has made the app's pixel; while it is empty nothing is sent.
+ * pixel's id is public, not a secret: it is in every page that sends it. Made in CopilotKit's Scarf
+ * account for the app on 16 Dec 2026.
  */
-export const OPENBOT_APP_PIXEL_ID = "";
+export const OPENBOT_APP_PIXEL_ID = "deee1e97-ebc9-4171-901b-33a3404521fd";
 
 /**
  * Send this load's one pixel request, for `pixelId` (the app's own unless a test names another).
