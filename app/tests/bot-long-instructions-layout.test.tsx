@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's instructions at the most they take, 5000 characters, in a real browser, in light and
@@ -40,7 +41,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-long-instructions-layout.fixture.tsx"),
     ],

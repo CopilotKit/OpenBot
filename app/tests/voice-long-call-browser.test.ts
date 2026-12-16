@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A voice call goes on past fifteen minutes and past its provider session's end, in a real browser.
@@ -43,7 +44,7 @@ const browsers = new Map<string, Browser>();
 let providerBrowser: Browser | undefined;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "voice-long-call-browser.fixture.ts")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -44,7 +45,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The New Bot sheet, as the long-instructions test draws it, opened with ?screen=new-bot.
     entrypoints: [
       join(import.meta.dir, "bot-long-instructions-layout.fixture.tsx"),
