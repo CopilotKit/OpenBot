@@ -1801,11 +1801,15 @@ const desktopGateway = {
   MODEL_GATEWAY_OPENAI_URL: "http://server:3001/api/model-provider/v1",
   MODEL_GATEWAY_ANTHROPIC_URL:
     "http://server:3001/api/model-provider/anthropic",
+  // What an earlier release wrote for a Claude plan's own model service, still in an old `.env`.
   CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
   CLAUDE_PLAN_IMAGE: "openbot-agent-claude-sdk:test",
   // The Sign in with ChatGPT record, which the server reads and renews itself.
   OPENBOT_CHATGPT_SIGN_IN_FILE:
     "/home/someone/OpenBot/.langchain/chatgpt-auth.json",
+  // The Claude plan sign-in OpenBot Desktop hands the server.
+  OPENBOT_CLAUDE_SIGN_IN_FILE:
+    "/home/someone/OpenBot/.openbot/claude-plan-sign-in.json",
   // The person's own keys and plan token, which the server reads only to import the connection.
   OPENAI_API_KEY: "sentinel-openai-key",
   ANTHROPIC_API_KEY: "sentinel-anthropic-key",
@@ -1861,24 +1865,39 @@ test("never hands a plan's sign-in to the picked harness", () => {
   expect(JSON.stringify(harness.volumes ?? [])).not.toContain(".langchain");
 });
 
-test("runs a Claude plan on its own engine, with the plan token and an empty Anthropic key", () => {
+/*
+ * A Claude plan has no engine of its own either: every Bot runs on OpenBot's one engine, and the
+ * server reads the Claude plan sign-in OpenBot Desktop hands it and calls Claude on the plan through
+ * its model gateway. So no profile starts a Claude plan service, and no engine is told an address
+ * for one, even where an earlier release's `.env` still names it. The sign-in is in the folder the
+ * server already mounts.
+ */
+test("runs no Claude plan engine of its own: the server reads the sign-in Desktop hands it", () => {
   const config = runEveryProfileConfig(desktopGateway);
-  const plan = config.services["agent-claude-plan"];
-  expect(plan).toBeDefined();
-  expect(plan.profiles).toEqual(["claude-plan", "harness"]);
-  expect(plan.image).toBe("openbot-agent-claude-sdk:test");
-  expect(plan.environment).toMatchObject({
-    CLAUDE_CODE_OAUTH_TOKEN: "sentinel-claude-plan-token",
-    // The SDK prefers a key over the plan token, so the key is there and empty.
-    ANTHROPIC_API_KEY: "",
-    ANTHROPIC_BASE_URL: "",
-  });
-  expect(plan.environment.OPENAI_API_KEY ?? "").toBe("");
-  // Reached by the server on the Bots' network, by name: no host port.
-  expect(plan.ports ?? []).toEqual([]);
-  expect(JSON.stringify(plan.healthcheck?.test)).toContain(
-    "127.0.0.1:4212/health",
+  expect(Object.keys(config.services)).not.toContain("agent-claude-plan");
+  expect(
+    Object.values(config.services).flatMap((service) => service.profiles ?? []),
+  ).not.toContain("claude-plan");
+  for (const [name, service] of Object.entries(config.services)) {
+    expect(
+      service.environment?.CLAUDE_PLAN_HARNESS_URL ?? "",
+      `${name} is told a Claude plan service`,
+    ).toBe("");
+  }
+  const server = config.services.server;
+  expect(server.environment.OPENBOT_CLAUDE_SIGN_IN_FILE).toBe(
+    "/openbot/claude-plan-sign-in.json",
   );
+  expect(server.volumes).toContainEqual(
+    expect.objectContaining({
+      type: "bind",
+      source: join(import.meta.dir, "..", ".openbot"),
+      target: "/openbot",
+    }),
+  );
+  // No sign-in, no file: empty stays empty.
+  const none = runEveryProfileConfig({}).services.server.environment;
+  expect(none.OPENBOT_CLAUDE_SIGN_IN_FILE ?? "").toBe("");
 });
 
 /*
@@ -1956,7 +1975,7 @@ test("a ChatGPT plan set in .env reaches the server: the harness's token store f
   expect(mount).not.toHaveProperty("read_only", true);
 });
 
-test("gives the server the gateway token, the Claude plan's service, the ChatGPT sign-in, the connection and the picked harness file", () => {
+test("gives the server the gateway token, each plan's sign-in, the connection and the picked harness file", () => {
   const config = runEveryProfileConfig({
     ...desktopGateway,
     OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
@@ -1966,10 +1985,11 @@ test("gives the server the gateway token, the Claude plan's service, the ChatGPT
   });
   expect(config.services.server.environment).toMatchObject({
     MODEL_GATEWAY_TOKEN: "sentinel-gateway-token",
-    CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
     CHATGPT_PLAN_HARNESS_URL: "",
     // Inside the ChatGPT sign-in folder the server mounts.
     OPENBOT_CHATGPT_SIGN_IN_FILE: "/openbot-chatgpt/chatgpt-auth.json",
+    // Inside the sign-in folder the server already mounts.
+    OPENBOT_CLAUDE_SIGN_IN_FILE: "/openbot/claude-plan-sign-in.json",
     OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
     OPENBOT_AI_CONNECTION_CHOSEN_AT: "2026-11-17T23:00:00Z",
     // Inside the sign-in folder the server already mounts.
@@ -1980,22 +2000,23 @@ test("gives the server the gateway token, the Claude plan's service, the ChatGPT
   expect(none.MODEL_GATEWAY_TOKEN ?? "").toBe("");
 });
 
-test("tells every engine where the model gateway is, and the TypeScript engine where the Claude plan is", () => {
+test("tells every engine where the model gateway is, and no plan an address of its own", () => {
   const config = runEveryProfileConfig(desktopGateway);
   for (const service of [
     "agent-harness",
     "agent-langgraph-ts",
     "agent-langgraph-agui",
-    "agent-claude-plan",
   ]) {
     expect(config.services[service].environment.OPENBOT_MODEL_GATEWAY_URL).toBe(
       "http://server:3001/api/model-provider",
     );
   }
   for (const service of ["agent-harness", "agent-langgraph-ts"]) {
+    expect(config.services[service].environment.CLAUDE_PLAN_HARNESS_URL).toBe(
+      undefined,
+    );
     expect(config.services[service].environment).toMatchObject({
-      CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
-      // A ChatGPT plan's calls go through the model gateway, like a key's: no address of its own.
+      // A plan's calls go through the model gateway, like a key's: no address of its own.
       CHATGPT_PLAN_HARNESS_URL: "",
       OPENAI_API_KEY: "sentinel-gateway-token",
       ANTHROPIC_API_KEY: "sentinel-gateway-token",
