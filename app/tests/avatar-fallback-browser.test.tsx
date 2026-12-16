@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -147,7 +148,7 @@ describe.skipIf(!asked)(
             expect(await headerFace(page, "Gus Nolan")).toBe("initials");
             expect(await headerFace(page, "Nia Ode")).toBe("initials");
             const list = page.getByRole("region", { name: "People" });
-            expect(await list.locator("img").count()).toBe(1);
+            await expectSettled(() => list.locator("img").count()).toBe(1);
           } finally {
             await page.close();
           }
@@ -171,7 +172,7 @@ describe.skipIf(!asked)(
             for (const name of ["Olga Kim", "Gus Nolan", "Nia Ode"])
               expect(await headerFace(page, name)).toBe("initials");
             const list = page.getByRole("region", { name: "People" });
-            expect(await list.locator("img").count()).toBe(0);
+            await expectSettled(() => list.locator("img").count()).toBe(0);
           } finally {
             await page.close();
           }
