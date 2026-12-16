@@ -16,10 +16,14 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 export type ConversationPresent = { personId: string; name: string };
 
-/** Say the person has it open. Who has it open now, or null when that failed. */
+/**
+ * Say the person has it open. Who has it open now, or null when that failed; `failed` hears why, so
+ * a conversation they were taken out of can say so (`readAgainIfGone`).
+ */
 export async function joinConversation(
   conversationId: string,
   signal?: AbortSignal,
+  failed?: (error: unknown) => void,
 ): Promise<ConversationPresent[] | null> {
   try {
     const page = await joinConversationPresence(
@@ -29,7 +33,8 @@ export async function joinConversation(
       { signal },
     );
     return page.people.map(({ personId, name }) => ({ personId, name }));
-  } catch {
+  } catch (error) {
+    failed?.(error);
     return null;
   }
 }

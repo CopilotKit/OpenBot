@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sendConversationTyping } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { readAgainIfGone } from "@/lib/groups";
 import { onSharedLive } from "@/lib/live/shared-live";
 
 /**
@@ -24,6 +26,7 @@ export function useSayTyping(
   channelId: string,
   { now = Date.now }: { now?: () => number } = {},
 ): () => void {
+  const queryClient = useQueryClient();
   const last = useRef<number | null>(null);
   const clock = useRef(now);
   clock.current = now;
@@ -33,10 +36,12 @@ export function useSayTyping(
     last.current = at;
     sendConversationTyping(organizationId(), channelId, {
       "Idempotency-Key": idempotencyKey(),
-    }).catch(() => {
-      // A missed "typing" costs only the others' line; the next change says it again.
+    }).catch((error: unknown) => {
+      // A missed "typing" costs only the others' line; the next change says it again. Taken out of
+      // the conversation, though, the page says so.
+      readAgainIfGone(queryClient, channelId, error);
     });
-  }, [channelId]);
+  }, [channelId, queryClient]);
 }
 
 /** The names of the others typing now, in the order they started, never the reader's. */

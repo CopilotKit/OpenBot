@@ -788,6 +788,28 @@ export function sharedFailureSaid(
   return failureSaid(error);
 }
 
+/*
+ * TAKEN OUT WHILE IT WAS OPEN. A request the open conversation makes in the background (saying
+ * the person has it open, saying they are typing) answered "not found": they were taken out of it,
+ * or it was deleted. Its transcript is read again, which answers the same, and the screen says they
+ * no longer have access, as Slack and Teams do at once, rather than going on showing what was read
+ * before. Found in the shared conversations end-to-end run: Ines was taken out with the
+ * conversation open, and her page kept showing it.
+ */
+export function readAgainIfGone(
+  queryClient: QueryClient,
+  channelId: string,
+  error: unknown,
+): void {
+  if (error instanceof ClientError && error.status === 404)
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+        exact: true,
+      }),
+    );
+}
+
 /** After a refusal as not offered, read the person's offer again so nothing offers it any more. */
 export function noteSharedRefusal(queryClient: QueryClient, error: unknown) {
   if (error instanceof ClientError && error.code === SHARED_CONVERSATIONS_OFF)

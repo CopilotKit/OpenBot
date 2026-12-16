@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { collaborationSettingQueryOptions } from "@/lib/artifacts/collaboration-settings/queries";
+import { readAgainIfGone } from "@/lib/groups";
 import {
   type ConversationPresent,
   joinConversation,
@@ -27,6 +28,7 @@ export function useConversationPresence(
     ...collaborationSettingQueryOptions(),
     enabled,
   });
+  const queryClient = useQueryClient();
   const on = enabled && setting.data?.presence === true;
   const [present, setPresent] = useState<ConversationPresent[]>([]);
 
@@ -34,7 +36,9 @@ export function useConversationPresence(
     if (!on) return;
     const controller = new AbortController();
     const say = async () => {
-      const now = await joinConversation(channelId, controller.signal);
+      const now = await joinConversation(channelId, controller.signal, (why) =>
+        readAgainIfGone(queryClient, channelId, why),
+      );
       if (now && !controller.signal.aborted) setPresent(now);
     };
     void say();
@@ -55,7 +59,7 @@ export function useConversationPresence(
       leave();
       setPresent([]);
     };
-  }, [channelId, on]);
+  }, [channelId, on, queryClient]);
 
   return { present: on ? present : [] };
 }
