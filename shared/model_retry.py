@@ -38,6 +38,8 @@ _PATTERNS: tuple[str, ...] = (
     "silent",
     "spent",
     "spentKinds",
+    "setup",
+    "setupKinds",
     "notSpent",
     "tooLarge",
     "wrongKey",
@@ -109,6 +111,8 @@ def _pattern(name: str) -> re.Pattern[str]:
 SILENT = _pattern("silent")
 SPENT = _pattern("spent")
 SPENT_KINDS = _pattern("spentKinds")
+SETUP = _pattern("setup")
+SETUP_KINDS = _pattern("setupKinds")
 NOT_SPENT = _pattern("notSpent")
 TOO_LARGE = _pattern("tooLarge")
 WRONG_KEY = _pattern("wrongKey")
@@ -292,6 +296,26 @@ def quota_of(text: str, kinds: str = "") -> str | None:
     return None
 
 
+def is_setup_problem(text: str, kinds: str = "") -> bool:
+    """Whether the provider says it is not set up to serve this model for this account (a router
+    with no provider key for it, a plan or region it needs). Why, with the Cloud answer: model-retry.ts."""
+    return bool(SETUP.search(text) or SETUP_KINDS.search(kinds))
+
+
+def person_must_fix(text: str, kinds: str = "") -> str | None:
+    """THE ONE RULE for an answer whose status looks temporary (408, 409, 429, 5xx, or an error
+    part way through a stream): words that say only the person can fix it decide before the status.
+    The same order as `personMustFix` in model-retry.ts."""
+    quota = quota_of(text, kinds)
+    if quota:
+        return quota
+    if WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
+        return "key"
+    if is_setup_problem(text, kinds):
+        return "setup"
+    return None
+
+
 def sort_provider_answer(
     status: int | None,
     headers: Any,
@@ -310,9 +334,9 @@ def sort_provider_answer(
     if status is None:
         return OTHER
     if status == 429:
-        quota = quota_of(text, kinds)
-        if quota:
-            return _needs_person(quota)
+        must_fix = person_must_fix(text, kinds)
+        if must_fix:
+            return _needs_person(must_fix)
         # A request too large for the limit itself: the same request gets the same answer.
         if told_not_to or TOO_LARGE.search(text):
             return OTHER
@@ -326,14 +350,15 @@ def sort_provider_answer(
         # A key the provider won't take: a 401 or 403, or a 400 that says so (Gemini, xAI).
         if status in (401, 403) or WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
             return _needs_person("key")
+        if is_setup_problem(text, kinds):
+            return _needs_person("setup")
+        # Every other 4xx: the same request is refused again. Never asked again, whatever it says.
         return OTHER
     # A 408, a 409 or a 5xx: what it says decides before its status. OpenAI's ChatGPT plan answers
     # its usage limit with a 500 (OpenBot Cloud, 2026-12-14). Why, with sources: model-retry.ts.
-    quota = quota_of(text, kinds)
-    if quota:
-        return _needs_person(quota)
-    if WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
-        return _needs_person("key")
+    must_fix = person_must_fix(text, kinds)
+    if must_fix:
+        return _needs_person(must_fix)
     if told_not_to:
         return OTHER
     # A proxy in front of the model's address saying nothing is there (Cloudflare's 530).
@@ -488,13 +513,12 @@ def sort_model_failure(error: BaseException, now: Callable[[], float] = time.tim
         kinds = _kinds(link)
         if not kinds:
             continue
-        if THROTTLE_KINDS.search(kinds):
-            quota = quota_of(text, kinds)
-            return _needs_person(quota) if quota else _temporary("throttled")
         # Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
-        quota = quota_of(text, kinds)
-        if quota:
-            return _needs_person(quota)
+        must_fix = person_must_fix(text, kinds)
+        if must_fix:
+            return _needs_person(must_fix)
+        if THROTTLE_KINDS.search(kinds):
+            return _temporary("throttled")
         if re.search(r"authentication|permission|invalid_api_key", kinds):
             return _needs_person("key")
         if SERVER_KINDS.search(kinds):

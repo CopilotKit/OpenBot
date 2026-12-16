@@ -75,7 +75,16 @@ export type Turn =
    * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
    * as its own wire sends one part way (`streamedError`).
    */
-  | { streamError: unknown; text?: string };
+  | {
+      streamError: unknown;
+      text?: string;
+      /**
+       * Responses API: the event the failure is sent as. `error` by default; `response.failed` as
+       * OpenAI sends a response that failed part way (a context too long, on OpenBot Cloud
+       * 2026-12-15), its error under `response.error`.
+       */
+      streamEvent?: "error" | "response.failed";
+    };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -623,7 +632,11 @@ function streamedError(
   response: ServerResponse,
   path: string,
   body: Record<string, unknown>,
-  turn: { streamError: unknown; text?: string },
+  turn: {
+    streamError: unknown;
+    text?: string;
+    streamEvent?: "error" | "response.failed";
+  },
 ) {
   const model = String(body.model ?? "model");
   const frames: string[] = [];
@@ -683,7 +696,7 @@ function streamedError(
           output: [],
         },
       }),
-      named("error", turn.streamError),
+      named(turn.streamEvent ?? "error", turn.streamError),
     );
   } else {
     /*
