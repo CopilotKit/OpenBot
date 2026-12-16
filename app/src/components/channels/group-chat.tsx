@@ -378,7 +378,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
              */}
             {olderCursor !== null ? (
               <OlderLinesRow
-                onTryAgain={() => {
+                onLoadMore={() => {
+                  if (olderLines.isPending) return;
                   olderLines.reset();
                   olderLines.mutate();
                 }}
@@ -516,13 +517,16 @@ export function GroupChat({ channelId }: { channelId: string }) {
   );
 }
 
-/** The line over a group's lines while older ones are still to come: reading them, or Try again. */
+/**
+ * The control over a group's lines while older pages remain: a button to show earlier messages on
+ * demand, a loading line while a page is on its way, or Try again when a read fails.
+ */
 function OlderLinesRow({
   state,
-  onTryAgain,
+  onLoadMore,
 }: {
   state: "more" | "reading" | "failed";
-  onTryAgain: () => void;
+  onLoadMore: () => void;
 }) {
   return (
     <div
@@ -531,17 +535,31 @@ function OlderLinesRow({
         transcriptColumn,
       )}
       data-older-messages={state}
-      role="status"
     >
+      <span
+        className={
+          state === "reading"
+            ? "tool-line-running"
+            : state === "more"
+              ? "sr-only"
+              : undefined
+        }
+        role="status"
+      >
+        {state === "failed"
+          ? "Couldn’t load earlier messages."
+          : state === "reading"
+            ? "Loading earlier messages…"
+            : ""}
+      </span>
       {state === "failed" ? (
-        <>
-          <span>Couldn’t load earlier messages.</span>
-          <Button onClick={onTryAgain} size="sm" variant="ghost">
-            Try again
-          </Button>
-        </>
-      ) : state === "reading" ? (
-        <span className="tool-line-running">Loading earlier messages…</span>
+        <Button onClick={onLoadMore} size="sm" variant="ghost">
+          Try again
+        </Button>
+      ) : state === "more" ? (
+        <Button onClick={onLoadMore} size="sm" variant="ghost">
+          Show earlier messages
+        </Button>
       ) : null}
     </div>
   );
