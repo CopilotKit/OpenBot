@@ -380,6 +380,17 @@ const CALLS: {
   },
   { part: "screens-done", tool: "where_do_i_change", result: screens },
   { part: "guide-done", tool: "how_do_i", result: guide },
+  /*
+   * As a server newer than the page writes it: a note for the Bot after the answer, which this page
+   * has never heard of (found in dogfooding, 16 Dec 2026). Drawn as the answer, never "Couldn't be read".
+   */
+  {
+    part: "guide-with-later-note",
+    tool: "how_do_i",
+    result: JSON.stringify(
+      `${JSON.parse(guide) as string}\nA note a later server writes for the Bot, after the answer.\n__a_tool: what it does.`,
+    ),
+  },
   { part: "guide-member", tool: "how_do_i", result: guideMember },
   { part: "guide-by-hand", tool: "how_do_i", result: guideByHand },
   { part: "guide-skill-tool", tool: "how_do_i", result: guideSkillTool },
