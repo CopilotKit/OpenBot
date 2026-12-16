@@ -2668,8 +2668,9 @@ paths:
         Approve a waiting request, so the Bot may use the shared app's account
         for exactly the audience the request names. Recorded on the audit
         trail. Only an administrator may approve one. A request that is not
-        waiting, because it was answered, replaced or never filed, is refused
-        as already decided.
+        waiting, because it was answered or replaced, is refused as already
+        decided. An id that names no request, never filed or not written as one
+        can be, is not found.
       security:
         - webSession: []
         - appOAuth: [shared-use:write]
@@ -2698,7 +2699,7 @@ paths:
         '403':
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
         '429':
@@ -2718,8 +2719,9 @@ paths:
       description: >-
         Decline a waiting request, leaving what the Bot is approved for as it
         is. Recorded on the audit trail. Only an administrator may decline
-        one. A request that is not waiting, because it was answered, replaced
-        or never filed, is refused as already decided.
+        one. A request that is not waiting, because it was answered or
+        replaced, is refused as already decided. An id that names no request,
+        never filed or not written as one can be, is not found.
       security:
         - webSession: []
         - appOAuth: [shared-use:write]
@@ -2748,7 +2750,7 @@ paths:
         '403':
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
         '429':
@@ -6238,9 +6240,43 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    SharedUseRequestNotFound:
+      description: >-
+        No request has that id, because it was never filed or the id is not
+        written as one can be, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that request.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SharedUseRequestDecided:
       description: >-
-        The request is not waiting for an answer: it was approved, declined or replaced already, or was never filed. Or the Idempotency-Key was used for a different request.
+        The request is not waiting for an answer: it was approved, declined or replaced already. Or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
