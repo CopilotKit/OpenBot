@@ -42,9 +42,11 @@ export function AboutStep({ next, back }: StepProps) {
   const setup = useSetup();
   const me = useQuery(currentUserQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
-  const team = deployment.data?.edition !== "personal";
+  const simulated = setup?.simulatedEdition;
+  const team = (simulated?.edition ?? deployment.data?.edition) !== "personal";
   const user = me.data ?? undefined;
-  const editable = user?.role === "owner" || user?.role === "admin";
+  const role = simulated?.role ?? user?.role;
+  const editable = role === "owner" || role === "admin";
 
   const knownName =
     user && !user.needsName && user.name && user.name !== user.email
@@ -53,7 +55,9 @@ export function AboutStep({ next, back }: StepProps) {
   const [name, setName] = React.useState(knownName);
 
   const listed = useQuery({ ...ownOrganizationsQueryOptions(), enabled: team });
-  const currentName = useCurrentOrganizationName();
+  const serverName = useCurrentOrganizationName();
+  const currentName =
+    serverName ?? (simulated && team ? "Example organization" : undefined);
   const currentId = useCurrentOrganizationId() ?? listed.data?.currentId;
   const [organization, setOrganization] = React.useState<string>();
   React.useEffect(() => {

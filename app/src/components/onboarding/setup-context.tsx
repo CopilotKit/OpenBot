@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { ActivityRow } from "@/lib/onboarding/activity";
-import type { StepId } from "@/lib/onboarding/steps";
+import type { OnboardingFacts, StepId } from "@/lib/onboarding/steps";
 
 export type SetupIdentity = { name?: string; organization?: string };
 export type Setup = {
@@ -9,6 +9,7 @@ export type Setup = {
   rows: readonly ActivityRow[];
   progress?: { position: number; total: number };
   previewOnly: boolean;
+  simulatedEdition?: OnboardingFacts;
   confirmNotifications: () => void;
 };
 

@@ -15,7 +15,10 @@ import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
-import { PreviewBar } from "@/components/onboarding/preview-bar";
+import {
+  OpenOnboardingDebugger,
+  PreviewBar,
+} from "@/components/onboarding/preview-bar";
 import { SetupContext } from "@/components/onboarding/setup-context";
 import {
   FollowSystemMotion,
@@ -243,6 +246,12 @@ function OnboardingSteps({
   const [notificationsConfirmed, setNotificationsConfirmed] =
     React.useState(false);
   const activity = useSetupActivity(facts, notificationsConfirmed, !preview);
+  const simulatedEdition =
+    preview && preview.edition !== "server" ? facts : undefined;
+  const rows =
+    simulatedEdition?.ai.uses === "none"
+      ? activity.rows.filter(({ id }) => !id.startsWith("ai:"))
+      : activity.rows;
   const advance = useMutation(advanceOnboardingMutationOptions(queryClient));
   const complete = useMutation(completeOnboardingMutationOptions(queryClient));
 
@@ -265,6 +274,7 @@ function OnboardingSteps({
     if (onboarded) return ["ai"];
     const list = stepsFor(facts);
     if (
+      !preview &&
       !switched &&
       search.step === "ai" &&
       !list.includes("ai") &&
@@ -282,7 +292,10 @@ function OnboardingSteps({
    * HELD ON YOUR AI ONLY ON OPENBOT CLOUD, AND ONLY WHILE NOTHING IS CONNECTED. Read live: the
    * moment an AI is connected the person can go on.
    */
-  const aiConnected = personal.data ? personal.data.uses !== "none" : false;
+  const aiConnected = simulatedEdition
+    ? simulatedEdition.ai.uses !== "none"
+    : personal.data?.uses === "personal" ||
+      personal.data?.uses === "organization";
   const holdsBack = aiHoldsBack(facts) && !aiConnected;
 
   /*
@@ -296,8 +309,10 @@ function OnboardingSteps({
       ? step
       : (ids.find((id) => STEP_ORDER.indexOf(id) > STEP_ORDER.indexOf(step)) ??
         ids[ids.length - 1]);
+    // The debugger can inspect later screens while showing an unconnected AI.
     if (
       found &&
+      !preview &&
       holdsBack &&
       ids.includes("ai") &&
       ids.indexOf(found) > ids.indexOf("ai")
@@ -432,6 +447,7 @@ function OnboardingSteps({
       {preview && (
         <PreviewBar
           current={current}
+          hasAi={aiConnected || facts.ai.organizationReady}
           onLeave={() => {
             onPreview(null);
             void navigate({ href: afterOnboarding(next) });
@@ -445,6 +461,11 @@ function OnboardingSteps({
           }
           preview={preview}
           steps={ids}
+        />
+      )}
+      {previewAvailable && !preview && !leaving && (
+        <OpenOnboardingDebugger
+          onOpen={() => onPreview({ edition: "server", ai: aiConnected })}
         />
       )}
       {/* Outside `_app` on purpose: no sidebar and no app frame until onboarding is done. */}
@@ -465,7 +486,9 @@ function OnboardingSteps({
         <SetupContext.Provider
           value={{
             step: current,
-            ...activity,
+            identity: activity.identity,
+            rows,
+            simulatedEdition,
             previewOnly: preview !== null,
             progress: onboarded
               ? undefined

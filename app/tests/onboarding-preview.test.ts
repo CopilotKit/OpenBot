@@ -96,6 +96,14 @@ test("every edition but a company's own OpenBot is offered OpenBot for Business"
   }
 });
 
+test("the Desktop preset shows a personal edition with local AI setup", () => {
+  const facts = previewFacts(fromServer, { edition: "desktop", ai: false });
+  expect(facts.edition).toBe("personal");
+  expect(aiStepFor(facts)).toBe("desktop");
+  expect(stepsFor(facts)).toContain("ai");
+  expect(stepsFor(facts)).toContain("business");
+});
+
 test("AI connected takes Your AI away in every edition", () => {
   for (const { id } of PREVIEW_EDITIONS) {
     if (id === "server") continue;

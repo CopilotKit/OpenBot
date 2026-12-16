@@ -76,8 +76,12 @@ export function AiOnboardingStep({
     ...desktopAiSupportQueryOptions(),
     enabled: kind === "desktop",
   });
-  const inDesktop = kind === "desktop" && support.data === "in-place";
-  const canShare = kind === "organization" && own?.available === true;
+  const simulated = setup?.simulatedEdition;
+  const inDesktop =
+    kind === "desktop" && (simulated?.inDesktop ?? support.data === "in-place");
+  const canShare =
+    kind === "organization" &&
+    (simulated?.ai.personalAllowed ?? own?.available === true);
   const [selectedScope, setScope] = React.useState<ConnectionScope>();
   const scope =
     selectedScope ??
@@ -110,9 +114,11 @@ export function AiOnboardingStep({
   const rows = [...personalRows, ...organizationRows];
   const usable =
     !holdsBack &&
-    (own?.uses === "personal" ||
-      own?.uses === "organization" ||
-      rows.some(({ entry }) => entry.ready));
+    (simulated
+      ? simulated.ai.uses !== "none"
+      : own?.uses === "personal" ||
+        own?.uses === "organization" ||
+        rows.some(({ entry }) => entry.ready));
   const summary = usable && !adding;
   const availableScopes: ConnectionScope[] = canShare
     ? ["personal", "organization"]

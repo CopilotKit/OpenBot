@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { IconBug } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -29,6 +30,17 @@ const EDITION_ITEMS = Object.fromEntries(
   PREVIEW_EDITIONS.map(({ id, label }) => [id, label]),
 ) as Record<PreviewEditionId, string>;
 
+export function OpenOnboardingDebugger({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="border-b border-border px-4 py-1.5">
+      <Button onClick={onOpen} size="xs" variant="ghost">
+        <IconBug aria-hidden data-icon="inline-start" />
+        Open onboarding debugger
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The dev server's bar over onboarding: which edition to see it as, whether the person already
  * has an AI, which step to show, and the way back to the start or out of the preview. Never in a
@@ -36,6 +48,7 @@ const EDITION_ITEMS = Object.fromEntries(
  */
 export function PreviewBar({
   preview,
+  hasAi,
   onPreview,
   steps,
   current,
@@ -43,6 +56,7 @@ export function PreviewBar({
   onLeave,
 }: {
   preview: Preview;
+  hasAi: boolean;
   onPreview: (preview: Preview) => void;
   steps: StepId[];
   current: StepId;
@@ -67,7 +81,7 @@ export function PreviewBar({
       data-onboarding-preview=""
       role="toolbar"
     >
-      <span className="font-medium text-foreground">Preview</span>
+      <span className="font-medium text-foreground">Onboarding debugger</span>
       <Select
         items={EDITION_ITEMS}
         onValueChange={(value) => {
@@ -90,7 +104,7 @@ export function PreviewBar({
       {/* biome-ignore lint/a11y/noLabelWithoutControl: the Switch inside is the control. */}
       <label className="flex items-center gap-1.5">
         <Switch
-          checked={preview.ai}
+          checked={hasAi}
           disabled={preview.edition === "server"}
           onCheckedChange={(ai) => onPreview({ ...preview, ai })}
           size="sm"

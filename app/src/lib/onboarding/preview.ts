@@ -17,6 +17,7 @@ export type PreviewEditionId =
   | "cloud-admin"
   | "team-admin"
   | "team-member"
+  | "desktop"
   | "personal"
   | "trying-alone";
 
@@ -90,6 +91,19 @@ export const PREVIEW_EDITIONS: {
       edition: "team",
       inDesktop: false,
       role: "member",
+      localEvaluation: false,
+      personalAllowed: false,
+      required: false,
+    },
+  },
+  {
+    id: "desktop",
+    label: "OpenBot Desktop",
+    facts: {
+      terms: false,
+      edition: "personal",
+      inDesktop: true,
+      role: "owner",
       localEvaluation: false,
       personalAllowed: false,
       required: false,
