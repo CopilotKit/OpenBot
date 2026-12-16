@@ -8,6 +8,6 @@ export interface UpdateApprovalPreferencesRequest {
   enabled?: boolean;
   autoReview?: boolean;
   hostCommands?: HostCommandPolicy;
-  /** The approval mode to work in, or null to follow the organization's default. Choosing auto where the organization turned it off is refused. */
+  /** The approval mode to work in, or null to follow the organization's default. Choosing auto where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability autoMode. */
   mode?: ApprovalModeChoice | null;
 }
