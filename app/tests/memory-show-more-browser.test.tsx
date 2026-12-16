@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Memory, past its first page: reaching the end of the list reads one more page and the person stays
@@ -42,7 +43,7 @@ const MEMORIES = "/api/v2/organizations/default/people/me/memories";
 const COUNT = 700;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "memory-show-more.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

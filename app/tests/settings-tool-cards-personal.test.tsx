@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards a Bot's personal settings changes are drawn as, in a real browser: `update_my_settings`,
@@ -54,7 +55,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

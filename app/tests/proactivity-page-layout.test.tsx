@@ -8,6 +8,7 @@ import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's Proactivity tab, and the screens it opens, hold their layout from a phone to a desktop
@@ -39,7 +40,7 @@ const VIEWS = {
 type View = keyof typeof VIEWS;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "proactivity-page-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
