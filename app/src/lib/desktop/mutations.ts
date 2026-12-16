@@ -168,7 +168,18 @@ export type LicenceRenewal =
   /** CopilotKit asks for its license agreement to be accepted again: this one. */
   | { step: "agreement"; url: string; version: string }
   /** The desktop app's CopilotKit sign-in has ended, and renewing needs it. */
-  | { step: "sign-in" };
+  | { step: "sign-in" }
+  /**
+   * The license belongs to another organization than the one the sign-in is in now: renewing needs
+   * the sign-in to that one. By name, as the desktop app reads them.
+   */
+  | {
+      step: "other-organization";
+      licenceOrganization: string;
+      signedInOrganization: string;
+    }
+  /** The license service won't renew this license, and nothing here can change that: get help. */
+  | { step: "get-help" };
 
 /**
  * Renew the free license of the backend on this computer, as the license banner asks.
@@ -198,6 +209,8 @@ export function renewLicenceMutationOptions(queryClient: QueryClient) {
         invokeDesktop<{
           outcome: string;
           reason?: string | null;
+          licenceOrganization?: string;
+          signedInOrganization?: string;
         }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
       if (signIn) await signInNow();
       let report = await renew();
@@ -212,6 +225,25 @@ export function renewLicenceMutationOptions(queryClient: QueryClient) {
       if (report.outcome === "completed") return { step: "renewed" };
       if (report.reason === "authentication-required")
         return { step: "sign-in" };
+      // The desktop app sends no renewal for another organization's license (`other-organization`),
+      // and reads a refused one as its own reason (`licence-unverified`, a Mac on 1.2.23). Renew
+      // again would be refused again: the step is the sign-in to the license's organization where
+      // the two names differ, and getting help where they don't.
+      if (
+        report.reason === "other-organization" ||
+        report.reason === "licence-unverified"
+      ) {
+        const { licenceOrganization, signedInOrganization } = report;
+        return licenceOrganization &&
+          signedInOrganization &&
+          licenceOrganization !== signedInOrganization
+          ? {
+              step: "other-organization",
+              licenceOrganization,
+              signedInOrganization,
+            }
+          : { step: "get-help" };
+      }
       if (report.reason === "eula-acceptance-required") {
         const terms = await invokeDesktop<{
           status: string;

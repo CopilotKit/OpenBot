@@ -3419,7 +3419,10 @@ mod tests {
         ] {
             let mut beside = sent.clone();
             beside[field] = value;
-            assert!(serde_json::from_value::<EventData>(beside).is_err(), "{field}");
+            assert!(
+                serde_json::from_value::<EventData>(beside).is_err(),
+                "{field}"
+            );
         }
         for (field, value) in [
             ("outcome", "expired"),
@@ -3428,7 +3431,10 @@ mod tests {
         ] {
             let mut worded = sent.clone();
             worded[field] = serde_json::json!(value);
-            assert!(serde_json::from_value::<EventData>(worded).is_err(), "{field}");
+            assert!(
+                serde_json::from_value::<EventData>(worded).is_err(),
+                "{field}"
+            );
         }
         let schema = &schema_json()["events"]["licence_renewal"];
         assert_eq!(
@@ -3443,8 +3449,14 @@ mod tests {
             ])
         );
         // The same closed lists `setup_failed` sends.
-        assert_eq!(schema["cli_reason"], schema_json()["events"]["setup_failed"]["cli_reason"]);
-        assert_eq!(schema["cli_failure"], schema_json()["events"]["setup_failed"]["cli_failure"]);
+        assert_eq!(
+            schema["cli_reason"],
+            schema_json()["events"]["setup_failed"]["cli_reason"]
+        );
+        assert_eq!(
+            schema["cli_failure"],
+            schema_json()["events"]["setup_failed"]["cli_failure"]
+        );
         for outcome in RenewalOutcome::ALL {
             assert_eq!(serde_json::to_value(outcome).unwrap(), outcome.as_str());
         }

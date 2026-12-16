@@ -7232,7 +7232,9 @@ mod tests {
             status(&input).unwrap()
         };
         assert_eq!(
-            named(json!("  Globex Corporation ")).licence_organization.as_deref(),
+            named(json!("  Globex Corporation "))
+                .licence_organization
+                .as_deref(),
             Some("Globex Corporation")
         );
         assert_eq!(
@@ -7257,7 +7259,9 @@ mod tests {
             assert_eq!(report.licence, Licence::Expired, "{refused}");
         }
         assert_eq!(
-            named(json!("x".repeat(200))).licence_organization.map(|name| name.len()),
+            named(json!("x".repeat(200)))
+                .licence_organization
+                .map(|name| name.len()),
             Some(200)
         );
         // A licence the CLI could not read names no organization.

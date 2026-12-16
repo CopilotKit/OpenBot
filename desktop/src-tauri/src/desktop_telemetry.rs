@@ -3158,7 +3158,12 @@ mod tests {
         );
         assert_eq!(
             sent(false, answered(Blocked, Some(R::AuthenticationRequired))),
-            (O::AsksSignIn, RenewalBy::Own, Some(CliReason::AuthenticationRequired), None)
+            (
+                O::AsksSignIn,
+                RenewalBy::Own,
+                Some(CliReason::AuthenticationRequired),
+                None
+            )
         );
         assert_eq!(
             sent(false, answered(Blocked, Some(R::EulaAcceptanceRequired))).0,
