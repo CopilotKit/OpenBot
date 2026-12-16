@@ -27,6 +27,12 @@ import {
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
+import {
+  APP_NOTE_KEY,
+  appNoteMetadata,
+  appNoteText,
+  isPersonMessage,
+} from "../../shared/app-note.ts";
 import { withReasoning } from "./reasoning.ts";
 
 /**
@@ -88,7 +94,8 @@ export function sanitizeHistory(
     index -= 1
   ) {
     boundaryAfter[index] = next;
-    if (messages[index]?.role === "user") next = index;
+    // The person's next turn; a note OpenBot added in their role (shared/app-note.ts) is none.
+    if (isPersonMessage(messages[index] ?? {})) next = index;
   }
 
   const callAt = new Map<string, number>();
@@ -249,9 +256,15 @@ function joined(first: HumanMessage, second: HumanMessage): HumanMessage {
     typeof first.content === "string" && typeof second.content === "string"
       ? `${first.content}\n\n${second.content}`
       : [...parts(first.content), ...parts(second.content)];
+  // Quoted rows carry no id or mark: the message they join keeps its own, a note's included.
+  const id = second.id ?? first.id;
   return new HumanMessage({
-    ...(second.id ? { id: second.id } : {}),
+    ...(id ? { id } : {}),
     content: content as never,
+    additional_kwargs: {
+      ...first.additional_kwargs,
+      ...second.additional_kwargs,
+    },
   });
 }
 
@@ -332,10 +345,16 @@ export function modelMessages(
       continue;
     }
     if (message.role === "user") {
+      // An app note's mark goes with it, where the room reads it (app-notes.ts); no provider sends it.
+      const mark = (message as { metadata?: Record<string, unknown> })
+        .metadata?.[APP_NOTE_KEY];
       say(
         new HumanMessage({
           id: message.id,
           content: userContent(message.content) as never,
+          ...(mark && typeof mark === "object"
+            ? { additional_kwargs: { [APP_NOTE_KEY]: mark } }
+            : {}),
         }),
       );
       continue;
@@ -383,7 +402,14 @@ export function modelMessages(
     const last = conversation.at(-1);
     if (last instanceof HumanMessage)
       conversation[conversation.length - 1] = joined(last, waiting);
-    else conversation.push(waiting);
+    // After a step's results: OpenBot's quoted rows, marked as its note, never the person's turn.
+    else
+      conversation.push(
+        new HumanMessage({
+          content: appNoteText(contentText(waiting.content)),
+          additional_kwargs: appNoteMetadata("quoted-row"),
+        }),
+      );
     waiting = undefined;
   }
 

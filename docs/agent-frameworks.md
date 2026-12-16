@@ -47,6 +47,14 @@ at most twice in all, whatever your agent does between them. The message is for 
 is not stored in the conversation, so the next turn doesn't carry it. Your agent needs nothing to
 take it.
 
+That message is one of several user messages OpenBot adds that the person didn't write: a reminder
+to say a line on how a long job is going, a nudge to carry on, a note that earlier steps were left
+out to make room. Each one carries `metadata["openbot.appNote"]`, `{ "version": 1, "kind": ... }`,
+and its text is wrapped in `<system-reminder>` and `</system-reminder>` tags, the way Claude Code
+marks the notes it adds. Treat it as OpenBot's, not the person's: it doesn't start a new turn, so
+code that looks for the person's latest message should skip it, and it isn't stored in the
+conversation.
+
 An endpoint can instead declare that it takes both as AG-UI context, with
 `custom["openbot.runGuidance"] = { "version": 1 }` in the AG-UI capabilities it serves at
 `GET <endpoint>/capabilities`. OpenBot reads that declaration with the Bot's key, if it has one, and

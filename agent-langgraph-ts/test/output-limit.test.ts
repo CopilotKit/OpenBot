@@ -32,6 +32,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LLMock } from "@copilotkit/aimock";
+import { appNoteText } from "../../shared/app-note.ts";
 import {
   CARRY_ON,
   CARRY_ON_UNSAID,
@@ -140,7 +141,8 @@ test("OpenAI: a long answer cut off at its cap carries on by itself, in the one 
       // A try after the cap is sent the words so far as the Bot's own, then the carry-on note.
       const second = sent[1]?.messages ?? [];
       assert.equal(second.at(-1)?.role, "user");
-      assert.equal(text(second.at(-1)?.content), CARRY_ON);
+      // As OpenBot's own note, never the person's turn (shared/app-note.ts).
+      assert.equal(text(second.at(-1)?.content), appNoteText(CARRY_ON));
       assert.equal(second.at(-2)?.role, "assistant");
       assert.ok(text(second.at(-2)?.content).length > 0);
       assert.ok(
@@ -195,7 +197,10 @@ test("OpenAI: a call the cap cut off part way is never handed back to be run", a
       assert.ok(sent.length >= 2, `asked again after the cap: ${sent.length}`);
       // Nothing of the answer reached the person (only a call, cut off and left out): the note that
       // says so. (Its reply was recorded to the earlier note, the same ask in other words.)
-      assert.equal(text(sent[1]?.messages?.at(-1)?.content), CARRY_ON_UNSAID);
+      assert.equal(
+        text(sent[1]?.messages?.at(-1)?.content),
+        appNoteText(CARRY_ON_UNSAID),
+      );
     }
   } finally {
     await openai.close();
@@ -293,7 +298,10 @@ test("Claude that spends its whole cap thinking is told nothing reached the pers
       sent.map((body) => body.max_tokens),
       [128000, 128000],
     );
-    assert.equal(text(sent[1]?.messages?.at(-1)?.content), CARRY_ON_UNSAID);
+    assert.equal(
+      text(sent[1]?.messages?.at(-1)?.content),
+      appNoteText(CARRY_ON_UNSAID),
+    );
   } finally {
     await mock.stop();
   }
