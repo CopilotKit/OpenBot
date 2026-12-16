@@ -3782,7 +3782,7 @@ components:
           description: >-
             The approval mode to work in, or null to follow the organization's
             default. Choosing auto where the organization turned it off is
-            refused.
+            refused with 403 CAPABILITY_REQUIRED, capability autoMode.
           oneOf:
             - $ref: '#/components/schemas/ApprovalModeChoice'
             - type: 'null'
@@ -6278,7 +6278,8 @@ components:
       description: >-
         The caller asked about somebody else's, or an administrator hasn't
         turned Custom rules on for them, which saving a rule or a preference
-        of their own needs.
+        of their own needs, or they chose auto mode where an administrator
+        turned it off for the organization (capability autoMode).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -6310,6 +6311,18 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: customRules
+            autoMode:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has turned auto mode off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: autoMode
     ApprovalRefused:
       description: >-
         The request is malformed, or the approval, question or rule can't
