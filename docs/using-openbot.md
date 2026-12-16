@@ -336,6 +336,23 @@ that to your **Standing instructions** once you approve the change on its card. 
 add a line such as "Answer in text, without drawings" yourself in **Settings**, under
 **Standing instructions**. Remove the line to have Bots draw again.
 
+## Pictures from the web in an answer
+
+A picture a Bot puts in a reply, an artifact or a drawn answer that comes from another website
+shows as a grey box with what it is, the site it's from, and a **Show image** button. Nothing is
+loaded from that site until you press it; then that one picture loads. A video or a recording
+from another site works the same way, with **Show video** or **Show audio**, and a diagram with
+pictures from the web has one **Show images** button under it.
+
+Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
+words from your conversation. A Bot that read something written to trick it could put your
+conversation in a picture's address, so OpenBot loads nothing from another site until you choose
+to.
+
+Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
+Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
+a grey box.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
