@@ -144,12 +144,12 @@ function Card({
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 rounded-2xl",
+        "flex h-full min-w-0 rounded-xl",
         compact
           ? "flex-row items-start gap-3.5 px-4 py-3.5"
           : "flex-col gap-3 p-5",
         !isFilled && CARD_SURFACE,
-        raised && "shadow-xl",
+        raised && "shadow-lg",
       )}
       data-highlight={isFilled ? "" : undefined}
       data-slot="card"
