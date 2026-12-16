@@ -1006,10 +1006,12 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await page.locator("[data-setup-recap]").waitFor();
           await style(page);
           expect((await measured(page)).sideways).toBe(false);
-          expect(await page.locator("[data-first-task-box]").isVisible()).toBe(
-            true,
-          );
-          expect(await page.locator("[data-business-art]").count()).toBe(0);
+          await expectSettled(() =>
+            page.locator("[data-first-task-box]").isVisible(),
+          ).toBe(true);
+          await expectSettled(() =>
+            page.locator("[data-business-art]").count(),
+          ).toBe(0);
           await shoot(page, "first-task", engine, theme, window);
         } finally {
           await page.close();
