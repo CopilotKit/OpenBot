@@ -646,6 +646,20 @@ function settingsAsk(
           leave: "leave a group conversation",
         }[String(asked)] ?? "change your conversations"
       );
+    // A shared conversation's jobs, as its People list and its Bot lines say them.
+    case "manage_shared_conversation":
+      return (
+        {
+          start: "start a shared conversation",
+          add_person: "add someone to a shared conversation",
+          remove_person: "take someone out of a shared conversation",
+          add_bot: "add a Bot to a shared conversation",
+          remove_bot: "take a Bot out of a shared conversation",
+          stop: "stop a Bot's turn",
+          answer: "answer a Bot's question",
+          approve: "decide what a Bot asked to do",
+        }[String(asked)] ?? "change a shared conversation"
+      );
     case "manage_app_for_org":
       return (
         {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { EXAMPLE_DASHBOARD } from "../artifacts/examples";
+import { parseArtifactContent } from "../artifacts/kinds";
 import { PAGE_API_GUIDE } from "../artifacts/page-api-guide";
 import {
   ARTIFACT_TOOL_DESCRIPTIONS,
@@ -116,8 +118,21 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "read it again and make your change on the current version",
     );
-    // OpenBot's design by default, the person's when they name one.
-    expect(said).toContain("look like openbot by default");
+    // A look chosen for the subject, as Claude does (16 Dec 2026, David), the person's when they
+    // name one; OpenBot's house style only when asked for. It said "artifacts look like OpenBot by
+    // default", and every Bot's deck came out in the one house style.
+    expect(said).not.toContain("look like openbot by default");
+    expect(said).toContain(
+      "give every artifact a look chosen for its subject, as a designer would, never one house style for everything",
+    );
+    expect(said).toContain(
+      "when it is about a known brand or the person's own company, that brand's colours",
+    );
+    expect(said).toContain("use theirs instead of your own choice");
+    expect(said).toContain(
+      "set that look as its theme every time you make one",
+    );
+    expect(said).toContain("never light on light or dark on dark");
     expect(said).toContain("shadcn");
     expect(said).toContain("openbot's own icons");
     expect(said).toContain("imported from @openbot/ui");
@@ -268,5 +283,74 @@ describe("artifacts first", () => {
     expect(said).not.toContain("markdown");
     expect(said).not.toContain("artifact");
     expect(said).toStartWith("draw an answer that has a shape");
+  });
+});
+
+/*
+ * A BOT CAN ONLY SET THE LOOK IT IS TOLD THE SHAPE OF (16 Dec 2026). Before, the content's
+ * description said only `"theme"?: {...}` and `"colors"?: {...}`, and never named a slide's
+ * background, so a Bot that wanted a violet deck guessed keys, and a deck it themed lost the ink title
+ * and the coloured section slides the default draws. Live, on Opus 5.5 and GPT-6.2 Sol, four decks
+ * of six set a theme with no slide background at all. So the tool names every theme key and slide
+ * background the guide tells a Bot to set, and each is one the server's own parse takes.
+ */
+describe("a look chosen for the subject", () => {
+  const content = String(
+    (
+      z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS.artifact_create) as {
+        properties: { content: { description: string } };
+      }
+    ).properties.content.description,
+  );
+  const guide = readGuide("artifacts", { computer: false }).text;
+  const KEYS = [
+    "primary",
+    "accent",
+    "background",
+    "card",
+    "muted",
+    "foreground",
+    "chart",
+  ] as const;
+  const BACKGROUNDS = ["default", "muted", "primary", "inverse"] as const;
+
+  test("the tool names every theme key and slide background the guide asks for", () => {
+    for (const key of KEYS) {
+      expect(content).toContain(`"${key}"?`);
+      expect(guide).toContain(key);
+    }
+    expect(content).toContain(`"dark"?`);
+    expect(content).toContain(
+      `"background"?: ${BACKGROUNDS.map((value) => `"${value}"`).join(" | ")}`,
+    );
+  });
+
+  test("a deck set the way the guide says saves: every key and background is one the server takes", () => {
+    const colors = {
+      primary: "#5b3fd3",
+      accent: "#0f9d8a",
+      background: "#f8f7fc",
+      card: "#ffffff",
+      muted: "#ece9f8",
+      foreground: "#1e1a33",
+      chart: ["#5b3fd3", "#0f9d8a", "#f59e0b"],
+    } satisfies Record<(typeof KEYS)[number], unknown>;
+    const deck = {
+      theme: { colors, dark: { ...colors, background: "#15121f" } },
+      slides: BACKGROUNDS.map((background) => ({
+        layout: "title",
+        background,
+        blocks: [{ type: "title", text: background }],
+      })),
+    };
+    const saved = parseArtifactContent("slides", deck);
+    expect(saved.ok).toBe(true);
+    for (const kind of ["dashboard", "document"] as const) {
+      const themed =
+        kind === "dashboard"
+          ? { ...EXAMPLE_DASHBOARD, theme: deck.theme }
+          : { markdown: "# Plan", theme: deck.theme };
+      expect(parseArtifactContent(kind, themed).ok).toBe(true);
+    }
   });
 });

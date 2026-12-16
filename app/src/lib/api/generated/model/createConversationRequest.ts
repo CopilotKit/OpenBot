@@ -17,4 +17,20 @@ export interface CreateConversationRequest {
   group?: boolean;
   /** The conversation's first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime's run (`/api/copilotkit/agent/{botId}/run`) for the conversation's first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation's thread. The run goes through the runtime exactly as that request would, with the caller's own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer's `run` says how it went. Leave it out to post the first run yourself, as before. */
   run?: CreateConversationRequestRun;
+  /** True starts a shared conversation: one or more Bots that work for the conversation, and the people named in people. group is not read. Refused where getDeployment does not offer shared conversations to the caller, and for a request that does not name the shared-conversations capability. */
+  shared?: boolean;
+  /**
+   * The email addresses of the people to add, each signed in to this OpenBot and each one shared conversations are offered to. Read only with shared.
+   * @maxItems 50
+   * @items.minLength 3
+   * @items.maxLength 320
+   */
+  people?: string[];
+  /**
+   * The group or shared conversation, by its id, that the new shared conversation was started from. Where it came from, and nothing more: nothing is copied from it (no people, Bots or history), so name every Bot and person in botIds and people. The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed. Read only with shared.
+   * @minLength 1
+   * @maxLength 256
+   * @pattern \S
+   */
+  startedFrom?: string;
 }

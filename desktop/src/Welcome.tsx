@@ -16,6 +16,7 @@ import {
 } from "./EarlyDownloads";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
+import { StatusLine } from "./SetupProgress";
 
 // The move screen draws the same marks on its OpenBot for Business row.
 export { CloudMarks };
@@ -65,8 +66,11 @@ const BUSINESS_CHOICES: readonly {
 /**
  * The least a computer needs to run every part of OpenBot itself.
  *
- * From the installer's own checks: the engine needs 4 CPUs and 40 GiB of free disk
- * (`local_eval::MIN_ENGINE_CPUS`, `MIN_ENGINE_FREE_DISK_BYTES`), and OpenBot's own machine takes 6 to
+ * From the installer's own checks: the engine needs 4 CPUs, and the backend 15 GiB of free disk
+ * and the 5% of the engine's disk it keeps free, about 18 GiB on Docker Desktop's 64 GB disk, with
+ * OpenBot's own downloads beside it (`local_eval::MIN_ENGINE_CPUS`, `STACK_DISK_BYTES`,
+ * `needed_in_engine`). Said as 20 GB. It was 40 GB, the CLI's figure until 19 November 2026.
+ * OpenBot's own machine takes 6 to
  * 8 GiB of memory while 4 GiB is kept for the computer itself (`machine_size.rs`). Memory is said as
  * 16 GB, room for that plus the person's own apps, as decided with David on 13 Nov 2026.
  */
@@ -74,7 +78,7 @@ export const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",
   "16 GB of memory or more",
   "4 CPU cores or more",
-  "40 GB of free disk space",
+  "20 GB of free disk space",
 ] as const;
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
@@ -134,8 +138,16 @@ export function Welcome({
   startDownloads,
   onInstall,
   failure,
+  switchesConnection = false,
 }: {
   hosting: Hosting;
+  /**
+   * Going back to this computer switches away from a saved connection (`use_this_computer`): it
+   * signs out there and starts a setup here. Its radio then only picks it, as every radio does, and
+   * Continue under what this computer needs does the switch. Without it, picking this computer is
+   * only a way back to its own screen, and goes there at once.
+   */
+  switchesConnection?: boolean;
   /**
    * OpenBot is already set up on this computer, and the person asked from Settings to choose where
    * it runs. Self-Contained's way on is Continue, which goes on with that setup; there is nothing to
@@ -189,10 +201,16 @@ export function Welcome({
   const [businessWay, setBusinessWay] = useState<BusinessChoice | null>(null);
   // Picked by the person, not opened on: Cloud's button takes the focus.
   const [pickedNow, setPickedNow] = useState(false);
-  const shown = picked ?? hosting;
+  // This computer picked while a saved connection is what runs (`switchesConnection`): shown, and
+  // switched to only by its Continue.
+  const [thisComputerPicked, setThisComputerPicked] = useState(false);
+  // Its Continue was pressed: only then is a problem below it the switch's own, not the saved
+  // connection's.
+  const [switching, setSwitching] = useState(false);
+  const shown = picked ?? (thisComputerPicked ? "this-computer" : hosting);
   // While it checks an address or waits on the browser, Cancel is the way out.
   const held =
-    (shown === "connect" && connecting.busy) ||
+    ((shown === "connect" || shown === "this-computer") && connecting.busy) ||
     (shown === "cloud" && signingIn.busy);
   const rowClass = (chosen: boolean, base = "tile") =>
     chosen ? `${base} chosen` : held ? `${base} held` : base;
@@ -206,27 +224,40 @@ export function Welcome({
   const connectToIt = () => {
     setPicked(null);
     setBusinessWay(null);
+    setThisComputerPicked(false);
     setFocusField(true);
     if (hosting !== "connect") onConnect();
   };
   const pick = (choice: "cloud" | "business") => {
     setPicked(choice);
     setPickedNow(true);
+    setThisComputerPicked(false);
   };
   const pickBusinessWay = (way: BusinessChoice) => {
     setBusinessWay(way);
     setPicked("business");
+    setThisComputerPicked(false);
   };
   const pickThisComputer = () => {
     setPicked(null);
     setBusinessWay(null);
-    if (hosting === "connect") void connecting.leave();
+    if (hosting !== "connect") return;
+    // A radio only picks: the switch away from a saved connection waits for its Continue.
+    if (switchesConnection) {
+      setThisComputerPicked(true);
+      setSwitching(false);
+    } else void connecting.leave();
   };
   // Back from the address: the choices again, with what the screen first picks picked.
   const back = () => {
     if (firstPick) {
       setPicked(firstPick);
       setBusinessWay(null);
+    } else if (hosting === "connect") {
+      // Back is a button: pressing it is the person's go, as Continue is.
+      setPicked(null);
+      setBusinessWay(null);
+      void connecting.leave();
     } else {
       pickThisComputer();
     }
@@ -414,6 +445,29 @@ export function Welcome({
           </div>
         ) : shown === "business" ? (
           <BusinessBooker key={way} way={way} head={pageHead} place="welcome" />
+        ) : thisComputerPicked ? (
+          // Away from the saved connection: Continue switches, and says so if it couldn't.
+          <SelfContained
+            onInstall={() => {
+              setSwitching(true);
+              void connecting.leave();
+            }}
+            busy={connecting.busy}
+            failure={
+              connecting.phase === "leaving" ? (
+                // Signing out of that OpenBot first waits on it.
+                <StatusLine>Signing out…</StatusLine>
+              ) : (
+                switching &&
+                connecting.trouble && (
+                  <div className="local-alert needs" role="alert">
+                    <p>{connecting.trouble.problem.said}</p>
+                  </div>
+                )
+              )
+            }
+            resumes
+          />
         ) : (
           <SelfContained
             startDownloads={startDownloads}
@@ -433,11 +487,14 @@ function SelfContained({
   onInstall,
   failure,
   resumes,
+  busy = false,
 }: {
   startDownloads?: () => Promise<void>;
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
+  /** Continue is under way: pressed once. */
+  busy?: boolean;
 }) {
   return (
     <>
@@ -456,7 +513,7 @@ function SelfContained({
       </section>
       {resumes ? (
         <div className="row">
-          <button type="button" onClick={onInstall}>
+          <button type="button" disabled={busy} onClick={onInstall}>
             Continue
           </button>
         </div>

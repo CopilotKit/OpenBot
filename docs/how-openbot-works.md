@@ -29,7 +29,8 @@ You write to your Bot:
 
 A **conversation** is where you give a Bot work and where it reports back. You can write, talk, or
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
-its job.
+its job. A conversation can also be shared with other people: then its Bots work for the conversation,
+everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 ### 2. It becomes a routine
 
@@ -152,6 +153,64 @@ work: the chat keeps its history and takes on the project's instructions and fil
   keeps its files to itself.
 - **On the record.** Every move is on the audit trail (`conversation.bot_changed`), with the
   routines that went with it and the proactive checks and goals that now report to the first Bot.
+
+## Working with other people
+
+A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
+the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
+saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
+suggests a conversation of your own. Shared conversations are offered to some people only, as the
+person who runs your OpenBot chooses, and an admin can turn them off for the whole organization
+(below). If you don't see them, they aren't offered to you yet, or your organization turned them
+off. Only people they're offered to can be in one.
+
+- **Starting one.** Press **New conversation** at the top of the conversation list and add people to
+  **To:** as well as Bots, then send your first message. From a group, press the number of people at
+  the top (**3 people**, say); in **People in this group**, press **Start** beside **Start a shared
+  conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
+  **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
+  as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
+  it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
+  can name several Bots in one message. A message that names no Bot is for the people, unless you're
+  alone in it with one Bot: then that Bot answers.
+- **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
+  them about the message.
+- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. The
+  header shows who has the conversation open, and a line above the box says who is typing.
+- **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
+  question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
+  Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
+  is still waiting its turn. What it wrote so far stays, with a line saying who stopped it (**Stopped
+  by Ana.**, say). Its question waits above
+  the message box (**Atlas is waiting on your answer**, say): type your answer in the box and send it.
+  What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
+  then press the button that says the same. A shared conversation offers no standing answer, so it
+  asks each time.
+- **People and Bots.** Press the number of people at the top to open **People in this conversation**,
+  with everyone in it and then its Bots. To add someone, type in **Add a person or a Bot**, choose
+  them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
+  everything said so far. Choosing a Bot first says that everyone here will be able to ask it. You can
+  bring in your own Bots and your organization's public ones; somebody else's private Bot only its
+  owner can bring in. The person who started it presses **Remove** beside someone to take them out,
+  and anyone presses **Leave** beside their own name to leave. The person who started it can't leave
+  while others are in it. The person who started it, or a Bot's owner, presses **Remove** beside a
+  Bot to take it out, while another remains: a conversation always keeps at least one Bot. A person
+  taken out loses the conversation at once. The conversation says who added or took out whom, and
+  who left, in a short line between the messages.
+- **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
+  longer have access. To get back in, ask someone in it to add you again.
+- **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
+  conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
+  question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
+  and nothing changes until you approve it there. Starting one, adding someone, and allowing or
+  denying ask you every time, and a routine or a goal can't do them. A Bot can never allow something
+  it is waiting on itself.
+- **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
+  **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
+  **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
+  start or open one. On, the people your OpenBot offers them to can. You can also ask any Bot to turn
+  it off or on; it shows a card, and asks you every time.
 
 ## Your vault
 

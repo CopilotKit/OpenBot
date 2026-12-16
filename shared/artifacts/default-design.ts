@@ -19,7 +19,9 @@ import type { Slide, SlideLayout, ThemeOverride } from "./kinds";
  *
  * WHO GETS IT. It is applied where the artifact is drawn and exported, never in a Bot's
  * instructions, so every Bot gets it, built-in or connected over AG-UI. A theme the Bot or the
- * person sets wins over it, whole: a brand is never mixed with the default.
+ * person sets wins over it, whole: a brand is never mixed with the default. Since 16 Dec 2026 a Bot
+ * is told to set one on every artifact, chosen for its subject as Claude does (bot-prompt/artifacts.ts),
+ * so this is the fallback for an artifact nobody themed.
  */
 export const DEFAULT_ARTIFACT_DESIGN = {
   id: "ink-and-blue",
@@ -70,20 +72,27 @@ export function usesDefaultDesign(
 /**
  * The background a slide is drawn on: its own, else the default's for its layout, else plain.
  *
- * The title slide is ink in both modes. `inverse` is ink on a light page, but on a dark page it is
+ * An inverse slide is ink in both modes. `inverse` is ink on a light page, but on a dark page it is
  * the light text colour, which drew a bright, pale title slide in the middle of a dark app; there the
- * plain dark ground is already ink, so the title slide takes it. An export is always light.
+ * plain dark ground is already ink, so the slide takes it. `dark` is whether the deck is drawn dark:
+ * its theme's own surface when it sets one, else the app's mode. An export is always light.
+ *
+ * WHATEVER SET IT (16 Dec 2026). This held only for the default's own title slides. Told to choose a
+ * deck's look for its subject, GPT-6.2 Sol set a dark layer on a finance deck and `"background":
+ * "inverse"` on its title slide, as the artifacts guide suggests, and in dark mode that title slide
+ * drew pale, the one light slide in a dark deck (live, by hand). So a slide that names inverse
+ * itself takes the same rule.
  */
 export function slideBackground(
   slide: Pick<Slide, "layout" | "background">,
   inDefault: boolean,
   dark = false,
 ): NonNullable<Slide["background"]> {
-  if (slide.background) return slide.background;
-  if (!inDefault) return "default";
   const backgrounds: Partial<
     Record<SlideLayout, NonNullable<Slide["background"]>>
   > = DEFAULT_ARTIFACT_DESIGN.backgrounds;
-  const background = backgrounds[slide.layout] ?? "default";
+  const background =
+    slide.background ??
+    (inDefault ? (backgrounds[slide.layout] ?? "default") : "default");
   return dark && background === "inverse" ? "default" : background;
 }

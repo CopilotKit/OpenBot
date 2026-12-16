@@ -13,6 +13,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's screen opened full size, from the Computer beside a conversation, in the engines a person uses it in:
@@ -99,7 +100,7 @@ const BROWSER_STATE: BotBrowserApiState = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],

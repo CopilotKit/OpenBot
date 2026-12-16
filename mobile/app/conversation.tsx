@@ -70,12 +70,15 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
+import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
 import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
+  ComputerWaitCard,
+  ComputerWaitEnded,
   ConversationGone,
   cn,
   DecisionCard,
@@ -133,6 +136,7 @@ import {
   type LiveRuns,
   liveAnswers,
   liveStep,
+  liveStepCall,
   reduce,
   sentAgain,
   settle,
@@ -161,6 +165,7 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { useBrowserWaits } from "../src/use-browser-wait";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { originLine, sentFrom } from "../src/turn-origin-line";
@@ -273,11 +278,17 @@ type Item =
       steps: ConversationMessage[];
       going?: string;
     }
-  | { kind: "approval"; key: string; request: Approval };
+  | { kind: "approval"; key: string; request: Approval }
+  // A Bot's computer waiting on the person (../src/browser-wait.ts).
+  | { kind: "browserWait"; key: string; wait: OpenWait };
+
+type OpenWait = Extract<BrowserWait, { state: "open" }>;
+type EndedWait = Extract<BrowserWait, { state: "ended" }>;
 
 type MessageItem = Extract<Item, { kind: "message" }>;
 
 const NO_ITEMS: Item[] = [];
+const NO_BOTS: readonly string[] = [];
 const NO_MESSAGES: readonly ConversationMessage[] = [];
 const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
 
@@ -1115,8 +1126,9 @@ export function Conversation({
     ({ item }) =>
       item.kind === "day" ? (
         <MessageDay label={item.label} />
-      ) : item.kind ===
-        "steps" ? // Drawn by the list, which knows the calls the steps are named from (Transcript).
+      ) : item.kind === "steps" ||
+        item.kind ===
+          "browserWait" ? // Drawn by the list, which knows the calls the steps are named from and reads the computer (Transcript).
       null : item.kind === "approval" ? (
         <ApprovalHere
           request={item.request}
@@ -1377,6 +1389,8 @@ export function Conversation({
               readAnswers={readAnswers}
               readReport={readReport}
               botName={botName}
+              botIds={botIds ?? NO_BOTS}
+              signedIn={Boolean(session)}
               renderItem={renderItem}
               header={header}
               footer={footer}
@@ -1529,6 +1543,8 @@ const Transcript = memo(function Transcript({
   readAnswers,
   readReport,
   botName,
+  botIds,
+  signedIn,
   renderItem,
   header,
   footer,
@@ -1555,6 +1571,9 @@ const Transcript = memo(function Transcript({
   readAnswers: ReadonlyMap<string, Answer>;
   readReport: DrawnSetting["readReport"];
   botName: (id: string) => string | undefined;
+  /** The Bots in the conversation, whose computers may be waiting on the person. */
+  botIds: readonly string[];
+  signedIn: boolean;
   renderItem: ListRenderItem<Item>;
   header: ReactElement | undefined;
   footer: ReactElement | undefined;
@@ -1602,31 +1621,119 @@ const Transcript = memo(function Transcript({
     if (mineItems.length) return { live: liveRowsOf(live, []).live, read };
     return liveRowsOf(live, read);
   }, [runs, newest, sending, readRows, mineItems.length]);
+  /*
+   * What a Bot's computer here waits on the person for (../src/browser-wait.ts): read from the computer, so it is here
+   * until the request is answered, the conversation opened again included. An open one is a card where the person is
+   * reading, as a decision waiting is; one that is over is a line under the step it named.
+   */
+  const waitSteps = useMemo(
+    () => waitStepsOf(newest, runs, known),
+    [newest, runs, known],
+  );
+  const browser = useBrowserWaits(botIds, waitSteps, signedIn);
+  const waitItems = useMemo<Item[]>(
+    () =>
+      browser.waits.flatMap((wait) =>
+        wait.state === "open"
+          ? [{ kind: "browserWait" as const, key: `wait:${wait.botId}`, wait }]
+          : [],
+      ),
+    [browser.waits],
+  );
+  const endedWaits = useMemo(
+    () =>
+      browser.waits.filter((wait): wait is EndedWait => wait.state === "ended"),
+    [browser.waits],
+  );
   const items = useMemo(
     () =>
-      approvalItems.length + rows.live.length + mineItems.length === 0
+      waitItems.length +
+        approvalItems.length +
+        rows.live.length +
+        mineItems.length ===
+      0
         ? (rows.read as Item[])
-        : [...approvalItems, ...rows.live, ...mineItems, ...rows.read],
-    [approvalItems, rows, mineItems],
+        : [
+            ...waitItems,
+            ...approvalItems,
+            ...rows.live,
+            ...mineItems,
+            ...rows.read,
+          ],
+    [waitItems, approvalItems, rows, mineItems],
   );
+  const { cancel, cancelling, problem } = browser;
   // A run of steps is said in the words of the calls the socket carried, which can come after its messages; a step
   // still under way, as what the Bot is doing now.
   const drawRow = useCallback<ListRenderItem<Item>>(
-    (info) =>
-      info.item.kind === "steps" ? (
-        info.item.going ? (
+    (info) => {
+      const item = info.item;
+      if (item.kind === "browserWait") {
+        const wait = item.wait;
+        const requestId = wait.requestId;
+        return (
+          <ComputerWaitCard
+            botName={botName(wait.botId)?.trim() || "Your Bot"}
+            {...(wait.reason ? { reason: wait.reason } : {})}
+            holding={wait.holding}
+            busy={cancelling}
+            {...(problem ? { error: problem } : {})}
+            onTakeControl={() =>
+              router.push({
+                pathname: "/computer",
+                params: { botId: wait.botId },
+              })
+            }
+            {...(requestId
+              ? { onCancel: () => void cancel(wait.botId, requestId) }
+              : {})}
+          />
+        );
+      }
+      if (item.kind !== "steps") return renderItem(info);
+      if (item.going)
+        return (
           <MessageWorking
             seed={speaker.seed}
             name={speaker.name}
-            label={`${info.item.going}…`}
+            label={`${item.going}…`}
           />
-        ) : (
-          <StepsLine steps={stepLines(info.item.steps, known)} />
-        )
-      ) : (
-        renderItem(info)
-      ),
-    [renderItem, known, speaker],
+        );
+      // A request from the computer that is over, under the step it named, while it is still the computer's last word.
+      const ended = endedWaits.find((wait) =>
+        item.steps.some(
+          (step) =>
+            step.id === wait.toolCallId ||
+            liveStepCall(step) === wait.toolCallId,
+        ),
+      );
+      const line = <StepsLine steps={stepLines(item.steps, known)} />;
+      if (!ended) return line;
+      return (
+        <View className="gap-3">
+          {line}
+          <ComputerWaitEnded
+            title={ended.ended.title}
+            done={ended.ended.done}
+            {...(ended.reason ? { reason: ended.reason } : {})}
+          />
+        </View>
+      );
+    },
+    [
+      renderItem,
+      known,
+      speaker,
+      botName,
+      cancel,
+      cancelling,
+      problem,
+      endedWaits,
+    ],
+  );
+  const drawnFrom = useMemo(
+    () => ({ known, endedWaits, cancelling, problem }),
+    [known, endedWaits, cancelling, problem],
   );
   // The cards' setting changes only when what it says does, so a card is drawn again only when it changes.
   const arrivingNow = useLive(store, arriving, sameSet);
@@ -1688,8 +1795,9 @@ const Transcript = memo(function Transcript({
             className="flex-1"
             inverted
             data={items}
-            // A run of steps is named from the calls, which can change while its messages don't.
-            extraData={known}
+            // A run of steps is named from the calls, and a computer's request is read from the computer: either can
+            // change while the messages don't.
+            extraData={drawnFrom}
             keyExtractor={keyOf}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"

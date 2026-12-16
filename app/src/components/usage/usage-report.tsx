@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { saveFile } from "@/lib/downloads";
 import { IconChartBar, IconDownload } from "@/components/icons";
 import {
   PageEmpty,
@@ -133,15 +134,10 @@ export function useUsageExport() {
       const file = await exportTokenUsageFile(query);
       // A file that stopped early must say so, or it reads as the whole range.
       if (file.truncatedAt) setExportCapped(file.truncatedAt);
-      const blob = new Blob([file.csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = file.filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      saveFile({
+        name: file.filename,
+        blob: new Blob([file.csv], { type: "text/csv;charset=utf-8" }),
+      });
     } catch (error) {
       setExportError(
         failureOf(error, "Couldn't export token usage. Try again."),

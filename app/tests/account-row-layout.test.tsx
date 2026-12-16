@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The account row at the top of the account menu: the person's name and, under it, their email,
@@ -38,7 +39,7 @@ const LONG_ORGANIZATION =
   "Alexandria Montgomery-Fitzwilliam's northern research";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "account-row-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

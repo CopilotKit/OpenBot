@@ -18,6 +18,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-admin.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The admin settings tools' cards hold their layout in a conversation, and read as the Admin screens
@@ -235,7 +236,7 @@ async function overview(path: string): Promise<unknown> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-admin.fixture.tsx"),
     ],

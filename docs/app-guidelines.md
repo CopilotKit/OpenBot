@@ -305,7 +305,11 @@ Native's, and builds its own only when neither fits. The development build shows
   one press and, once the app is ready, the task carried on (`mobile/src/app-access.ts`,
   `mobile/src/carry-on.ts`); `mobile/tests/app-access-words.test.ts` holds its words to the web
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
-  answer with what it does. A refused or broken step says so ("Blocked: …", "…, didn't work"), a
+  answer with what it does. A Bot's computer waiting on the person (a check the page raised, the
+  Bot asking for help or for a value) is the web app's "needs you" card, read from the computer's
+  control state until it is answered, with Take control opening the Bot's Computer and Cancel
+  request; once over, one line under its step says what came of it (`mobile/src/browser-wait.ts`).
+  A refused or broken step says so ("Blocked: …", "…, didn't work"), a
   turn the server refused stays with why under it (`mobile/src/refused-turns.ts`), and in a group
   somebody else's message is on the left under their name. OpenBot's note on a run it stopped at a
   limit is its notice, never the Bot's words, with Continue while it is the conversation's last word

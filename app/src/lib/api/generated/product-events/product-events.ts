@@ -16,6 +16,7 @@ import type {
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   NudgeEvent,
+  OnboardingEvent,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   ProductEvent,
@@ -23,6 +24,7 @@ import type {
   RecordAppOpenHeaders,
   RecordDesktopInstallationHeaders,
   RecordNudgeEventHeaders,
+  RecordOnboardingEventHeaders,
   RecordProductEventHeaders,
   RecordSignedOutAppErrorHeaders,
   ServerErrorResponse,
@@ -915,4 +917,158 @@ export const useRecordNudgeEvent = <
   TContext
 > => {
   return useMutation(getRecordNudgeEventMutationOptions(options), queryClient);
+};
+export const getRecordOnboardingEventUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/onboarding-events`;
+};
+
+/**
+ * Tell OpenBot what the caller did on a step of onboarding, in the organization they are onboarding in, so the steps where people stop can be counted. Today the one step is Your AI (`ai`), where a person connects the AI their Bots run on: viewed once each time its list of providers is shown, and provider_clicked each time they choose a provider there, with the way they connect when it is known. Whether the AI then connected is not sent from here: OpenBot counts that itself, only when its own check with the provider passed. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run. It is best effort: a client sends one per event with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
+ * @summary Record what the caller did on a step of onboarding
+ */
+export const recordOnboardingEvent = async (
+  organizationId: string,
+  onboardingEvent: OnboardingEvent,
+  headers: RecordOnboardingEventHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordOnboardingEventUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(onboardingEvent),
+  });
+};
+
+export const getRecordOnboardingEventMutationKey = () =>
+  ["recordOnboardingEvent"] as const;
+
+export const getRecordOnboardingEventMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordOnboardingEvent>>,
+    TError,
+    RecordOnboardingEventMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordOnboardingEvent>>,
+  TError,
+  RecordOnboardingEventMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordOnboardingEventMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordOnboardingEvent>>,
+    RecordOnboardingEventMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return recordOnboardingEvent(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordOnboardingEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordOnboardingEvent>>
+>;
+export type RecordOnboardingEventMutationBody = OnboardingEvent;
+export type RecordOnboardingEventMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordOnboardingEventMutationVariables = {
+  organizationId: string;
+  data: OnboardingEvent;
+  headers: RecordOnboardingEventHeaders;
+};
+
+/**
+ * @summary Record what the caller did on a step of onboarding
+ */
+export const useRecordOnboardingEvent = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordOnboardingEvent>>,
+      TError,
+      RecordOnboardingEventMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordOnboardingEvent>>,
+  TError,
+  RecordOnboardingEventMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordOnboardingEventMutationOptions(options),
+    queryClient,
+  );
 };

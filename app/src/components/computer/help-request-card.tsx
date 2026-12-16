@@ -1,10 +1,14 @@
 import type { HandoffStatus } from "@openbot/shared/computer-control";
+import { createContext, useContext } from "react";
+import { CHAT_CARD } from "@/components/gallery/fold";
+import { Badge } from "@/components/gallery/frame";
 import {
   IconAlertTriangle,
   IconCircleCheck,
   IconHandStop,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Item,
   ItemActions,
@@ -13,6 +17,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { requestOpen } from "@/lib/computers/browser-wait";
+import { waitingReason } from "@/lib/computers/control";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { isWaitingForPerson } from "@/lib/copilot/approval-context";
 import { useConversation } from "@/lib/copilot/conversation";
@@ -20,12 +27,16 @@ import { useToolPlace } from "@/lib/copilot/tool-place";
 import { ComputerView } from "./computer-view";
 
 /**
- * A BOT ASKING THE PERSON TO TAKE OVER ITS BROWSER (`computer_request_help`), drawn where it happened in the
- * conversation.
+ * A BOT ASKING THE PERSON TO TAKE OVER ITS BROWSER, drawn where it happened in the conversation: asked by the Bot
+ * (`computer_request_help`), or raised by its computer on a step that met a page needing a person (a Cloudflare check,
+ * a visible challenge, a passkey), which the conversation draws under that step (`BrowserWaitFor`).
  *
- * While the request is open it is the Bot's screen itself, which already says what the Bot needs and holds the wheel,
- * so the person can take control from the conversation they are reading. Once it is answered it folds into one line
- * that says what the Bot asked for and what came of it: the step stays in the record after the screen has moved on.
+ * While the request is open it is a card, as an approval waiting is (`DecisionCard`): what the Bot needs, "Waiting
+ * on you", the Bot's screen with Take control on it, and Cancel request. It reads the one control state every view of
+ * the computer shares (`useComputerControl`), so the Computer and the card show the same request, and answering
+ * either answers both. ChatGPT, Gemini, Grok and Claude all put a take-over in the chat thread with its button, and
+ * keep it there until it is answered. Once it is answered it folds into one line that says what the Bot asked for and
+ * what came of it: the step stays in the record after the screen has moved on.
  *
  * It drew nothing before. A Bot that asked without a word and then answered the hand-back with no words either left
  * a turn with nothing in it at all, and the person could not see that anything had happened.
@@ -85,59 +96,97 @@ function endedAs(outcome: HelpOutcome): {
   }
 }
 
-export function HelpRequestCard({
+/**
+ * The open request, as a card in the conversation: what the Bot needs, the Bot's screen with Take control on it (or
+ * Hand back, once the person holds the wheel), and Cancel request while nobody has taken it.
+ */
+export function BrowserWaitCard({
   botId,
   toolCallId,
   reason,
-  result,
 }: {
   botId: string;
   toolCallId: string | undefined;
-  /** What the Bot asked for, in its own words. Absent while the call is still streaming in. */
+  /** What the step or the Bot said it needs, for before the computer's own words have been read. */
   reason: string | undefined;
-  result: string | undefined;
 }) {
-  const place = useToolPlace();
-  const ask = useConversation()?.ask;
-  const outcome = outcomeOf(result);
-  const { control } = useComputerControl(botId, outcome === undefined);
-  /*
-   * Answered on the computer, and not here yet: the person handed back in a conversation they had left and come back
-   * to, and the turn that took the answer is carrying on elsewhere in this tab. Said as done rather than drawn as a
-   * screen still asking for them.
-   */
-  const handedBackHere =
-    outcome === undefined &&
-    toolCallId !== undefined &&
-    control?.request?.toolCallId === toolCallId &&
-    control.request.status === "completed";
-
-  if (outcome === undefined && !handedBackHere)
-    return (
-      <div className="my-2" data-help-request={toolCallId}>
+  const { control, busy, change, someoneElse, problem } =
+    useComputerControl(botId);
+  const botName = useBotNames();
+  const named = botName(botId);
+  const who = named && named !== GONE_BOT ? named : "The Bot";
+  const holding = control?.holder === "human" && !someoneElse;
+  const asked = waitingReason(control) ?? reason?.trim();
+  return (
+    <Card
+      {...CHAT_CARD}
+      aria-label="The Bot needs you"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl"
+      data-help-request={toolCallId}
+      role="region"
+    >
+      <header className="flex items-start gap-4 px-4 pt-3 pb-2">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-sm">{`${who} needs you`}</p>
+          {asked ? (
+            <p className="mt-0.5 text-muted-foreground text-xs">{asked}</p>
+          ) : null}
+        </div>
+        {/* The title's line height, centred, so the badge sits level with the title, as on an approval. */}
+        <span className="flex h-5 shrink-0 items-center">
+          <Badge tone={holding ? "neutral" : "caution"}>
+            {holding ? "You have control" : "Waiting on you"}
+          </Badge>
+        </span>
+      </header>
+      <div className="px-3 pb-3">
         <ComputerView
           computerId={botId}
+          inCard
+          {...(who !== "The Bot" ? { name: who } : {})}
           {...(toolCallId ? { toolCallId } : {})}
         />
       </div>
-    );
+      {control?.requested && !someoneElse ? (
+        <footer className="flex items-center justify-end gap-2 border-border border-t px-4 py-2.5">
+          {problem ? (
+            <span
+              className="mr-auto min-w-0 text-destructive text-xs"
+              role="alert"
+            >
+              {problem}
+            </span>
+          ) : null}
+          <Button
+            disabled={busy || control.transitioning}
+            onClick={() => void change?.("cancel")}
+            size="sm"
+            variant="outline"
+          >
+            Cancel request
+          </Button>
+        </footer>
+      ) : null}
+    </Card>
+  );
+}
 
-  const ended = handedBackHere
-    ? { title: "Taken over and handed back", done: true }
-    : endedAs(outcome ?? {});
-  /*
-   * The Bot's turn ended on the hand-back without a word. Its tool result asks it to say what it does next, and it
-   * usually does; when it does not, the conversation says so and offers the nudge, rather than showing a turn with
-   * nothing after the step.
-   */
-  const silent =
-    ended.done &&
-    !handedBackHere &&
-    place?.latest === true &&
-    !place.spokeAfter &&
-    ask !== undefined;
-  const asked = reason?.trim();
-
+/** The request once it is over: one line saying what the Bot asked for and what came of it. */
+function HelpEnded({
+  toolCallId,
+  ended,
+  asked,
+  handedBackHere = false,
+  silent = false,
+  onContinue,
+}: {
+  toolCallId: string | undefined;
+  ended: { title: string; done: boolean; detail?: string };
+  asked: string | undefined;
+  handedBackHere?: boolean;
+  silent?: boolean;
+  onContinue?: () => void;
+}) {
   return (
     <Item
       size="sm"
@@ -177,11 +226,125 @@ export function HelpRequestCard({
       </ItemContent>
       {silent ? (
         <ItemActions>
-          <Button onClick={() => ask?.("Please carry on.")} size="sm">
-            Carry on
+          <Button onClick={onContinue} size="sm">
+            Continue
           </Button>
         </ItemActions>
       ) : null}
     </Item>
+  );
+}
+
+export function HelpRequestCard({
+  botId,
+  toolCallId,
+  reason,
+  result,
+}: {
+  botId: string;
+  toolCallId: string | undefined;
+  /** What the Bot asked for, in its own words. Absent while the call is still streaming in. */
+  reason: string | undefined;
+  result: string | undefined;
+}) {
+  const place = useToolPlace();
+  const ask = useConversation()?.ask;
+  const outcome = outcomeOf(result);
+  const { control } = useComputerControl(botId, outcome === undefined);
+  /*
+   * Answered on the computer, and not here yet: the person handed back in a conversation they had left and come back
+   * to, and the turn that took the answer is carrying on elsewhere in this tab. Said as done rather than drawn as a
+   * screen still asking for them.
+   */
+  const handedBackHere =
+    outcome === undefined &&
+    toolCallId !== undefined &&
+    control?.request?.toolCallId === toolCallId &&
+    control.request.status === "completed";
+
+  if (outcome === undefined && !handedBackHere)
+    return (
+      <BrowserWaitCard botId={botId} reason={reason} toolCallId={toolCallId} />
+    );
+
+  const ended = handedBackHere
+    ? { title: "Taken over and handed back", done: true }
+    : endedAs(outcome ?? {});
+  /*
+   * The Bot's turn ended on the hand-back without a word. Its tool result asks it to say what it does next, and it
+   * usually does; when it does not, the conversation says so and offers the nudge, rather than showing a turn with
+   * nothing after the step.
+   */
+  const silent =
+    ended.done &&
+    !handedBackHere &&
+    place?.latest === true &&
+    !place.spokeAfter &&
+    ask !== undefined;
+  return (
+    <HelpEnded
+      asked={reason?.trim()}
+      ended={ended}
+      handedBackHere={handedBackHere}
+      onContinue={() => ask?.("Please carry on.")}
+      silent={silent}
+      toolCallId={toolCallId}
+    />
+  );
+}
+
+/**
+ * The step of this conversation the Bot's computer is waiting on the person for, as the transcript found it from the
+ * computer's control state (`browserWaitStep`), and whose computer it is. Null when nothing waits.
+ */
+export type BrowserWait = {
+  botId: string;
+  toolCallId: string;
+} | null;
+
+export const BrowserWaitContext = createContext<BrowserWait>(null);
+
+/**
+ * The card for the request a step of `steps` stopped on, under the folded line that holds the step: a browser step is
+ * folded into its turn's line, so a card inside it would never be seen, as an approval's would not
+ * (`PendingApprovals`). Nothing when no step here is the one waiting.
+ */
+export function BrowserWaitFor({
+  steps,
+}: {
+  steps: readonly { toolCall: { id: string } }[];
+}) {
+  const wait = useContext(BrowserWaitContext);
+  if (!wait || !steps.some((step) => step.toolCall.id === wait.toolCallId))
+    return null;
+  return <BrowserWaitStep botId={wait.botId} toolCallId={wait.toolCallId} />;
+}
+
+function BrowserWaitStep({
+  botId,
+  toolCallId,
+}: {
+  botId: string;
+  toolCallId: string;
+}) {
+  const { control } = useComputerControl(botId);
+  const request = control?.request;
+  if (!request) return null;
+  if (requestOpen(request))
+    return (
+      <BrowserWaitCard
+        botId={botId}
+        reason={request.reason}
+        toolCallId={toolCallId}
+      />
+    );
+  // Over, and still the computer's last word on this step: said as the Bot asking for help is.
+  if (request.toolCallId !== toolCallId) return null;
+  return (
+    <HelpEnded
+      asked={request.reason}
+      ended={endedAs({ handoffStatus: request.status })}
+      toolCallId={toolCallId}
+    />
   );
 }

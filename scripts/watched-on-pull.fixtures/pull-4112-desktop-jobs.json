@@ -1,0 +1,75 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156350479",
+      "id": 153156350479,
+      "name": "changes",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554404",
+      "id": 153156554404,
+      "name": "core",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554497",
+      "id": 153156554497,
+      "name": "live (images)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554519",
+      "id": 153156554519,
+      "name": "live (engines)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554600",
+      "id": 153156554600,
+      "name": "app / tests (windows, window)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554635",
+      "id": 153156554635,
+      "name": "app / tests (windows, rust)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554665",
+      "id": 153156554665,
+      "name": "app / app (windows)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554684",
+      "id": 153156554684,
+      "name": "app / app (macos)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153156554710",
+      "id": 153156554710,
+      "name": "app / app (linux)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565/job/153159798230",
+      "id": 153159798230,
+      "name": "app failed, stop",
+      "status": "completed"
+    }
+  ],
+  "total_count": 10
+}

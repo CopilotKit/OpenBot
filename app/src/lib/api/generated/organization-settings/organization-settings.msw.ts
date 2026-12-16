@@ -19,9 +19,11 @@ import type {
   OrganizationInstructions,
   OrganizationSettings,
   SetupChecklist,
+  SharedConversationsSetting,
   UpdateAppsSettingRequest,
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateSharedConversationsSettingRequest,
   UpdateWindowsAllowlistRequest,
   UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
@@ -198,6 +200,12 @@ export const getUpdateWindowsComputerSettingsResponseMock =
     selfServiceDefault: false,
     available: true,
   });
+
+export const getGetSharedConversationsSettingResponseMock =
+  (): SharedConversationsSetting => ({ enabled: true });
+
+export const getUpdateSharedConversationsSettingResponseMock =
+  (): SharedConversationsSetting => ({ enabled: false });
 
 export const getGetModelUsageResponseMock = (): ModelUsage => ({
   days: 30,
@@ -734,6 +742,71 @@ export const getUpdateWindowsComputerSettingsMockHandler = (
   );
 };
 
+export const getGetSharedConversationsSettingMockHandler = (
+  overrideResponse?:
+    | SharedConversationsSetting
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<SharedConversationsSetting> | SharedConversationsSetting),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/shared-conversations",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetSharedConversationsSettingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateSharedConversationsSettingMockHandler = (
+  overrideResponse?:
+    | SharedConversationsSetting
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateSharedConversationsSettingRequest
+          >
+        >[0],
+      ) => Promise<SharedConversationsSetting> | SharedConversationsSetting),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string },
+    UpdateSharedConversationsSettingRequest
+  >(
+    "*/api/v2/organizations/:organizationId/settings/shared-conversations",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateSharedConversationsSettingRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSharedConversationsSettingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetModelUsageMockHandler = (
   overrideResponse?:
     | ModelUsage
@@ -947,6 +1020,8 @@ export const getOrganizationSettingsMock = () => [
   getUpdateWindowsAllowlistMockHandler(),
   getGetWindowsComputerSettingsMockHandler(),
   getUpdateWindowsComputerSettingsMockHandler(),
+  getGetSharedConversationsSettingMockHandler(),
+  getUpdateSharedConversationsSettingMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),

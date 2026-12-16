@@ -17,12 +17,14 @@ import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
+import { groupKeys } from "@/lib/groups";
 import {
   applyEveryHint,
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -157,8 +159,13 @@ export type ChannelActivityEvent = {
   summary?: string | null;
   /** A person's first words, newly written: the row's name until its summary. Absent otherwise. */
   opening?: string;
-  /** The channel is gone from every member's roster. Absent on an ordinary activity event. */
+  /**
+   * The channel is gone from the roster: every member's when it was deleted, or the one person's
+   * taken out of (or leaving) a shared conversation, sent to them alone. Absent on an ordinary event.
+   */
   deleted?: true;
+  /** Present and true for a shared conversation (asyncapi.yaml, ConversationActivity.shared). */
+  shared?: true;
   /**
    * This member's pin, changed. Absent on an ordinary activity event.
    *
@@ -850,6 +857,8 @@ export function useChannelEvents() {
       readTimer = undefined;
       applyEveryHint(queryClient);
       readLists();
+      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
+      void queryClient.invalidateQueries({ queryKey: ["groups"] });
     };
     /**
      * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
@@ -918,6 +927,20 @@ export function useChannelEvents() {
           applyHint(queryClient, hint);
           return;
         }
+        /*
+         * A shared conversation's turn, who has it open, who is typing (lib/live/shared-live.ts): the
+         * conversation on screen takes it, and a turn changing state reads the conversation again.
+         * It names no `channelId`, so it is never conversation activity.
+         */
+        const shared = parseSharedLive(message.data);
+        if (shared) {
+          deliverSharedLive(shared);
+          if (shared.kind === "turn")
+            void queryClient.invalidateQueries({
+              queryKey: groupKeys.detail(shared.conversationId),
+            });
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
@@ -932,7 +955,7 @@ export function useChannelEvents() {
         const activity = parsed;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
         applyToRoster(queryClient, activity);
@@ -994,7 +1017,14 @@ export function useChannelEvents() {
          * Read off the router at event time rather than through `useParams`, so the effect does not
          * have to be torn down and reconnected on every navigation just to keep this value fresh.
          */
-        if (activity.deleted) {
+        /*
+         * A SHARED CONVERSATION STAYS, AND SAYS THEY NO LONGER HAVE ACCESS, as Slack and Google Docs
+         * switch the open view at once. Its read, asked again above, is refused as not found, and the
+         * screen says so with the way back, and leaves every live run it followed
+         * (components/channels/group-chat.tsx). Moved away instead, the person was left wondering
+         * where it went.
+         */
+        if (activity.deleted && !activity.shared) {
           const { pathname } = router.state.location;
           if (
             pathname === `/channel/${activity.channelId}` ||
