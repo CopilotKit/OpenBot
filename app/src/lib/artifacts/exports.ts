@@ -6,6 +6,7 @@ import {
 } from "@/lib/api/generated/artifact-exports/artifact-exports";
 import type { ArtifactExport } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { saveFile } from "@/lib/downloads";
 
 const FALLBACK = "Couldn't make that file. Try again in a moment.";
 
@@ -67,15 +68,9 @@ export async function makeArtifactFile(options: {
 }
 
 /**
- * Hands a ready file to the browser to save, as a link pressed with the session's cookie: the server
- * answers it as an attachment with its own name.
+ * Hands a ready file to the person, as every download is (`saveFile`): the server answers it as an
+ * attachment with its own name.
  */
 export function saveReadyExport(file: ReadyExport, doc: Document = document) {
-  const link = doc.createElement("a");
-  link.href = file.address;
-  link.download = file.fileName;
-  link.rel = "noopener";
-  doc.body.append(link);
-  link.click();
-  link.remove();
+  saveFile({ name: file.fileName, href: file.address }, doc);
 }
