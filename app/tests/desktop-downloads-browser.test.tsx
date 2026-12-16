@@ -402,6 +402,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
         );
         // The web view downloaded nothing, and nothing was refused.
         expect(downloads).toEqual([]);
+        // at once: every press has had its answer from the desktop, which comes after any error.
         expect(await page.locator(ERROR_NOTICE).count()).toBe(0);
 
         // The newest notice, in front, is the last file's: its Show in Finder asks for that file.
@@ -437,6 +438,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
         await shoot(page, `refused-${name}`);
         expect(savedFiles(asked)).toEqual([]);
         expect(downloads).toEqual([]);
+        // at once: the error notice is the press's last step, so a Show in Finder would be up too.
         expect(
           await page.getByRole("button", { name: "Show in Finder" }).count(),
         ).toBe(0);
@@ -465,8 +467,9 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
           expect(readFileSync((await downloads[0]?.path()) ?? "", "utf8")).toBe(
             PDF,
           );
+          // at once: the download is the press's last step, so an error it said would be up by now.
+          expect(await page.locator(ERROR_NOTICE).count()).toBe(0);
         }
-        expect(await page.locator(ERROR_NOTICE).count()).toBe(0);
       } finally {
         await context.close();
       }

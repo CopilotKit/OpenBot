@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+
+// It reads a directory tree (scripts/test-timeouts.ts): bun's 5 s default is too close.
+setDefaultTimeout(15_000);
 
 /**
  * EVERY DOWNLOAD THE APP STARTS ITSELF GOES THROUGH `saveFile`.
