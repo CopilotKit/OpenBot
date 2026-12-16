@@ -447,7 +447,7 @@ jobs:
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
   # The real-browser jobs, the shards and the changed tests, 8-core runners all but the soak, wait for
   # this one, about a minute on 2 cores, and are skipped when it fails: a push that fails here never
-  # bills them (Depot, 15 December 2026: $1,768 a day, most of it 8-core legs of pushes that went
+  # bills them (on 15 December 2026 most of Depot's bill was 8-core legs of pushes that went
   # red; scripts/ci-settle.test.ts).
   static:
     name: format, lint, types

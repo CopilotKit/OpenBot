@@ -1463,7 +1463,7 @@ describe("settle's step on main waits for the end of its window, and hands over 
 
 // The heavy jobs, the real-browser jobs, the shards and the changed tests, wait for `format, lint,
 // types` and are skipped when it fails: a push that fails it never bills their runners (Depot,
-// 15 December 2026: $1,768 a day, most of it 8-core legs of pushes that went red). A skipped
+// 15 December 2026: most of the bill was 8-core legs of pushes that went red). A skipped
 // `static` (nothing it checks changed) holds nothing back.
 const STATIC_GATED = [...BROWSER_JOBS, "test", "changed-tests"];
 
