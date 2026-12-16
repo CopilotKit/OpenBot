@@ -316,7 +316,9 @@ export function groupQueryOptions(
         return { ...read, ...membersOf(await everyMember(channelId)) };
       return read;
     },
+    // Gone for the person (taken out, or deleted): the reply it held is no longer theirs to follow.
     refetchInterval: (query) =>
+      !goneFor(query.state.error) &&
       streamingReply(query.state.data, Date.now(), shared, streamed?.())
         ? 1_500
         : false,
@@ -788,6 +790,11 @@ export function sharedFailureSaid(
   return failureSaid(error);
 }
 
+/** A conversation's request answered not found: the person was taken out of it, or it went away. */
+function goneFor(error: unknown): boolean {
+  return error instanceof ClientError && error.status === 404;
+}
+
 /*
  * TAKEN OUT WHILE IT WAS OPEN. A request the open conversation makes in the background (saying
  * the person has it open, saying they are typing) answered "not found": they were taken out of it,
@@ -801,7 +808,7 @@ export function readAgainIfGone(
   channelId: string,
   error: unknown,
 ): void {
-  if (error instanceof ClientError && error.status === 404)
+  if (goneFor(error))
     inBackground(
       queryClient.invalidateQueries({
         queryKey: groupKeys.detail(channelId),

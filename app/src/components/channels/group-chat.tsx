@@ -168,7 +168,19 @@ export function GroupChat({
         ]
       : read;
   // A shared conversation follows each running Bot line live, from its run on the gateway.
-  const live = useSharedTurnStreams(channelId, shared ? read : NO_LINES);
+  /*
+   * A conversation the server no longer finds for this person (they were taken out of a shared one,
+   * or it went away) is not kept on screen from what was read before: it is gone for them.
+   */
+  const gone = group.error instanceof ClientError && group.error.status === 404;
+  /*
+   * GONE, EVERY LIVE RUN IS LEFT AT ONCE. A run's stream is checked when it is joined and not after,
+   * so a person taken out mid-reply went on reading it; the page leaving it is what cuts it.
+   */
+  const live = useSharedTurnStreams(
+    channelId,
+    shared && !gone ? read : NO_LINES,
+  );
   streamed.current = live.streamed;
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
@@ -395,12 +407,7 @@ export function GroupChat({
         <RestoringTranscript />
       </div>
     );
-  // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen.
-  /*
-   * A conversation the server no longer finds for this person (they were taken out of a shared one,
-   * or it went away) is not kept on screen from what was read before: it is gone for them.
-   */
-  const gone = group.error instanceof ClientError && group.error.status === 404;
+  // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen, unless gone.
   /*
    * ACCESS LOST, AS SLACK AND GOOGLE DOCS SAY IT: in a shared conversation, not an error in red but a
    * plain statement that the person no longer has it, why that may be, and the one way back (someone
