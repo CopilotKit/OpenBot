@@ -12805,7 +12805,25 @@ async fn renew_local_eval<R: tauri::Runtime>(
         let selected = shell.selected_root.lock().unwrap().clone();
         selected.unwrap_or_else(stack::default_root)
     };
-    renew_licence(root, attempt, stack, accepted).await
+    renew_licence_counted(&app, root, attempt, stack, accepted).await
+}
+
+/// `renew_licence`, and one `licence_renewal` for how it ended (`desktop_telemetry::licence_renewal`),
+/// for each renewal OpenBot asks for: the setup window's, and the banner's on OpenBot's page.
+pub(crate) async fn renew_licence_counted<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: std::path::PathBuf,
+    attempt: String,
+    stack: local_eval::StackId,
+    accepted: Option<local_eval::EulaVersion>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    let by_acceptance = accepted.is_some();
+    let report = renew_licence(root, attempt, stack, accepted).await;
+    desktop_telemetry::record(
+        app,
+        desktop_telemetry::licence_renewal(by_acceptance, &report),
+    );
+    report
 }
 
 /**
@@ -12838,7 +12856,20 @@ pub(crate) async fn renew_licence(
         ) {
             return Ok(local_eval::Report::engine_not_answering());
         }
-        let renewed = local_eval::renew_installed(&attempt, &stack, accepted.as_ref())?;
+        // The licence's organization, as the last status read it, against the one the CLI is
+        // signed in to now: a renewal for another organization is refused, so it isn't sent
+        // (`local_eval::organization_check`). Asked only when the licence names one.
+        let renewed = local_eval::renew_checked(
+            licence_seen::last().and_then(|seen| seen.organization_name),
+            || local_eval::terms_installed(&attempt),
+            || local_eval::renew_installed(&attempt, &stack, accepted.as_ref()),
+        )?;
+        if renewed.reason == Some(local_eval::Reason::OtherOrganization) {
+            log::warn!(
+                "[licence] renewal not sent: the licence belongs to another organization than \
+                 the one the CLI is signed in to"
+            );
+        }
         if renewed.outcome == local_eval::Outcome::Completed {
             licence_seen::renewed();
             let read = format!("{attempt}-status");
@@ -12885,6 +12916,10 @@ pub(crate) mod licence_seen {
         pub licence: local_eval::Licence,
         /// The signed expiry, a strict ISO-8601 instant, when the CLI could read it.
         pub expires_at: Option<String>,
+        /// The name of the organization the licence was issued to (`Report::licence_organization`),
+        /// for the banner to name when a renewal must be signed in to it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub organization_name: Option<String>,
     }
 
     static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -12904,6 +12939,7 @@ pub(crate) mod licence_seen {
         *seen() = Some(Seen {
             licence: report.licence,
             expires_at: report.licence_expires_at.clone(),
+            organization_name: report.licence_organization.clone(),
         });
     }
 
@@ -22189,6 +22225,8 @@ mod tests {
             readiness,
             licence: local_eval::Licence::Valid,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: readiness == local_eval::Readiness::Ready,
             shortfall: None,
@@ -22322,6 +22360,8 @@ mod tests {
             readiness: Readiness::Unknown,
             licence: Licence::Unknown,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: false,
             shortfall: None,
@@ -22878,6 +22918,8 @@ mod tests {
             readiness: local_eval::Readiness::Unknown,
             licence: local_eval::Licence::Unknown,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: false,
             shortfall: None,

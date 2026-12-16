@@ -2517,6 +2517,141 @@ test("an ended licence that could not be renewed says so, and Retry renews again
 });
 
 /**
+ * A Mac on 1.2.23, 16 Dec: the licence ended, and after Accept and renew the licence service refused
+ * it ("The previous local evaluation license could not be verified."). The CopilotKit sign-in had
+ * been moved to another organization in a terminal. The window said "OpenBot couldn't renew it.
+ * Retry." and Retry sent the same licence and the same sign-in, for four days. Now the refusal
+ * names the licence's organization, and signing in to it renews.
+ */
+test("a renewal refused for another organization's sign-in offers the sign-in to the licence's organization, which renews", async () => {
+  const ended = report({ readiness: "stopped", licence: "expired" });
+  invokeHandler = answers({
+    run_local_eval: [ended],
+    renew_local_eval: [blockedOnTerms],
+    local_eval_terms: [requiredTerms],
+    cancel_local_eval: [null],
+  });
+  const started: Startable[] = [];
+  const screen = view({
+    stack: "local-abc123",
+    connected: true,
+    onStart: async (startable) => {
+      started.push(startable);
+      return "started";
+    },
+  });
+  const accept = await screen.findByRole("button", {
+    name: "Accept and renew",
+  });
+  invokeHandler = answers({
+    run_local_eval: [ended],
+    renew_local_eval: [
+      report({
+        outcome: "failed",
+        stack: null,
+        reason: "licence-unverified",
+        licenceOrganization: "Globex",
+        signedInOrganization: "Acme",
+      }),
+    ],
+    cancel_local_eval: [null],
+  });
+  await userEvent.click(accept);
+  const signIn = await screen.findByRole("button", {
+    name: "Sign in to Globex",
+  });
+  // The one way on: no Retry, which would only be refused again.
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.getByText(/signed in to Acme/)).toBeTruthy();
+
+  invokeHandler = answers({
+    sign_in_to_copilotkit: [{ signedIn: true }],
+    run_local_eval: [
+      ended,
+      report({ readiness: "stopped", licence: "valid" }),
+      report({ outcome: "completed" }),
+      ready,
+    ],
+    renew_local_eval: [report({ stack: report().stack })],
+    cancel_local_eval: [null],
+  });
+  await userEvent.click(signIn);
+  await waitFor(() => expect(started).toEqual([startableUrls]));
+  // Renewed with the acceptance the person gave, after the sign-in.
+  expect(renewals()).toEqual([
+    null,
+    requiredTerms.version,
+    requiredTerms.version,
+  ]);
+});
+
+/**
+ * The same, found before anything is sent: the shell compares the licence's organization with the
+ * sign-in's and doesn't send a renewal that would be refused (`local_eval::renew_checked`). The
+ * window shows the same one step.
+ */
+test("a licence for another organization than the sign-in is said before renewing, with the sign-in to it", async () => {
+  invokeHandler = answers({
+    run_local_eval: [report({ readiness: "stopped", licence: "expired" })],
+    renew_local_eval: [
+      report({
+        outcome: "blocked",
+        stack: null,
+        reason: "other-organization",
+        licenceOrganization: "Globex",
+        signedInOrganization: "Acme",
+      }),
+    ],
+  });
+  const screen = view({
+    stack: "local-abc123",
+    connected: true,
+    onStart: async () => "started",
+  });
+  expect(
+    await screen.findByRole("button", { name: "Sign in to Globex" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+/**
+ * Refused with the sign-in in the licence's own organization (or one OpenBot couldn't name): no
+ * step in OpenBot can change the answer, so the window says to get help, with the logs, and offers
+ * no Retry that would only be refused again.
+ */
+test("a renewal refused in the licence's own organization says to get help, with no Retry", async () => {
+  for (const names of [
+    { licenceOrganization: "Acme", signedInOrganization: "Acme" },
+    {},
+  ]) {
+    invokeHandler = answers({
+      run_local_eval: [report({ readiness: "stopped", licence: "expired" })],
+      renew_local_eval: [
+        report({
+          outcome: "failed",
+          stack: null,
+          reason: "licence-unverified",
+          ...names,
+        }),
+      ],
+    });
+    const screen = view({
+      stack: "local-abc123",
+      connected: true,
+      onStart: async () => "started",
+    });
+    expect(
+      await screen.findByRole("link", { name: "Get setup help" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy logs" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Sign in/ })).toBeNull();
+    cleanup();
+    invokeCalls = [];
+  }
+});
+
+/**
  * Renewing before the licence ends, the way a signed-in app refreshes its access before it lapses:
  * from 14 days out OpenBot asks for a new licence on its own at each start. Where CopilotKit asks
  * for the agreement first, OpenBot still starts, and its page asks the person (the banner).
