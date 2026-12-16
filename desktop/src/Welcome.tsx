@@ -204,6 +204,9 @@ export function Welcome({
   // This computer picked while a saved connection is what runs (`switchesConnection`): shown, and
   // switched to only by its Continue.
   const [thisComputerPicked, setThisComputerPicked] = useState(false);
+  // Its Continue was pressed: only then is a problem below it the switch's own, not the saved
+  // connection's.
+  const [switching, setSwitching] = useState(false);
   const shown = picked ?? (thisComputerPicked ? "this-computer" : hosting);
   // While it checks an address or waits on the browser, Cancel is the way out.
   const held =
@@ -240,8 +243,10 @@ export function Welcome({
     setBusinessWay(null);
     if (hosting !== "connect") return;
     // A radio only picks: the switch away from a saved connection waits for its Continue.
-    if (switchesConnection) setThisComputerPicked(true);
-    else void connecting.leave();
+    if (switchesConnection) {
+      setThisComputerPicked(true);
+      setSwitching(false);
+    } else void connecting.leave();
   };
   // Back from the address: the choices again, with what the screen first picks picked.
   const back = () => {
@@ -443,13 +448,17 @@ export function Welcome({
         ) : thisComputerPicked ? (
           // Away from the saved connection: Continue switches, and says so if it couldn't.
           <SelfContained
-            onInstall={() => void connecting.leave()}
+            onInstall={() => {
+              setSwitching(true);
+              void connecting.leave();
+            }}
             busy={connecting.busy}
             failure={
               connecting.phase === "leaving" ? (
                 // Signing out of that OpenBot first waits on it.
                 <StatusLine>Signing out…</StatusLine>
               ) : (
+                switching &&
                 connecting.trouble && (
                   <div className="local-alert needs" role="alert">
                     <p>{connecting.trouble.problem.said}</p>
