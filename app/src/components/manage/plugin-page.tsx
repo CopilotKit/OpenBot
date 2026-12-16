@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconArrowUpRight,
@@ -1924,7 +1927,7 @@ export function PluginPage({
           description={
             personal
               ? // The setting by the name Settings > Approvals gives it, so a person can find it there.
-                `Every Bot can use these. While ${ASK_FIRST_TITLE} is on, a Bot asks you before it uses one that makes changes.`
+                `Every Bot can use these. While ${ASK_BEFORE_TITLE} is set to ${ASK_BEFORE_LABELS.every}, a Bot asks you before it uses one that makes changes.`
               : "A Bot only sees the tools it has been given. Each call is checked when it happens, so removing access applies from the next call."
           }
           title="Tools"

@@ -12,8 +12,8 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
    The strictest one that matches wins, so a team rule that asks beats anything you allowed.
 3. **Auto-review**, when you or the admin turn it on.
 4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
-   **Every change**, in both editions. Onboarding offers the same setting as the **Extra vigilant**
-   switch, where on is Every change.
+   **Every change**, in both editions. Onboarding's preferences offer the same **Ask before** row,
+   with the same two choices.
 
 When a Bot turns down one of your safety settings for you (Ask before to Risky changes,
 Auto-review off, Commands on your computer to Always allow, Approval mode to Auto), it asks you on
@@ -197,11 +197,11 @@ An app can also say a tool destroys something, whatever it is named: an MCP serv
 OpenBot records that when it lists the app's tools (`destructive` on `mcp_tools`), and such a tool
 asks as deleting does. Composio tags `HUBSPOT_ARCHIVE_CONTACT` this way. An action a broker says
 nothing about (no flag from Arcade, no label from Composio) is not destructive: it is an ordinary
-change, which asks only when Extra vigilant or a rule says so.
+change, which asks only when Ask before is at Every change or a rule says so.
 
 ## What doesn't ask
 
-With Extra vigilant off, a Bot reads and makes ordinary changes without asking: drafting
+With Ask before at Risky changes, a Bot reads and makes ordinary changes without asking: drafting
 an email, editing your documents, creating a calendar event for yourself, labelling mail, saving a
 page, writing a file on its own computer.
 
@@ -217,14 +217,14 @@ The thing it was made in (a folder, a parent page, a calendar) stays yours.
 It stops being the Bot's own once it reaches other people: sending, sharing or posting it asks as
 always, and after that, deleting it asks too. A change that also names something of yours asks. In
 another conversation it asks as before. Paying and account settings ask whatever the thing is. A
-kind an admin closed, a rule that asks, Auto-review and Extra vigilant still apply to it. This is
-how Claude Code treats what it made in a session: its auto mode deletes "the exact jobs Claude
-created earlier in the same session" and blocks destroying files "that existed before the session"
-([permission modes](https://code.claude.com/docs/en/permission-modes)).
+kind an admin closed, a rule that asks, Auto-review and Ask before at Every change still apply to
+it. This is how Claude Code treats what it made in a session: its auto mode deletes "the exact jobs
+Claude created earlier in the same session" and blocks destroying files "that existed before the
+session" ([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
 A Bot's own computer is its scratch space. Writing, reading and deleting files there, and the
-commands it runs there, are not account actions and don't ask unless Extra vigilant,
-Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
+commands it runs there, are not account actions and don't ask unless Ask before is at Every
+change, or Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
 
@@ -250,4 +250,4 @@ card says it waited too long, and **Carry on without it** lets it go on without 
   after it. Editors and filters use that for ordinary changes ("Remove filter", "Remove formatting").
 - **An app tool that names none of the words above and that its app doesn't mark destructive**, such
   as one that trashes mail by changing its labels (`GMAIL_BATCH_MODIFY_MESSAGES` with the `TRASH`
-  label). Turn on Auto-review or Extra vigilant, or add a rule, to cover it.
+  label). Turn on Auto-review, set Ask before to Every change, or add a rule, to cover it.

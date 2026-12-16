@@ -22,9 +22,9 @@ where your OpenBot runs and whether you set it up or were invited:
    connect one later in Settings.
 5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
    a new tab, which closes itself when you're done. You can add apps later too.
-6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
-   your apps, websites and files, routine edits included, and turn on notifications to hear when a
-   Bot finishes or needs your approval. Both are in Settings later.
+6. **What about your preferences?** Set **Ask before** to **Every change** to approve every change a
+   Bot makes to your apps, websites and files, routine edits included, and turn on notifications to
+   hear when a Bot finishes or needs your approval. Both are in Settings later.
 7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
    team. Press **Book a demo** to talk to us, or **Maybe later**.
 8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
