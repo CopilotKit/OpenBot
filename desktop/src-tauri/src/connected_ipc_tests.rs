@@ -1415,15 +1415,21 @@ mod connected_ipc {
             outcome: local_eval::Outcome::Completed,
             licence: local_eval::Licence::Valid,
             licence_expires_at: Some("2026-12-23T00:00:00.000Z".into()),
+            licence_organization: Some("Globex".into()),
             ..local_eval::Report::engine_not_answering()
         });
+        // The licence's organization by name, for the banner to say which one renewing needs.
         assert_eq!(
             serde_json::to_value(
                 tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone()))
                     .unwrap()
             )
             .unwrap(),
-            serde_json::json!({ "licence": "valid", "expiresAt": "2026-12-23T00:00:00.000Z" })
+            serde_json::json!({
+                "licence": "valid",
+                "expiresAt": "2026-12-23T00:00:00.000Z",
+                "organizationName": "Globex"
+            })
         );
         drop(local);
 

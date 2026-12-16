@@ -16,6 +16,12 @@ import {
 } from "@/lib/api/generated/people/people.zod";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
+import {
+  DEPLOYMENT_PATH,
+  deploymentBody,
+  SHARED_CONVERSATIONS_SETTING_PATH,
+  sharedConversationsSettingBody,
+} from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -384,6 +390,12 @@ async function open(
           nextCursor: null,
         }),
       );
+    // People reads what this OpenBot offers and the shared conversations switch, for its Working
+    // together row: not offered here, so the row stays away and the page is the one under test.
+    if (method === "GET" && path === DEPLOYMENT_PATH)
+      return json(deploymentBody({ edition: "team" }));
+    if (method === "GET" && path === SHARED_CONVERSATIONS_SETTING_PATH)
+      return json(sharedConversationsSettingBody());
     if (method === "GET" && path === PEOPLE_PATH) return json(state.list());
     if (method === "GET" && path === MEMBERS_PATH) return json(state.members());
     if (method === "GET" && path === `${ORGANIZATION}/invitations`)

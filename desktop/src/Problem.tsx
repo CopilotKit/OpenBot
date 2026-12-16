@@ -60,7 +60,7 @@ export function asProblem(thrown: unknown): Problem {
   return { said: String(thrown) };
 }
 
-function SetupHelp() {
+export function SetupHelp() {
   // Whitelabel builds can choose their own support page. Never prefill it with error data.
   const url =
     import.meta.env.VITE_OPENBOT_SUPPORT_URL?.trim() ||

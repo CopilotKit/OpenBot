@@ -391,6 +391,23 @@ When OpenBot asks you first, as your approval settings say and as a delete alway
 shows what will happen, a comment as it will appear included. Each change is in your activity,
 under your name and the Bot's.
 
+## When a Bot needs you in its browser
+
+Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
+passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
+**needs you**, under the step that stopped, with the Bot's screen in it:
+
+1. Press **Take control**. The Bot's browser opens, with you in control.
+2. Do what the card asks, such as passing the check.
+3. Press **Hand back**. The Bot carries on.
+
+Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+The card stays in the conversation until you answer it, on a phone too, and after you leave and come
+back. The Computer beside the conversation shows the same request: answer it in either place and
+both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
+and what came of it.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
@@ -576,6 +593,23 @@ out, the bar waits until it's done.
 
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
+
+## When OpenBot Desktop's license can't renew
+
+OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
+it ends, a bar at the top says when, with **Renew**. The setup window renews it too, once it has
+ended. Renewing may ask you to sign in again, or to accept the license agreement again.
+
+The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
+the sign-in to that same organization. If you've since signed in to another organization on this
+computer (in a terminal, for example), OpenBot says which organization the license belongs to and
+which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
+your browser, and OpenBot renews the license.
+
+If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
+try again, because trying again would get the same answer. In the setup window, press **Get setup
+help** and include the logs from **Copy logs**. In OpenBot's own window, use **Report a bug** in
+**Help** ([Report a bug](#report-a-bug)).
 
 ## Save code changes to GitHub
 

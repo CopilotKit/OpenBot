@@ -14,4 +14,20 @@ export interface CreateConversationRequest {
   botIds: string[];
   /** True for a group conversation: two or more Bots answering in the order given, on one transcript. */
   group?: boolean;
+  /** True starts a shared conversation: one or more Bots that work for the conversation, and the people named in people. group is not read. Refused where getDeployment does not offer shared conversations to the caller, and for a request that does not name the shared-conversations capability. */
+  shared?: boolean;
+  /**
+   * The email addresses of the people to add, each signed in to this OpenBot and each one shared conversations are offered to. Read only with shared.
+   * @maxItems 50
+   * @items.minLength 3
+   * @items.maxLength 320
+   */
+  people?: string[];
+  /**
+   * The group or shared conversation, by its id, that the new shared conversation was started from. Where it came from, and nothing more: nothing is copied from it (no people, Bots or history), so name every Bot and person in botIds and people. The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed. Read only with shared.
+   * @minLength 1
+   * @maxLength 256
+   * @pattern \S
+   */
+  startedFrom?: string;
 }

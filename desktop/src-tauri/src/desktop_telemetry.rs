@@ -1019,6 +1019,55 @@ pub fn cli_reason(reason: local_eval::Reason) -> telemetry::CliReason {
         // OpenBot's own reading of a failure the CLI reported as this.
         R::StackLost => T::LocalCommandFailed,
         R::BackendGone => T::LocalCommandFailed,
+        R::LicenceUnverified => T::LocalCommandFailed,
+        // OpenBot's own check before a renewal; no CLI call answered it, and it never stops setup.
+        R::OtherOrganization => T::Unrecognized,
+    }
+}
+
+/**
+One renewal OpenBot asked for (`crate::renew_licence`), and how it ended, as a `licence_renewal`:
+`by` OpenBot on its own, or with the agreement the person accepted; the outcome, by the one step it
+leaves the person; and the CLI's closed reason or the desktop's closed failure category. Names only:
+never the CLI's words, an organization, an id or an email.
+
+Before this, a renewal that failed sent nothing at all (it is not a setup step, so never a
+`setup_failed`), and 32 installs on 4.36.0-pre.c18d337 could not renew for a week with nothing
+said about why.
+*/
+pub fn licence_renewal(
+    accepted: bool,
+    report: &Result<local_eval::Report, local_eval::Failure>,
+) -> telemetry::EventData {
+    use telemetry::RenewalOutcome as O;
+    let by = if accepted {
+        telemetry::RenewalBy::Accepted
+    } else {
+        telemetry::RenewalBy::Own
+    };
+    let (outcome, cli_reason, cli_failure) = match report {
+        Ok(report) if report.outcome == local_eval::Outcome::Completed => (O::Renewed, None, None),
+        // OpenBot's own check: nothing was asked of the CLI, so it has no reason to give.
+        Ok(report) if report.reason == Some(local_eval::Reason::OtherOrganization) => {
+            (O::OtherOrganization, None, None)
+        }
+        Ok(report) => (
+            match report.reason {
+                Some(local_eval::Reason::AuthenticationRequired) => O::AsksSignIn,
+                Some(local_eval::Reason::EulaAcceptanceRequired) => O::AsksAgreement,
+                Some(local_eval::Reason::LicenceUnverified) => O::LicenceUnverified,
+                _ => O::Failed,
+            },
+            report.reason.map(cli_reason),
+            None,
+        ),
+        Err(failure) => (O::Failed, None, Some(cli_failure(*failure))),
+    };
+    telemetry::EventData::LicenceRenewal {
+        outcome,
+        by,
+        cli_reason,
+        cli_failure,
     }
 }
 
@@ -2562,6 +2611,8 @@ mod tests {
                 readiness: local_eval::Readiness::Unknown,
                 licence: local_eval::Licence::Unknown,
                 licence_expires_at: None,
+                licence_organization: None,
+                signed_in_organization: None,
                 update_to: None,
                 checks_passed: false,
                 shortfall,
@@ -3081,6 +3132,76 @@ mod tests {
     /// The Account step's check runs every few seconds while it waits: one size is said once, a
     /// new CPU count or memory (a Podman machine made bigger) or a new installation again, and
     /// free disk alone never.
+    #[test]
+    fn licence_renewal_names_the_step_each_renewal_leaves() {
+        use telemetry::{CliFailure, CliReason, EventData, RenewalBy, RenewalOutcome as O};
+        let answered = |outcome, reason| {
+            Ok(local_eval::Report {
+                outcome,
+                reason,
+                ..local_eval::Report::engine_not_answering()
+            })
+        };
+        let sent = |accepted, report| match licence_renewal(accepted, &report) {
+            EventData::LicenceRenewal {
+                outcome,
+                by,
+                cli_reason,
+                cli_failure,
+            } => (outcome, by, cli_reason, cli_failure),
+            other => panic!("{other:?}"),
+        };
+        use local_eval::{Outcome::*, Reason as R};
+        assert_eq!(
+            sent(true, answered(Completed, None)),
+            (O::Renewed, RenewalBy::Accepted, None, None)
+        );
+        assert_eq!(
+            sent(false, answered(Blocked, Some(R::AuthenticationRequired))),
+            (
+                O::AsksSignIn,
+                RenewalBy::Own,
+                Some(CliReason::AuthenticationRequired),
+                None
+            )
+        );
+        assert_eq!(
+            sent(false, answered(Blocked, Some(R::EulaAcceptanceRequired))).0,
+            O::AsksAgreement
+        );
+        // The installs locked out for a week: refused by the licence service, after Accept.
+        assert_eq!(
+            sent(true, answered(Failed, Some(R::LicenceUnverified))),
+            (
+                O::LicenceUnverified,
+                RenewalBy::Accepted,
+                Some(CliReason::LocalCommandFailed),
+                None
+            )
+        );
+        // Not sent: OpenBot's own check found another organization's sign-in.
+        assert_eq!(
+            sent(
+                false,
+                Ok(local_eval::organization_check(Some("Globex"), Some("Acme")).unwrap())
+            ),
+            (O::OtherOrganization, RenewalBy::Own, None, None)
+        );
+        assert_eq!(
+            sent(false, answered(Failed, Some(R::LocalCommandFailed))).0,
+            O::Failed
+        );
+        assert_eq!(
+            sent(false, Err(local_eval::Failure::Timeout)),
+            (O::Failed, RenewalBy::Own, None, Some(CliFailure::Timeout))
+        );
+        // The engine not answering is said as the CLI says it.
+        assert_eq!(
+            sent(false, Ok(local_eval::Report::engine_not_answering())).2,
+            Some(CliReason::DockerUnavailable)
+        );
+    }
+
     #[test]
     fn engine_measured_says_each_size_once() {
         let gib = 1024 * 1024 * 1024;
