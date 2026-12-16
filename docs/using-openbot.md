@@ -588,6 +588,12 @@ minutes.
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
+- **Switch organization.** Where you belong to more than one organization, the menu under your name
+  shows the one you're working in. Choose it to see the others and switch. Your own organization is
+  **Personal**. If it has a name of its own, such as your company's, it shows beside it:
+  **Personal · Acme**. That's the name the sign-in page and your organization's settings use
+  for it too. An organization you're added to shows the next time you open this list, without
+  signing out.
 
 ## Report a bug
 
