@@ -117,11 +117,12 @@ export type Shortfall = {
   freeOnDrive?: boolean;
   /** That drive is this Mac's own disk, under Docker Desktop's or Podman's machine disk. */
   mac?: boolean;
-  /**
-   * What is short is room for an update (`local_eval::update_room`): `neededGb` is what the
-   * update needs free where `diskGb` was measured.
-   */
+  /** What is short is room for an update (`local_eval::update_room`), not a first setup. */
   updating?: boolean;
+  /**
+   * With disk short: what is needed free where `diskGb` was measured, in GB, as the check that
+   * found it short judged it (an update's room, setup's, or the CLI's own figure).
+   */
   neededGb?: string;
 };
 
