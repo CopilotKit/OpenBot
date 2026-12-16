@@ -519,6 +519,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/remove-key: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1remove-key' }
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1report-decline' }
   /api/v2/organizations/{organizationId}/bots/{botId}/handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1handoff' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1model-gateway' }
   /api/v2/organizations/{organizationId}/bots/{botId}/lifecycle: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1lifecycle' }
   /api/v2/organizations/{organizationId}/bots/{botId}/pause: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1pause' }
   /api/v2/organizations/{organizationId}/bots/{botId}/resume: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1resume' }

@@ -14,6 +14,8 @@ import type {
   BotDeclineReport,
   BotHandoff,
   BotLifecycle,
+  BotModelGateway,
+  BotModelGatewayInput,
   BotPage,
   BotPause,
   BotReset,
@@ -389,6 +391,24 @@ export const getGetBotHandoffResponseMock = (): BotHandoff => ({
   canGrant: false,
   reachable: ["agent_4d2e8a10-1b3c-4e5f-9a7b-6c8d0e2f4a61"],
   grantable: true,
+});
+
+export const getGetBotModelGatewayResponseMock = (): BotModelGateway => ({
+  on: true,
+  applies: true,
+  declared: true,
+  inUse: true,
+  changedBy: { id: "8kq2m4x7p1rvz3a9c5d0", name: "Dana Whitfield" },
+  changedAt: "2026-12-15T09:30:00.000Z",
+});
+
+export const getUpdateBotModelGatewayResponseMock = (): BotModelGateway => ({
+  on: true,
+  applies: true,
+  declared: true,
+  inUse: true,
+  changedBy: { id: "8kq2m4x7p1rvz3a9c5d0", name: "Dana Whitfield" },
+  changedAt: "2026-12-15T09:30:00.000Z",
 });
 
 export const getGetBotLifecycleResponseMock = (): BotLifecycle => ({
@@ -1025,6 +1045,75 @@ export const getGetBotHandoffMockHandler = (
   );
 };
 
+export const getGetBotModelGatewayMockHandler = (
+  overrideResponse?:
+    | BotModelGateway
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotModelGateway> | BotModelGateway),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/model-gateway",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBotModelGatewayResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateBotModelGatewayMockHandler = (
+  overrideResponse?:
+    | BotModelGateway
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string },
+            BotModelGatewayInput
+          >
+        >[0],
+      ) => Promise<BotModelGateway> | BotModelGateway),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; botId: string },
+    BotModelGatewayInput
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/model-gateway",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string },
+          BotModelGatewayInput
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateBotModelGatewayResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetBotLifecycleMockHandler = (
   overrideResponse?:
     | BotLifecycle
@@ -1294,6 +1383,8 @@ export const getBotsMock = () => [
   getRemoveBotKeyMockHandler(),
   getReportBotDeclineMockHandler(),
   getGetBotHandoffMockHandler(),
+  getGetBotModelGatewayMockHandler(),
+  getUpdateBotModelGatewayMockHandler(),
   getGetBotLifecycleMockHandler(),
   getPauseBotMockHandler(),
   getResumeBotMockHandler(),
