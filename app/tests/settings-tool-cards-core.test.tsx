@@ -230,6 +230,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               // And the OpenBot version cards, newer and with a security problem.
               for (const part of [
                 "guide-done",
+                "guide-with-later-note",
                 "guide-by-hand",
                 "bots-search",
                 "update-newer",
@@ -248,7 +249,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(18);
+            expect(Object.keys(cards)).toHaveLength(19);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -572,6 +573,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(cards["guide-failed"]?.text).toContain(
               "This didn't work. Ask your Bot to try again.",
             );
+            // A note a newer server writes after the answer: the same card as the answer alone.
+            expect(cards["guide-with-later-note"]).toEqual(cards["guide-done"]);
 
             // Every card opens its screen with the same link as the change cards: primary, a chevron.
             const links = await screenLinkLooks(page);
@@ -584,6 +587,9 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Open Admin",
               "Open Admin",
               "Open Admin",
+              "Open Scout's Apps",
+              "Open Scout's Approvals",
+              // The same answer with a later server's note after it.
               "Open Scout's Apps",
               "Open Scout's Approvals",
               "Open Connections",
