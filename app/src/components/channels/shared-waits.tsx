@@ -5,6 +5,7 @@ import {
   commandOf,
 } from "@/components/approvals/action-details";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   decideSharedApprovalMutationOptions,
   type GroupBot,
@@ -90,10 +91,14 @@ function MyApproval({
   const decide = useMutation(
     decideSharedApprovalMutationOptions(queryClient, channelId),
   );
+  // A heading with no subject names whose computer a command runs on (approvalPhrase).
+  const whose = botName || "the Bot";
+  const titleOf = useAppTitleOf((lookup) =>
+    wait.approval ? approvalPhrase(wait.approval.action, whose, lookup) : "",
+  );
   const approval = wait.approval;
   if (!approval) return null;
-  // A heading with no subject names whose computer a command runs on (approvalPhrase).
-  const title = approvalPhrase(approval.action, botName || "the Bot");
+  const title = approvalPhrase(approval.action, whose, titleOf);
   const command = commandOf(approval.action);
   return (
     <section aria-label="Waiting for your approval">

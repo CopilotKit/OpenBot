@@ -12,6 +12,7 @@ import {
   SETUP_CHECKLIST_PATH,
   setupChecklistResponse,
 } from "./admin-settings-api";
+import { APPS_PATH, appBody } from "./apps-api";
 import { approvalInboxResponse, type TestInbox } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -184,6 +185,22 @@ function answer(method: string, url: URL): Response | undefined {
   if (path === `${ORGANIZATION}/shared-use-requests`)
     return json({ sharedUseRequests: [], nextCursor: null });
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
+  // The deployment's apps, which a rule naming an app reads its name from (OpenBot's own Firecrawl
+  // keeps its own name whatever the list says).
+  if (path === APPS_PATH)
+    return json({
+      apps: [
+        appBody({
+          id: "firecrawl",
+          title:
+            "Firecrawl web scraping for the Northwind finance research desk",
+          url: "https://mcp.firecrawl.example/mcp",
+          provenance: "custom",
+          tools: [{ name: "firecrawl_scrape" }],
+        }),
+      ],
+      nextCursor: null,
+    });
   // Settings' sidebar: Setup with nothing left to do, and the one organization.
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
