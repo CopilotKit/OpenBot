@@ -55,7 +55,6 @@ import {
   listConversationMembers,
   listConversationMessages,
   listRefusedTurns,
-  markConversationRead,
   sendConversationMessage,
   stopConversationRun,
 } from "../src/api/generated/conversations/conversations";
@@ -79,8 +78,8 @@ import {
   Composer,
   ComputerWaitCard,
   ComputerWaitEnded,
-  cn,
   ConversationGone,
+  cn,
   DecisionCard,
   Icon,
   KeyboardBar,
@@ -101,6 +100,7 @@ import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { readConversation } from "../src/conversation-read";
 import {
   type Answer,
   answersIn,
@@ -153,22 +153,22 @@ import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
 import {
+  CONTINUE_STOPPED,
+  continueOn,
+  isRunGuardNotice,
+} from "../src/run-guard-notice";
+import {
   type KnownCalls,
   knownCalls,
   NO_CALLS,
   stepLines,
 } from "../src/run-steps";
-import {
-  CONTINUE_STOPPED,
-  continueOn,
-  isRunGuardNotice,
-} from "../src/run-guard-notice";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
-import { useBrowserWaits } from "../src/use-browser-wait";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { originLine, sentFrom } from "../src/turn-origin-line";
+import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
@@ -861,7 +861,8 @@ export function Conversation({
   const newestId = newest?.[0]?.id;
   useEffect(() => {
     if (inFront && channelId && newestId)
-      void markConversationRead(ORGANIZATION_ID, channelId).catch(() => {});
+      // Read in every list at once, then told to the server (src/conversation-read.ts).
+      void readConversation(channelId).catch(() => {});
   }, [inFront, channelId, newestId]);
   const botIds = conversation?.botIds;
   const botList = bots.data;
