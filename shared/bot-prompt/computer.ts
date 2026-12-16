@@ -178,11 +178,20 @@ function installedLines(installed: string): string[] {
  * when it rode in every call (about 1,000 tokens), as Agent Skills load a skill's body when it is
  * used and keep its name and description in front (platform.claude.com, Agent Skills, "progressive
  * disclosure").
+ *
+ * SAID FOR ACTING ON A PAGE ONLY. Found in the harness round 2 measurement (staging, 16 Dec 2026): on
+ * GPT, 5 of 9 tasks that never touched a form (a script run on the computer, an attached CSV summed,
+ * a URL that answers 404) opened with read_guide('computer'), one more step and about 4 s, because
+ * this line also sent "use your workspace files" there. Claude never read it for those tasks. The
+ * file and command tools say how to use them in their own descriptions, as Claude Code's Read and
+ * Edit do, and a skill is loaded only for the task its description names (platform.claude.com, Agent
+ * Skills best practices, "Writing effective descriptions", read 16 Dec 2026). So the guide is named
+ * for what only it says: acting on a page, a sign-in and handing the browser over.
  */
 const ACTING_POINTER_LINES = [
-  "Before you act on a page (fill in a form, click, sign someone in, ask the person to take over or",
-  "type a secret value) or use your workspace files, read how with read_guide('computer'), once per",
-  "conversation.",
+  "Before you act on a page (fill in a form, click, type, sign someone in, ask the person to take over",
+  "or type a secret value), read how with read_guide('computer'), once per conversation. Opening or",
+  "reading a page, running a command and using your workspace files need no guide: those tools say how.",
 ];
 
 /**
