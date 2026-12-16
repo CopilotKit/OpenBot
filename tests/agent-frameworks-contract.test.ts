@@ -64,6 +64,8 @@ const NOT_A_CAPABILITY: Record<string, string> = {
   "openbot.stop": "a message between OpenBot's browser page and its launcher",
   "openbot.reasoning":
     "a name a reasoning contract checks is absent from a request body",
+  "openbot.appNote":
+    "the metadata key on a user message OpenBot adds itself (What your agent is sent)",
 };
 
 const NOT_SENT_TO_A_BOT: Record<string, string> = {
