@@ -171,7 +171,7 @@ impl SetupCause {
     registry or the network said, then the engine, a permission, and a timeout last.
     */
     pub fn of(error: &str) -> Option<Self> {
-        let lower = error.to_lowercase();
+        let lower = with_posix_socket_words(&error.to_lowercase());
         let any = |needles: &[&str]| needles.iter().any(|needle| lower.contains(needle));
 
         if lower.contains(&NETWORK_NOT_UP.to_lowercase()) {
@@ -500,6 +500,53 @@ impl SetupCause {
 }
 
 /**
+`lower` with the POSIX words for any Windows socket error in it, so every rule that reads "connection
+refused" or "timed out" reads Windows' own too. Windows says a refused connection as "No connection
+could be made because the target machine actively refused it." (Rust adds "(os error 10061)", Go's
+engines "connectex:"), never "connection refused", and translates the sentence; the code is the same
+in every language. Codes from Microsoft's Windows Sockets error codes:
+<https://learn.microsoft.com/en-us/windows/win32/winsock/windows-sockets-error-codes-2>.
+*/
+pub(crate) fn with_posix_socket_words(lower: &str) -> String {
+    const WINDOWS: &[(&[&str], &str)] = &[
+        (
+            &["os error 10061", "wsaeconnrefused", "actively refused"],
+            "connection refused",
+        ),
+        (
+            &[
+                "os error 10054",
+                "wsaeconnreset",
+                "forcibly closed by the remote host",
+            ],
+            "connection reset",
+        ),
+        (
+            &["os error 10060", "wsaetimedout", "did not properly respond"],
+            "timed out",
+        ),
+        (
+            &["os error 10065", "wsaehostunreach", "unreachable host"],
+            "no route to host",
+        ),
+        (
+            &["os error 10051", "wsaenetunreach", "unreachable network"],
+            "network is unreachable",
+        ),
+        (&["os error 11001", "wsahost_not_found"], "no such host"),
+    ];
+    let mut words = lower.to_owned();
+    for (windows, posix) in WINDOWS {
+        if windows.iter().any(|said| lower.contains(said)) && !lower.contains(posix) {
+            words.push_str(" (");
+            words.push_str(posix);
+            words.push(')');
+        }
+    }
+    words
+}
+
+/**
 Whether engine output says the disk ran out. Not only "no space left on device": once the drive under
 a Docker or Podman machine's disk fills, the machine's own file system stops writing ("EXT4-fs error
 ... Detected aborted journal"), and every write and read of the engine's store after it fails as an
@@ -800,6 +847,35 @@ mod tests {
             "error sending request for url (http://127.0.0.1:3010/health): client error \
              (Connect): tcp connect error: Connection refused (os error 61)",
             Some(SetupCause::EngineNotAnswering),
+        ),
+        // The same refusal on Windows, as main's Windows tests got it from the real client: no
+        // "connection refused" in it, only Windows' own sentence and its code.
+        (
+            "error sending request for url (http://127.0.0.1:52864/health): client error \
+             (Connect): tcp connect error: No connection could be made because the target \
+             machine actively refused it. (os error 10061)",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        // Windows' sentence is translated; the code is not.
+        (
+            "error sending request for url (http://127.0.0.1:52864/health): client error \
+             (Connect): tcp connect error: Es konnte keine Verbindung hergestellt werden, da der \
+             Zielcomputer die Verbindung verweigerte. (os error 10061)",
+            Some(SetupCause::EngineNotAnswering),
+        ),
+        // Go's engines on Windows (`connectex`, `wsarecv`): a registry that didn't answer, and a
+        // connection the far end dropped.
+        (
+            "Error response from daemon: Get \"https://registry-1.docker.io/v2/\": dial tcp \
+             104.16.0.1:443: connectex: A connection attempt failed because the connected party \
+             did not properly respond after a period of time, or established connection failed \
+             because connected host has failed to respond.",
+            Some(SetupCause::NetworkUnreachable),
+        ),
+        (
+            "read tcp 10.0.0.2:50432->52.1.1.1:443: wsarecv: An existing connection was forcibly \
+             closed by the remote host.",
+            Some(SetupCause::NetworkUnreachable),
         ),
         ("some novel failure", None),
         // OpenBot's own sentences are never a cause's words.
