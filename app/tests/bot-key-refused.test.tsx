@@ -95,7 +95,12 @@ const BOT: AgentProfile = {
  * runtime's client failing the run after it as well, in the same words, as the client OpenBot runs
  * through does (the run's stream errors once the RUN_ERROR is through).
  */
-let plans: { message: string; code?: string; thenFails?: boolean }[] = [];
+let plans: {
+  message: string;
+  code?: string;
+  thenFails?: boolean;
+  metadata?: Record<string, unknown>;
+}[] = [];
 let bot: AgentProfile = BOT;
 let recorded = new Map<string, unknown[]>();
 let stored = new Map<string, Message[]>();
@@ -121,6 +126,7 @@ function run(input: RunAgentInput): Response {
       type: "RUN_ERROR",
       message: plan.message,
       ...(plan.code ? { code: plan.code } : {}),
+      ...(plan.metadata ? { metadata: plan.metadata } : {}),
     },
   ];
   recorded.set(input.threadId, [
@@ -366,4 +372,49 @@ test("a run that failed some other way, or a Bot the person can't manage, gets n
     ).toBeDefined(),
   );
   expect(reader.queryByRole("link", { name: /key/ })).toBeNull();
+});
+
+/*
+ * A CONNECTED BOT THAT FAILED ON ITS OWN SIDE (P1, staging, 16 Dec 2026): the person read the Bot's
+ * SDK error word for word ("Claude SDK cannot resume multiple pending tool calls. ..."). The server
+ * now ends the run with OpenBot's sentence naming the Bot, and the Bot's own words beneath it in
+ * `metadata.botSaid`. The sentence leads; the Bot's words
+ * are kept behind a collapsed "Details", live and after a reload.
+ */
+test("a connected Bot's own failure says OpenBot's sentence, with the Bot's words collapsed under Details, live and after a reload", async () => {
+  const sentence =
+    "Research ran into a problem on its side and couldn't finish. Send your message again to try again.";
+  const botSaid =
+    "Claude SDK cannot resume multiple pending tool calls. The original pending batch is retained; SDK batch recovery is unsupported.";
+  plans = [{ message: sentence, metadata: { botSaid } }];
+  const expectDetails = async (view: ReturnType<typeof open>) => {
+    const stopped = await view.findByTestId("transcript-stopped");
+    expect(within(stopped).getByRole("alert").textContent).toBe(sentence);
+    const details = within(stopped).getByTestId(
+      "transcript-stopped-details",
+    ) as HTMLDetailsElement;
+    // Collapsed until asked for, and the Bot's words are in it, as it said them.
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("Details")).toBeTruthy();
+    expect(within(details).getByText(botSaid)).toBeTruthy();
+  };
+  const live = open();
+  await send(live, "Save the notes and read them back");
+  await expectDetails(live);
+
+  live.unmount();
+  queryClient.clear();
+  const back = open();
+  await back.findByText("Save the notes and read them back");
+  await expectDetails(back);
+});
+
+test("a failure with no words of the Bot's draws no Details", async () => {
+  plans = [{ message: "invalid x-api-key", code: "agent_error" }];
+  const view = open();
+  await send(view, "Summarise my inbox");
+  const stopped = await view.findByTestId("transcript-stopped");
+  expect(
+    within(stopped).queryByTestId("transcript-stopped-details"),
+  ).toBeNull();
 });

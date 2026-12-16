@@ -232,6 +232,22 @@ If your agent's own model client retries (the Anthropic and OpenAI SDKs, LangCha
 `retryCount` when it gives up, and the provider's wait as `retryAfterMs` where it gave one. OpenBot's
 own engines do.
 
+## If your Bot fails
+
+When your agent ends a run with a `RUN_ERROR` that has no `code`, the person reads one plain
+sentence naming your Bot: "Research ran into a problem on its side and couldn't finish. Send your
+message again to try again." Your `message` is kept beneath it, collapsed under **Details**, so
+write it for a person. A `RUN_ERROR` with a `code` is shown as your agent sent it.
+
+A tool call the failed run made that has no result yet is answered "Not run" and is never run, so
+no call is left open. The conversation's next run reaches your agent under a new `threadId`, so
+anything your agent keeps by thread id (a held batch of calls, a session) starts fresh. OpenBot
+still sends the whole conversation in `messages`.
+
+If your agent fails before sending anything, in a conversation it has already answered in, OpenBot
+sends that run once more under a new `threadId`. It keeps the new id for the conversation only if
+your agent answers there. A first run, or a failure that happens the same way again, is said once.
+
 ## If your Bot goes quiet
 
 OpenBot watches your endpoint's stream. When nothing at all arrives on it for five minutes, OpenBot

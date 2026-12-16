@@ -272,6 +272,10 @@ each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider sti
 the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
 watching keeps trying for a few minutes, then stops and says why.
 
+When a Bot you connected runs into a problem on its own side, the turn says so in one sentence that
+names the Bot, and you can send your message again to try again. What the Bot itself said about the
+problem is under **Details**, beneath that sentence; press it to read it.
+
 When your Claude or ChatGPT plan reaches its usage limit and the provider says when it resets, the
 turn stops and says when it will carry on: "Usage limit · continuing at 3:45 PM". At that time the
 Bot carries on by itself, even if you've closed OpenBot. Press **Stop** on that line if you don't
