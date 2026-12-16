@@ -208,7 +208,10 @@ export function RuleRow({
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action
   // differ only there. The title already names an app's rule's place.
-  const { title, place } = ruleTitle(rule, useAppTitleOf());
+  const { title, place } = ruleTitle(
+    rule,
+    useAppTitleOf((lookup) => ruleTitle(rule, lookup)),
+  );
   const botName = useBotNames();
   const folderRule = rule.scope.startsWith(FOLDER_GRANT);
   const folders = useQuery({

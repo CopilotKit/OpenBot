@@ -165,7 +165,9 @@ export function InlineApproval({
           "deny",
         ];
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
-  const titleOf = useAppTitleOf();
+  const titleOf = useAppTitleOf((lookup) =>
+    request ? approvalPhrase(request.action, lookup) : "",
+  );
   const title = request ? approvalPhrase(request.action, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;

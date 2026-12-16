@@ -255,7 +255,9 @@ function RequestRow({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
-  const titleOf = useAppTitleOf();
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, lookup),
+  );
   const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
@@ -556,7 +558,10 @@ function RequestAnswers({
   more?: ReactNode;
 }) {
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
-  const words = approvalWords(request.action, useAppTitleOf());
+  const words = approvalWords(
+    request.action,
+    useAppTitleOf((lookup) => approvalWords(request.action, lookup)),
+  );
   const handOff = request.action.policy?.behaviour === "hand_off";
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
@@ -643,7 +648,9 @@ function requestReason(request: WaitingRequest): ReactNode {
  * allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const titleOf = useAppTitleOf();
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, lookup),
+  );
   const words = approvalWords(request.action, titleOf);
   /*
    * A share is titled as its card is, who it goes to included: "Hand this to Ledger Bot". Split as

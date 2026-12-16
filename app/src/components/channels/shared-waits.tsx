@@ -87,7 +87,9 @@ function MyApproval({
   const decide = useMutation(
     decideSharedApprovalMutationOptions(queryClient, channelId),
   );
-  const titleOf = useAppTitleOf();
+  const titleOf = useAppTitleOf((lookup) =>
+    wait.approval ? approvalPhrase(wait.approval.action, lookup) : "",
+  );
   const approval = wait.approval;
   if (!approval) return null;
   const title = approvalPhrase(approval.action, titleOf);

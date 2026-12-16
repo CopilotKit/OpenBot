@@ -66,7 +66,9 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
   const { hidden, hide, show } = useHiddenAllowances(
     grants.map((grant) => grant.id),
   );
-  const titleOf = useAppTitleOf();
+  const titleOf = useAppTitleOf((lookup) =>
+    grants.map((grant) => allowedWords(grant, lookup)),
+  );
   if (grants.length === 0) return null;
   const shown = grants.filter((grant) => !hidden.has(grant.id));
   return (
