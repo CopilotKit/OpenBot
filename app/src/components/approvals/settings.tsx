@@ -38,15 +38,13 @@ import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
   ALWAYS_ASKS_SHORT,
-  ASK_BEFORE_DESCRIPTION,
-  ASK_BEFORE_LABELS,
-  ASK_BEFORE_TITLE,
   HANDED_TO_YOU,
   MODE_DESCRIPTION,
   MODE_LABELS,
   MODE_OFF,
   MODE_TITLE,
 } from "./ask-first-copy";
+import { AskBeforeRow } from "./ask-before-row";
 import {
   HOST_LABELS,
   LabelSelect,
@@ -207,25 +205,11 @@ export function ApprovalSettings() {
                 <Separator />
               </>
             )}
-            <Item size="sm">
-              <ItemContent>
-                <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {ASK_BEFORE_DESCRIPTION}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <LabelSelect
-                  disabled={inbox.isLoading || preferences.isPending}
-                  label={ASK_BEFORE_TITLE}
-                  labels={ASK_BEFORE_LABELS}
-                  onChange={(value) =>
-                    preferences.mutate({ enabled: value === "every" })
-                  }
-                  value={inbox.data?.enabled ? "every" : "risky"}
-                />
-              </ItemActions>
-            </Item>
+            <AskBeforeRow
+              disabled={inbox.isLoading || preferences.isPending}
+              enabled={inbox.data?.enabled ?? false}
+              onChange={(enabled) => preferences.mutate({ enabled })}
+            />
             {inbox.data?.preferences ? (
               <>
                 <Separator />

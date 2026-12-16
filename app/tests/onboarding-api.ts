@@ -30,7 +30,7 @@ import {
 /**
  * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
  * overrides what it is about, and reads back what was written: the steps saved, the completions,
- * the names, the organization renames and the Extra vigilant changes.
+ * the names, the organization renames and the Ask before changes.
  *
  * Everything the setup holds is live: a test changes `server.state` (an AI connected, an app
  * connected) and the next read answers from it.
