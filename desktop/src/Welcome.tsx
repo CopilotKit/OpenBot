@@ -16,6 +16,7 @@ import {
 } from "./EarlyDownloads";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
+import { StatusLine } from "./SetupProgress";
 
 // The move screen draws the same marks on its OpenBot for Business row.
 export { CloudMarks };
@@ -203,8 +204,7 @@ export function Welcome({
   // This computer picked while a saved connection is what runs (`switchesConnection`): shown, and
   // switched to only by its Continue.
   const [thisComputerPicked, setThisComputerPicked] = useState(false);
-  const shown =
-    picked ?? (thisComputerPicked ? "this-computer" : hosting);
+  const shown = picked ?? (thisComputerPicked ? "this-computer" : hosting);
   // While it checks an address or waits on the browser, Cancel is the way out.
   const held =
     ((shown === "connect" || shown === "this-computer") && connecting.busy) ||
@@ -248,6 +248,11 @@ export function Welcome({
     if (firstPick) {
       setPicked(firstPick);
       setBusinessWay(null);
+    } else if (hosting === "connect") {
+      // Back is a button: pressing it is the person's go, as Continue is.
+      setPicked(null);
+      setBusinessWay(null);
+      void connecting.leave();
     } else {
       pickThisComputer();
     }
@@ -441,10 +446,15 @@ export function Welcome({
             onInstall={() => void connecting.leave()}
             busy={connecting.busy}
             failure={
-              connecting.trouble && (
-                <div className="local-alert needs" role="alert">
-                  <p>{connecting.trouble.problem.said}</p>
-                </div>
+              connecting.phase === "leaving" ? (
+                // Signing out of that OpenBot first waits on it.
+                <StatusLine>Signing out…</StatusLine>
+              ) : (
+                connecting.trouble && (
+                  <div className="local-alert needs" role="alert">
+                    <p>{connecting.trouble.problem.said}</p>
+                  </div>
+                )
               )
             }
             resumes

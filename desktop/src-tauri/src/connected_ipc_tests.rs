@@ -358,13 +358,25 @@ mod connected_ipc {
     /// Connect pressed on the first screen's address, through `connect_to_openbot` from the setup
     /// window, as the window asks it: when `named`, after its own `started` and with the screen and
     /// its wait (`ConnectToOpenBot.tsx`, which always names the screen today); otherwise with the
-    /// address alone, the defensive case. What it adds to usage data: `started` and the shell's
-    /// `completed`, from the press, when named; nothing otherwise.
+    /// address alone, the defensive case. What it adds to usage data: `started`, the shell's
+    /// `completed`, from the press, and `setup_finished` for a company's OpenBot, `first_time` as
+    /// given, when named; nothing otherwise.
     fn connect_from_the_first_screen(
         shell: &Connected,
         address: &str,
         named: bool,
     ) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+        connect_from_the_first_screen_again(shell, address, named, true)
+    }
+
+    /// `connect_from_the_first_screen`, saying whether setup finishes for the first time.
+    fn connect_from_the_first_screen_again(
+        shell: &Connected,
+        address: &str,
+        named: bool,
+        first_time: bool,
+    ) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+        use openbot_desktop_lib::setup_finished::SetupHow;
         use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
         let mut asked = serde_json::json!({ "address": address });
         if named {
@@ -384,7 +396,7 @@ mod connected_ipc {
             return Vec::new();
         }
         // From the press: the window's 400 ms, then the sign-in's own time.
-        let took = queued(shell).last().and_then(|event| match event {
+        let took = queued(shell).iter().rev().nth(1).and_then(|event| match event {
             EventData::OpenbotConnect {
                 outcome: ConnectOutcome::Completed,
                 duration_ms,
@@ -398,11 +410,17 @@ mod connected_ipc {
                 screen: ConnectScreen::ConnectOpenbot,
                 outcome: ConnectOutcome::Started,
                 duration_ms: None,
+                reason: None,
             },
             EventData::OpenbotConnect {
                 screen: ConnectScreen::ConnectOpenbot,
                 outcome: ConnectOutcome::Completed,
                 duration_ms: took,
+                reason: None,
+            },
+            EventData::SetupFinished {
+                how: SetupHow::Company,
+                first_time,
             },
         ]
     }
@@ -437,6 +455,7 @@ mod connected_ipc {
             screen: ConnectScreen::ConnectOpenbot,
             outcome,
             duration_ms,
+            reason: None,
         };
         struct Case {
             connected: bool,
@@ -754,6 +773,121 @@ mod connected_ipc {
         }
     }
 
+    /// The window's `failed` carries why from the closed list, and nothing else: a reason not on the
+    /// list, or an address, host or sentence beside it, is refused whole, and a reason on any other
+    /// outcome is dropped.
+    #[test]
+    fn a_failed_connection_says_why_from_the_list_and_nothing_else() {
+        use openbot_desktop_lib::setup_finished::ConnectFailure;
+        use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
+        let data = temp_root("openbot-connect-failed-reason");
+        let shell = launched_with_usage_data(false, &data);
+        let before = queued(&shell).len();
+        let say = |event: serde_json::Value| {
+            shell
+                .ask_with(SETUP, "record_setup_event", serde_json::json!({ "event": event }))
+                .unwrap();
+        };
+        let connect = |outcome: &str, extra: serde_json::Value| {
+            let mut event = serde_json::json!({
+                "kind": "openbot_connect", "screen": "cloud", "outcome": outcome,
+                "duration_ms": 1200
+            });
+            for (key, value) in extra.as_object().unwrap() {
+                event[key] = value.clone();
+            }
+            event
+        };
+        for reason in ConnectFailure::ALL {
+            say(connect(
+                "failed",
+                serde_json::json!({ "reason": reason.as_str() }),
+            ));
+        }
+        say(connect("cancelled", serde_json::json!({ "reason": "unreachable" })));
+        // Refused whole: never kept, never sent.
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "openbot.example.com" }),
+        ));
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "unreachable", "address": "https://openbot.example.com" }),
+        ));
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "unreachable", "error": "OpenBot couldn't reach it" }),
+        ));
+        say(connect("completed", serde_json::json!({})));
+
+        let event = |outcome, reason| EventData::OpenbotConnect {
+            screen: ConnectScreen::Cloud,
+            outcome,
+            duration_ms: Some(1200),
+            reason,
+        };
+        let mut expected: Vec<EventData> = ConnectFailure::ALL
+            .into_iter()
+            .map(|reason| event(ConnectOutcome::Failed, Some(reason)))
+            .collect();
+        expected.push(event(ConnectOutcome::Cancelled, None));
+        assert_eq!(queued(&shell)[before..], expected);
+        // What leaves the app: the reason's name and nothing of the address.
+        let sent = serde_json::to_string(&queued(&shell)).unwrap();
+        assert!(!sent.contains("example.com"), "{sent}");
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Setup finished through the relay, then Sign in again from the same first screen: the second
+    /// is `completed` and `setup_finished` again, and not the first time, also after a relaunch on
+    /// the same usage data (`setup_finished` kept in its state).
+    #[test]
+    fn a_second_connection_finishes_setup_but_not_for_the_first_time() {
+        use openbot_desktop_lib::telemetry::{EventData, Step};
+        let data = temp_root("openbot-relay-second-connect");
+        let address = window_stand_in(WindowStand::new(false));
+        let shell = launched_with_usage_data(false, &data);
+        let (_browser, _opened) = approving_browser();
+        let screen = serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" });
+        window_says(&shell, &screen);
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connect_from_the_first_screen(&shell, &address, true));
+        window_says(&shell, &screen);
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        shown.extend(connect_from_the_first_screen_again(
+            &shell, &address, true, false,
+        ));
+        assert_eq!(queued(&shell), shown, "signed in again");
+
+        desktop_telemetry::shutdown(shell.handle());
+        desktop_connected::stop_relay(shell.handle());
+        let next = relaunched(&shell, &data);
+        window_says(&next, &screen);
+        shown.push(EventData::StepViewed {
+            step: Step::Welcome,
+        });
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        shown.extend(connect_from_the_first_screen_again(
+            &next, &address, true, false,
+        ));
+        assert_eq!(queued(&next), shown, "after a relaunch");
+        drop(next);
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     /**
     Signed in through the relay, quit, and opened again (an update relaunches the same way): the
     window is back on the relay at the same origin, trusted as OpenBot's, so the webview still has
@@ -991,6 +1125,7 @@ mod connected_ipc {
             "set_organization",
             "sign_in_with_browser",
             "window_sign_in_failed",
+            "window_signed_in",
             "open_in_browser",
         ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
