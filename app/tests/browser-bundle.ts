@@ -1,3 +1,4 @@
+import { extname, resolve } from "node:path";
 import type { BrowserContext, Route } from "playwright-core";
 import { onEveryContext } from "./renderer-crash";
 
@@ -45,6 +46,43 @@ export const BUNDLE_ORIGIN = "https://bundle.openbot.test";
  * as the app's build wants too, or raise this with the reason. About 20% above the most today.
  */
 export const ENTRY_CEILING_BYTES = 24_000_000;
+
+/*
+ * A FILE THE APP FINDS FROM ITS OWN SCRIPT'S ADDRESS RESOLVES WHERE IT DID IN THE WHOLE BUNDLE.
+ *
+ * The app finds PDF.js's worker and the voice worklet with `new URL("./pdf-worker.ts",
+ * import.meta.url)`, Vite's way of pointing at a file beside the code
+ * (https://vite.dev/guide/assets#new-url-url-import-meta-url). Whole, that code was in the entry
+ * point, so `import.meta.url` was the entry's address, on the page's own origin, where the test
+ * answers the worker. Split, it is in a chunk at `BUNDLE_ORIGIN`, and a browser refuses a worker
+ * from another origin: file-viewer-browser's PDF never drew in CI (15 December 2026). So the entry
+ * notes its own address before anything of it runs, and a chunk's `import.meta.url` reads that
+ * address, the one the whole bundle had, wherever the code was split to.
+ */
+const ENTRY_URL = "__openbotBundleEntryUrl";
+const ENTRY_URL_READ = `(globalThis.${ENTRY_URL} ?? import.meta.url)`;
+
+/** Note the entry's own address first thing in each entry point (see ENTRY_URL). */
+function notingEntryUrl(entrypoints: string[]): Bun.BunPlugin {
+  const paths = entrypoints.map((path) =>
+    resolve(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
+  return {
+    name: "browser-bundle-entry-url",
+    setup(build) {
+      build.onLoad(
+        { filter: new RegExp(`^(?:${paths.join("|")})$`) },
+        async ({ path }) => {
+          const loader = extname(path).replace(/^\.[cm]?/, "") as Bun.Loader;
+          return {
+            loader,
+            contents: `globalThis.${ENTRY_URL} ??= import.meta.url;\n${await Bun.file(path).text()}`,
+          };
+        },
+      );
+    },
+  };
+}
 
 /** Every file of every split build in this process, by the path it is served at. */
 const served = new Map<string, Blob>();
@@ -154,10 +192,21 @@ export async function browserBuild(
      * "Multiple files share the same output path" (as settings-tool-card-bundles.test.ts found).
      */
     naming: { chunk: "chunk-[name]-[hash].[ext]", ...naming },
+    plugins: [notingEntryUrl(config.entrypoints), ...(config.plugins ?? [])],
   });
   if (!built.success) return built;
-  for (const output of built.outputs)
-    served.set(`${base}${output.path.replace(/^\.\//, "")}`, output);
+  for (const output of built.outputs) {
+    const path = `${base}${output.path.replace(/^\.\//, "")}`;
+    const text = output.kind === "chunk" ? await output.text() : "";
+    served.set(
+      path,
+      text.includes("import.meta.url")
+        ? new Blob([text.replaceAll("import.meta.url", ENTRY_URL_READ)], {
+            type: "text/javascript",
+          })
+        : output,
+    );
+  }
   const loaded = [
     ...(await loadedWithEntry(built.outputs, publicPath)).values(),
   ];

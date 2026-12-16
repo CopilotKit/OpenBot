@@ -9,9 +9,12 @@ const button = document.createElement("button");
 button.textContent = "Load the rest";
 const output = document.createElement("p");
 output.setAttribute("role", "status");
+const log = document.createElement("p");
+log.setAttribute("role", "log");
 button.addEventListener("click", async () => {
   presses.count += 1;
-  const { drawLazy } = await import("./browser-bundle-lazy");
+  const { drawLazy, startWorker } = await import("./browser-bundle-lazy");
   drawLazy(output);
+  startWorker(log);
 });
-document.body.append(button, output);
+document.body.append(button, output, log);

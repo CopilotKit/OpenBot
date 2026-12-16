@@ -31,6 +31,7 @@ import { test } from "./renderer-crash";
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const ORIGIN = "http://openbot.test";
 const FIXTURE = join(import.meta.dir, "browser-bundle.fixture.ts");
+const WORKER_WORDS = "The worker beside the chunk's code answered, from";
 
 let script: string;
 const engines: [string, Browser][] = [];
@@ -66,10 +67,17 @@ async function open(
     if (request.url().startsWith(BUNDLE_ORIGIN)) fetched.push(request.url());
   });
   page.on("pageerror", (error) => console.error(error));
-  await page.route(`${ORIGIN}/**`, (route) => {
+  // On the context, as file-viewer-browser answers PDF.js's worker: a worker's own request is the
+  // context's, not the page's.
+  await page.context().route(`${ORIGIN}/**`, (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/page.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
+    if (pathname === "/browser-bundle-worker.js")
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: `postMessage(${JSON.stringify(WORKER_WORDS)} + " " + self.location.origin);`,
+      });
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><script type="module" src="/page.js"></script></body></html>`,
@@ -137,6 +145,14 @@ async function pressAndDraw(browser: Browser | BrowserContext) {
     );
     // The press fetched what the page had not loaded before it.
     expect(fetched.length).toBeGreaterThan(before);
+    // The chunk's worker, found from its script's address, started on the page's own origin, as
+    // PDF.js's worker must (FOUND IN CI, 15 December 2026: from a chunk's own origin it never did).
+    const log = page.getByRole("log");
+    await waitUntil(
+      async () => (await log.textContent()) === `${WORKER_WORDS} ${ORIGIN}`,
+      "the worker's answer, from the page's origin",
+      { within: 10_000 },
+    );
   } finally {
     await page.close();
   }
