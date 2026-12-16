@@ -250,10 +250,14 @@ A coworker is a durable Bot profile:
 
 A channel is a conversation with one coworker and a CopilotKit Intelligence thread mapping. Starting a new channel creates a new thread.
 
-For a message with no named Bot, the intent router chooses from the person's roster. If it cannot
-choose confidently, a unique app holder may receive the message instead of the default Bot. When
-different named apps point to different unique holders, that fallback is ambiguous and the default
-stays selected; roster order does not decide which Bot owns the conversation.
+A message with no named Bot goes to the person's default Bot: the Bot they last talked to, else
+their own default, else their first own Bot, and only then the organization's
+(`newConversationBot` in the app, `defaultRoutingProfile` on the server). No model picks it: the
+app decides before the conversation is made, with no request. A skill picked with `/` that the
+default Bot lacks sends the message to the first Bot in that order that has it, and skills no one
+Bot has together are refused with the message kept. Naming a Bot is explicit: `@`, To:, a Bot's
+own page or a link. `POST .../conversations/route` answers the same way for released apps that
+still ask it.
 
 A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
 
@@ -434,7 +438,7 @@ Offered is not always sent. One app approval can grant a Bot hundreds of tools (
 
 The model searches in a few words, and the tools a search names are sent from its next step on, under their real names, for the next few turns. Which tools those are is read back from the search answers in the conversation itself, so nothing is held between steps or on any one replica. The runtime fixes a run's tools when it starts, so this is done by wrapping the model: every step passes through it, and it decides which tool definitions go up.
 
-Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. Where a route's row of the provider table (`shared/model-call-policy.json`, `tools.search_tool`) names the provider's own tool search (Anthropic's on Claude, OpenAI's `tool_search` on GPT from 5.4, on the API and a ChatGPT plan), an engine that loads deferred tools itself sends every waiting tool marked `defer_loading`, the provider's search finds and loads them inside the model's own response, and OpenBot's search is offered only for what the Bot could add. Everywhere else OpenBot's own search answers, as above.
+Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. Where a route's row of the provider table (`shared/model-call-policy.json`, `tools.search_tool`) names the provider's own tool search (Anthropic's on Claude, OpenAI's `tool_search` on GPT from 5.4, on the API and a ChatGPT plan), a run whose model calls go through OpenBot's model gateway is sent every tool whole on every step, each waiting one carrying OpenBot's mark (`x-openbot-deferred`) in its own JSON Schema. The engine hands the schema to its model unread, keeping no list of which tools wait, and the gateway turns the mark into the provider's `defer_loading`. The provider's search finds and loads them inside the model's own response, and OpenBot's search is offered only for what the Bot could add. Everywhere else OpenBot's own search answers, as above.
 
 Before the model call, a run is counted, without what waits. A run that would still send more than Chat Completions accepts, or more than search allows, is refused with a sentence, and the audit trail records `agent.tool_limit_refused`.
 

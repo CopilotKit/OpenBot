@@ -48,14 +48,13 @@
  *  - Room in the conversation (`context-room.ts`): old tool results cleared from what each step
  *    sends, harder retries when a provider still says too long, and `recall_earlier_results` to read
  *    a cleared result back. Without it a long task outgrew the model's window and stopped.
- *  - A word now and then on a long job (`progress-reminder.ts`): after five tool steps in a row with
- *    nothing said to the person, the next model call is sent a short reminder to say a line. It is
- *    only in what the model is sent, never in the thread, the events or the snapshot.
+ *  - Progress reminders come from the caller (the host), like any AG-UI agent's: this agent adds
+ *    none of its own.
  *
  * WHERE EACH PART LIVES. This file runs the steps: the graph, the stream of one model call and its
  * events, the tries after a passing failure, a provider's refusals, the run's start and end. What a
- * step sends as the conversation, and what it keeps of its answer, is `step-history.ts` (room, the
- * reminder, each provider's form, the stage kept between runs). Which tools it is bound with, and the
+ * step sends as the conversation, and what it keeps of its answer, is `step-history.ts` (room, each
+ * provider's form, the stage kept between runs). Which tools it is bound with, and the
  * recall answered here, is `step-tools.ts`. What a run holds while it answers is `run-context.ts`.
  */
 import { randomUUID } from "node:crypto";
@@ -103,7 +102,6 @@ import {
   runFailure,
 } from "./errors.ts";
 import { modelCallFailureLine } from "../../shared/model-call-log.ts";
-import { deferredToolNames } from "./deferred-tools.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import { OutputRecovery } from "../../shared/output-limit.ts";
 import {
@@ -136,13 +134,7 @@ import {
   runRoomRule,
   runModel,
   runRoute,
-  throughGateway,
 } from "./models.ts";
-import {
-  refusesSystemReminder,
-  reminderForm,
-  stopSystemReminders,
-} from "./progress-reminder.ts";
 import {
   ProgressWords,
   refusesProgressUpdates,
@@ -181,7 +173,6 @@ import {
   fitKnownWindow,
   keepStage,
   keptStep,
-  reminderPlaces,
   startingRoom,
   stepMessages,
   tookRequest,
@@ -622,8 +613,6 @@ async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
   // The tools this step is bound with (step-tools.ts).
   const { offered, chars: toolChars } = stepTools(run);
-  // Where the model is reminded to say a line, read before anything is cleared (step-history.ts).
-  const places = reminderPlaces(state.messages, run);
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
   const tries = new Retries(run.mode);
   // Its tries after an answer that reached its output limit (output-limit.ts).
@@ -641,7 +630,6 @@ async function answer(state: StateType, config: RunnableConfig) {
     // What this try sends: the conversation, cleared for room and in the provider's form
     // (step-history.ts), to the model bound with the step's tools (step-tools.ts).
     const { room, messages: asked } = await stepMessages(state.messages, run, {
-      places,
       toolChars,
       carry,
     });
@@ -733,16 +721,6 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
         run.progressUpdates = false;
-        continue;
-      }
-      // One that does not take a system message mid-thread: reminded in the person's turn instead.
-      if (
-        run.reminder === "system" &&
-        places.size > 0 &&
-        refusesSystemReminder(error)
-      ) {
-        stopSystemReminders(run.model);
-        run.reminder = "turn";
         continue;
       }
       const found = tooBig(error);
@@ -848,8 +826,6 @@ export async function runAgent(
       ? input.forwardedProps
       : {}
   ) as Record<string, unknown>;
-  // The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts).
-  const waiting = deferredToolNames(input.context ?? []);
   // The route and its token stay in this run's model: neither is logged or sent anywhere else.
   const choice: RunModel = {
     ...runModel(props),
@@ -866,10 +842,6 @@ export async function runAgent(
       : {}),
     signal: options.signal,
   };
-  // Through the gateway the waiting tools go marked, to be loaded the provider's way; anywhere else
-  // they are left out, and a search's finds are called through `call_found_tool`.
-  const marked = throughGateway(choice, env);
-  if (marked && waiting.size > 0) choice.deferredTools = waiting;
   const emit = options.emit;
   emit({
     type: "RUN_STARTED",
@@ -901,8 +873,9 @@ export async function runAgent(
     const run: RunContext = {
       outputCapFixed: budget.fixed,
       at,
-      // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
-      ...runTools(offered, marked ? new Set() : waiting),
+      // The caller's tools as it offered them, and the recall answered here unless it offered its
+      // own (step-tools.ts). Which of them wait is OpenBot's to mark, in each one's own schema.
+      ...runTools(offered),
       // The caller turned this step's tools off: kept, and turned off as the route says.
       ...(props.openbotToolsOff === true
         ? {
@@ -938,7 +911,6 @@ export async function runAgent(
       roomRule: runRoomRule(choice, env, starting.window),
       threadId: input.threadId,
       progressUpdates: showsProgressUpdates(model),
-      reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.
       ...(input.threadId && keysPromptCache(model, choice.route, env)
         ? { cacheKey: promptCacheKey(input.threadId) }

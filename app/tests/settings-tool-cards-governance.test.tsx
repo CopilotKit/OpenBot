@@ -456,6 +456,16 @@ test("the approval rules read as the Approvals screen lists them: rules, locked 
   await mine.findByText("Your approval rules");
   expect(mine.getAllByText("Locked").length).toBe(1);
   cleanup();
+  // Each app action set on its own, by the level the app's Tools list shows it at.
+  const levels = await drawCall(call("call-approvals-tool-permissions"));
+  await levels.findByText("Your tool permissions");
+  expect(levels.getByText("Send email on Gmail")).toBeTruthy();
+  expect(levels.getByText("Always ask")).toBeTruthy();
+  expect(levels.getByText("Blocked")).toBeTruthy();
+  expect(levels.getByText("Open Apps").closest("a")?.getAttribute("href")).toBe(
+    "/connections",
+  );
+  cleanup();
   const draft = await drawCall(call("call-approvals-describe"));
   await draft.findByText("3 organization rules from your words");
   expect(draft.getByText("Can loosen protection")).toBeTruthy();

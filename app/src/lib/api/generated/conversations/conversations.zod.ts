@@ -337,7 +337,7 @@ export const ListConversationsResponse = zod.object({
 });
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
  * @summary Start a conversation
  */
 
@@ -387,7 +387,16 @@ export const CreateConversationBody = zod.object({
     .describe(
       "True for a group conversation: two or more Bots answering in the order given, on one transcript.",
     ),
+  run: zod
+    .record(zod.string(), zod.unknown())
+    .optional()
+    .describe(
+      "The conversation's first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime's run (`/api/copilotkit/agent/{botId}/run`) for the conversation's first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation's thread. The run goes through the runtime exactly as that request would, with the caller's own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer's `run` says how it went. Leave it out to post the first run yourself, as before.",
+    ),
 });
+
+export const createConversationResponseRunStatusMin = 100;
+export const createConversationResponseRunStatusMax = 599;
 
 export const CreateConversationResponse = zod.object({
   conversation: zod
@@ -473,10 +482,23 @@ export const CreateConversationResponse = zod.object({
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
+  run: zod
+    .object({
+      status: zod
+        .int()
+        .min(createConversationResponseRunStatusMin)
+        .max(createConversationResponseRunStatusMax)
+        .describe("The HTTP status the runtime answered the run with."),
+      body: zod.unknown().describe("The runtime's JSON answer, as it gave it."),
+    })
+    .optional()
+    .describe(
+      "How the first run sent with the conversation (`run`) started: the status and JSON body the chat runtime answered its run request with, as they are. A 200 carries what joins the run (`threadId`, `runId`, `joinToken` and `realtime`, as the runtime answers every run); any other status is the runtime's refusal, and nothing runs. Hand it to your run client as the answer to the run it would have posted, so a refusal reads exactly as it would have. The conversation is made either way.",
+    ),
 });
 
 /**
- * Say which of the caller's Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller's default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.
+ * Say which of the caller's Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller's default Bot (the Bot they last talked to, else their own default). No model is asked, and a Bot's name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.
  * @summary Choose the Bot for a message
  */
 
@@ -544,13 +566,15 @@ export const RouteConversationMessageResponse = zod.object({
   reason: zod.string().describe("Why it was chosen, in a few words."),
   fallback: zod
     .boolean()
-    .describe("True when nothing decided and the default Bot was taken."),
-  viaMention: zod.boolean().describe("True when the message named the Bot."),
+    .describe("True when no Bot was chosen and the default Bot was taken."),
+  viaMention: zod
+    .boolean()
+    .describe("True when the caller chose the Bot (botId)."),
   undecided: zod
     .string()
     .nullish()
     .describe(
-      "Why the choice fell back to the default Bot, when it did and a model was asked. Absent when the person chose the Bot.",
+      "Why a model's choice fell back to the default Bot, from servers that asked a model. Absent now that no model is asked.",
     ),
 });
 

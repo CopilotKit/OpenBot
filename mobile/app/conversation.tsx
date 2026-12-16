@@ -65,7 +65,7 @@ import {
   approvalCard,
   approvalChoices,
   approvalTitle,
-  DECISION_WORDS,
+  decisionDescription,
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
@@ -76,8 +76,8 @@ import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
-  cn,
   ConversationGone,
+  cn,
   DecisionCard,
   Icon,
   KeyboardBar,
@@ -149,16 +149,16 @@ import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
 import {
+  CONTINUE_STOPPED,
+  continueOn,
+  isRunGuardNotice,
+} from "../src/run-guard-notice";
+import {
   type KnownCalls,
   knownCalls,
   NO_CALLS,
   stepLines,
 } from "../src/run-steps";
-import {
-  CONTINUE_STOPPED,
-  continueOn,
-  isRunGuardNotice,
-} from "../src/run-guard-notice";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
@@ -2040,7 +2040,7 @@ const ApprovalHere = memo(function ApprovalHere({
       options={approvalChoices(request.action).map((choice) => ({
         value: choice,
         label: decisionLabel(request.action, choice),
-        description: DECISION_WORDS[choice].description,
+        description: decisionDescription(request.action, choice),
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >

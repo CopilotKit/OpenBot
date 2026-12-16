@@ -1,5 +1,5 @@
 """What the model is sent on each call: the thread, with earlier steps as real tool calls and
-results, and a reminder to say a line on a long job.
+results.
 
 EARLIER STEPS AS THE TOOL CALLS AND RESULTS THEY WERE. Every step of a job is a run of its own, so
 every run hands the model the whole thread back. The LlamaIndex AG-UI package
@@ -17,12 +17,8 @@ message for that call, which LiteLLM turns into whatever the provider takes (`to
 snapshot and the thread the person sees are left as they were. Drop this when a release of the
 package sends them natively.
 
-A WORD NOW AND THEN ON A LONG JOB. After five silent tool steps in a row, the next model call is
-sent a short reminder to say a line, right after the latest results; one per silent stretch, reset
-by a line from the model or the person. The rule, its words and its form for each model are every
-Python Bot's (`shared/progress_reminder.py`), read here as the other LiteLLM Bots read it: every
-chat message a step of its own. It is worked out from the thread on every call, so it lands in the
-same place every time, and it is only ever in what the model is sent.
+Progress reminders on a long job come from OpenBot's server, in the person's turn, like any AG-UI
+Bot's: nothing is added here.
 """
 
 from __future__ import annotations
@@ -32,19 +28,6 @@ from typing import Any, Sequence
 
 from empty_turns import SANITISED, words
 from llama_index.core.llms import ChatMessage, MessageRole, TextBlock
-from progress_reminder import (
-    CALLED,
-    OTHER,
-    PERSON,
-    QUIET,
-    REMINDER,
-    REMINDER_IN_TURN,
-    RESULT,
-    SAID,
-    SYSTEM,
-    litellm_reminder_form,
-    reminder_places,
-)
 
 # The text the package writes each earlier call as, after the assistant's own words.
 _CALL_AS_TEXT = re.compile(r"<tool_call>[\s\S]*?</tool_call>")
@@ -97,33 +80,6 @@ def _native(message: ChatMessage) -> ChatMessage | None:
     return message
 
 
-def _kind(message: ChatMessage) -> str:
-    """What one message, as sent, is for the reminder rule."""
-    if message.role == MessageRole.USER:
-        return PERSON
-    if message.role == MessageRole.TOOL:
-        return RESULT
-    if message.role != MessageRole.ASSISTANT:
-        return OTHER
-    if _words(message).strip():
-        return SAID
-    return CALLED if message.additional_kwargs.get("tool_calls") else QUIET
-
-
-def as_sent(messages: Sequence[ChatMessage], model_id: str) -> list[ChatMessage]:
+def as_sent(messages: Sequence[ChatMessage]) -> list[ChatMessage]:
     """What one model call is sent. A new list; the messages given are left as they were."""
-    sent = [native for native in (_native(message) for message in messages) if native is not None]
-    places = set(reminder_places([_kind(message) for message in sent], join_steps=False))
-    if not places:
-        return sent
-    system = litellm_reminder_form(model_id) == SYSTEM
-    out: list[ChatMessage] = []
-    for index, message in enumerate(sent):
-        out.append(message)
-        if index in places:
-            out.append(
-                ChatMessage(role=MessageRole.SYSTEM, content=REMINDER)
-                if system
-                else ChatMessage(role=MessageRole.USER, content=REMINDER_IN_TURN)
-            )
-    return out
+    return [native for native in (_native(message) for message in messages) if native is not None]

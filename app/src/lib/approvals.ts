@@ -10,6 +10,8 @@ import {
   deleteApprovalRule as deleteOrganizationRule,
   getApprovalSettings,
   listApprovalRules,
+  listOrganizationToolPermissions,
+  setOrganizationToolPermission,
   updateApprovalSettings,
   updateApprovalRule as updateOrganizationRule,
 } from "@/lib/api/generated/approval-rules/approval-rules";
@@ -26,10 +28,19 @@ import {
   listConversationGrants,
   listPersonApprovalRules,
   listQuestions,
+  listToolPermissions,
   respondToQuestion,
+  setToolPermission,
   updateApprovalPreferences,
   updatePersonApprovalRule,
 } from "@/lib/api/generated/approvals/approvals";
+import type {
+  ApprovalModeChoice,
+  OrganizationToolPermission,
+  OrganizationToolPermissionLevel,
+  ToolPermission,
+  ToolPermissionLevel,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { inBackground } from "@/lib/in-background";
@@ -92,6 +103,14 @@ export type ConversationGrant = {
   createdAt: string;
 };
 export type HostCommandPolicy = "ask" | "allow" | "never";
+/**
+ * How a person's Bots get a go-ahead for what would ask: on a card (`manual`), or from OpenBot's
+ * safety check (`auto`). A mode this app doesn't know is read as manual, as the spec says.
+ */
+export type ApprovalMode = ApprovalModeChoice;
+export const approvalModeOf = (
+  mode: string | null | undefined,
+): ApprovalMode => (mode === "auto" ? "auto" : "manual");
 export type ApprovalRuleInput = {
   botId: string;
   toolRef: string;
@@ -147,6 +166,8 @@ export type ApprovalQueueData = {
         kind?: ActionKind;
         /** The admin set this kind to ask every time: Allow once and Deny only. */
         closed?: boolean;
+        /** A link the Bot found: the website "Allow all for this website" allows in this conversation. */
+        site?: string;
       };
     };
   }[];
@@ -179,6 +200,13 @@ export type ApprovalSettingsData = {
     enabled: boolean;
     autoReview: boolean;
     hostCommands: HostCommandPolicy;
+    /**
+     * The mode the person chose, or null when they follow the organization's default. Undefined
+     * from a server without approval modes, which offers no choice of mode.
+     */
+    mode?: ApprovalMode | null;
+    /** The mode their Bots work in now. Undefined from a server without approval modes. */
+    effectiveMode?: ApprovalMode;
   };
   team?: {
     enforceAutoReview: boolean;
@@ -186,6 +214,12 @@ export type ApprovalSettingsData = {
     hostCommandsCap: HostCommandPolicy;
     /** The kinds the admin closed. A kind not named is open. */
     actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
+    /** A member's mode until they choose one. Undefined from a server without approval modes. */
+    defaultMode?: ApprovalMode;
+    /** Whether an admin chose `defaultMode`; false is OpenBot's own default. */
+    defaultModeSet?: boolean;
+    /** Whether members may work in auto. False holds everybody to manual. */
+    autoModeAvailable?: boolean;
   };
   /** The member's command policy after the team cap. */
   hostCommands?: HostCommandPolicy;
@@ -318,8 +352,23 @@ export const approvalSettingsOptions = () =>
           enabled: preferences.enabled,
           autoReview: preferences.autoReview,
           hostCommands: preferences.hostCommands,
+          // Kept missing from a server without approval modes, so no choice of mode is offered.
+          ...(preferences.effectiveMode === undefined
+            ? {}
+            : {
+                mode:
+                  preferences.mode == null
+                    ? null
+                    : approvalModeOf(preferences.mode),
+                effectiveMode: approvalModeOf(preferences.effectiveMode),
+              }),
         },
-        team,
+        team: (({ defaultMode, ...rest }) => ({
+          ...rest,
+          ...(defaultMode === undefined
+            ? {}
+            : { defaultMode: approvalModeOf(defaultMode) }),
+        }))(team),
         hostCommands: preferences.effectiveHostCommands,
       };
     },
@@ -689,6 +738,8 @@ export const setApprovalPreferences = (input: {
   enabled?: boolean;
   autoReview?: boolean;
   hostCommands?: HostCommandPolicy;
+  /** The mode to work in, or null to follow the organization's default. */
+  mode?: ApprovalMode | null;
 }) =>
   updateApprovalPreferences(organizationId(), ME, input, once(), {
     fallback: "Your approval preference could not be saved.",
@@ -702,6 +753,9 @@ export const setTeamApprovalSettings = (input: {
   customRulesEnabled?: boolean;
   hostCommandsCap?: HostCommandPolicy;
   actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
+  /** Members' mode until they choose one, or null for OpenBot's own default. */
+  defaultMode?: ApprovalMode | null;
+  autoModeAvailable?: boolean;
 }) =>
   updateApprovalSettings(organizationId(), input, once(), {
     fallback: "The organization setting could not be saved.",
@@ -821,6 +875,12 @@ export const approvalPreferencesMutationOptions = (queryClient: QueryClient) =>
               : data.hostCommands === data.preferences.hostCommands
                 ? input.hostCommands
                 : data.hostCommands;
+        // The mode their Bots work in, as the server works it out: never auto where it is off.
+        if (input.mode !== undefined && preferences.effectiveMode !== undefined)
+          preferences.effectiveMode =
+            data.team?.autoModeAvailable === false
+              ? "manual"
+              : (input.mode ?? data.team?.defaultMode ?? "manual");
         return {
           ...data,
           enabled: preferences.enabled,
@@ -918,7 +978,13 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
     mutationFn: setTeamApprovalSettings,
     ...settingsWrite(
       queryClient,
-      (data, input: Parameters<typeof setTeamApprovalSettings>[0]) =>
+      (
+        data,
+        {
+          defaultMode,
+          ...input
+        }: Parameters<typeof setTeamApprovalSettings>[0],
+      ) =>
         data.team
           ? {
               ...data,
@@ -929,6 +995,13 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
                   ...data.team.actionKinds,
                   ...input.actionKinds,
                 },
+                // Null goes back to OpenBot's own default, which the next read names.
+                ...(defaultMode === undefined
+                  ? {}
+                  : {
+                      defaultMode: defaultMode ?? "manual",
+                      defaultModeSet: defaultMode !== null,
+                    }),
               },
             }
           : data,
@@ -1068,6 +1141,187 @@ export const dismissPersonQuestionMutationOptions = (
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
       );
     },
+  });
+
+/** What a person set for one app action, for every one of their Bots. */
+export type ToolLevel = ToolPermissionLevel;
+/** An app action's level by its ref (`app/action`). An action not in it is `needs_approval`. */
+export type ToolLevels = Readonly<Record<string, ToolLevel>>;
+const TOOL_LEVELS: readonly ToolLevel[] = [
+  "always_allow",
+  "needs_approval",
+  "always_ask",
+  "blocked",
+];
+/** A level as the server answers it: one this app doesn't know is `needs_approval`, as the spec says. */
+export const toolLevelOf = (level: string | undefined): ToolLevel =>
+  TOOL_LEVELS.find((known) => known === level) ?? "needs_approval";
+
+/**
+ * The person's tool permissions, kept apart from `["approvals"]`: they change only when the person
+ * changes one, never when a Bot asks something.
+ */
+export const toolPermissionKeys = {
+  all: ["tool-permissions"] as const,
+};
+
+/**
+ * Every app action the person set to anything but needs approval, by its ref. Few, since the
+ * default is never stored, so every page is read. Read once and kept: only a change here changes it.
+ */
+export const toolPermissionsQueryOptions = () =>
+  queryOptions({
+    queryKey: toolPermissionKeys.all,
+    queryFn: async ({ signal }): Promise<ToolLevels> => {
+      const permissions = await everyPage<ToolPermission>(async (cursor) => {
+        const answer = await listToolPermissions(
+          organizationId(),
+          ME,
+          page(cursor),
+          { signal, fallback: "Your tool permissions could not be loaded." },
+        );
+        return {
+          items: answer.toolPermissions,
+          nextCursor: answer.nextCursor,
+        };
+      });
+      return Object.fromEntries(
+        permissions.map((permission) => [
+          permission.toolRef,
+          toolLevelOf(permission.level),
+        ]),
+      );
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** One app action's level, named the way the app's page lists it. */
+export type ToolLevelChange = {
+  appId: string;
+  toolName: string;
+  level: ToolLevel;
+};
+const refOf = ({
+  appId,
+  toolName,
+}: Pick<ToolLevelChange, "appId" | "toolName">) => `${appId}/${toolName}`;
+const withLevel = (levels: ToolLevels, change: ToolLevelChange): ToolLevels => {
+  const { [refOf(change)]: _was, ...rest } = levels;
+  return change.level === "needs_approval"
+    ? rest
+    : { ...rest, [refOf(change)]: change.level };
+};
+
+/**
+ * Set what one app action does for every one of the person's Bots. The select shows the new level
+ * at once and goes back with the server's reason when it refuses (`optimistically`).
+ */
+export const setToolPermissionMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (change: ToolLevelChange) =>
+      setToolPermission(
+        organizationId(),
+        ME,
+        change.appId,
+        change.toolName,
+        { level: change.level },
+        once(),
+        { fallback: "Couldn't change what this action does. Try again." },
+      ),
+    ...optimistically<ToolLevelChange, ToolLevels>(queryClient, {
+      mutationKey: [...toolPermissionKeys.all, "write"],
+      queryKey: toolPermissionKeys.all,
+      apply: withLevel,
+    }),
+  });
+
+/**
+ * What an admin set one app action to for everybody. `members_choose` (the default, never stored)
+ * leaves each person's own level to decide; Always ask and Blocked hold whatever a person set, unless
+ * their own is stricter. As Claude's connectors on Team and Enterprise plans, where an Owner limits
+ * the choices and can set Always ask or Blocked for the whole organization.
+ */
+export type TeamToolLevel = OrganizationToolPermissionLevel;
+export type TeamToolLevels = Readonly<Record<string, TeamToolLevel>>;
+const TEAM_TOOL_LEVELS: readonly TeamToolLevel[] = [
+  "members_choose",
+  "always_ask",
+  "blocked",
+];
+/** A level as the server answers it: one this app doesn't know is `members_choose`, as the spec says. */
+export const teamToolLevelOf = (level: string | undefined): TeamToolLevel =>
+  TEAM_TOOL_LEVELS.find((known) => known === level) ?? "members_choose";
+
+export const teamToolPermissionKeys = {
+  all: ["organization-tool-permissions"] as const,
+};
+
+/** Every app action an admin set for everybody, by its ref. Few, so every page is read. */
+export const teamToolPermissionsQueryOptions = () =>
+  queryOptions({
+    queryKey: teamToolPermissionKeys.all,
+    queryFn: async ({ signal }): Promise<TeamToolLevels> => {
+      const permissions = await everyPage<OrganizationToolPermission>(
+        async (cursor) => {
+          const answer = await listOrganizationToolPermissions(
+            organizationId(),
+            page(cursor),
+            {
+              signal,
+              fallback:
+                "What your admin set for app actions could not be loaded.",
+            },
+          );
+          return {
+            items: answer.toolPermissions,
+            nextCursor: answer.nextCursor,
+          };
+        },
+      );
+      return Object.fromEntries(
+        permissions.map((permission) => [
+          permission.toolRef,
+          teamToolLevelOf(permission.level),
+        ]),
+      );
+    },
+    staleTime: 60_000,
+  });
+
+export type TeamToolLevelChange = {
+  appId: string;
+  toolName: string;
+  level: TeamToolLevel;
+};
+const withTeamLevel = (
+  levels: TeamToolLevels,
+  change: TeamToolLevelChange,
+): TeamToolLevels => {
+  const { [refOf(change)]: _was, ...rest } = levels;
+  return change.level === "members_choose"
+    ? rest
+    : { ...rest, [refOf(change)]: change.level };
+};
+
+/** An admin sets one app action for everybody. Shown at once; back with the server's reason if refused. */
+export const setTeamToolPermissionMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: (change: TeamToolLevelChange) =>
+      setOrganizationToolPermission(
+        organizationId(),
+        change.appId,
+        change.toolName,
+        { level: change.level },
+        once(),
+        { fallback: "Couldn't change what this action does. Try again." },
+      ),
+    ...optimistically<TeamToolLevelChange, TeamToolLevels>(queryClient, {
+      mutationKey: [...teamToolPermissionKeys.all, "write"],
+      queryKey: teamToolPermissionKeys.all,
+      apply: withTeamLevel,
+    }),
   });
 
 /**

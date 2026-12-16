@@ -6,8 +6,7 @@ part of `""`) as "[System: Empty message content sanitised to satisfy protocol]"
 (`_sanitize_empty_text_content` in `litellm/litellm_core_utils/prompt_templates/factory.py`,
 BerriAI/litellm#24498), since the Messages API refuses empty text. In an assistant turn that reads
 as though the model had said it. Claude Sonnet 5.5 then copied it from its own history and said it
-to the person, live, several times on a 30-step job, and each copy, being a line, started the
-progress reminder's count again (`progress_reminder.py`).
+to the person, live, several times on a 30-step job.
 
 THE RULE, the same for every LiteLLM Bot. In what one model call is sent:
 
@@ -19,8 +18,7 @@ THE RULE, the same for every LiteLLM Bot. In what one model call is sent:
 
 Only the model's own messages change, and only in what is sent: the Bot's thread, its events and
 the thread the person sees are left as they were. Each Bot applies it where it hands LiteLLM its
-chat messages, before the progress reminder is placed, so the placeholder never counts as a line.
-The LlamaIndex Bot, whose messages are LlamaIndex's own, reads each step's words through `words`.
+chat messages. The LlamaIndex Bot, whose messages are LlamaIndex's own, reads each step's words through `words`.
 """
 
 from __future__ import annotations

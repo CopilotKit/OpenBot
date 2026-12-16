@@ -251,3 +251,23 @@ test("a step on a website says the kind it allows there, not every click", async
     "Sending to other people on chat.example.com is allowed in this conversation.",
   );
 });
+
+test("a link's website, allowed with Allow all for this website, names that website and no other", async () => {
+  const { kind: _none, ...grant } = slackSend;
+  grants = [
+    {
+      ...grant,
+      id: "grant-3",
+      toolRef: "links/*",
+      effect: "*",
+      scope: "docs.example.com",
+    },
+  ];
+  const view = draw("thread-1");
+  const line = await view.findByRole("region", {
+    name: "Allowed in this conversation",
+  });
+  expect(line.textContent).toContain(
+    "Opening links on docs.example.com is allowed in this conversation.",
+  );
+});

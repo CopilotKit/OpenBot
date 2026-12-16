@@ -18,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
+  type ApprovalMode,
   approvalPreferencesMutationOptions,
   approvalSettingsOptions,
   createApprovalRuleMutationOptions,
@@ -37,6 +38,10 @@ import {
   ASK_BEFORE_LABELS,
   ASK_BEFORE_TITLE,
   HANDED_TO_YOU,
+  MODE_DESCRIPTION,
+  MODE_LABELS,
+  MODE_OFF,
+  MODE_TITLE,
 } from "./ask-first-copy";
 import {
   HOST_LABELS,
@@ -45,6 +50,63 @@ import {
   RuleRow,
   useRuleWrites,
 } from "./rules";
+
+/**
+ * Manual or Auto, or the organization's default, with what Auto does in one line. Where the admin
+ * turned Auto off the row stays, disabled, and says why: Claude Code does the same when an admin's
+ * settings turn auto mode off ("auto mode disabled by settings").
+ */
+function ModeRow({
+  chosen,
+  defaultMode,
+  autoOff,
+  personal,
+  disabled,
+  onChange,
+}: {
+  /** What the person chose, or null when they follow the default. */
+  chosen: ApprovalMode | null;
+  /** The mode of somebody who hasn't chosen. */
+  defaultMode: ApprovalMode;
+  autoOff: boolean;
+  personal: boolean;
+  disabled: boolean;
+  onChange: (mode: ApprovalMode | null) => void;
+}) {
+  const labels = {
+    default: `Default (${MODE_LABELS[autoOff ? "manual" : defaultMode]})`,
+    ...MODE_LABELS,
+  };
+  const value = autoOff ? "manual" : (chosen ?? "default");
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle id="approval-mode-title">{MODE_TITLE}</ItemTitle>
+        <ItemDescription
+          className="line-clamp-none"
+          id="approval-mode-description"
+        >
+          {autoOff
+            ? MODE_OFF
+            : `${MODE_DESCRIPTION}${
+                chosen === null && !personal
+                  ? " You're following your organization's default."
+                  : ""
+              }`}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <LabelSelect
+          disabled={autoOff || disabled}
+          label={MODE_TITLE}
+          labels={labels}
+          onChange={(next) => onChange(next === "default" ? null : next)}
+          value={value}
+        />
+      </ItemActions>
+    </Item>
+  );
+}
 
 /**
  * The person's own approval settings: whether their Bots ask before changing things, and the rules
@@ -128,6 +190,19 @@ export function ApprovalSettings() {
         {/* Unread, the switch would be drawn off whatever is saved: the line above says why. */}
         {inbox.data === undefined ? null : (
           <PageRows>
+            {inbox.data.preferences?.effectiveMode === undefined ? null : (
+              <>
+                <ModeRow
+                  autoOff={inbox.data.team?.autoModeAvailable === false}
+                  chosen={inbox.data.preferences.mode ?? null}
+                  defaultMode={inbox.data.team?.defaultMode ?? "manual"}
+                  disabled={preferences.isPending}
+                  onChange={(mode) => preferences.mutate({ mode })}
+                  personal={personal}
+                />
+                <Separator />
+              </>
+            )}
             <Item size="sm">
               <ItemContent>
                 <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>

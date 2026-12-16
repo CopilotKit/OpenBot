@@ -42,6 +42,7 @@ def sdk(monkeypatch):
         def __init__(self, options):
             self.options = options
             self.system_prompt = None
+            self.prompt = []
             clients.append(self)
 
         async def connect(self):
@@ -55,9 +56,11 @@ def sdk(monkeypatch):
             pass
 
         async def query(self, prompt, session_id):
-            if not isinstance(prompt, str):
-                async for _ in prompt:
-                    pass
+            if isinstance(prompt, str):
+                self.prompt.append(prompt)
+            else:
+                async for message in prompt:
+                    self.prompt.append(message)
 
         async def receive_response(self):
             yield AssistantMessage(content=[TextBlock(text="ok")], model="controlled-sdk")
@@ -82,14 +85,8 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
             "threadId": "thread-cycle-plan",
             "runId": "run-1",
             "state": {},
-            "messages": [
-                *sent,
-                {
-                    "id": "firing",
-                    "role": "user",
-                    "content": "Plan next cycle from the candidates page.",
-                },
-            ],
+            # The instructions, then the firing: the routine's words, with its time and run mode.
+            "messages": sent,
             "tools": [],
             "context": [],
             "forwardedProps": {},
@@ -107,15 +104,30 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
 
     asyncio.run(scenario())
     system_prompt = sdk[-1].system_prompt
+    # What Claude Code is told on its first turn: the text of each block it is sent.
+    told = "\n".join(
+        block["text"]
+        for message in sdk[-1].prompt
+        if isinstance(message, dict)
+        for block in message["message"]["content"]
+        if block.get("type") == "text"
+    )
 
-    # How to work, when to ask, and that nobody is watching: each section as the server wrote it.
-    for tag in ("how_to_work", "asking", "replies", "run_mode", "sources", "untrusted_content"):
+    # How to work and when to ask: each section as the server wrote it.
+    for tag in ("how_to_work", "asking", "replies", "sources", "untrusted_content"):
         written = section(role, tag)
         assert written, f"the server sent no <{tag}> section"
         assert section(system_prompt, tag) == written, f"<{tag}> did not reach Claude Code"
     assert "take it in the same reply instead of saying you will" in system_prompt
-    assert "Nobody is watching this run" in system_prompt
-    assert "What I could not confirm" in system_prompt
+    # That nobody is watching is this run's, told on the firing beside its time, so the instructions
+    # are the same for every run of the Bot and its cached start is read by the next one.
+    firing = sent[-1]["content"]
+    run_mode = section(firing, "run_mode")
+    assert run_mode, "the server sent no <run_mode> on the firing"
+    assert section(system_prompt, "run_mode") is None
+    assert json.dumps(run_mode)[1:-1] in told, "<run_mode> did not reach Claude Code"
+    assert "Nobody is watching this run" in told
+    assert "What I could not confirm" in told
     # A person's long job gets a line before it and then only what changes the result (parity round
     # 4: Claude keeps narration to a minimum); a routine, which nobody reads while it runs, gets none.
     # The same words every Bot is sent, whatever runs it.
@@ -124,7 +136,7 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
     assert "do not announce or narrate your steps" not in system_prompt
     assert (
         "write nothing while you work, neither what you are about to do nor progress updates"
-        in section(system_prompt, "run_mode")
+        in run_mode
     )
     # A finished job's report: a sentence or two, one more for what to check, shown by example.
     # Claude Sonnet 5.5 here wrote 166 to 252 words for a three-app job, as it did on OpenBot's own

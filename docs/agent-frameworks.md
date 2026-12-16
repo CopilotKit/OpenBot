@@ -108,7 +108,8 @@ with `{}` once the call answers. The app shows "Retrying in 4s · attempt 2/10" 
 down, the line Claude Code shows while it retries. If your agent moves the rest of a turn to another
 model because its own was at capacity, send `CUSTOM` named `openbot.model-fallback` with
 `{ "from": "<model>", "to": "<model>", "category": "overloaded" }` before the answer, and the app
-draws a note above it. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
+draws a note above it. Both show wherever the run is shown: in a conversation, and on the Bot's
+own page. The events are described in `api/asyncapi.yaml` (`AgUiEvent`).
 
 When a run ends because your model's answer reached its output limit, OpenBot carries the turn on,
 as it does for its own Bots and as Claude Code does. It sends one more run in the same turn with
@@ -129,6 +130,39 @@ limit in either of two ways:
 A tool call the limit cut off is never run. When it was a call to one of OpenBot's tools, OpenBot
 answers it with an error saying its input wasn't whole, and that your agent should call it again,
 in smaller calls if the input was long.
+
+### Run on this OpenBot's models
+
+Your agent can run on the models OpenBot's own Bots use, paid by the organization, with no model
+key of its own. Two things must both hold:
+
+1. Your endpoint declares it in the same capabilities: `custom["openbot.modelGateway"] =
+   { "version": 1 }`. Any other version counts as not declared. A declaration authorizes nothing by
+   itself.
+2. An admin turned on **Use this OpenBot's models** for the Bot, on its **Setup**. It is off for
+   every connected Bot until an admin does, and changing the Bot's address turns it off again
+   ([how an admin turns it on](coworkers.md#let-a-connected-bot-use-this-openbots-models)).
+
+While both hold, each run's `forwardedProps` carry the two an engine OpenBot runs itself is sent:
+
+- `openbotModel`: the run's model, `{ "model": "<id>", "reasoningEffort"?, "label"?,
+  "contextWindow"? }`, chosen as for any Bot (the person's pick, or the organization's default).
+- `openbotModelRoute`: `{ "via", "token", "refresh"?, "policy", "url" }`. `url` is the absolute
+  address of OpenBot's model gateway, for example `https://openbot.example.com/api/model-provider`,
+  and is sent only to a connected Bot. Call `<url>/anthropic/v1/messages` (Anthropic's Messages
+  API) or `<url>/v1/chat/completions` and `<url>/v1/responses` (OpenAI's), with `token` as the API
+  key. `policy` names the provider behind the gateway (a row of `shared/model-call-policy.json`),
+  which says which of the two to call.
+
+`token` is good for about ten minutes. When a call answers 401 with the header
+`x-openbot-pass: expired`, send `POST <url>/pass` with `refresh` as the bearer for a fresh one, and
+send the call again once with it. Renewals work only while the run is going, and never past two
+hours. Any other 401 is the provider's own and is not renewed.
+
+When an admin turns the switch off, deletes the Bot or changes its address, every call on a token
+your agent still holds is refused at once with 403 (`openbot_connected_bot_off`), and so is a
+renewal. Turned off, or never declared, the run carries neither prop, as before: bring your own
+model then. An engine OpenBot runs itself ignores `url`.
 
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
@@ -227,6 +261,7 @@ taken as not declared.
 | `openbot.contextRoom` | `{"self": true}` | For an endpoint that compacts its own history, as Claude Code does: sends the conversation untouched, makes room only after the provider refuses a request as too long, and sends `openbotContextRoom: {"self": true}`. |
 | `openbot.deferredTools` | `{"version": 1}` | Sends every tool that waits behind `search_tools` whole, on every step, and names them in the context entry `OpenBot deferred tools`, for your endpoint to load the provider's own way. |
 | `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
+| `openbot.modelGateway` | `{"version": 1}` | Once an admin also turned on **Use this OpenBot's models** for the Bot, sends each run `openbotModel` and `openbotModelRoute`, with the gateway's address as `url`, so your endpoint runs on this OpenBot's models. See [Run on this OpenBot's models](#run-on-this-openbots-models). |
 | `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
 
 ### What OpenBot puts in `forwardedProps`
@@ -243,8 +278,8 @@ taken as not declared.
 | `openbotContextWindow` | When the window is known | The window of the model the run is on, in tokens. |
 | `openbotContextRoom` | When your endpoint declared `openbot.contextRoom` | See the capability above. |
 | `openbotToolsOff` | When your endpoint declared `openbot.toolsOff` | `true` on the last request of a turn that has to end. |
-| `openbotModel` | Only to an engine this deployment runs | The model OpenBot chose for the run. |
-| `openbotModelRoute` | Only to an engine this deployment runs | How the run reaches that model. |
+| `openbotModel` | To an engine this deployment runs, and to a connected Bot that declared `openbot.modelGateway` and an admin let use OpenBot's models | The model OpenBot chose for the run. |
+| `openbotModelRoute` | The same | How the run reaches that model: `via`, `token`, `refresh`, `policy`, and for a connected Bot `url`, the gateway's address. |
 | `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
 | `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
 
@@ -318,6 +353,16 @@ So:
 - **End the response when you send `RUN_FINISHED`.** OpenBot runs the tool once your response ends,
   so time your server keeps the stream open after it is added to every step: `ag-ui-claude-sdk`
   0.2.4 holds it about 150 ms.
+
+## Turn off your model client's own retries
+
+When your Bot calls its model through OpenBot's model gateway, set your model client's retries to 0
+(`maxRetries: 0` in the Vercel AI SDK and the OpenAI and Anthropic SDKs, `max_retries=0` in Python).
+On Mastra, set `maxRetries: 0` on the `Agent` and give it a `StreamErrorRetryProcessor` with
+`maxRetries: 0` in its `errorProcessors`, as OpenBot's own Mastra Bot does. The gateway already asks the model again as often as is worth it, so your
+client's own retries would only ask again what can't pass, and the person waits longer to hear why.
+The OpenAI and Anthropic SDKs already obey the gateway's `x-should-retry: false`. The Vercel AI SDK
+ignores it, so on that SDK this setting matters most.
 
 ## Frameworks that need nothing
 
@@ -551,7 +596,7 @@ OpenBot's own CrewAI Bot is built this way, and
 messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
 hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
 whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
-Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+Gemini's signatures and the empty-turn rule) that your server does not have. It also relies on
 parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
 `agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
 

@@ -7,7 +7,6 @@
  *    (cut, then summarized) after a provider says too long, and the stage a thread's turn last needed
  *    kept between its runs (`startingRoom`, `keepStage`). Only what is sent is cleared; the run's own
  *    thread stays whole, for recall and for the snapshot it hands back.
- *  - The progress reminder after a silent stretch (progress-reminder.ts).
  *  - Each provider's own form: Gemini's thought signatures (thought-signatures.ts), Claude's prompt
  *    cache marks on the instructions (prompt-cache.ts).
  *  - A try after an answer that broke part way carries on from its words (`CONTINUE`, retry.ts).
@@ -62,7 +61,6 @@ import {
 } from "./context-room.ts";
 import { MessageTooLongError, WindowTooSmallError } from "./errors.ts";
 import { forGemini } from "./history.ts";
-import { remindersFor, withReminders } from "./progress-reminder.ts";
 import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
 import { reasoningOf } from "./reasoning.ts";
@@ -105,28 +103,6 @@ export function keepStage(input: RunAgentInput, run: RunContext): void {
     run.firstCallTokens,
   );
   if (report) run.emit(roomReport(report) as BaseEvent);
-}
-
-/** Whether a step said a line to the person: its words, Claude's progress updates included. */
-function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
-  const words = progressUpdates ? progressWords(message.content) : message.text;
-  return words.trim() !== "";
-}
-
-/**
- * Read from the run's own thread, before anything is cleared for room: where a silent stretch ends,
- * the model is reminded to say a line, and where its plan has gone stale, to tick it
- * (progress-reminder.ts).
- */
-export function reminderPlaces(
-  messages: readonly BaseMessage[],
-  run: RunContext,
-): Map<number, string> {
-  return run.reminder
-    ? remindersFor(messages as BaseMessage[], (message) =>
-        saidLine(message, run.progressUpdates),
-      )
-    : new Map<number, string>();
 }
 
 /*
@@ -176,9 +152,9 @@ export function fitKnownWindow(
 export async function stepMessages(
   messages: BaseMessage[],
   run: RunContext,
-  step: { places: Map<number, string>; toolChars: number; carry: Carry },
+  step: { toolChars: number; carry: Carry },
 ): Promise<{ room: BaseMessage[]; messages: BaseMessage[] }> {
-  const { places, toolChars, carry } = step;
+  const { toolChars, carry } = step;
   // A hard stage gives up what was said before the person's latest message for its summary, made
   // by the run's own model once and then the same words on every later step (context-summary.ts).
   const summary = needsEarlierMade(messages, {
@@ -203,15 +179,14 @@ export async function stepMessages(
     ...(summary ? { summary } : {}),
     ...(run.roomRule ? { base: run.roomRule } : {}),
   });
-  const sent = run.reminder ? withReminders(room, places, run.reminder) : room;
   // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
   // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
   const shaped =
     run.model instanceof ChatGoogle
-      ? signedSteps(forGemini(sent), run.model.model)
+      ? signedSteps(forGemini(room), run.model.model)
       : cachesPrompt(run.model)
-        ? withCachedInstructions(sent)
-        : sent;
+        ? withCachedInstructions(room)
+        : room;
   // A try after an answer that broke part way carries on from its words (`CONTINUE`), and one after
   // an answer that reached its output limit with the carry-on note (`carry.note`, output-limit.ts).
   const carried = carry.said.trim()

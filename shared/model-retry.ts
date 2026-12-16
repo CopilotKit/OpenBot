@@ -54,7 +54,13 @@ export type NeedsPersonReason =
   /** 402 Payment Required. */
   | "billing"
   /** 401 or 403: a key or a sign-in the provider would not take. */
-  | "key";
+  | "key"
+  /**
+   * The provider is not set up to serve this model for this account, whatever status it said it
+   * with: a router with no provider key for the model, a plan or region the model needs. Only the
+   * person (or their admin) fixes it, in the provider's account, or by choosing another model.
+   */
+  | "setup";
 
 export type SortedAnswer =
   | { class: "temporary"; kind: FailureKind; askedMs?: number }
@@ -76,6 +82,8 @@ type Policy = {
     | "silent"
     | "spent"
     | "spentKinds"
+    | "setup"
+    | "setupKinds"
     | "notSpent"
     | "tooLarge"
     | "wrongKey"
@@ -103,6 +111,8 @@ const pattern = (name: keyof Policy["patterns"]) =>
 const SILENT = pattern("silent");
 const SPENT = pattern("spent");
 const SPENT_KINDS = pattern("spentKinds");
+const SETUP = pattern("setup");
+const SETUP_KINDS = pattern("setupKinds");
 const NOT_SPENT = pattern("notSpent");
 const TOO_LARGE = pattern("tooLarge");
 const WRONG_KEY = pattern("wrongKey");
@@ -256,6 +266,36 @@ export function quotaOf(
   return undefined;
 }
 
+/**
+ * Whether the provider says it is not set up to serve this model for this account: a router with no
+ * provider key for the model, a plan, subscription or region the model needs. FOUND ON OPENBOT CLOUD,
+ * 2026-12-15: a person's router answered `503 {"error":{"type":"service_unavailable","code":
+ * "no_providers_configured","message":"No provider key is set up for any provider that has this
+ * model. Add keys from more providers in Keys."}}`; read by its status it was an outage, asked again
+ * eleven times, and the run ended "the provider is overloaded".
+ */
+export function isSetupProblem(text: string, kinds = ""): boolean {
+  return SETUP.test(text) || SETUP_KINDS.test(kinds);
+}
+
+/**
+ * THE ONE RULE for an answer whose status looks temporary (a 408, 409, 429, 5xx, or an error part way
+ * through a stream): words that say only the person can fix it decide before the status. A limit or
+ * spend cap, a key, or a setup the provider lacks is never asked again, whatever status it came with
+ * (Claude Code ends the turn at once on a plan's limit and never retries what isn't a throttle or an
+ * outage; Google never retries FAILED_PRECONDITION; code.claude.com/docs/en/errors, aip.dev/194).
+ */
+export function personMustFix(
+  text: string,
+  kinds = "",
+): NeedsPersonReason | undefined {
+  const quota = quotaOf(text, kinds);
+  if (quota) return quota;
+  if (WRONG_KEY.test(text) || WRONG_KEY.test(kinds)) return "key";
+  if (isSetupProblem(text, kinds)) return "setup";
+  return undefined;
+}
+
 /** One answer a provider gave: its HTTP status, its headers, and everything it said. */
 export type ProviderAnswer = {
   status?: number;
@@ -284,8 +324,8 @@ export function sortProviderAnswer(
   if (SILENT.test(text)) return { class: "temporary", kind: "stalled" };
   if (status === undefined) return { class: "other" };
   if (status === 429) {
-    const quota = quotaOf(text, kinds);
-    if (quota) return { class: "needs_person", reason: quota };
+    const mustFix = personMustFix(text, kinds);
+    if (mustFix) return { class: "needs_person", reason: mustFix };
     // Groq answers a request bigger than its per-minute token limit with a 429: never fits.
     if (toldNotTo || TOO_LARGE.test(text)) return { class: "other" };
     const askedMs = askedWaitMs(headers, text, now);
@@ -310,6 +350,9 @@ export function sortProviderAnswer(
       WRONG_KEY.test(kinds)
     )
       return { class: "needs_person", reason: "key" };
+    if (isSetupProblem(text, kinds))
+      return { class: "needs_person", reason: "setup" };
+    // Every other 4xx: the same request is refused again. Never asked again, whatever it says.
     return { class: "other" };
   }
   /*
@@ -323,10 +366,8 @@ export function sortProviderAnswer(
    * its own transcripts on 2026-12-14, and stops even its unattended watchdog on a spend limit
    * (code.claude.com/docs/en/errors, "When the retry watchdog stops retrying").
    */
-  const quota = quotaOf(text, kinds);
-  if (quota) return { class: "needs_person", reason: quota };
-  if (WRONG_KEY.test(text) || WRONG_KEY.test(kinds))
-    return { class: "needs_person", reason: "key" };
+  const mustFix = personMustFix(text, kinds);
+  if (mustFix) return { class: "needs_person", reason: mustFix };
   if (toldNotTo) return { class: "other" };
   /*
    * A proxy in front of the model's address saying nothing is there: Cloudflare's 530 "Cloudflare
@@ -499,15 +540,11 @@ export function sortModelFailure(
   for (const link of chain) {
     const kinds = kindsOf(link);
     if (!kinds) continue;
-    if (THROTTLE_KINDS.test(kinds)) {
-      const quota = quotaOf(text, kinds);
-      return quota
-        ? { class: "needs_person", reason: quota }
-        : { class: "temporary", kind: "throttled" };
-    }
     // Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
-    const quota = quotaOf(text, kinds);
-    if (quota) return { class: "needs_person", reason: quota };
+    const mustFix = personMustFix(text, kinds);
+    if (mustFix) return { class: "needs_person", reason: mustFix };
+    if (THROTTLE_KINDS.test(kinds))
+      return { class: "temporary", kind: "throttled" };
     if (/authentication|permission|invalid_api_key/.test(kinds))
       return { class: "needs_person", reason: "key" };
     if (SERVER_KINDS.test(kinds)) return { class: "temporary", kind: "server" };

@@ -16,6 +16,9 @@ import type {
   ApprovalRuleInput,
   ApprovalRulePage,
   ApprovalSettings,
+  OrganizationToolPermission,
+  OrganizationToolPermissionPage,
+  SetOrganizationToolPermissionRequest,
   UpdateApprovalSettingsRequest,
 } from "../model";
 
@@ -24,6 +27,9 @@ export const getGetApprovalSettingsResponseMock = (): ApprovalSettings => ({
   customRulesEnabled: true,
   hostCommandsCap: "allow",
   actionKinds: { payments: "hand_off" },
+  defaultMode: "auto",
+  defaultModeSet: false,
+  autoModeAvailable: true,
 });
 
 export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
@@ -31,7 +37,33 @@ export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
   customRulesEnabled: true,
   hostCommandsCap: "allow",
   actionKinds: { payments: "hand_off" },
+  defaultMode: "auto",
+  defaultModeSet: false,
+  autoModeAvailable: true,
 });
+
+export const getListOrganizationToolPermissionsResponseMock =
+  (): OrganizationToolPermissionPage => ({
+    toolPermissions: [
+      {
+        toolRef: "gmail/GMAIL_DELETE_MESSAGE",
+        appId: "gmail",
+        toolName: "GMAIL_DELETE_MESSAGE",
+        level: "blocked",
+        updatedAt: "2026-12-15T09:30:00Z",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getSetOrganizationToolPermissionResponseMock =
+  (): OrganizationToolPermission => ({
+    toolRef: "gmail/GMAIL_DELETE_MESSAGE",
+    appId: "gmail",
+    toolName: "GMAIL_DELETE_MESSAGE",
+    level: "blocked",
+    updatedAt: "2026-12-15T09:30:00Z",
+  });
 
 export const getListApprovalRulesResponseMock = (): ApprovalRulePage => ({
   approvalRules: [
@@ -196,6 +228,73 @@ export const getUpdateApprovalSettingsMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getUpdateApprovalSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListOrganizationToolPermissionsMockHandler = (
+  overrideResponse?:
+    | OrganizationToolPermissionPage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) =>
+        | Promise<OrganizationToolPermissionPage>
+        | OrganizationToolPermissionPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/tool-permissions",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListOrganizationToolPermissionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSetOrganizationToolPermissionMockHandler = (
+  overrideResponse?:
+    | OrganizationToolPermission
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; appId: string; toolName: string },
+            SetOrganizationToolPermissionRequest
+          >
+        >[0],
+      ) => Promise<OrganizationToolPermission> | OrganizationToolPermission),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; appId: string; toolName: string },
+    SetOrganizationToolPermissionRequest
+  >(
+    "*/api/v2/organizations/:organizationId/tool-permissions/:appId/:toolName",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; appId: string; toolName: string },
+          SetOrganizationToolPermissionRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSetOrganizationToolPermissionResponseMock(),
         { status: 200 },
       );
     },
@@ -437,6 +536,8 @@ export const getBatchCreateApprovalRulesMockHandler = (
 export const getApprovalRulesMock = () => [
   getGetApprovalSettingsMockHandler(),
   getUpdateApprovalSettingsMockHandler(),
+  getListOrganizationToolPermissionsMockHandler(),
+  getSetOrganizationToolPermissionMockHandler(),
   getListApprovalRulesMockHandler(),
   getCreateApprovalRuleMockHandler(),
   getUpdateApprovalRuleMockHandler(),

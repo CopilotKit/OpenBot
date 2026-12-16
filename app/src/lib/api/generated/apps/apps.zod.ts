@@ -235,6 +235,24 @@ export const ListAppsResponse = zod.object({
                   grantedTo: zod
                     .array(zod.string())
                     .describe("The ids of the Bots that may use the action."),
+                  permission: zod
+                    .string()
+                    .describe(
+                      "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+                    )
+                    .optional()
+                    .describe(
+                      "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+                    ),
+                  organizationPermission: zod
+                    .string()
+                    .describe(
+                      "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+                    )
+                    .optional()
+                    .describe(
+                      "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+                    ),
                 })
                 .describe("One action an app offers."),
             )
@@ -601,6 +619,24 @@ export const CreateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -843,6 +879,24 @@ export const GetAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1208,6 +1262,24 @@ export const ReplaceAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1492,6 +1564,24 @@ export const UpdateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1660,6 +1750,24 @@ export const ListAppToolsResponse = zod.object({
           grantedTo: zod
             .array(zod.string())
             .describe("The ids of the Bots that may use the action."),
+          permission: zod
+            .string()
+            .describe(
+              "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+            )
+            .optional()
+            .describe(
+              "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+            ),
+          organizationPermission: zod
+            .string()
+            .describe(
+              "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+            )
+            .optional()
+            .describe(
+              "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+            ),
         })
         .describe("One action an app offers."),
     )
@@ -1904,6 +2012,24 @@ export const RefreshAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )

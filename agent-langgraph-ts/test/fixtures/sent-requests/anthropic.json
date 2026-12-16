@@ -1146,6 +1146,10 @@
               "tool_use_id": "call-oslo"
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         }
       ],
       "system": [
@@ -1414,6 +1418,10 @@
               "tool_use_id": "call-oslo"
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",
@@ -1710,6 +1718,10 @@
               "tool_use_id": "call-oslo"
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",
@@ -2024,6 +2036,10 @@
               "tool_use_id": "call-oslo"
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",

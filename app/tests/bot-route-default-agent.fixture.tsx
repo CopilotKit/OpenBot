@@ -17,6 +17,11 @@ mock.module("@copilotkit/react-core/v2", () => ({
       <textarea aria-label="Chat draft" />
     </div>
   ),
+  // The page listens to the chat's shared agent for its run status (`RunStatusProvider`); with no
+  // provider drawn, an agent whose runs say nothing.
+  useAgent: () => ({
+    agent: { subscribe: () => ({ unsubscribe: () => {} }) },
+  }),
 }));
 
 /*

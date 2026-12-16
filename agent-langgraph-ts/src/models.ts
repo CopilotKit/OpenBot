@@ -47,15 +47,15 @@ import {
   routePolicy,
 } from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
+// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
+// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
+// json-modules.ts (see there for why and how).
+import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import {
   openAIApiOn,
   responsesByRoute,
   statelessFields,
 } from "../../shared/openai-api.ts";
-// The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
-// moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
-// json-modules.ts (see there for why and how).
-import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { startingOutputCap } from "../../shared/output-limit.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import {
@@ -63,8 +63,8 @@ import {
   withContextEditing,
   withKeptThinking,
 } from "./context-room.ts";
-import { deferringFetch } from "./deferred-tools.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
+import { failedStreamFetch } from "./failed-stream.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
 import { withPromptCache } from "./prompt-cache.ts";
@@ -126,23 +126,7 @@ export type RunModel = {
    * it (`native: "clearing"`), so a request is not made room in twice (context-room.ts).
    */
   room?: ForwardedRoom;
-  /**
-   * The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts): sent through the
-   * model gateway marked `defer_loading`, which the gateway loads each provider's own way.
-   */
-  deferredTools?: ReadonlySet<string>;
 };
-
-/**
- * Whether this run's model calls go through OpenBot's model gateway with the run's own pass: only
- * there are tools marked `defer_loading` loaded the provider's way (deferred-tools.ts).
- */
-export function throughGateway(run: RunModel, env: Env): boolean {
-  return (
-    !!gatewayUrl(env) &&
-    (run.route?.via === "openai" || run.route?.via === "anthropic")
-  );
-}
 
 export const ROUTES = new Set([
   "openai",
@@ -326,11 +310,9 @@ export function modelBaseUrl(env: Env): string | undefined {
  * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
  * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
  * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
- * the server retries itself (`openbotSendOnce`) is asked once.
+ * the server retries itself (`openbotSendOnce`) is asked once. So every client here is made with
+ * `maxRetries: 0` (scripts/retry-policy-scan.ts holds it there).
  */
-function retries(_run: RunModel): number {
-  return 0;
-}
 
 /**
  * Every call to OpenBot's model gateway says this engine retries its own (`x-openbot-retries: own`),
@@ -396,8 +378,10 @@ function openAIModel(
   model: string,
   run: RunModel,
   env: Env,
-  fetch?: typeof globalThis.fetch,
+  given?: typeof globalThis.fetch,
 ): BaseChatModel {
+  // A stream that fails part way always throws, never ends quietly (failed-stream.ts).
+  const fetch = failedStreamFetch(given ?? globalThis.fetch);
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
   const apiKey =
@@ -406,15 +390,8 @@ function openAIModel(
   const fields = {
     model,
     apiKey,
-    maxRetries: retries(run),
-    ...(baseURL || fetch
-      ? {
-          configuration: {
-            ...(baseURL ? { baseURL } : {}),
-            ...(fetch ? { fetch } : {}),
-          },
-        }
-      : {}),
+    maxRetries: 0,
+    configuration: { ...(baseURL ? { baseURL } : {}), fetch },
   };
   // The provider's row: the one the server named for the gateway's calls, else the address's.
   const route = openAIRouteOf(run, env, model);
@@ -429,7 +406,7 @@ function openAIModel(
         ...fields,
         configuration: {
           ...(baseURL ? { baseURL } : {}),
-          fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
+          fetch: sessionHeadersFetch(route, fetch),
         },
         useResponsesApi: true,
         zdrEnabled: stateless.store === false,
@@ -589,7 +566,7 @@ function anthropicModel(
               new ChatAnthropic({
                 model,
                 apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-                maxRetries: retries(run),
+                maxRetries: 0,
                 // The model's own largest answer, as Claude Code asks for, not the library's default
                 // (16,384 with the model's thinking inside it): shared/output-limit.ts.
                 maxTokens: startingOutputCap(model),
@@ -631,7 +608,7 @@ function googleModel(model: string, run: RunModel, env: Env): BaseChatModel {
     apiKey:
       env.GOOGLE_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || undefined,
     platformType: "gai",
-    maxRetries: retries(run),
+    maxRetries: 0,
     ...googleEndpoint(env),
     ...(GOOGLE_EFFORTS.has(run.effort)
       ? { reasoningEffort: run.effort as never }
@@ -891,18 +868,13 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
   // gateway says it ran out (shared/model-pass.ts). A renewed-and-resent call is one call to the
   // client and to retry.ts. One pass for the run: the model is built once a run. The renewal carries
   // this engine's own secret, and an engine without one does not renew.
-  // The run's waiting tools marked `defer_loading` on every call, for the gateway to load each
-  // provider's own way (deferred-tools.ts).
-  const fetch = deferringFetch(
-    passFetch(
-      new RunPass(
-        route.token,
-        route.refresh ?? "",
-        env.MANAGED_AGENT_TOKEN ?? "",
-      ),
-      ownRetriesFetch,
+  const fetch = passFetch(
+    new RunPass(
+      route.token,
+      route.refresh ?? "",
+      env.MANAGED_AGENT_TOKEN ?? "",
     ),
-    run.deferredTools ?? new Set(),
+    ownRetriesFetch,
   );
   if (route.via === "anthropic")
     return anthropicModel(
