@@ -30,6 +30,7 @@ const WAIT_MS = 4_000;
 /** A page wait that never holds, of a timeout longer than the test's limit. */
 async function waitPastTheTest() {
   const page = await browser.newPage();
+  // clock: longer than the test's own limit on purpose, as Playwright's 30 s was inside that test's 30 s.
   await page.waitForFunction(() => false, undefined, { timeout: WAIT_MS });
 }
 
