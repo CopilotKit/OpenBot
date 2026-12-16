@@ -1,0 +1,7 @@
+{
+  "contextablemark": { "permission": "write", "role_name": "write" },
+  "jerelvelarde": { "permission": "read", "role_name": "read" },
+  "octocat": { "permission": "read", "role_name": "read" },
+  "samjulien": { "permission": "admin", "role_name": "admin" },
+  "davidmckayv": { "permission": "admin", "role_name": "admin" }
+}
