@@ -56,6 +56,15 @@ export const APP_NOTE_ID_PREFIXES = [
   "openbot:",
 ] as const;
 
+/**
+ * Ids that are never an app note, whatever the text: the person's words sent mid-turn (which reach
+ * the model wrapped in system-reminder tags) and a turn's ask (routines, check-ins, tasks, goal runs).
+ */
+export const NEVER_NOTE_ID_PREFIXES = [
+  "mid-turn-",
+  "openbot-instruction:",
+] as const;
+
 /** Whether a text is an app note's: trimmed, it opens and closes with the system-reminder tags. */
 export function isAppNoteText(text: string): boolean {
   const trimmed = text.trim();
@@ -106,6 +115,14 @@ export function isAppNote(message: {
   content?: unknown;
 }): boolean {
   if (message.role !== "user") return false;
+  // The person's words and a turn's ask are never notes, whatever their text.
+  if (
+    typeof message.id === "string" &&
+    NEVER_NOTE_ID_PREFIXES.some((prefix) =>
+      (message.id as string).startsWith(prefix),
+    )
+  )
+    return false;
   const metadata = message.metadata;
   if (
     metadata &&

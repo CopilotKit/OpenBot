@@ -31,6 +31,7 @@ import {
   APP_NOTE_KEY,
   appNoteMetadata,
   appNoteText,
+  isAppNote,
   isPersonMessage,
 } from "../../shared/app-note.ts";
 import { withReasoning } from "./reasoning.ts";
@@ -78,7 +79,8 @@ function isSilent(message: AnyMessage): boolean {
  *  1. A call is answered by the first later result carrying its id before the next user message.
  *  2. An assistant message keeps only its answered calls; with none left and nothing said, it goes.
  *  3. A result survives only as THE answer to a surviving call.
- * Order is kept, ids are never changed, and an untouched message is the same object.
+ *  4. An app note between a call and its result goes after the result (`notesAfterResults`).
+ * Order is otherwise kept, ids are never changed, and an untouched message is the same object.
  */
 export function sanitizeHistory(
   history: readonly Message[],
@@ -130,12 +132,56 @@ export function sanitizeHistory(
     return rest as AnyMessage;
   });
 
-  return kept.filter((message, index): message is AnyMessage => {
-    if (message === undefined) return false;
-    const id = message.toolCallId;
-    if (id === undefined) return true;
-    return surviving.has(id) && answerAt.get(id) === index;
-  }) as Message[];
+  return notesAfterResults(
+    kept.filter((message, index): message is AnyMessage => {
+      if (message === undefined) return false;
+      const id = message.toolCallId;
+      if (id === undefined) return true;
+      return surviving.has(id) && answerAt.get(id) === index;
+    }),
+  ) as Message[];
+}
+
+/**
+ * Every app note (shared/app-note.ts) that sits between a step's calls and their results, moved to
+ * right after the last of those results; the pair stays whole. Claude Code keeps its reminders after
+ * a step's results, and Anthropic and OpenAI refuse anything between a call and its result. A note
+ * waiting when something else comes (the person, another step) goes just before it. The same array
+ * when nothing moves.
+ */
+function notesAfterResults(messages: AnyMessage[]): AnyMessage[] {
+  const out: AnyMessage[] = [];
+  let open = new Set<string>();
+  let held: AnyMessage[] = [];
+  let moved = false;
+  const flush = () => {
+    out.push(...held);
+    held = [];
+    open = new Set();
+  };
+  for (const message of messages) {
+    if (open.size > 0 && isAppNote(message)) {
+      held.push(message);
+      continue;
+    }
+    if (
+      open.size > 0 &&
+      message.toolCallId !== undefined &&
+      open.has(message.toolCallId)
+    ) {
+      if (held.length > 0) moved = true;
+      out.push(message);
+      open.delete(message.toolCallId);
+      if (open.size === 0) flush();
+      continue;
+    }
+    flush();
+    out.push(message);
+    if (message.toolCalls?.length)
+      open = new Set(message.toolCalls.map((call) => call.id));
+  }
+  flush();
+  return moved ? out : messages;
 }
 
 function contentText(content: unknown): string {

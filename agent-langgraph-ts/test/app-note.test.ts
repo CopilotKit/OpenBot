@@ -149,6 +149,71 @@ test("OpenBot's note after a step's results is not the person's turn", () => {
   assert.equal(turnOf(entriesOf(textOnly)), "u2");
 });
 
+/*
+ * A note never sits between a call and its result: Anthropic and OpenAI refuse it, and Claude Code
+ * keeps its reminders after a step's results. Read by role, the note used to end the call's turn, so
+ * the call and its result were both dropped; now the pair stays whole and the note follows it.
+ */
+test("OpenBot's note between a call and its result is sent after the result, the pair kept whole", async () => {
+  const base = conversation();
+  const input = conversation({
+    messages: [
+      ...(base.messages as unknown[]).slice(0, 2),
+      { id: "u1", role: "user", content: "Look it up." },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "lookup", arguments: '{"q":"x"}' },
+          },
+        ],
+      },
+      REMINDER,
+      { id: "t1", role: "tool", toolCallId: "call_1", content: "found it" },
+    ],
+    tools: [LOOKUP],
+  });
+  // What the run's model is handed, in order.
+  const thread = modelMessages(input.messages as never).filter(
+    (message) => message.getType() !== "system",
+  );
+  assert.deepEqual(
+    thread.map((message) => message.getType()),
+    ["human", "ai", "tool", "human"],
+  );
+  assert.equal(thread[3]?.id, REMINDER.id);
+
+  // And what the provider is sent, on its wire.
+  const provider = await fakeProvider(() => ({ text: "ok" }));
+  try {
+    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    await withEngine(
+      {
+        env: {
+          BOT_PROVIDER: "openai",
+          OPENAI_API_KEY: "sk-test",
+          OPENAI_BASE_URL: `${provider.base}/v1`,
+        },
+      },
+      (url) => run(url, input),
+    );
+    const sent = (provider.requests[0]!.body.messages as Block[]).filter(
+      (message) => message.role !== "system",
+    );
+    assert.deepEqual(
+      sent.map((message) => message.role),
+      ["user", "assistant", "tool", "user"],
+    );
+    assert.equal(sent[2]?.tool_call_id, "call_1");
+  } finally {
+    await provider.close();
+  }
+});
+
 test("A turn's level carries past OpenBot's note: not refused first, and made room in as without it", async () => {
   const provider = await fakeProvider(behindWindow(40_000));
   try {

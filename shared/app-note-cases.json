@@ -89,6 +89,24 @@
     "isAppNote": false
   },
   {
+    "name": "the person's words sent mid-turn, wrapped for the model",
+    "message": {
+      "role": "user",
+      "id": "mid-turn-def",
+      "content": "<system-reminder>\nThe user sent a new message while you were working:\nalso check Tuesday\n\nAddress the message above as you continue this turn.\n</system-reminder>"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "an instruction turn with wrapped text: still the turn's ask",
+    "message": {
+      "role": "user",
+      "id": "openbot-instruction:routine-run:2",
+      "content": "<system-reminder>\nRun the brief\n</system-reminder>"
+    },
+    "isAppNote": false
+  },
+  {
     "name": "an assistant message with a note's id",
     "message": {
       "role": "assistant",
