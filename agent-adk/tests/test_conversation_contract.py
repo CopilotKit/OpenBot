@@ -284,6 +284,29 @@ def test_a_browser_system_row_reaches_the_model_as_conversation_not_instructions
     assert NEWER_QUESTION in _conversation_part(body)
 
 
+def test_a_note_the_app_added_is_never_labelled_as_the_persons_message(monkeypatch):
+    """The run's context goes with the newest user message, the one the library sends. When that
+    is a note OpenBot added in the person's role (shared/app_note.py), it is labelled as OpenBot's:
+    labelled "The person's message", the model read the app's reminder as the person speaking."""
+    note = "CONTRACT_APP_NOTE_adk"
+
+    def with_note(messages):
+        messages += [
+            {"id": "openbot:run-context", "role": "system", "content": "It is Tuesday."},
+            {
+                "id": "openbot-send-back:progress:t1",
+                "role": "user",
+                "content": f"<system-reminder>\nSay a line. {note}\n</system-reminder>",
+            },
+        ]
+
+    body = _two_turns(monkeypatch, "app-note-thread", second=with_note)
+    sent = _conversation_part(body)
+    assert note in sent, "the note never reached the model"
+    assert "The person's message:\\n<system-reminder>" not in sent, "the note was labelled as the person's"
+    assert "OpenBot's note:\\n<system-reminder>" in sent
+
+
 def test_personal_memory_reaches_every_turn_as_data_not_instructions(monkeypatch):
     """The server's quoted personal-memory records, rewritten on every run, reach every turn.
 

@@ -16,7 +16,7 @@ import pytest
 from ag_ui.core import RunAgentInput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.replay import REPLAY_BUDGET_TOKENS, conversation_content, estimated_tokens  # noqa: E402
+from src.replay import REPLAY_BUDGET_TOKENS, conversation_content  # noqa: E402
 from test_long_turn_replay import LATEST_REQUEST, long_turn, replayed  # noqa: E402
 
 from context_room import LEFT_OUT_ID, read_forwarded_room  # noqa: E402
@@ -65,10 +65,17 @@ def with_note(result_size, note, after):
 @pytest.mark.parametrize("marked", sorted(NOTES))
 def test_a_reminder_mid_turn_never_takes_the_persons_latest_request_out_of_the_replay(marked):
     thread = with_note(6_000, NOTES[marked], "step-60")
-    content = conversation_content(thread)
+    # A budget the turn's results still overflow once cleared, so its oldest steps are left out.
+    budget = REPLAY_BUDGET_TOKENS // 10
+    content = conversation_content(thread, budget=budget)
     text = "\n".join(block["text"] for block in content if block["type"] == "text")
-    assert estimated_tokens(content) <= REPLAY_BUDGET_TOKENS
-    assert LATEST_REQUEST in text, "the person's latest request is what the turn answers"
+    assert "earlier steps of this task" in text or "condensed below" in text, (
+        "the turn's oldest steps were left out, or the test proves nothing"
+    )
+    kept = {entry.get("id"): entry for entry in replayed(content)}
+    assert kept.get("latest", {}).get("content") == LATEST_REQUEST, (
+        "the person's latest request is replayed whole, as the message this turn answers"
+    )
 
 
 @pytest.mark.parametrize("marked", sorted(NOTES))
