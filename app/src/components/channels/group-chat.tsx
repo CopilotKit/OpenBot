@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
+  type ComponentProps,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -1013,7 +1014,7 @@ function SharedBotLine({
         <ChannelAvatar participantIds={[agentId]} size={24} />
       </div>
       <MessageContent>
-        <MessageHeader className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <BotLineHeader className="gap-2">
           <span>
             {name} · asked by {askedBy}
           </span>
@@ -1028,7 +1029,7 @@ function SharedBotLine({
               {control}
             </Button>
           ) : null}
-        </MessageHeader>
+        </BotLineHeader>
         {message.status === "queued" ? (
           <p className="text-sm text-muted-foreground" role="status">
             Waiting for its turn
@@ -1113,6 +1114,29 @@ function toolsOf(
   };
 }
 
+/**
+ * THE NAME OVER A BOT'S LINE, STARTING WHERE ITS WORDS START. A message's header is inset to line up
+ * with a person's bubble, and drops the inset only beside a Bot's answer, which has no bubble. A Bot's
+ * line still thinking, waiting, asking or failed has no bubble either, only words, so its name sat
+ * 12px to the right of them and of every other Bot's name (seen on a line waiting for an approval in
+ * the shared conversations end-to-end run). A Bot's line has no bubble in any state, so its name is
+ * never inset: one header for every Bot's line, whatever it shows below.
+ */
+function BotLineHeader({
+  className,
+  ...props
+}: ComponentProps<typeof MessageHeader>) {
+  return (
+    <MessageHeader
+      className={cn(
+        "px-0 text-xs font-medium text-muted-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** One attributed line: a person's bubble, and a Bot's named reply on the left. */
 function GroupLine({
   message,
@@ -1148,10 +1172,10 @@ function GroupLine({
         <ChannelAvatar participantIds={[message.agentId]} size={24} />
       </div>
       <MessageContent>
-        <MessageHeader className="text-xs font-medium text-muted-foreground">
+        <BotLineHeader>
           {name}
           {answeredBy ? ` · answer from ${answeredBy}` : null}
-        </MessageHeader>
+        </BotLineHeader>
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
           <p
