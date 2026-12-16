@@ -5,6 +5,7 @@ import {
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { useBotAttention } from "@/lib/channels/unread";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import { notificationsAllowed } from "@/lib/notifications/permission";
@@ -331,11 +332,15 @@ export function NeedsYouCount({
 }
 
 export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
-  const attention = useQuery(botAttentionQueryOptions());
+  /*
+   * Each Bot's unread as its row in the Bots panel draws it (`useBotAttention`): the dot goes the
+   * moment the last unread conversation is opened, from any list, and comes with a new answer.
+   */
+  const attention = useBotAttention();
   const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention.data);
-  usePingNotifications(lastPing.data, attention.data);
-  const bots = attention.data ?? [];
+  useAttentionNotifications(attention);
+  usePingNotifications(lastPing.data, attention);
+  const bots = attention ?? [];
   const waiting = waitingAcross(bots);
   if (waiting > 0) {
     return (
