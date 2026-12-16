@@ -4,7 +4,7 @@
 import type { ApprovalActionKind } from "./approvalActionKind";
 
 /**
- * One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation.
+ * One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation. One given on a link ask (ApprovalPolicyOutcome site) has toolRef links/*, effect *, and the site's host name as scope: it lets the Bot open links to that site in the conversation.
  */
 export interface ConversationGrant {
   /** @minLength 1 */

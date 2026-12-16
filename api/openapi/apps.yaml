@@ -1004,6 +1004,24 @@ components:
           description: The ids of the Bots that may use the action.
           items:
             type: string
+        permission:
+          description: >-
+            What the person reading set for this action, for every one of
+            their Bots (setToolPermission): needs_approval when they set
+            nothing. Missing from a server without tool permissions; an app
+            then offers no choice.
+          allOf:
+            - $ref: './approvals.yaml#/components/schemas/ToolPermissionLevelAnswer'
+        organizationPermission:
+          description: >-
+            What an administrator set for this action for everybody
+            (setOrganizationToolPermission): members_choose when they set
+            nothing. Where it is anything else it applies whatever the person
+            set, unless the person's own is stricter, and an app shows the
+            person's choice as set by an administrator. Missing from a server
+            without organization tool permissions.
+          allOf:
+            - $ref: './approvals.yaml#/components/schemas/OrganizationToolPermissionLevelAnswer'
     AppWithdrawnGrant:
       type: object
       description: >-

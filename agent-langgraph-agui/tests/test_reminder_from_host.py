@@ -1,14 +1,14 @@
-"""A word now and then on a long job.
+"""Progress reminders have one home: the host.
 
-Live, Claude Sonnet 5.5 on this Bot wrote one line on a 30-step job, twice. After five silent tool
-steps in a row, the next model call is sent a short reminder to say a line, right after the latest
-results (Anthropic's harness reminder, progress_reminder.py). One per silent stretch, none on a
-short job, a line from the model starts the count again, and the person never sees it.
+After five silent tool steps in a row, OpenBot's server adds a note in the person's turn, right
+after the fifth step's results, for every Bot it runs over AG-UI. This Bot used to add its own copy
+too, so it was reminded twice. Now it adds none, on every provider, and passes the host's note
+through as it came.
 
 Driven as the server drives a long job: each step is a run of its own, whose call is handed back,
-answered, and sent back with the whole thread; and, for a deployment's own tools, as one run that
-answers its calls itself step after step. Read where it matters: the requests that reach the model
-provider at its HTTP boundary, and the AG-UI events the person's screen is drawn from.
+answered, and sent back with the whole thread. Read where it matters: the requests that reach the
+model provider at its HTTP boundary. Red before this Bot's copy was taken out (request 5 on carried
+its note).
 """
 
 import json
@@ -23,8 +23,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src import progress_reminder
-from src.progress_reminder import REMINDER, REMINDER_IN_TURN
 from test_model_choice import run, run_body
 from test_progress_updates import sse
 from test_provider_boundaries import _write_synthetic_chatgpt_store
@@ -32,6 +30,14 @@ from test_provider_boundaries import _write_synthetic_chatgpt_store
 LINE = "Ten records read so far; two are overdue. Carrying on."
 TOOL_URL = "http://openbot.test/api/agent-tools/call"
 ANTHROPIC = "http://anthropic.test"
+# The words every progress reminder carries, the host's and this Bot's old one alike.
+HEARD = "hasn't heard from you"
+# The host's note, as OpenBot's server words it.
+HOST_NOTE = (
+    "(A note from the app running this conversation, not a message from the person.) "
+    "The person hasn't heard from you in a while: say in a few words what you're doing, "
+    "then continue."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -49,9 +55,7 @@ def environment(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", "synthetic-server-token")
     monkeypatch.setenv("AGENT_TOOL_TOKEN", "synthetic-tool-token")
     monkeypatch.setenv("OPENBOT_TOOL_URL", TOOL_URL)
-    progress_reminder._system_refused.clear()
     yield
-    progress_reminder._system_refused.clear()
 
 
 def use(monkeypatch, provider):
@@ -220,17 +224,16 @@ def snapshot_of(events):
     return [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"][-1]["messages"]
 
 
-async def job(model, *, deployment=False):
+async def job(model, *, note_after=None):
     """One job, run to its answer the way the server runs it. Returns every event streamed.
 
-    Each run's handed-back calls are answered and the thread sent back whole; with `deployment`
-    the tool is the deployment's, and one run answers every call itself.
+    Each run's handed-back calls are answered and the thread sent back whole. With `note_after`,
+    the caller adds the host's note in the person's turn right after that step's result, as
+    OpenBot's server does after five silent steps.
     """
     body = run_body(model={"model": model}, tools=["read_record"], content="Go through the ledger.")
-    if deployment:
-        body["forwardedProps"]["openbotDeploymentTools"] = ["read_record"]
     streamed = []
-    for _ in range(40):
+    for step in range(1, 41):
         events = await run(body)
         streamed += events
         assert events[-1]["type"] == "RUN_FINISHED", events[-1]
@@ -254,6 +257,11 @@ async def job(model, *, deployment=False):
                     {"id": f"result-{id}", "role": "tool", "toolCallId": id, "content": "18C and dry"}
                     for id in pending
                 ),
+                *(
+                    [{"id": "host-note", "role": "user", "content": HOST_NOTE}]
+                    if step == note_after
+                    else []
+                ),
             ],
         }
     raise AssertionError("the job never finished")
@@ -276,179 +284,65 @@ def messages_of(body):
 
 
 def reminders_in(body):
-    """The index of each message of a request that carries the reminder."""
+    """The index of each message of a request that carries a progress reminder."""
     return [
         index
         for index, message in enumerate(messages_of(body))
-        if REMINDER in text_of(message.get("content"))
+        if HEARD in text_of(message.get("content"))
     ]
-
-
-def assert_never_shown(events):
-    streamed = "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
-    assert "hasn't heard" not in streamed, "no reminder streamed"
-    # Not in any event, the LangChain events the integration passes on as RAW and `rawEvent`
-    # included, nor in the snapshot the conversation is kept as.
-    carrying = sorted({e["type"] for e in events if "hasn't heard" in json.dumps(e)})
-    assert carrying == [], "no reminder in any event or snapshot"
-
-
-def follows_call(body, index, call_id):
-    """Whether the message before `index` carries the result of `call_id`."""
-    return f'"{call_id}"' in json.dumps(messages_of(body)[index - 1])
-
-
-@pytest.mark.asyncio
-async def test_a_30_step_job_that_stays_silent_is_reminded_once_after_the_fifth_step_and_it_stays_there(
-    monkeypatch,
-):
-    use(monkeypatch, "anthropic")
-    with provider(monkeypatch, 30) as requests:
-        events = await job("claude-sonnet-5-5")
-
-    assert len(requests) == 31, "30 steps and the answer"
-    # Requests 0 to 4 make steps 1 to 5: nothing yet.
-    for request in requests[:5]:
-        assert reminders_in(request) == []
-    # Request 5 makes step 6, the first after five silent steps: the reminder ends what it is sent,
-    # a system message right after step 5's result.
-    first = messages_of(requests[5])
-    [at] = reminders_in(requests[5])
-    assert at == len(first) - 1, "after the latest results"
-    assert first[at] == {"role": "system", "content": REMINDER}
-    assert first[at - 1]["role"] == "user"
-    assert follows_call(requests[5], at, "call_5"), "it follows step 5's result"
-    # Every later request keeps it in the same place, everything before it unchanged, and gets no
-    # second one: one per silent stretch.
-    for request in requests[6:]:
-        assert reminders_in(request) == [at]
-        assert messages_of(request)[: at + 1] == first, "an unchanged prefix, so the cache holds"
-    assert_never_shown(events)
-
-
-@pytest.mark.asyncio
-async def test_a_short_job_is_never_reminded(monkeypatch):
-    use(monkeypatch, "anthropic")
-    with provider(monkeypatch, 4) as requests:
-        events = await job("claude-sonnet-5-5")
-
-    assert len(requests) == 5
-    for request in requests:
-        assert reminders_in(request) == []
-    assert_never_shown(events)
-
-
-@pytest.mark.asyncio
-async def test_a_line_from_the_model_starts_the_count_again(monkeypatch):
-    # Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
-    use(monkeypatch, "anthropic")
-    with provider(monkeypatch, 20, lines=[5, 12]) as requests:
-        events = await job("claude-sonnet-5-5")
-
-    reminded = [index for index, request in enumerate(requests) if reminders_in(request)]
-    assert reminded[0] == 10, "the call after step 10, not after step 5"
-    [first] = reminders_in(requests[10])
-    assert follows_call(requests[10], first, "call_10")
-    for request in requests[11:17]:
-        assert reminders_in(request) == [first]
-    # After step 12's line, five more silent steps (13-17) earn a second one, after step 17.
-    second = reminders_in(requests[17])
-    assert len(second) == 2 and second[0] == first
-    assert follows_call(requests[17], second[1], "call_17")
-    # The lines the model wrote are what the person sees, and only those.
-    streamed = "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
-    assert streamed.count(LINE) == 2
-    assert_never_shown(events)
-
-
-@pytest.mark.asyncio
-async def test_a_run_that_answers_its_own_calls_is_reminded_the_same_way(monkeypatch):
-    # A deployment's tool: the run answers each call itself, step after step, and a line said as a
-    # progress update in this run (a thinking block, not yet the thread's text) counts as a line.
-    use(monkeypatch, "anthropic")
-    with provider(monkeypatch, 13, lines=[3]) as requests:
-        events = await job("claude-sonnet-5-5", deployment=True)
-
-    assert len(requests) == 14
-    reminded = [index for index, request in enumerate(requests) if reminders_in(request)]
-    assert reminded == list(range(8, 14)), "five silent steps after the line at step 3"
-    [at] = reminders_in(requests[8])
-    assert follows_call(requests[8], at, "call_8")
-    for request in requests[9:]:
-        assert reminders_in(request) == [at]
-    assert_never_shown(events)
-
-
-@pytest.mark.asyncio
-async def test_a_claude_proxy_that_refuses_a_system_message_mid_thread_is_reminded_in_the_persons_turn(
-    monkeypatch,
-):
-    def refuse(body):
-        if not any(message["role"] == "system" for message in body["messages"]):
-            return None
-        return httpx2.Response(
-            400,
-            json={
-                "type": "error",
-                "error": {
-                    "type": "invalid_request_error",
-                    "message": "messages.12.role: Input should be 'user' or 'assistant', not 'system'",
-                },
-            },
-        )
-
-    use(monkeypatch, "anthropic")
-    with provider(monkeypatch, 7, refuse=refuse) as requests:
-        events = await job("claude-sonnet-5-5")
-
-    refusals = [r for r in requests if any(m["role"] == "system" for m in r["messages"])]
-    assert len(refusals) == 1, "refused once, then asked the other way"
-    last = requests[-1]
-    [at] = reminders_in(last)
-    assert REMINDER_IN_TURN in text_of(messages_of(last)[at]["content"])
-    assert_never_shown(events)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("credential", "model", "form"),
+    ("credential", "model"),
     [
-        ("openai", "gpt-5.2", "system"),
-        ("compatible", "gemini-3.1-pro-preview", "turn"),
-        ("anthropic", "claude-sonnet-5", "turn"),
-        ("plan", "gpt-5.6-sol", "turn"),
+        ("anthropic", "claude-sonnet-5-5"),
+        ("anthropic", "claude-sonnet-5"),
+        ("openai", "gpt-5.2"),
+        ("compatible", "gemini-3.1-pro-preview"),
+        ("plan", "gpt-5.6-sol"),
     ],
 )
-async def test_every_model_is_reminded_in_the_form_its_provider_takes(
-    monkeypatch, tmp_path, credential, model, form
+async def test_a_silent_job_gets_no_progress_reminder_from_this_bot_on_any_model(
+    monkeypatch, tmp_path, credential, model
 ):
     if credential == "plan":
-        # A ChatGPT plan: its integration folds every system message into the developer message at
-        # the top of the input, so the reminder goes in the person's turn and that top stays as it
-        # was.
         auth_file = tmp_path / "chatgpt-auth.json"
         _write_synthetic_chatgpt_store(auth_file)
         monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
     else:
         use(monkeypatch, credential)
-    with provider(monkeypatch, 7) as requests:
+    with provider(monkeypatch, 8) as requests:
         events = await job(model)
 
-    assert len(requests) == 8
-    for request in requests[:5]:
+    assert len(requests) == 9, "8 steps and the answer"
+    for request in requests:
         assert reminders_in(request) == [], model
-    for request in requests[5:]:
-        assert len(reminders_in(request)) == 1, model
-    reminder = messages_of(requests[5])[reminders_in(requests[5])[0]]
-    if form == "system":
-        assert reminder["role"] in ("system", "developer"), reminder
-        assert text_of(reminder["content"]) == REMINDER
-    else:
-        assert reminder["role"] == "user", reminder
-        assert REMINDER_IN_TURN in text_of(reminder["content"])
-    if credential == "plan":
-        assert not any("instructions" in request for request in requests)
-        tops = {json.dumps(request["input"][0], sort_keys=True) for request in requests}
-        assert len(tops) == 1, tops
-        assert json.loads(tops.pop())["role"] == "developer"
-    assert_never_shown(events)
+        # Nothing mid-thread from the harness: a system or developer message only at the top.
+        roles = [message.get("role") for message in messages_of(request)]
+        top = next(
+            (at for at, role in enumerate(roles) if role not in ("system", "developer")),
+            len(roles),
+        )
+        assert not [role for role in roles[top:] if role in ("system", "developer")], model
+    assert not [e for e in events if HEARD in json.dumps(e)]
+
+
+@pytest.mark.asyncio
+async def test_the_hosts_note_reaches_the_model_once_after_the_fifth_steps_results(monkeypatch):
+    use(monkeypatch, "anthropic")
+    with provider(monkeypatch, 8) as requests:
+        await job("claude-sonnet-5-5", note_after=5)
+
+    assert len(requests) == 9
+    for request in requests[:5]:
+        assert reminders_in(request) == []
+    # Request 5 makes step 6: the host's note ends what it is sent, in the person's turn, after
+    # step 5's result, and nothing else is added beside it.
+    sent = messages_of(requests[5])
+    [at] = reminders_in(requests[5])
+    assert at == len(sent) - 1
+    assert sent[at]["role"] == "user"
+    assert HOST_NOTE in text_of(sent[at]["content"])
+    assert '"call_5"' in json.dumps(sent[at - 1 : at + 1]), "it follows step 5's result"
+    assert not [message for message in sent if message.get("role") == "system"]

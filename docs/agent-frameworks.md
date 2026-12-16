@@ -552,7 +552,7 @@ OpenBot's own CrewAI Bot is built this way, and
 messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
 hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
 whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
-Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+Gemini's signatures and the empty-turn rule) that your server does not have. It also relies on
 parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
 `agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
 

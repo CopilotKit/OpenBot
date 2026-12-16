@@ -14,7 +14,6 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import type { RoomRule } from "../../shared/context-room.ts";
 import type { ModelAt } from "../../shared/learned-window.ts";
 import { inputTokensOf } from "./context-room.ts";
-import type { ReminderForm } from "./progress-reminder.ts";
 import type { RunMode } from "./retry.ts";
 
 export type Emit = (event: BaseEvent) => void;
@@ -107,11 +106,6 @@ export type RunContext = {
    * person (progress-updates.ts). Otherwise thinking is never shown.
    */
   progressUpdates: boolean;
-  /**
-   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
-   * or undefined where it is not.
-   */
-  reminder: ReminderForm | undefined;
   /**
    * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
    * or undefined where the model's address does not take it or refused it.

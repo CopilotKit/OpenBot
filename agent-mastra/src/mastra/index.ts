@@ -25,7 +25,6 @@ import {
 } from "../../../shared/model-providers";
 import { reasoningTagsFetch } from "../../../shared/reasoning-tags";
 import { signingFetch } from "./gemini-signatures";
-import { progressReminder } from "./progress-reminder";
 import { withPromptCache } from "./prompt-cache";
 import {
   routeAt,
@@ -346,12 +345,6 @@ const openbot = new Agent({
     const pass = runPassFrom(requestContext);
     return pass ? buildModel(pass) : deploymentModel;
   },
-  // A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
-  // adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
-  // error processors alongside it.
-  errorProcessors: [progressReminder],
-  // Mastra's own cap once error processors are configured, said here so it is not a warning.
-  maxProcessorRetries: 3,
 });
 
 /** The one header OpenBot's server sends, compared without leaking length through timing. */
