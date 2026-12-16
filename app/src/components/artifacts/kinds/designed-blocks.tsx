@@ -318,12 +318,6 @@ export function CardsView({ block }: { block: CardsBlock }) {
   );
 }
 
-/** A stage's fill: the lead colour, a step lighter for each stage after the first. */
-function stageFill(index: number, count: number): string {
-  const share = 100 - Math.round((index / Math.max(count - 1, 1)) * 38);
-  return `color-mix(in oklab, var(--primary) ${share}%, var(--background))`;
-}
-
 /** Concentric rings, the first item in the middle, each named, with what each means beside them. */
 function Rings({
   block,
@@ -439,6 +433,10 @@ function Funnel({
   const items = byPosition(block.items);
   const count = items.length;
   const explained = !inColumn && block.items.some((item) => item.text);
+  // Every stage is drawn as a filled card is, so the text on it reads on every stage, in light and
+  // dark and on a slide of the lead colour; the narrowing shows the stages. Fading later stages
+  // toward the background lost their text in dark mode, where the lead colour is light.
+  const ground = useContext(SlideGroundContext);
   return (
     <figure className="min-w-0" data-block="diagram" data-style="funnel">
       <ol className="flex min-w-0 flex-col gap-2">
@@ -454,11 +452,8 @@ function Funnel({
             >
               <div className="flex justify-center">
                 <div
-                  className="flex min-h-14 items-center justify-center rounded-xl px-4 py-2 text-center text-lg leading-tight font-semibold text-balance text-primary-foreground"
-                  style={{
-                    width: `${width}%`,
-                    backgroundColor: stageFill(index, count),
-                  }}
+                  className="flex min-h-14 items-center justify-center rounded-xl px-4 py-2 text-center text-lg leading-tight font-semibold text-balance"
+                  style={{ ...filled(ground), width: `${width}%` }}
                 >
                   {item.label}
                 </div>
