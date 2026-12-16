@@ -62,6 +62,7 @@ import { newId } from "@/lib/new-id";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
+import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
@@ -408,30 +409,8 @@ export function GroupChat({
       </div>
     );
   // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen, unless gone.
-  /*
-   * ACCESS LOST, AS SLACK AND GOOGLE DOCS SAY IT: in a shared conversation, not an error in red but a
-   * plain statement that the person no longer has it, why that may be, and the one way back (someone
-   * in it adds them again), with a way on to their own conversations.
-   */
-  if (shared && gone)
-    return (
-      <div
-        className={cn("flex flex-col items-start gap-3 py-8", transcriptColumn)}
-        data-slot="access-lost"
-        role="status"
-      >
-        <p className="font-medium text-sm">
-          You no longer have access to this conversation
-        </p>
-        <p className="text-muted-foreground text-sm">
-          Someone took you out of it, or it was deleted. To get back in, ask
-          someone in it to add you again.
-        </p>
-        <Button render={<Link to="/" />} size="sm" variant="outline">
-          Go to your conversations
-        </Button>
-      </div>
-    );
+  // A shared conversation the person no longer has says so, with the way back (access-lost.tsx).
+  if (shared && gone) return <AccessLost />;
   if (group.data === undefined || gone)
     return (
       <div

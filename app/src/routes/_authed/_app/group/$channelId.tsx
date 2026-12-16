@@ -9,6 +9,7 @@ import {
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
+import { AccessLost } from "@/components/channels/access-lost";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   FILES_AND_LINKS,
@@ -59,7 +60,8 @@ function RouteComponent() {
   const channel = useQuery(channelQueryOptions(channelId));
   // A shared conversation draws its people, who's here and its live turns only for a person the
   // server offers them to. Anyone else, and any older server, gets today's group screen.
-  const shared = useSharedConversations() && channel.data?.shared === true;
+  const offered = useSharedConversations();
+  const shared = offered && channel.data?.shared === true;
   // Not where the person works: opened in their organization that has it, or said to be gone.
   const notHere = useConversationElsewhere(channelId, channel.error);
   useMarkOpenChannelRead(channelId);
@@ -137,6 +139,7 @@ function RouteComponent() {
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
           notHere={notHere}
+          offered={offered}
           shared={shared}
           filesButton={
             <FilesAndLinksButton
@@ -159,12 +162,15 @@ function GroupBody({
   agentIds,
   notHere,
   filesButton,
+  offered,
   shared,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
   notHere: ConversationNotHere | undefined;
+  /** Shared conversations are offered to this person, so a gone one may be one they were taken out of. */
+  offered: boolean;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
   /** A shared conversation, offered to this person: its people, who's here, and live turns. */
@@ -191,8 +197,21 @@ function GroupBody({
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
-      {notHere === "looking" ? null : notHere === "gone" ? (
-        <ConversationGone />
+      {notHere === "looking" ? null : notHere === "gone" ||
+        (offered && notHere === "unknown") ? (
+        /*
+         * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
+         * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
+         * someone offered shared conversations it says they no longer have access, which covers both,
+         * not "was deleted", which was wrong for Ines in the end-to-end run. Slack and Google Docs
+         * open a link to something taken from you on a "no access" page the same way. So too when
+         * looking for it in their other organizations failed: not found here is the answer.
+         */
+        offered ? (
+          <AccessLost />
+        ) : (
+          <ConversationGone />
+        )
       ) : (
         // Remounted per channel so one group's transcript never flashes in another.
         <GroupChat channelId={channelId} key={channelId} shared={shared} />
