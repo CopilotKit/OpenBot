@@ -241,6 +241,8 @@ const bot = {
   visibility: "public",
   id: "terra-bot",
   runsOnOpenBotModel: true,
+  // The person's own General Assistant: the Bot a message nobody was named for goes to.
+  packageBotId: "general-assistant",
 };
 
 /**

@@ -76,7 +76,12 @@ function bot(id: string, name: string): AgentProfile {
   };
 }
 
-const GENERAL = bot("general-assistant", "General Assistant");
+// The person's own General Assistant, as the server lists it to them: the default Bot.
+const GENERAL: AgentProfile = {
+  ...bot("general-assistant", "General Assistant"),
+  systemOwned: false,
+  packageBotId: "general-assistant",
+};
 const RESEARCH = bot("research-assistant", "Research Assistant");
 const ROSTER = [GENERAL, RESEARCH];
 

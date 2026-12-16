@@ -66,6 +66,17 @@ function agent(
   };
 }
 
+/** The person's own General Assistant, as the server lists it to them: the default Bot. */
+function ownGeneral(
+  overrides: Partial<AgentProfile> & { id: string },
+): AgentProfile {
+  return agent({
+    systemOwned: false,
+    packageBotId: "general-assistant",
+    ...overrides,
+  });
+}
+
 function queryClientWithAgents(agents: AgentProfile[]) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -152,12 +163,7 @@ function installHomeRoutingFetch(options: {
 
 // Teach a Bot's Try it, once a Bot learned a task from a recording: a new conversation with the task in the box.
 test("/ starts the box with the words a link hands over, and sends them only when the person does", async () => {
-  const own = agent({
-    id: "own-public",
-    mine: true,
-    name: "Own Public",
-    visibility: "public",
-  });
+  const own = ownGeneral({ id: "own-public", name: "Own Public" });
   const starts: string[][] = [];
   installHomeRoutingFetch({
     routeResponse: problem(503, "router down"),
@@ -182,12 +188,7 @@ test("/ starts the box with the words a link hands over, and sends them only whe
  * still installed below and would pick somebody else, so a request to it would show.
  */
 test("/ sends a message with no @ to the default Bot, and asks the server nothing first", async () => {
-  const ownPublic = agent({
-    id: "own-public",
-    mine: true,
-    name: "Own Public",
-    visibility: "public",
-  });
+  const ownPublic = ownGeneral({ id: "own-public", name: "Own Public" });
   const sharedPublic = agent({
     id: "shared-public",
     mine: false,
@@ -243,9 +244,7 @@ test("send opens the placeholder at once, and the only write before the run is t
     { preconnect: originalFetch.preconnect },
   );
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "hello");
@@ -280,9 +279,7 @@ function installHeldConversation(): { answer: (response: Response) => void } {
 test("a start that fails after the person went back home shows its words and reason on that home page", async () => {
   const held = installHeldConversation();
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "ask analyst");
@@ -307,9 +304,7 @@ test("a start that fails after the person went back home shows its words and rea
 test("a start that fails while the person is writing something else on home leaves the box alone", async () => {
   const held = installHeldConversation();
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "ask analyst");
@@ -344,7 +339,7 @@ test("a / skill only another Bot has goes to that Bot, with no request first", a
     starts,
   });
   const client = queryClientWithAgents([
-    agent({ id: "default", name: "Default", visibility: "public" }),
+    ownGeneral({ id: "default", name: "Default" }),
     agent({ id: "writer", name: "Writer", visibility: "public" }),
   ]);
   client.setQueryData(pluginKeys.skillsForAgents(["default", "writer"]), {
@@ -361,7 +356,7 @@ test("a / skill only another Bot has goes to that Bot, with no request first", a
 });
 
 test("the rule: the default Bot, else the first Bot with every skill, else a refusal", () => {
-  const mine = agent({ id: "mine", name: "Mine", mine: true });
+  const mine = ownGeneral({ id: "mine", name: "Mine" });
   const writer = agent({ id: "writer", name: "Writer", mine: false });
   const roster = [writer, mine];
   const held: Record<string, string[]> = {
@@ -383,4 +378,17 @@ test("the rule: the default Bot, else the first Bot with every skill, else a ref
   ).toThrow(NO_BOT_HAS_THE_SKILLS);
   // No Bot at all: refused.
   expect(() => pickBotFor({ skills: [], roster: [], botsFor })).toThrow();
+  // No General Assistant of their own: as before, the Bot they last talked to, else their own first
+  // Bot. A skill still finds the Bot that has it.
+  const ownOther = agent({ id: "other", name: "Other", mine: true });
+  expect(pickBotFor({ skills: [], roster: [writer, ownOther], botsFor })).toBe(
+    "other",
+  );
+  const talkedTo = { ...writer, lastTalkedToAt: "2026-12-15T09:00:00.000Z" };
+  expect(
+    pickBotFor({ skills: [], roster: [talkedTo, ownOther], botsFor }),
+  ).toBe("writer");
+  expect(
+    pickBotFor({ skills: ["draft"], roster: [writer, ownOther], botsFor }),
+  ).toBe("writer");
 });

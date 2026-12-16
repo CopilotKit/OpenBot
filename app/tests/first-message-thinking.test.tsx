@@ -89,8 +89,10 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  // One of the Bots OpenBot starts with, whose composer offers the starter tasks.
+  // One of the Bots OpenBot starts with, whose composer offers the starter tasks. Its instructions
+  // mark it as the personal edition's everyday Bot, where a message nobody was named for goes.
   packageBotId: "personal-assistant",
+  instructions: "",
 };
 
 /** A second Bot, picked into To: beside the first to make a group. */
