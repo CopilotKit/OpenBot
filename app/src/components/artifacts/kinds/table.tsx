@@ -109,8 +109,18 @@ export function ArtifactTable({
           !unboxed &&
           "-mx-4 -mb-3 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4",
         // Unboxed, it is drawn as a document's table: no strip, its first column in line with the title.
+        unboxed && "[&_:is(th,td):first-child]:pl-0",
+        /*
+         * Its last column ends at the edge only where nothing is drawn over that edge. A table that
+         * scrolls within its own height has its scrollbar there: on a Mac, and anywhere scrollbars
+         * overlay the page, it is drawn on top of the content as the rows scroll, and it covered the
+         * last column's figures (a dashboard's counts, reported 2026-12-16). So the last column keeps
+         * its usual room from the edge there, the width the scrollbar takes.
+         */
         unboxed &&
-          "[&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0",
+          (maxHeight
+            ? "[&_:is(th,td):last-child]:pr-3"
+            : "[&_:is(th,td):last-child]:pr-0"),
         !framed && className,
       )}
       data-slot="artifact-table"
