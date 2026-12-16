@@ -38,6 +38,11 @@ APP_NOTE_ID_PREFIXES: tuple[str, ...] = (
     "openbot-silent-ending:",
     "openbot:",
 )
+# Ids that are never an app note, whatever the text: an instruction turn, the person mid-turn.
+PERSON_ID_PREFIXES: tuple[str, ...] = (
+    "openbot-instruction:",
+    "mid-turn-",
+)
 
 # What JavaScript's `String.prototype.trim` strips, which Python's `str.strip` is not: so a text
 # reads the same here and in the TypeScript.
@@ -138,9 +143,70 @@ def is_app_note(message: Any) -> bool:
     message_id = _field(message, "id")
     if isinstance(message_id, str) and message_id.startswith(APP_NOTE_ID_PREFIXES):
         return True
+    # The turn's ask and the person's own words mid-turn are never notes, whatever their text: the
+    # person may paste the tags, and an instruction may quote them.
+    if isinstance(message_id, str) and message_id.startswith(PERSON_ID_PREFIXES):
+        return False
     return is_app_note_text(_content_text(_field(message, "content")))
 
 
 def is_person_message(message: Any) -> bool:
     """Whether a message is the person speaking: a user message that is not an app note."""
     return message is not None and _is_user(message) and not is_app_note(message)
+
+
+def _call_ids(message: Any) -> list[str]:
+    """The ids of the tool calls an assistant message makes (AG-UI, a dict, or LangChain)."""
+    role = _field(message, "role")
+    role = getattr(role, "value", role)
+    if role is None:
+        role = {"ai": "assistant"}.get(_field(message, "type"))
+    if role != "assistant":
+        return []
+    calls = _field(message, "tool_calls", "toolCalls") or []
+    ids = [_field(call, "id") for call in calls]
+    return [call_id for call_id in ids if isinstance(call_id, str)]
+
+
+def _result_id(message: Any) -> str | None:
+    """The call a tool result answers, or None when the message is no tool result."""
+    role = _field(message, "role")
+    role = getattr(role, "value", role)
+    if role is None:
+        role = _field(message, "type")
+    if role != "tool":
+        return None
+    call_id = _field(message, "tool_call_id", "toolCallId")
+    return call_id if isinstance(call_id, str) else None
+
+
+def notes_after_results(messages: list[Any]) -> list[Any]:
+    """The thread with every app note that sits between a tool call and its results moved to just
+    after those results. Nothing is dropped and nothing else moves.
+
+    A provider wants a step's results straight after the step that called for them: a user message
+    between the two is refused (OpenAI) or splits the results from their calls (Anthropic). Claude
+    Code puts a reminder that comes up mid-step beside the step's results, never between a call and
+    its result; this does the same for the notes OpenBot adds.
+    """
+    out: list[Any] = []
+    index = 0
+    while index < len(messages):
+        message = messages[index]
+        out.append(message)
+        index += 1
+        waiting = set(_call_ids(message))
+        held: list[Any] = []
+        while waiting and index < len(messages):
+            following = messages[index]
+            answered = _result_id(following)
+            if answered is not None:
+                waiting.discard(answered)
+                out.append(following)
+            elif is_app_note(following):
+                held.append(following)
+            else:
+                break
+            index += 1
+        out.extend(held)
+    return out

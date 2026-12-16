@@ -43,7 +43,7 @@ from context_window import (  # noqa: E402
     litellm_route,
 )
 from model_call_policy import WORST_CHARS_PER_TOKEN  # noqa: E402
-from app_note import app_note_text, is_app_note, is_person_message  # noqa: E402
+from app_note import app_note_text, is_app_note, is_person_message, notes_after_results  # noqa: E402
 
 # The id a labelled entry goes to Agno under: an OpenBot app-note id (shared/app_note.py), so no
 # reader takes the entry for the person's words.
@@ -252,7 +252,7 @@ def conversation_input(messages):
     """
     converted = [m for m in (_message(message) for message in messages or []) if m is not None]
     instructions = [m for m in converted if m.role == "system"]
-    thread = [m for m in converted if m.role != "system"]
+    thread = notes_after_results([m for m in converted if m.role != "system"])
     start = replay_start(thread, [estimated_tokens(m) for m in thread], _budget)
     if start:
         instructions.append(

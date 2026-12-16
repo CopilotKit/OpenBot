@@ -710,6 +710,37 @@ async def test_surface_tool_calls_end_then_consume_actual_client_result(boundary
 
 
 @pytest.mark.asyncio
+async def test_a_note_between_a_call_and_its_result_reaches_the_model_after_the_result(boundary):
+    """A note OpenBot added while a step's call was out (a reminder to say a line) can sit between
+    the call and its result in the thread. A provider refuses a user message there, so the model is
+    sent the result straight after its call, and the note just after the result: nothing dropped."""
+    name = "computer_navigate"
+    body = run_input([name])
+    first = await run_protocol(body)
+    history = snapshot(first)
+    history += [
+        {
+            "id": "openbot-send-back:progress:t1",
+            "role": "user",
+            "content": "<system-reminder>\nSay a line. NOTE_MARKER_77\n</system-reminder>",
+        },
+        {
+            "id": "result-public",
+            "role": "tool",
+            "toolCallId": "call-" + name,
+            "content": "actual client result: public marker 44",
+        },
+    ]
+    await run_protocol(run_input([name], thread=body["threadId"], messages=history))
+    sent = [m for m in boundary["model"][-1]["messages"] if m["role"] != "system"]
+    roles = [m["role"] for m in sent]
+    call = next(i for i, m in enumerate(sent) if m.get("tool_calls"))
+    assert roles[call + 1] == "tool", "the result follows its call"
+    assert sent[call + 1]["content"] == "actual client result: public marker 44"
+    assert "NOTE_MARKER_77" in json.dumps(sent[call + 2]), "the note follows the result"
+
+
+@pytest.mark.asyncio
 async def test_deployment_tool_executes_only_via_signed_callback_and_continues(
     boundary,
 ):

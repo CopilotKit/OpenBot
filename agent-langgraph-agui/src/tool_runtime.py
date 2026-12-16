@@ -40,6 +40,7 @@ from .whole_thread import WholeThreadAgent, is_server_instruction
 # `shared/` is on the path from `model_retries`, as it is for the retry policy.
 from model_call_log import error_fields_of, model_call_failure_line, request_id_of  # noqa: E402
 from model_call_policy import refusal_in_error  # noqa: E402
+from app_note import notes_after_results  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -817,16 +818,20 @@ def model_messages(messages):
         (index for index, message in enumerate(said) if not isinstance(message, SystemMessage)),
         len(said),
     )
-    return [
-        *[
-            SystemMessage(content=f"{entry.description}\n{entry.value}")
-            for entry in context
-            if entry.description not in DATA_CONTEXT
-        ],
-        *said[:first_turn],
-        *data,
-        *said[first_turn:],
-    ]
+    # A note between a step's calls and their results goes just after the results
+    # (shared/app_note.py), where a provider takes it.
+    return notes_after_results(
+        [
+            *[
+                SystemMessage(content=f"{entry.description}\n{entry.value}")
+                for entry in context
+                if entry.description not in DATA_CONTEXT
+            ],
+            *said[:first_turn],
+            *data,
+            *said[first_turn:],
+        ]
+    )
 
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted

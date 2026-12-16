@@ -46,7 +46,7 @@ from uuid import uuid4
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from app_note import app_note_text, is_app_note, is_person_message
+from app_note import app_note_text, is_app_note, is_person_message, notes_after_results
 from empty_turns import without_empty_turns
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
@@ -1133,7 +1133,7 @@ def _with_instructions(
         for instruction in instructions
         if not instruction.get("after") or id(instruction) in unplaced
     ]
-    return [*leading, *placed]
+    return [*leading, *notes_after_results(placed)]
 
 
 def _requests_as_sent(conversation: list[dict[str, Any]], agent: Agent) -> list[dict[str, Any]]:
