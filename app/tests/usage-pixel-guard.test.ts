@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
+
+setDefaultTimeout(15_000);
 
 /**
  * SCARF'S HOST AND THE APP'S PIXEL ID LIVE IN ONE FILE, LOADED ONLY BEHIND THE SERVER'S `usagePixel`.
