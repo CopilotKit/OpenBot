@@ -73,6 +73,26 @@ impl StepOutcome {
         }
     }
 
+    /// What this step's failure was, as its own output names it: the same cause that chose `said`
+    /// (`explain_machine_error`), for the usage data. None for a step that worked, or one whose
+    /// output names no cause.
+    pub fn cause(&self) -> Option<crate::setup_cause::SetupCause> {
+        if self.ok {
+            return None;
+        }
+        self.detail
+            .as_deref()
+            .and_then(crate::setup_cause::SetupCause::of)
+    }
+
+    /// What the log says of this step: the sentence, and the command's own words under it.
+    pub fn logged(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{}\n{detail}", self.said),
+            None => self.said.clone(),
+        }
+    }
+
     /// This step's failure, for a caller that has to return one.
     pub fn problem(&self) -> crate::problem::Problem {
         let mut problem = crate::problem::Problem::plain(self.said.clone());
@@ -296,9 +316,8 @@ fn podman_as_is_with(
 const MACHINE_SSH_LIMIT: Duration = Duration::from_secs(60);
 
 /// Said when a `machine ssh` timed out and the machine's key can be read by other accounts.
-/// `explain_machine_error` reads it.
-const KEY_SHARED: &str =
-    "Windows' ssh will not use the machine's key, because other accounts can read it";
+/// `setup_cause::SetupCause::of` reads it.
+use crate::setup_cause::KEY_SHARED;
 
 /// `podman machine ssh`, failing at `MACHINE_SSH_LIMIT`. Only then is `shared` asked why, so a
 /// machine that answers pays nothing for the check.
@@ -680,8 +699,9 @@ const USER_MODE_DEVICE: &str = "podman-usermode";
 const HOST_GATEWAY_WAIT: Duration = Duration::from_secs(30);
 const HOST_GATEWAY_RETRY_EVERY: Duration = Duration::from_secs(1);
 /// Said in a failure when the machine's network is still down after restarting it: only a Windows
-/// restart has been seen to bring it back. `explain_machine_error` and `StepOutcome::problem` read it.
-const NETWORK_NOT_UP: &str = "user-mode networking is not working in the openbot VM";
+/// restart has been seen to bring it back. `setup_cause::SetupCause::of` and
+/// `StepOutcome::problem` read it.
+use crate::setup_cause::NETWORK_NOT_UP;
 
 /// How a wait reads the time and lets it pass: the real clock, or a test's.
 struct Clock<N, P> {
@@ -1323,46 +1343,15 @@ pub fn hold_pipe_name(_name: &str) -> Option<()> {
 /// In the person's words, with what to do. Podman's own words stay behind the sentence, in the
 /// failure's detail and the logs; a failure nobody has explained here says so plainly rather than
 /// putting them on the screen.
+///
+/// The cause comes from `setup_cause`, the one list of causes, which also names it in the usage
+/// data (`StepOutcome::cause`): the sentence and the usage data can't say two different things.
 fn explain_machine_error(error: &str) -> String {
-    if error.contains(NETWORK_NOT_UP) {
-        return "Windows needs to restart to finish setting up the software OpenBot runs on. \
-                Restart Windows, then open OpenBot again."
-            .into();
-    }
-    if error.contains("WSL_E_LOCAL_SYSTEM_NOT_SUPPORTED") {
-        return "OpenBot was opened as an administrator, and this step can't run that way. Quit \
-                OpenBot and open it again normally."
-            .into();
-    }
-    if error.contains("WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED") {
-        return "Windows needs a restart to finish turning on a feature OpenBot needs. Restart \
-                Windows, then open OpenBot again."
-            .into();
-    }
-    // WSL keeps this code across display languages (the report in #1513 was Portuguese).
-    // It does not identify the disabled service, so do not guess one or change service settings.
-    if error.to_ascii_lowercase().contains("wsl/0x80070422") {
-        return "Windows couldn't start a service OpenBot needs. Ask your Windows admin to check \
-                that the services for Windows Subsystem for Linux are turned on, then try again."
-            .into();
-    }
-    if error.contains("without Podman user-mode networking") {
-        return "OpenBot needs to restart the software it runs on, and can't while it runs. Quit \
-                OpenBot, restart your computer, then open OpenBot again."
-            .into();
-    }
-    if error.contains(KEY_SHARED) {
-        return "Windows won't use a file OpenBot needs, because other accounts on this computer \
-                can open it. Open Technical details to see the file and the account. Remove that \
-                account's access, then Retry."
-            .into();
-    }
-    if error.contains("not enough space") || error.contains("no space left") {
-        return "There isn't enough disk space to prepare this computer for OpenBot. Free up \
-                some space, then try again."
-            .into();
-    }
-    "OpenBot couldn't prepare this computer to run it. Try again.".into()
+    crate::setup_cause::SetupCause::of(error)
+        .map_or(crate::setup_cause::MACHINE_FAILED, |cause| {
+            cause.said_on_machine()
+        })
+        .into()
 }
 
 /// How to reach the machine this app just started.

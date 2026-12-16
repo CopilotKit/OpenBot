@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use openbot_desktop_lib::{engine, local_eval, quiet, telemetry, usage_data};
+use openbot_desktop_lib::setup_cause::SetupCause;
+use openbot_desktop_lib::{engine, local_eval, local_update, quiet, telemetry, usage_data};
 use tauri::Manager;
 
 pub struct DesktopTelemetry {
@@ -704,6 +705,11 @@ pub struct SetupFailure {
     /// The installation's most telling container, read when the failure is at a step that runs
     /// them (`reads_containers`).
     pub container: Option<telemetry::ContainerReport>,
+    /// What the real error named, the cause that also chose what the person read.
+    pub cause: Option<SetupCause>,
+    /// For a failed CLI call: the step its `cli.log` says failed, and how it ended.
+    pub cli_step: Option<telemetry::CliStep>,
+    pub cli_step_reason: Option<telemetry::CliStepReason>,
 }
 
 impl SetupFailure {
@@ -718,7 +724,61 @@ impl SetupFailure {
             cli_failure: None,
             resources: None,
             container: None,
+            cause: None,
+            cli_step: None,
+            cli_step_reason: None,
         }
+    }
+
+    /**
+    A failure at `step` whose real error is `error`, the words the engine, the system or OpenBot's
+    own check said (a `Problem`'s detail, a row's logged text), with OpenBot's own sentence `said`
+    only where there are no such words. Its cause and class come from the error, never from a
+    sentence that replaced it.
+    */
+    pub fn of_error(step: telemetry::FailingStep, error: Option<&str>, said: &str) -> Self {
+        let cause = error
+            .and_then(SetupCause::of)
+            .or_else(|| SetupCause::of(said));
+        Self::caused(step, cause)
+    }
+
+    /// A failure at `step` with the cause already read (`StepOutcome::cause`).
+    pub fn caused(step: telemetry::FailingStep, cause: Option<SetupCause>) -> Self {
+        Self {
+            cause,
+            ..Self::new(step, class_for(step, cause))
+        }
+    }
+
+    /// A failure the backend's CLI reported or failed on, with the step its `cli.log` says failed
+    /// during the call (`local_eval::take_failed_step`): its name and how it ended, and the cause
+    /// the CLI's own error names. Neither the error nor the step's own name, if it is not one the
+    /// list knows, leaves this computer. A class the CLI's answer didn't give is taken from the
+    /// cause, else from what the step is about.
+    pub fn with_cli_step(mut self, failed: Option<local_update::FailedStep>) -> Self {
+        let Some(failed) = failed else {
+            return self;
+        };
+        let step = telemetry::CliStep::named(&failed.step);
+        self.cli_step = Some(step);
+        self.cli_step_reason = Some(telemetry::CliStepReason::of(
+            failed.reason.as_deref(),
+            failed.exit_code,
+        ));
+        if self.cause.is_none() {
+            self.cause = failed.message.as_deref().and_then(SetupCause::of);
+        }
+        if self.error_class == telemetry::SetupErrorClass::Unknown {
+            if let Some(class) = self
+                .cause
+                .and_then(SetupCause::class)
+                .or_else(|| class_of_cli_step(step))
+            {
+                self.error_class = class;
+            }
+        }
+        self
     }
 
     fn event(&self, step: telemetry::Step) -> telemetry::EventData {
@@ -732,6 +792,9 @@ impl SetupFailure {
             service: self.container.map(|container| container.service),
             service_state: self.container.map(|container| container.state),
             exit_code: self.container.and_then(|container| container.exit_code),
+            cause: self.cause,
+            cli_step: self.cli_step,
+            cli_step_reason: self.cli_step_reason,
         }
     }
 }
@@ -834,19 +897,25 @@ pub fn unreported_failure<R: tauri::Runtime>(
     if cancelled || failures_recorded(app) != before {
         return;
     }
-    let text = format!(
-        "{}\n{}",
-        problem.said,
-        problem.detail.as_deref().unwrap_or("")
-    );
     setup_failed(
         app,
-        SetupFailure::new(failing_step, class_of_row(failing_step, &text)),
+        SetupFailure::of_error(failing_step, problem.detail.as_deref(), &problem.said),
     );
 }
 
-/// The class of a failure at `step`: what the step is about, else what its words say.
+/// The class of a failure at `step` whose words are `text`: what the step is about, else what the
+/// cause the words name says.
+#[cfg(test)]
 pub fn class_of_row(step: telemetry::FailingStep, text: &str) -> telemetry::SetupErrorClass {
+    class_for(step, SetupCause::of(text))
+}
+
+/// The class of a failure at `step` with `cause`: what the step is about, unless the cause says
+/// more. A permission or a full disk says more under any step.
+pub fn class_for(
+    step: telemetry::FailingStep,
+    cause: Option<SetupCause>,
+) -> telemetry::SetupErrorClass {
     use telemetry::{FailingStep as S, SetupErrorClass as C};
     let by_step = match step {
         S::InstallEngine => C::EngineInstallFailed,
@@ -855,90 +924,41 @@ pub fn class_of_row(step: telemetry::FailingStep, text: &str) -> telemetry::Setu
         S::Images => C::ImagePullFailed,
         _ => C::Unknown,
     };
-    match (by_step, class_of_text(text)) {
-        // The words say more than the step does: a permission or a full disk under any step.
+    match (by_step, cause.and_then(SetupCause::class)) {
         (_, Some(said @ (C::PermissionDenied | C::InsufficientResources))) => said,
         (C::Unknown, Some(said)) => said,
         (by_step, _) => by_step,
     }
 }
 
-/**
-A failure's class from its words, as engines, registries and the operating system say them. Only the
-class leaves this function; the words are never recorded.
-*/
+/// A failure's class from its words (`SetupCause::of`). Only the class leaves this function; the
+/// words are never recorded.
+#[cfg(test)]
 pub fn class_of_text(text: &str) -> Option<telemetry::SetupErrorClass> {
+    SetupCause::of(text).and_then(SetupCause::class)
+}
+
+/// What a CLI step is about, for a failure whose error names no cause.
+fn class_of_cli_step(step: telemetry::CliStep) -> Option<telemetry::SetupErrorClass> {
     use telemetry::SetupErrorClass as C;
-    let text = text.to_ascii_lowercase();
-    let any = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
-    if any(&[
-        "no space left on device",
-        "disk is full",
-        "not enough space",
-        "insufficient disk",
-        "out of memory",
-        "cannot allocate memory",
-        "insufficient memory",
-    ]) {
-        return Some(C::InsufficientResources);
-    }
-    if any(&[
-        "pull access denied",
-        "manifest unknown",
-        "manifest for",
-        "error pulling",
-        "failed to pull",
-        "toomanyrequests",
-        "error response from daemon: pull",
-        "no matching manifest",
-        "unauthorized: authentication required",
-        "could not download",
-    ]) {
-        return Some(C::ImagePullFailed);
-    }
-    if any(&[
-        "no such host",
-        "could not resolve",
-        "temporary failure in name resolution",
-        "name resolution",
-        "network is unreachable",
-        "tls handshake timeout",
-        "i/o timeout",
-        "dial tcp",
-        "connection reset",
-        "econnreset",
-        "enotfound",
-        "eai_again",
-        "certificate verify failed",
-        "x509:",
-        "proxyconnect",
-        "offline",
-    ]) {
-        return Some(C::NetworkUnavailable);
-    }
-    if any(&[
-        "permission denied",
-        "access is denied",
-        "access denied",
-        "operation not permitted",
-        "eacces",
-        "eperm",
-        "requires administrator",
-        "not an administrator",
-    ]) {
-        return Some(C::PermissionDenied);
-    }
-    if any(&[
-        "cannot connect to the docker daemon",
-        "is the docker daemon running",
-        "docker daemon is not running",
-        "engine is not answering",
-        "cannot connect to podman",
-        "podman machine is not running",
-    ]) {
-        return Some(C::EngineUnavailable);
-    }
-    None
+    Some(match step.as_str() {
+        "engine_check"
+        | "docker_check"
+        | "host_loopback_check"
+        | "cluster_discovery"
+        | "cluster_create"
+        | "cluster_resume"
+        | "kubeconfig"
+        | "runtime_inspect"
+        // A resource check that failed is one the engine could not run (the storage check's
+        // container exited 125), never a shortage: the CLI says a shortage as
+        // `LOCAL_DOCKER_RESOURCES_SHORT`, which is classed from its reason.
+        | "resource_check"
+        | "engine_storage_check" => C::EngineUnavailable,
+        "release_download" | "chart_download" | "candidate_chart_download" => C::NetworkUnavailable,
+        "image_download" | "system_image_download" | "system_image_tag" => C::ImagePullFailed,
+        _ => return None,
+    })
 }
 
 pub fn cli_failure(failure: local_eval::Failure) -> telemetry::CliFailure {
@@ -1640,6 +1660,16 @@ fn main() {
     }
     // An answer for this command (`local update` reads `answer-update`), else for every call.
     let command = args.get(1).cloned().unwrap_or_default();
+    // Lines this command adds to `~/.copilotkit/cli.log`, as the CLI logs each step it ends.
+    if let Ok(lines) = std::fs::read_to_string(dir.join(format!("log-{command}"))) {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        let folder = std::path::Path::new(&home).join(".copilotkit");
+        std::fs::create_dir_all(&folder).unwrap();
+        let log = folder.join("cli.log");
+        let mut logged = std::fs::read_to_string(&log).unwrap_or_default();
+        logged.push_str(&lines);
+        std::fs::write(&log, logged).unwrap();
+    }
     for (answer, exit) in [
         (format!("answer-{command}"), format!("exit-{command}")),
         ("answer".to_owned(), "exit".to_owned()),
@@ -1694,6 +1724,11 @@ fn main() {
         pub(crate) fn answer_to(&self, command: &str, stdout: &str, exit: i32) {
             std::fs::write(self.dir.join(format!("answer-{command}")), stdout).unwrap();
             std::fs::write(self.dir.join(format!("exit-{command}")), exit.to_string()).unwrap();
+        }
+
+        /// Later `local <command>` calls add `lines` to the CLI's log, as the CLI does.
+        pub(crate) fn log_to(&self, command: &str, lines: &str) {
+            std::fs::write(self.dir.join(format!("log-{command}")), lines).unwrap();
         }
 
         /// Every call so far, one line each, arguments space-separated.
@@ -2588,6 +2623,9 @@ mod tests {
                     service: None,
                     service_state: None,
                     exit_code: None,
+                    cause: None,
+                    cli_step: None,
+                    cli_step_reason: None,
                 },
                 telemetry::EventData::SignIn {
                     outcome: telemetry::SignInOutcome::Restored,

@@ -1444,6 +1444,16 @@ pub enum EventData {
         service_state: Option<ServiceState>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit_code: Option<i64>,
+        /// What the real error named (`setup_cause::SetupCause`), the same cause that chose what
+        /// the person read. Absent when no cause is known; the error itself is never sent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<crate::setup_cause::SetupCause>,
+        /// For a failed CLI call: the last step its `cli.log` says failed, by name from the closed
+        /// list (`CliStep`), and how that step ended (`CliStepReason`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_step: Option<CliStep>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_step_reason: Option<CliStepReason>,
     },
     Activated,
     SetupAbandoned {
@@ -2243,6 +2253,168 @@ pub enum CliReason {
     Unrecognized,
 }
 
+/**
+A step of the backend's command-line tool, by the name its `cli.log` gives it (`local.step`), from a
+closed list: the steps of `local setup` and `local update` (`desktop/src/journeyTimings.json`), and
+the CLI's other steps. Sent with `-` as `_`. A step the list doesn't name is sent as `other`, never
+by its own name.
+*/
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CliStep(&'static str);
+
+/// Every `CliStep`, as sent.
+pub const CLI_STEPS: &[&str] = &[
+    "engine_check",
+    "docker_check",
+    "resource_check",
+    "engine_storage_check",
+    "host_loopback_check",
+    "release_download",
+    "candidate_chart_download",
+    "chart_download",
+    "chart_render",
+    "cluster_discovery",
+    "cluster_create",
+    "cluster_resume",
+    "kubeconfig",
+    "ownership_check",
+    "runtime_inspect",
+    "runtime_identity_write",
+    "image_download",
+    "system_image_download",
+    "system_image_tag",
+    "secrets_apply",
+    "license_apply",
+    "license_reload",
+    "license_ready",
+    "update_backup",
+    "update_backup_wait",
+    "update_schedules",
+    "update_suspend",
+    "update_quiesce",
+    "update_quiesce_wait",
+    "update_jobs",
+    "update_agent_stop",
+    "update_agent_wait",
+    "dependencies_install",
+    "dependencies_wait",
+    "hook_apply",
+    "migration_apply",
+    "migration_wait",
+    "hook_wait",
+    "bootstrap_result",
+    "bootstrapped",
+    "services_start",
+    "service_status",
+    "stack_api_ready",
+    "stack_services_ready",
+    "recorded",
+    "ready",
+    "local_terms",
+    "setup_answers",
+    "other",
+];
+
+impl CliStep {
+    /// The step `cli.log` names, such as `dependencies-wait`: one of the list, or `other`.
+    pub fn named(logged: &str) -> Self {
+        let sent = logged.replace('-', "_");
+        Self(
+            CLI_STEPS
+                .iter()
+                .copied()
+                .find(|known| *known == sent)
+                .unwrap_or("other"),
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl Serialize for CliStep {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for CliStep {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        CLI_STEPS
+            .iter()
+            .copied()
+            .find(|known| *known == name)
+            .map(Self)
+            .ok_or_else(|| serde::de::Error::custom("unknown CLI step"))
+    }
+}
+
+/// How a CLI step that failed ended, from what its `cli.log` line says (`reason`, `exitCode`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CliStepReason {
+    /// The command it ran exited with an error.
+    Exit,
+    /// It ran out of time.
+    Timeout,
+    /// The command could not be started.
+    Spawn,
+    /// It printed more than the CLI keeps.
+    OutputLimit,
+    /// The container engine's API did not answer.
+    Unreachable,
+    /// The container engine's API answered with an error status.
+    EngineStatus,
+    /// Anything else the line says.
+    Other,
+}
+
+impl CliStepReason {
+    pub const ALL: [Self; 7] = [
+        Self::Exit,
+        Self::Timeout,
+        Self::Spawn,
+        Self::OutputLimit,
+        Self::Unreachable,
+        Self::EngineStatus,
+        Self::Other,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Exit => "exit",
+            Self::Timeout => "timeout",
+            Self::Spawn => "spawn",
+            Self::OutputLimit => "output_limit",
+            Self::Unreachable => "unreachable",
+            Self::EngineStatus => "engine_status",
+            Self::Other => "other",
+        }
+    }
+
+    /// From a failed `local.step` line's `reason` (`timeout`, `spawn`, `output limit`,
+    /// `unreachable`, `status 500`, ...), or, with none, its exit code.
+    pub fn of(reason: Option<&str>, exit_code: Option<i64>) -> Self {
+        match reason {
+            Some("timeout") => Self::Timeout,
+            Some("spawn") => Self::Spawn,
+            Some("output limit") => Self::OutputLimit,
+            Some("unreachable") => Self::Unreachable,
+            Some(status) if status.starts_with("status ") => Self::EngineStatus,
+            Some(_) => Self::Other,
+            None if exit_code.is_some_and(|code| code != 0) => Self::Exit,
+            None => Self::Other,
+        }
+    }
+}
+
 /// Why a CLI call produced no report, from the desktop's closed set (`local_eval::Failure`).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -2443,7 +2615,10 @@ pub fn schema_json() -> serde_json::Value {
                 "resources": resources.clone(),
                 "service": services,
                 "service_state": service_states,
-                "exit_code": "option_i64"
+                "exit_code": "option_i64",
+                "cause": crate::setup_cause::SetupCause::ALL.map(crate::setup_cause::SetupCause::as_str),
+                "cli_step": CLI_STEPS,
+                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str)
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -3252,6 +3427,67 @@ mod tests {
         assert_eq!(schema["numeric_version_pattern"], r"^\d+(?:\.\d+){1,3}$");
     }
 
+    /// The CLI's failed step goes by a name from the closed list, never by its own: every step the
+    /// setup and update journeys time is on the list, a step the list doesn't name is `other`, and
+    /// an event carrying any other text for it is refused.
+    #[test]
+    fn the_cli_step_is_a_name_from_the_closed_list() {
+        let timings: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/journeyTimings.json")).unwrap();
+        for journey in ["setup", "update"] {
+            for step in timings[journey]["ends"].as_array().unwrap() {
+                let logged = step[0].as_str().unwrap();
+                assert_ne!(
+                    CliStep::named(logged).as_str(),
+                    "other",
+                    "{journey} step {logged} is not in CLI_STEPS"
+                );
+            }
+        }
+        assert_eq!(
+            CliStep::named("dependencies-wait").as_str(),
+            "dependencies_wait"
+        );
+        for unlisted in ["a-step-from-a-newer-cli", "/Users/someone/.copilotkit", ""] {
+            assert_eq!(CliStep::named(unlisted).as_str(), "other", "{unlisted}");
+        }
+        let sent = serde_json::json!({
+            "kind": "setup_failed",
+            "step": "connect",
+            "error_class": "image_pull_failed",
+            "failing_step": "local_setup",
+            "cli_reason": "local_command_failed",
+            "cause": "registry_refused",
+            "cli_step": "image_download",
+            "cli_step_reason": "timeout"
+        });
+        let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+        assert_eq!(serde_json::to_value(event).unwrap(), sent);
+        for (property, value) in [
+            ("cli_step", "Waiting for databases"),
+            ("cli_step", "image-download"),
+            ("cause", "no space left on device"),
+            ("cli_step_reason", "status 500"),
+        ] {
+            let mut open = sent.clone();
+            open[property] = serde_json::json!(value);
+            assert!(
+                serde_json::from_value::<EventData>(open).is_err(),
+                "took {property}: {value}"
+            );
+        }
+        assert_eq!(
+            CliStepReason::of(Some("status 503"), None),
+            CliStepReason::EngineStatus
+        );
+        assert_eq!(
+            CliStepReason::of(Some("output limit"), None),
+            CliStepReason::OutputLimit
+        );
+        assert_eq!(CliStepReason::of(None, Some(1)), CliStepReason::Exit);
+        assert_eq!(CliStepReason::of(None, None), CliStepReason::Other);
+    }
+
     fn sample_events() -> Vec<EventData> {
         vec![
             EventData::StepViewed {
@@ -3301,6 +3537,9 @@ mod tests {
                 service: None,
                 service_state: None,
                 exit_code: None,
+                cause: None,
+                cli_step: None,
+                cli_step_reason: None,
             },
             EventData::SetupFailed {
                 step: Step::Install,
@@ -3312,6 +3551,23 @@ mod tests {
                 service: Some(ComposeService::AgentComputer),
                 service_state: Some(ServiceState::Exited),
                 exit_code: Some(137),
+                cause: Some(crate::setup_cause::SetupCause::OutOfMemory),
+                cli_step: None,
+                cli_step_reason: None,
+            },
+            EventData::SetupFailed {
+                step: Step::Connect,
+                error_class: SetupErrorClass::NetworkUnavailable,
+                failing_step: Some(FailingStep::LocalSetup),
+                cli_reason: Some(CliReason::LocalCommandFailed),
+                cli_failure: None,
+                resources: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
+                cause: Some(crate::setup_cause::SetupCause::ProxyFailed),
+                cli_step: Some(CliStep::named("image-download")),
+                cli_step_reason: Some(CliStepReason::Exit),
             },
             EventData::SetupFailed {
                 step: Step::Account,
@@ -3334,6 +3590,9 @@ mod tests {
                 service: None,
                 service_state: None,
                 exit_code: None,
+                cause: None,
+                cli_step: None,
+                cli_step_reason: None,
             },
             EventData::Activated,
             EventData::SetupAbandoned { step: Step::Ask },
