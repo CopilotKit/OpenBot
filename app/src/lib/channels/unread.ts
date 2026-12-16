@@ -1,3 +1,4 @@
+import { unseen } from "@openbot/shared/unread";
 import {
   type QueryClient,
   useQuery,
@@ -39,11 +40,11 @@ import { type ChannelPage, type ChannelSummary, channelKeys } from "./queries";
  */
 
 /**
- * Whether a Bot has said something this member has not had on screen yet.
+ * Whether a Bot has said something this member has not had on screen yet: the one rule every app
+ * keeps (`shared/unread.ts`, which OpenBot Mobile reads from its copy), and the server's.
  *
  * A Bot's message, and only a Bot's: your own message carries a null agent id and reading your own
- * words needs no marker. ISO-8601 strings compare correctly as strings, which is the same bet the
- * server's recency sort already makes. The server counts a Bot's unread by the same rule.
+ * words needs no marker.
  */
 export function hasUnseenActivity(
   channel: Pick<
@@ -51,12 +52,11 @@ export function hasUnseenActivity(
     "lastMessageAgentId" | "lastMessageAt" | "lastReadAt"
   >,
 ): boolean {
-  if (channel.lastMessageAgentId === null || channel.lastMessageAt === null) {
-    return false;
-  }
-  return (
-    channel.lastReadAt === null || channel.lastMessageAt > channel.lastReadAt
-  );
+  return unseen({
+    lastMessageAt: channel.lastMessageAt ?? null,
+    lastReadAt: channel.lastReadAt ?? null,
+    lastMessageBotId: channel.lastMessageAgentId ?? null,
+  });
 }
 
 /** Unseen activity somewhere you are not looking. The open conversation is never unread. */

@@ -1,3 +1,4 @@
+import { readAt } from "@openbot/shared/unread";
 import {
   type InfiniteData,
   mutationOptions,
@@ -378,14 +379,15 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                 ? {
                     ...row,
                     /*
-                     * The later of now and the row's own lastMessageAt: lastMessageAt comes from
-                     * another clock, and a marker stamped "now" by a clock running behind it
-                     * would leave the row still reading as unseen — and the dot still lit.
+                     * The later of now and the row's own lastMessageAt (`shared/unread.ts`, as
+                     * the server and the phone write it): lastMessageAt comes from another clock,
+                     * and a marker stamped "now" by a clock running behind it would leave the row
+                     * still reading as unseen — and the dot still lit.
                      */
-                    lastReadAt:
-                      row.lastMessageAt && row.lastMessageAt > now
-                        ? row.lastMessageAt
-                        : now,
+                    lastReadAt: readAt(
+                      { lastMessageAt: row.lastMessageAt ?? null },
+                      now,
+                    ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
                   }
