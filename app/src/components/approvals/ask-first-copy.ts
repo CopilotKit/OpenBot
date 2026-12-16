@@ -44,6 +44,24 @@ export const ASK_BEFORE_TITLE = "Ask before";
 export const ASK_BEFORE_DESCRIPTION =
   "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.";
 
+/*
+ * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a
+ * safety check decide instead. What auto may decide is what the server lets it lift
+ * (approvals/auto-mode.ts `liftable`): sending and posting, and the ordinary changes Ask before or
+ * Auto-review would ask about. Deleting, sharing, paying and sign-in details ask in every mode.
+ */
+export const MODE_TITLE = "Approval mode";
+
+export const MODE_DESCRIPTION =
+  "In Auto, OpenBot's safety check approves safe steps for you, such as sending and posting. Bots still ask before deleting, sharing, paying, or changing sign-in details.";
+
+export const MODE_LABELS = {
+  manual: "Manual",
+  auto: "Auto",
+} as const;
+
+export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
+
 export const ASK_BEFORE_LABELS = {
   risky: "Risky changes",
   every: "Every change",

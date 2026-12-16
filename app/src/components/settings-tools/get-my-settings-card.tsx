@@ -1,5 +1,9 @@
 import { IconUserCircle } from "@/components/icons";
-import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
+import {
+  ASK_FIRST_TITLE,
+  MODE_LABELS,
+  MODE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { HOST_LABELS } from "@/components/approvals/rules";
 import { Badge } from "@/components/gallery/frame";
 import {
@@ -33,6 +37,10 @@ type Output = {
     askBeforeChanges?: boolean;
     autoReview?: boolean;
     hostCommands?: string;
+    /** The mode their Bots work in now. Missing from a server without approval modes. */
+    mode?: string;
+    /** True when the person follows the organization's default mode. */
+    modeIsOrganizationDefault?: boolean;
   } | null;
 };
 
@@ -134,6 +142,16 @@ export function GetMySettingsCard({
       ) : null}
       {settings.approvals ? (
         <SettingsSection title="Before a Bot acts">
+          {settings.approvals.mode ? (
+            <SettingsRow label={MODE_TITLE}>
+              {
+                MODE_LABELS[
+                  settings.approvals.mode === "auto" ? "auto" : "manual"
+                ]
+              }
+              {settings.approvals.modeIsOrganizationDefault ? " (default)" : ""}
+            </SettingsRow>
+          ) : null}
           <SettingsRow label={ASK_FIRST_TITLE}>
             {onOff(settings.approvals.askBeforeChanges)}
           </SettingsRow>
