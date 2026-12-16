@@ -269,10 +269,11 @@ services:
       # brought runs none. No `depends_on` for the same reason: Desktop starts its services by name
       # from images it pulled, and one would start an image it never did.
       LANGGRAPH_TS_COMPOSE_AG_UI_URL: http://agent-langgraph-ts:4215/
-      # Where a ChatGPT plan's model calls go when a LangGraph harness of your own holds the plan and
-      # this server does not. Empty wherever the server holds the plan itself: CHATGPT_AUTH_FILE
-      # (OPENBOT_CHATGPT_AUTH_DIR below) and OpenBot Desktop's sign-in (OPENBOT_CHATGPT_SIGN_IN_FILE
-      # below) are both served by its model gateway. The token falls back to MANAGED_AGENT_TOKEN.
+      # Where a ChatGPT plan's model calls go when this server can't read the plan's token store
+      # itself: the LangGraph harness that holds it. Unused wherever the server holds the plan:
+      # CHATGPT_AUTH_FILE it can read (OPENBOT_CHATGPT_AUTH_DIR below) and OpenBot Desktop's sign-in
+      # (OPENBOT_CHATGPT_SIGN_IN_FILE below) are both served by its model gateway. The token falls
+      # back to MANAGED_AGENT_TOKEN.
       CHATGPT_PLAN_HARNESS_URL: ${CHATGPT_PLAN_HARNESS_URL:-}
       CHATGPT_PLAN_HARNESS_TOKEN: ${CHATGPT_PLAN_HARNESS_TOKEN:-}
       # These three have a container address only the deployment knows, so they take the shape
