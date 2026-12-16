@@ -2057,6 +2057,11 @@ skin:
   stylesheet: theme.css
 ```
 
+The web app reads the stylesheet relative to the tenant package when it is built. Set
+`TENANT_PACKAGE_DIR` for the app build as well as the server, and rebuild the app after changing
+the stylesheet. The file must exist inside the tenant package. Its values override the default
+theme, with unspecified variables keeping their defaults.
+
 Theme CSS may define only `:root` and `.dark` blocks, approved theme variables, and no `@import` or `url()`.
 
 ### `agents.yaml`
