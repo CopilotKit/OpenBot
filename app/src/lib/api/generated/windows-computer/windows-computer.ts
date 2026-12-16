@@ -28,6 +28,8 @@ import type {
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   InvalidWindowsComputerEnrollmentCodeResponse,
+  LeftBehindWindowsVmList,
+  ListLeftBehindWindowsVmsParams,
   ListWindowsComputersParams,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
@@ -1787,6 +1789,257 @@ export function useListWindowsComputers<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getListWindowsComputersQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListLeftBehindWindowsVmsUrl = (
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computers/left-behind?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computers/left-behind`;
+};
+
+/**
+ * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. It keeps trying; deleting one in Azure clears it on the next round. Only an administrator of the organization may read them. One page, newest last try first. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows VMs OpenBot left behind
+ */
+export const listLeftBehindWindowsVms = async (
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<LeftBehindWindowsVmList> => {
+  return apiRequest<LeftBehindWindowsVmList>(
+    getListLeftBehindWindowsVmsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListLeftBehindWindowsVmsQueryKey = (
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/windows-computers/left-behind`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListLeftBehindWindowsVmsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListLeftBehindWindowsVmsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>
+  > = ({ signal }) =>
+    listLeftBehindWindowsVms(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListLeftBehindWindowsVmsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listLeftBehindWindowsVms>>
+>;
+export type ListLeftBehindWindowsVmsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | WindowsComputersNotManagedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListLeftBehindWindowsVms<
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListLeftBehindWindowsVmsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+          TError,
+          Awaited<ReturnType<typeof listLeftBehindWindowsVms>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListLeftBehindWindowsVms<
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+          TError,
+          Awaited<ReturnType<typeof listLeftBehindWindowsVms>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListLeftBehindWindowsVms<
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the Windows VMs OpenBot left behind
+ */
+
+export function useListLeftBehindWindowsVms<
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListLeftBehindWindowsVmsQueryOptions(
     organizationId,
     params,
     options,
