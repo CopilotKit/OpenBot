@@ -30,7 +30,7 @@ export function commandOf(action: {
 export function CommandPreview({ command }: { command: string }) {
   return (
     <figure aria-label="Command">
-      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3 font-mono text-foreground text-xs">
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-foreground text-xs">
         <code>{command}</code>
       </pre>
     </figure>
