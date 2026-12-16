@@ -22137,6 +22137,7 @@ mod tests {
             update_to: None,
             checks_passed: readiness == local_eval::Readiness::Ready,
             shortfall: None,
+            cause: None,
         }
     }
 
@@ -22269,6 +22270,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         };
         let asked = StackId::parse("local-1915a7aafba78d6207a561b0").unwrap();
         let recorded = |ownership| local_eval_state::State {
@@ -22824,6 +22826,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 
