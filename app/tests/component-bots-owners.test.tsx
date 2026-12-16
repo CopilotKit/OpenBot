@@ -302,10 +302,12 @@ describe("Available to, with every person's copy of the same Bot", () => {
     ) as HTMLElement;
     expect(within(samOne).getByText("sam.lee@example.com")).toBeTruthy();
     expect(within(samTwo).getByText("slee@example.com")).toBeTruthy();
-    // ...and Sam's picture where their identity provider gave one.
-    expect(samTwo.querySelector("img")?.getAttribute("src")).toBe(
-      SAM_TWO.image as string,
-    );
+    // ...and Sam's face: their initials until their picture has loaded. A picture is drawn only once
+    // it has loaded (PersonAvatar), and this DOM loads none; that a picture which loads is drawn,
+    // and one that can't is initials, is held in a real browser (avatar-fallback-browser.test.tsx).
+    expect(
+      samTwo.querySelector('[data-slot="avatar-fallback"]')?.textContent,
+    ).toBe("SL");
 
     // Somebody nothing has named is called by their address.
     const nameless = view.container.querySelector(
