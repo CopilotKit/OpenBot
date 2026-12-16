@@ -87,7 +87,21 @@ documents can't be signed in to from there.
 
 Each person's token set (access token, refresh token, expiry) is encrypted in the vault as an
 `mcp_user_token`, like the catalogue's OAuth apps. The access token is used until it is about to
-expire, then refreshed. A server that stops honouring the refresh token asks the person to reconnect.
+expire, then refreshed. A server that stops honouring the refresh token, or turns a sign-in down,
+asks the person to reconnect: the Bot's card offers **Reconnect**, and once the person has signed in
+again the card says the app is ready and the conversation carries on by itself, with no need to ask
+again.
+
+## When its tools change
+
+A server that adds or removes tools, and says so (it declares `tools.listChanged` and sends
+`notifications/tools/list_changed`, as the [MCP
+specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#list-changed-notification)
+asks), is listed again by itself, as **Refresh tools** would list it, as soon as it says so while a
+Bot is using it. Its new tools then show on its page and can be given to Bots like any other; a Bot's
+grants on the tools it already had stay as they were. Claude Code does the same since 2.1.0. A server
+that changes its tools without saying so keeps its old list until somebody presses **Refresh tools**
+on its page.
 
 Registration happens when the server is added, so a server that only accepts apps it has approved
 says so on the form, and nothing is left behind. Figma's remote server is one: it only accepts the
