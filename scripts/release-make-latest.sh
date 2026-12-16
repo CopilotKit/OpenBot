@@ -45,12 +45,14 @@
 # ways, each a single edit:
 # - made Latest: published and marked Latest together (`--draft=false --latest`), so there is no
 #   moment where it is public and not yet Latest;
-# - passed by a newer release that is already Latest (a patch to an older line): it can never be
-#   Latest, so it is published not Latest (`--draft=false --latest=false`) once it carries every
-#   signed installer and a full feed.
-# A held release (RELEASE_HOLD_LATEST, release-hold-latest/<tag>) stays a draft in both cases; the
-# person who finishes its rollout publishes it (docs/releasing.md, "Finish at 100%"). A run that
-# does not make the release Latest (signed again by hand, make-latest unset) leaves a draft a draft.
+# - published not Latest (`--draft=false --latest=false`) once it carries every signed installer and
+#   a full feed, when it is held for a staged rollout (RELEASE_HOLD_LATEST, release-hold-latest/<tag>)
+#   that starts here, or passed by a newer release that is already Latest (a patch to an older
+#   line), so it can never be Latest.
+# Everything that copies a release elsewhere, Downloads sync above all, reads it only once it is
+# published, with a read-only token (scripts/release-draft.test.ts holds the sync to that). A held
+# release that this run does not start a rollout for, and a run that does not make the release
+# Latest (signed again by hand, make-latest unset), leave a draft a draft.
 set -euo pipefail
 
 : "${RELEASE_TAG:?RELEASE_TAG must name the release}"
@@ -133,14 +135,19 @@ if [ "$make_latest" = true ] || [ "$draft" = true ]; then
     fi
     if grep -qxF "refs/heads/release-hold-latest/$RELEASE_TAG" <<<"$markers"; then held=true; fi
     if [ "$becomes" = true ] && [ "$held" = true ] && [ "$make_latest" = true ]; then
-      # A staged rollout: the release stays a signed draft and not Latest, so releases/latest,
-      # downloads.copilotkit.ai/latest/ and both update feeds keep serving the release before it,
-      # and nobody can download it from GitHub. Its signed files go to rollout/<tag>/ instead, which
-      # the edge function hands to the share of viewers its key value store names
-      # (docs/releasing.md, "Staged rollout").
+      # A staged rollout: the release is not Latest, so releases/latest,
+      # downloads.copilotkit.ai/latest/ and both update feeds keep serving the release before it.
+      # Its signed files go to rollout/<tag>/, which the edge function hands to the share of viewers
+      # its key value store names (docs/releasing.md, "Staged rollout"). The rollout starts here, so
+      # the release is published here, not Latest, now that it carries every signed installer and a
+      # full feed: Downloads sync, which copies it, reads releases with a read-only token, and GitHub
+      # shows a draft to nothing less than push access.
+      if [ "$draft" = true ]; then
+        bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
+      fi
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
-      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST or release-hold-latest/$RELEASE_TAG), so $kept stays Latest and $RELEASE_TAG stays a draft."
+      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST or release-hold-latest/$RELEASE_TAG), so $kept stays Latest and $RELEASE_TAG is published, not Latest, for its staged rollout."
       bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
         -f tag="$RELEASE_TAG" -f rollout=true
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."

@@ -659,12 +659,12 @@ jobs:
           else
             section="## ${VERSION#v}"
             # A draft, and never Latest here. Nobody without push access sees a draft, its files or
-            # its download addresses, so nothing of it can be downloaded before it is signed and
-            # Latest. The signing run that attaches its last signed installer publishes it and marks
-            # it Latest in one edit, following `verify`'s decision (BECOMES_LATEST), or keeps it a
-            # draft while it is held for a staged rollout (the make-Latest script, the one place a
-            # stable release is published; see "Which release is Latest" in docs/releasing.md,
-            # and the test there that holds every other path to a draft). Its tag exists
+            # its download addresses, so nothing of it can be downloaded before it is signed. The
+            # signing run that attaches its last signed installer publishes it and marks it Latest
+            # in one edit, following `verify`'s decision (BECOMES_LATEST), or publishes it not
+            # Latest as its staged rollout starts (the make-Latest script, the one place a stable
+            # release is published; see "Which release is Latest" in docs/releasing.md, and the
+            # test there that holds every other path to a draft). Its tag exists
             # already (`release refs`), so the source archive and the tag's commit are there for
             # the signing runs. A re-run leaves the release as it is, draft or not: a signing run
             # may already have published it and moved Latest here.
@@ -716,7 +716,7 @@ jobs:
             if [ "$PRERELEASE" = true ]; then
               echo "The ad-hoc and unsigned installers are attached by the \`installers\` job when they are built, unless a signed one is already there."
             else
-              echo "$VERSION is a draft until the signing run that attaches its last signed installer publishes it and makes it Latest, or keeps it a draft while it is held for a staged rollout."
+              echo "$VERSION is a draft until the signing run that attaches its last signed installer publishes it and makes it Latest, or publishes it not Latest as its staged rollout starts."
             fi
             if [ "$FINAL_FROM_CANDIDATE" = true ]; then
               echo "They carry the CLI the candidate pinned."

@@ -7,15 +7,18 @@
  * from 22:35Z anyone could download its signed installers by version, before the signed build's proof
  * passed (about 23:20Z) and before it was made Latest (23:22Z). Now publish-release.yml creates it as
  * a draft, which nobody without push access can see or download from, and only
- * scripts/release-make-latest.sh publishes it: as it becomes Latest, in the same edit, or, for a
- * release a newer one already passed, once it is signed. A held release stays a draft.
+ * scripts/release-make-latest.sh publishes it: as it becomes Latest, in the same edit, or not Latest
+ * once it is signed, when its staged rollout starts or a newer release already passed it. Downloads
+ * sync, which copies a release to downloads.copilotkit.ai, is started only after that, so its token
+ * stays read-only.
  *
  * Two halves:
  * - the real attach scripts, in the order the signing runs call them, against the pretend GitHub of
  *   scripts/release-fakes.ts, which treats a draft as GitHub does;
  * - a guard over every workflow, script and doc: nothing else publishes a stable release, nothing
  *   marks one Latest without publishing it in the same edit, latest.json goes up after the files it
- *   names, and every job that reads a release by its tag can see a draft.
+ *   names, the attach jobs can see a draft, and no job that distributes a release has
+ *   contents: write.
  */
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
@@ -105,6 +108,21 @@ function attach(
 const publishing = (call: string) =>
   call.startsWith("gh release edit") && call.includes("--draft=false");
 
+/**
+ * Whether every Downloads sync the run started came after the release was published. The sync reads
+ * releases with a read-only token, which GitHub shows no draft, so a sync started on a draft would
+ * mirror nothing.
+ */
+function syncsReadPublished(fake: FakeRepo): boolean {
+  const calls = fake.calls();
+  const published = calls.findIndex(publishing);
+  return calls.every(
+    (call, index) =>
+      !call.startsWith("gh workflow run downloads-sync.yml") ||
+      (published >= 0 && published < index),
+  );
+}
+
 describe("the attach scripts keep a stable release a draft until it is Latest", () => {
   for (const order of [
     ["windows", "mac"],
@@ -130,6 +148,15 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
       ).toEqual([
         "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
       ]);
+      // Downloads sync, started for the new Latest, reads it published.
+      expect(
+        fake
+          .calls()
+          .some((call) =>
+            call.startsWith("gh workflow run downloads-sync.yml"),
+          ),
+      ).toBe(true);
+      expect(syncsReadPublished(fake)).toBe(true);
       // Published only once every signed installer and the feed were on it.
       const [published] = fake.publishes();
       const held = (published ?? "").split(" ")[1]?.split(",") ?? [];
@@ -167,27 +194,29 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
     });
   }
 
-  test("a release held for a staged rollout stays a draft: its files go to the rollout, and GitHub serves them to nobody", () => {
+  test("a release held for a staged rollout stays a draft until its rollout starts, then is published not Latest before the sync copies it", () => {
     const fake = draftRelease("v0.2.0");
     fake.branch("release-hold-latest/v0.3.0");
     const dir = signed("0.3.0");
     expect(attach(fake, dir, "windows", "v0.3.0", "true").code).toBe(0);
+    expect(fake.isDraft()).toBe(true);
     const result = attach(fake, dir, "mac", "v0.3.0", "true");
     expect(result.code).toBe(0);
-    expect(fake.isDraft()).toBe(true);
+    expect(fake.isDraft()).toBe(false);
     expect(fake.latest()).toBe("v0.2.0");
     expect(
-      fake.calls().some((call) => call.startsWith("gh release edit")),
-    ).toBe(false);
-    expect(
-      fake
-        .calls()
-        .some(
-          (call) =>
-            call.startsWith("gh workflow run downloads-sync.yml") &&
-            call.includes("-f tag=v0.3.0 -f rollout=true"),
-        ),
-    ).toBe(true);
+      fake.calls().filter((call) => call.startsWith("gh release edit")),
+    ).toEqual([
+      "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest=false",
+    ]);
+    const calls = fake.calls();
+    const sync = calls.findIndex(
+      (call) =>
+        call.startsWith("gh workflow run downloads-sync.yml") &&
+        call.includes("-f tag=v0.3.0 -f rollout=true"),
+    );
+    expect(sync).toBeGreaterThan(calls.findIndex(publishing));
+    expect(syncsReadPublished(fake)).toBe(true);
   });
 
   test("the variable RELEASE_HOLD_LATEST holds a release the same way", () => {
@@ -195,9 +224,11 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
     const dir = signed("0.3.0");
     const hold = { HOLD_LATEST: "v0.2.9, v0.3.0" };
     expect(attach(fake, dir, "windows", "v0.3.0", "true", hold).code).toBe(0);
-    expect(attach(fake, dir, "mac", "v0.3.0", "true", hold).code).toBe(0);
     expect(fake.isDraft()).toBe(true);
-    expect(fake.calls().some(publishing)).toBe(false);
+    expect(attach(fake, dir, "mac", "v0.3.0", "true", hold).code).toBe(0);
+    expect(fake.isDraft()).toBe(false);
+    expect(fake.latest()).toBe("v0.2.0");
+    expect(syncsReadPublished(fake)).toBe(true);
   });
 
   test("a patch to an older line, passed by a newer Latest release, is published not Latest once it is signed", () => {
@@ -325,10 +356,12 @@ describe("only the make-Latest step publishes a stable release", () => {
     expect(
       offenders.filter((found) => !found.startsWith(`${MAKE_LATEST}:`)),
     ).toEqual([]);
-    // And it does, in exactly its two ways.
+    // And it does, in exactly its two ways: not Latest for a rollout, Latest, not Latest for a
+    // release a newer one passed.
     expect(
       offenders.map((found) => found.replace(/^.*\/gh\.sh" /, "")),
     ).toEqual([
+      'release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false',
       'release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest',
       'release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false',
     ]);
@@ -418,56 +451,81 @@ describe("latest.json goes up after the files it names", () => {
   });
 });
 
-describe("every job that reads a release by its tag can see a draft", () => {
+type Workflow = {
+  permissions?: Record<string, string> | string;
+  jobs?: Record<
+    string,
+    {
+      permissions?: Record<string, string> | string;
+      steps?: { run?: string; with?: Record<string, unknown> }[];
+    }
+  >;
+};
+
+/** Every job of every workflow, with its effective token permissions and the commands it runs. */
+function jobs() {
+  return files(".github/workflows", [".yml", ".yaml"]).flatMap((path) => {
+    const workflow = parse(readFileSync(join(root, path), "utf8")) as Workflow;
+    return Object.entries(workflow.jobs ?? {}).map(([name, job]) => ({
+      path,
+      name,
+      permissions: job.permissions ?? workflow.permissions,
+      runs: (job.steps ?? [])
+        .flatMap((step) => (step.run ?? "").split("\n"))
+        .filter((line) => !line.trimStart().startsWith("#"))
+        .join("\n"),
+      roles: (job.steps ?? []).map((step) =>
+        String(step.with?.["role-to-assume"] ?? ""),
+      ),
+    }));
+  });
+}
+
+/** `contents` as the token gets it: a job given `write-all` has write, one given nothing has none. */
+function contents(permissions: Record<string, string> | string | undefined) {
+  if (typeof permissions === "string") return permissions.replace(/-all$/, "");
+  return permissions?.contents ?? "none";
+}
+
+describe("the attach jobs can see a draft, and nothing that copies a release elsewhere needs to", () => {
   // GitHub shows a draft only to a token with push access
   // (docs.github.com/en/rest/releases/releases: "Only users with push access will receive listings
-  // for draft releases"); for the workflow's token that is `contents: write`.
-  const readers = [
-    "desktop/scripts/publish-signed-mac.sh",
-    "desktop/scripts/publish-signed-windows.sh",
-    "scripts/release-make-latest.sh",
-    "scripts/release-update-feed.sh",
-    "scripts/downloads-sync.sh",
-    "scripts/downloads-images.ts",
-  ];
-
-  test("each job that runs one has contents: write", () => {
-    const seen = new Set<string>();
-    const offenders: string[] = [];
-    for (const path of files(".github/workflows", [".yml"])) {
-      const workflow = parse(readFileSync(join(root, path), "utf8")) as {
-        permissions?: Record<string, string>;
-        jobs?: Record<
-          string,
-          { permissions?: Record<string, string>; steps?: { run?: string }[] }
-        >;
-      };
-      for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
-        const runs = (job.steps ?? [])
-          .flatMap((step) => (step.run ?? "").split("\n"))
-          .filter((line) => !line.trimStart().startsWith("#"))
-          .join("\n");
-        const reads = readers.filter((script) => runs.includes(script));
-        if (reads.length === 0) continue;
-        for (const script of reads) seen.add(script);
-        const contents = (job.permissions ?? workflow.permissions)?.contents;
-        if (contents !== "write")
-          offenders.push(`${path} ${name}: contents ${contents}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-    // The list above is the scripts the attach and sync jobs really run.
-    expect([...seen].sort()).toEqual(
-      [
-        "desktop/scripts/publish-signed-mac.sh",
-        "desktop/scripts/publish-signed-windows.sh",
-        "scripts/downloads-images.ts",
-        "scripts/downloads-sync.sh",
-      ].sort(),
+  // for draft releases"); for the workflow's token that is `contents: write`, which the attach jobs
+  // have anyway to upload.
+  test("each signing attach job has contents: write", () => {
+    const attachers = jobs().filter(({ runs }) =>
+      /desktop\/scripts\/publish-signed-(mac|windows)\.sh/.test(runs),
     );
+    expect(attachers.length).toBeGreaterThan(0);
+    expect(
+      attachers
+        .filter((job) => contents(job.permissions) !== "write")
+        .map(({ path, name }) => `${path} ${name}`),
+    ).toEqual([]);
   });
 
-  test("Downloads sync, which has contents: write to see a draft, never changes a release", () => {
+  // Downloads sync copies a release to downloads.copilotkit.ai and reads it with a read-only token.
+  // It is started only once the release is published (the attach tests above), so it never needs
+  // to see a draft, and its token must never grow to write: with contents: write it could change or
+  // publish the releases it reads.
+  test("no job that distributes a release has contents: write", () => {
+    const distributors = jobs().filter(
+      ({ runs, roles }) =>
+        /scripts\/downloads-[\w-]+\.(sh|ts)\b/.test(runs) ||
+        roles.some((role) => role.includes("openbot-release-downloads")),
+    );
+    // Not blind: the sync job is one of them.
+    expect(distributors.map(({ path, name }) => `${path} ${name}`)).toContain(
+      ".github/workflows/downloads-sync.yml sync",
+    );
+    expect(
+      distributors
+        .filter((job) => contents(job.permissions) === "write")
+        .map(({ path, name }) => `${path} ${name}: contents write`),
+    ).toEqual([]);
+  });
+
+  test("Downloads sync never changes a release", () => {
     for (const path of [
       "scripts/downloads-sync.sh",
       "scripts/downloads-images.ts",

@@ -322,7 +322,7 @@ or a release signed again by hand.
 
 `releases/latest`, the download links under it and the update feed all follow the release marked
 Latest. A stable release is created as a **draft**, not Latest, and stays a draft until the moment
-it becomes Latest: once both signing runs have attached their signed installers and listed them in
+it becomes Latest (or its staged rollout starts, below): once both signing runs have attached their signed installers and listed them in
 `latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
 signing its `-setup.exe`, each under its fixed download name too. Whichever finishes second
 publishes it and marks it Latest in one edit (`gh release edit <tag> --draft=false --latest`, in
@@ -345,11 +345,12 @@ fails if any workflow or script publishes a stable release anywhere else, asks f
 publishing in the same edit, or uploads `latest.json` before the installers it names, and runs the
 attach scripts against a pretend GitHub that treats drafts as GitHub does.
 
-Everything that reads the release before it is Latest does so with push access: the attach jobs
-and Publish release (`contents: write`), Downloads sync (`contents: write`, though it changes
-nothing on GitHub, because GitHub lists a draft only to a token with push access), and a person's
-own `gh`. `gh release view`, `gh release download` and `gh release upload` find a draft by its tag
-for anyone with push access. So a by-hand check of the signed build works the same on the draft:
+Everything that reads the release while it is a draft does so with push access: the attach jobs
+and Publish release (`contents: write`), and a person's own `gh`. `gh release view`,
+`gh release download` and `gh release upload` find a draft by its tag for anyone with push access.
+Downloads sync, which copies a release to downloads.copilotkit.ai, keeps its read-only token and
+is started only once the release is published; it refuses a draft. So a by-hand check of the signed
+build works the same on the draft:
 
 ```sh
 gh release download v1.2.23 -R CopilotKit/OpenBot -p OpenBot-mac-arm64.dmg
@@ -361,10 +362,11 @@ and so does the server's release tooling that rolls OpenBot Cloud, which reads t
 release is a draft. A token from another repository's workflow cannot see the draft either, so a
 release can be deployed to staging by its version only once it is published.
 
-A stable release that a newer one has already passed as Latest, such as a patch to an older line,
-can never become Latest. It is published, not Latest (`--draft=false --latest=false`), by the same
-script, as soon as it carries every signed installer and a full feed. A release signed again by hand
-without `make-latest` is left as it is: a draft stays a draft. A candidate or beta is still
+Two stable releases are published not Latest (`--draft=false --latest=false`), by the same script,
+as soon as they carry every signed installer and a full feed: one held for a staged rollout, as its
+rollout starts ([Staged rollout](#staged-rollout)), and one that a newer release has already passed
+as Latest, such as a patch to an older line, which can never become Latest. A release signed again
+by hand without `make-latest` is left as it is: a draft stays a draft. A candidate or beta is still
 published as a prerelease from the start: it is for testers to find and download by its version, it
 is never Latest, and no app is offered it.
 
@@ -765,9 +767,7 @@ makes a stable release Latest starts it ([`scripts/release-make-latest.sh`](../s
 so the addresses follow within minutes; it also runs every six hours in case anything drifted, and
 by hand. Each run:
 
-- reads the release GitHub marks Latest, which is never a candidate, a beta or a draft (a run for
-  one tag, or a rollout, may read a stable release that is still a draft; see
-  [Staged rollout](#staged-rollout));
+- reads the release GitHub marks Latest, which is never a candidate, a beta or a draft;
 - checks it carries `latest.json` and every installer under its fixed download name, and that each
   versioned installer is the same file as its fixed-name copy, so both are the signed build;
 - compares each file's SHA-256 with what the bucket holds, uploads only what differs, and
@@ -781,7 +781,7 @@ all from this address and go to GitHub only when it does not answer
 
 | Key | What | Cache-Control |
 |---|---|---|
-| `releases/<tag>/container-images.json`, `releases/<tag>/desktop-images.json`, `releases/<tag>/release-manifest.json`, `releases/<tag>/OpenBot-darwin-*.app.tar.gz` | the release's image pins, the list of every image the app may pull for it (which an older app reads to get the release ready before its Update click), the release manifest (whose launcher contract the app reads before it lays a release out) and the Mac updater archives (in `downloads-sync.sh`). A release in a staged rollout is still a draft, whose GitHub addresses answer nobody, so the app finds these here or not at all | a year, immutable |
+| `releases/<tag>/container-images.json`, `releases/<tag>/desktop-images.json`, `releases/<tag>/OpenBot-darwin-*.app.tar.gz` | the release's image pins, the list of every image the app may pull for it (which an older app reads to get the release ready before its Update click) and the Mac updater archives (in `downloads-sync.sh`) | a year, immutable |
 | `releases/<tag>/<tag>.tar.gz` | the source archive a deployment is laid out from, as `github.com/CopilotKit/OpenBot/archive/refs/tags/<tag>.tar.gz` serves it | a year, immutable |
 | `tools/podman/v<version>/<file>`, `tools/compose/v<version>/<file>` | every Podman installer and Compose binary the release's `desktop/src-tauri/src/install.rs` pins, under the upstream file name, checked against those pins | a year, immutable |
 | `v2/` | `{}` (`application/json`), so a registry client's first request answers | five minutes |
@@ -874,9 +874,9 @@ its images and its `releases/<tag>/` files (cached for five minutes, since its s
 still replace an installer), and never `latest/`, which stays the Latest stable release's. Each
 scheduled or Latest run also copies the images, source archive and pinned tools of every published
 prerelease newer than Latest and under 30 days old, so a candidate is covered within six hours of
-publishing without anyone dispatching a run. A stable release that is still a draft is mirrored
-only when asked for by tag or rolled out, with the same checks; any other draft never is. The
-publish workflow does
+publishing without anyone dispatching a run. A draft is never mirrored: the sync's token is
+read-only, which GitHub shows no draft, and a stable release is published before any run is
+started for it ([Which release is Latest](#which-release-is-latest)). The publish workflow does
 not dispatch the sync for a prerelease: it runs from the release branch's own copy of
 `publish-release.yml`, so that would have to land on each release branch; dispatch it by hand to
 cover a candidate sooner.
@@ -931,9 +931,9 @@ When it runs:
   `openbot-release-downloads` may delete only under `releases/` (`s3:DeleteObject` on
   `arn:aws:s3:::copilotkit-openbot-downloads/releases/*`).
 
-Downloads sync never touches the GitHub releases: its job has `contents: write` only because GitHub
-shows a draft to nothing less, and it runs only the bucket side of this script
-(`scripts/release-draft.test.ts` holds it to that). The finish-at-100% path removes those by hand. To see what would go, and then remove it,
+Downloads sync has only `contents: read` on the repository, so it never touches the GitHub
+releases; the finish-at-100% path removes those by hand. `scripts/release-draft.test.ts` fails if
+any job that distributes a release is given `contents: write`. To see what would go, and then remove it,
 from a checkout of `main` with `gh` signed in:
 
 ```sh
@@ -973,11 +973,13 @@ It has three parts:
 
 - **Hold Latest.** The repository variable `RELEASE_HOLD_LATEST` lists release tags, separated by
   spaces or commas, such as `v1.1.0`. A listed release is signed as usual, but the signing run that
-  would make it Latest leaves it a draft, not Latest
+  would make it Latest publishes it not Latest instead, as its rollout starts
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
-  `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it, and
-  nobody outside the share can download it from GitHub: its page and its `releases/download/<tag>/`
-  addresses answer only people with push access. Its images are still tagged `latest`. Set the variable before the release PR merges: a signing run
+  `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. It is
+  a draft until then, like any stable release, and published only now, signed and with a full feed,
+  because the rollout copies it to downloads.copilotkit.ai, where its `releases/<tag>/` files are
+  public anyway, with a token that cannot see a draft. Its images are still tagged `latest`. Set the
+  variable before the release PR merges: a signing run
   sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
   whose signing has already started, push the branch `release-hold-latest/<tag>`
   (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
@@ -986,10 +988,7 @@ It has three parts:
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
-  under its fixed name and the rewritten `latest.json`, with the same checks. Every download the
-  rewritten feed names, and everything else the app fetches for the release (its image lists,
-  release manifest and source archive), is served from `downloads.copilotkit.ai`, so the share
-  never needs the draft's GitHub addresses. To run it by hand:
+  under its fixed name and the rewritten `latest.json`, with the same checks. To run it by hand:
   `gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true`.
 - **Edge split.** The CloudFront Function `openbot-downloads-rollout`
   ([`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js), cloudfront-js-2.0) runs on
@@ -1027,10 +1026,10 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs" --if-match "$(etag)" --key
   1. Remove the tag from `RELEASE_HOLD_LATEST`, and delete its `release-hold-latest/<tag>` branch.
   2. Carry the security floor to it, if the Latest release has one
      (`GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-security-floor.sh v1.1.0`), then publish
-     the release and mark it Latest in one edit:
+     the release (a no-op once its rollout started it) and mark it Latest in one edit:
      `gh release edit v1.1.0 -R CopilotKit/OpenBot --draft=false --latest` (on its release page,
-     **Set as the latest release** and **Publish release** together). Until this step the release is
-     a draft that only the share reaches, through `rollout/<tag>/`. Instead of steps 2 to 4,
+     **Set as the latest release**, and **Publish release** if it is still a draft). Instead of
+     steps 2 to 4,
      `RELEASE_TAG=v1.1.0 MAKE_LATEST=true GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-make-latest.sh`
      with your own `gh` token does all three, and checks the feed.
   3. Run Downloads sync for the Latest release, `gh workflow run downloads-sync.yml --ref main`, and
