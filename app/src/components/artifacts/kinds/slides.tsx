@@ -41,6 +41,7 @@ import {
   TitleView,
 } from "./slide-blocks";
 import { ArtifactThemeScope, useDarkMode } from "./theme";
+import { fillScheme } from "./theme-colors";
 import type { KindViewProps } from "./types";
 
 /**
@@ -312,7 +313,13 @@ export function SlideCanvas({
   // Not over a picture that runs to the slide's edge.
   const showFooter = !!content.footer && index > 0 && slide.layout !== "image";
   const inDefault = useInDefaultDesign();
-  const background = slideBackground(slide, inDefault, useDarkMode());
+  // Dark is the deck's own scheme: a theme with a light surface keeps a light deck in a dark app.
+  const mode = useDarkMode() ? "dark" : "light";
+  const background = slideBackground(
+    slide,
+    inDefault,
+    fillScheme(theme, mode) === "dark",
+  );
   return (
     <ArtifactThemeScope design={designAttribute(inDefault)} theme={theme}>
       <div
