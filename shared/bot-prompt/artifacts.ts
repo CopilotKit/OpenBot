@@ -121,8 +121,23 @@ import { asParagraphs, promptSection } from "./format";
  * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
  * what models get right most often.
  *
- * OUR DESIGN BY DEFAULT, THEIRS WHEN THEY SAY. OpenBot's design system is what an artifact looks like
- * unless the person names another look, brand, library or framework; then that is what the Bot uses.
+ * A LOOK CHOSEN FOR THE SUBJECT, THEIRS WHEN THEY SAY (16 Dec 2026, David: "just pick a color
+ * pattern that fits the task same as claude"). Asked for an "OpenBot marketing strategy" deck, Claude
+ * drew it in OpenBot's own violet with a dark title slide, a violet section slide and lavender
+ * grounds; OpenBot's Bots drew every deck in the one house style, Ink and blue, because this said
+ * "artifacts look like OpenBot by default" and named no theme keys. Claude is the reference: its
+ * published slide skill says "Pick a bold, content-informed color palette... The palette should feel
+ * designed for THIS topic", "Choose colors that match your topic", "One color should dominate
+ * (60-70% visual weight), with 1-2 supporting tones and one sharp accent", and asks for strong
+ * contrast, never "light text on light backgrounds or dark text on dark backgrounds"
+ * (github.com/anthropics/skills, skills/pptx/SKILL.md, changed 2026-11-16); its frontend-design skill
+ * says to "Ground your designs in the subject matter" (skills/frontend-design/SKILL.md, 2026-09-03).
+ * Every other leader lets a person's or an organization's brand win over the model's choice:
+ * Microsoft Copilot in PowerPoint's brand kits, Canva's brand kit, Gamma's workspace theme, ChatGPT's
+ * example deck or template. Gemini Canvas builds slides "complete with a theme" (Workspace Updates,
+ * 2025-10-28). So a Bot picks the colours for the subject (a brand's own when it has one), sets them
+ * as the theme of every typed artifact and in a page's CSS, and uses the person's words over its own
+ * choice. Ink and blue stays the look of an artifact nobody themed. Read 16 Dec 2026.
  *
  * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
  * when the person asks for a file: exported from the artifact, or built on the computer when an export
@@ -174,11 +189,32 @@ export const ARTIFACT_MAKING_LINES = [
   "has moved on, read it again and make your change on the current version. To give it a new name, use",
   "artifact_rename. When a page's answer lists build warnings, fix them with another change.",
   "",
-  "Artifacts look like OpenBot by default: the typed kinds use its colours, type and components for you,",
-  "and a page is built with shadcn components on Tailwind, the Inter font and OpenBot's own icons",
-  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). When the person",
-  "asks for another look, a brand, a library or a framework, use theirs instead: a theme on a typed",
-  "kind, or a page built with what they named.",
+  "Give every artifact a look chosen for its subject, as a designer would, never one house style for",
+  "everything. Pick its colours for this subject: when it is about a known brand or the person's own",
+  "company, that brand's colours; otherwise a palette that suits the topic and its tone, such as calm",
+  "and sober for a finance review, or bright and playful for a children's party. One colour leads, one",
+  "or two quiet tints support it, and one accent stands out. When the person or their standing",
+  "instructions name a brand, colours, fonts or a look, use theirs instead of your own choice.",
+  "",
+  "On a deck, dashboard or document, set that look as its theme every time you make one: colors with",
+  "primary (the lead colour), accent, background, card, muted (a quiet tint), foreground (body text)",
+  "and chart (up to five series colours from the same palette), and dark with the same keys for dark",
+  "mode. Keep every text readable on what it sits on: dark text on light surfaces and light text on",
+  "dark ones, never light on light or dark on dark. A dashboard or document sets dark too, the same",
+  "hues on dark surfaces; a deck sets its own background and keeps its look in both modes, as a printed",
+  "slide does. Vary a deck's slides: give the title slide a strong ground with the slide's",
+  "background, inverse or primary; a section slide primary; a quote or a key point muted; and between",
+  "them cards, big numbers, two columns and charts rather than bullets on every slide.",
+  "",
+  "A page is built with shadcn components on Tailwind, the Inter font and OpenBot's own icons",
+  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). Give it its",
+  "colours the same way: set the theme's variables (--primary, --background, --card, --muted,",
+  "--accent, --chart-1 to --chart-5) for its subject in the page's own CSS, for light and for .dark,",
+  "and draw with the theme's classes (bg-primary, text-muted-foreground) rather than colours written",
+  "into each element. When the person names a library or a framework, build with that instead.",
+  "",
+  "Leave the theme out only when the person asks for OpenBot's own look: the artifact is then drawn",
+  "in OpenBot's default, Ink and blue.",
 ];
 
 /** A real file only when the person asks for one, with or without a computer to build it on. */
