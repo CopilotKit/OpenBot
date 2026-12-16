@@ -4,8 +4,6 @@
 import type { GetCheckInUsageDays } from "./getCheckInUsageDays";
 
 export type GetCheckInUsageParams = {
-  /**
-   * How many days back: 7 or 30.
-   */
+  /** How many days back: 7 or 30. */
   days?: GetCheckInUsageDays;
 };

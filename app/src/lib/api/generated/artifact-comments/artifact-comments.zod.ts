@@ -7,7 +7,9 @@ import * as zod from "zod";
  * Return one page of the artifact's comment threads, newest first, each with every comment in it. Open threads only unless status says otherwise. Anybody signed in who may view the artifact may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List an artifact's comment threads
  */
+export const listArtifactCommentThreadsPathOrganizationIdMin = 1;
 
+export const listArtifactCommentThreadsPathArtifactIdMin = 1;
 export const listArtifactCommentThreadsPathArtifactIdMax = 200;
 
 export const listArtifactCommentThreadsPathArtifactIdRegExp = new RegExp(
@@ -17,13 +19,13 @@ export const listArtifactCommentThreadsPathArtifactIdRegExp = new RegExp(
 export const ListArtifactCommentThreadsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listArtifactCommentThreadsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(listArtifactCommentThreadsPathArtifactIdMin)
     .max(listArtifactCommentThreadsPathArtifactIdMax)
     .regex(listArtifactCommentThreadsPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
@@ -31,8 +33,10 @@ export const ListArtifactCommentThreadsParams = zod.object({
 
 export const listArtifactCommentThreadsQueryStatusDefault = `open`;
 export const listArtifactCommentThreadsQueryLimitDefault = 50;
+export const listArtifactCommentThreadsQueryLimitMin = 1;
 export const listArtifactCommentThreadsQueryLimitMax = 100;
 
+export const listArtifactCommentThreadsQueryCursorMin = 1;
 export const listArtifactCommentThreadsQueryCursorMax = 4096;
 
 export const listArtifactCommentThreadsQueryCursorRegExp = new RegExp(
@@ -46,13 +50,13 @@ export const ListArtifactCommentThreadsQueryParams = zod.object({
     .describe("Which threads to list. open by default."),
   limit: zod
     .int()
-    .min(1)
+    .min(listArtifactCommentThreadsQueryLimitMin)
     .max(listArtifactCommentThreadsQueryLimitMax)
     .default(listArtifactCommentThreadsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listArtifactCommentThreadsQueryCursorMin)
     .max(listArtifactCommentThreadsQueryCursorMax)
     .regex(listArtifactCommentThreadsQueryCursorRegExp)
     .optional()
@@ -61,12 +65,16 @@ export const ListArtifactCommentThreadsQueryParams = zod.object({
     ),
 });
 
+export const listArtifactCommentThreadsResponseThreadsItemVersionMin = 1;
+
+export const listArtifactCommentThreadsResponseThreadsItemAnchorOneExactMin = 1;
 export const listArtifactCommentThreadsResponseThreadsItemAnchorOneExactMax = 1000;
 
 export const listArtifactCommentThreadsResponseThreadsItemAnchorOnePrefixMax = 64;
 
 export const listArtifactCommentThreadsResponseThreadsItemAnchorOneSuffixMax = 64;
 
+export const listArtifactCommentThreadsResponseThreadsItemAnchorOneSelectorMin = 1;
 export const listArtifactCommentThreadsResponseThreadsItemAnchorOneSelectorMax = 500;
 
 export const listArtifactCommentThreadsResponseThreadsItemAnchorOneLabelMax = 200;
@@ -82,7 +90,10 @@ export const ListArtifactCommentThreadsResponse = zod.object({
     zod.object({
       id: zod.string(),
       artifactId: zod.string(),
-      version: zod.int().min(1).describe("The version it was started on."),
+      version: zod
+        .int()
+        .min(listArtifactCommentThreadsResponseThreadsItemVersionMin)
+        .describe("The version it was started on."),
       anchor: zod
         .union([
           zod
@@ -90,7 +101,9 @@ export const ListArtifactCommentThreadsResponse = zod.object({
               kind: zod.enum(["text", "element"]),
               exact: zod
                 .string()
-                .min(1)
+                .min(
+                  listArtifactCommentThreadsResponseThreadsItemAnchorOneExactMin,
+                )
                 .max(
                   listArtifactCommentThreadsResponseThreadsItemAnchorOneExactMax,
                 )
@@ -112,7 +125,9 @@ export const ListArtifactCommentThreadsResponse = zod.object({
                 .describe("A few words just after them."),
               selector: zod
                 .string()
-                .min(1)
+                .min(
+                  listArtifactCommentThreadsResponseThreadsItemAnchorOneSelectorMin,
+                )
                 .max(
                   listArtifactCommentThreadsResponseThreadsItemAnchorOneSelectorMax,
                 )
@@ -288,7 +303,9 @@ export const ListArtifactCommentThreadsResponse = zod.object({
  * Start a thread on the artifact with its first comment, on the version the person is looking at, and optionally on a stretch of its text or one of its elements. With sendToBot, the thread is handed to a Bot at once, as sendArtifactCommentThreadToBot does. Anybody signed in who may view the artifact may start one.
  * @summary Start a comment thread
  */
+export const createArtifactCommentThreadPathOrganizationIdMin = 1;
 
+export const createArtifactCommentThreadPathArtifactIdMin = 1;
 export const createArtifactCommentThreadPathArtifactIdMax = 200;
 
 export const createArtifactCommentThreadPathArtifactIdRegExp = new RegExp(
@@ -298,43 +315,50 @@ export const createArtifactCommentThreadPathArtifactIdRegExp = new RegExp(
 export const CreateArtifactCommentThreadParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentThreadPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentThreadPathArtifactIdMin)
     .max(createArtifactCommentThreadPathArtifactIdMax)
     .regex(createArtifactCommentThreadPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
 });
 
+export const createArtifactCommentThreadHeaderIdempotencyKeyMin = 1;
 export const createArtifactCommentThreadHeaderIdempotencyKeyMax = 128;
 
 export const CreateArtifactCommentThreadHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createArtifactCommentThreadHeaderIdempotencyKeyMin)
     .max(createArtifactCommentThreadHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createArtifactCommentThreadBodyVersionMin = 1;
+
+export const createArtifactCommentThreadBodyBodyMin = 1;
 export const createArtifactCommentThreadBodyBodyMax = 4000;
 
 export const createArtifactCommentThreadBodyBodyRegExp = new RegExp("\\S");
+export const createArtifactCommentThreadBodyAnchorExactMin = 1;
 export const createArtifactCommentThreadBodyAnchorExactMax = 1000;
 
 export const createArtifactCommentThreadBodyAnchorPrefixMax = 64;
 
 export const createArtifactCommentThreadBodyAnchorSuffixMax = 64;
 
+export const createArtifactCommentThreadBodyAnchorSelectorMin = 1;
 export const createArtifactCommentThreadBodyAnchorSelectorMax = 500;
 
 export const createArtifactCommentThreadBodyAnchorLabelMax = 200;
 
+export const createArtifactCommentThreadBodySendToBotBotIdMin = 1;
 export const createArtifactCommentThreadBodySendToBotBotIdMax = 128;
 
 export const createArtifactCommentThreadBodySendToBotBotIdRegExp = new RegExp(
@@ -342,10 +366,13 @@ export const createArtifactCommentThreadBodySendToBotBotIdRegExp = new RegExp(
 );
 
 export const CreateArtifactCommentThreadBody = zod.object({
-  version: zod.int().min(1).describe("The version the person is looking at."),
+  version: zod
+    .int()
+    .min(createArtifactCommentThreadBodyVersionMin)
+    .describe("The version the person is looking at."),
   body: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentThreadBodyBodyMin)
     .max(createArtifactCommentThreadBodyBodyMax)
     .regex(createArtifactCommentThreadBodyBodyRegExp)
     .describe("The first comment, as Markdown. Trimmed."),
@@ -354,7 +381,7 @@ export const CreateArtifactCommentThreadBody = zod.object({
       kind: zod.enum(["text", "element"]),
       exact: zod
         .string()
-        .min(1)
+        .min(createArtifactCommentThreadBodyAnchorExactMin)
         .max(createArtifactCommentThreadBodyAnchorExactMax)
         .optional()
         .describe("The words commented on. Required for text."),
@@ -370,7 +397,7 @@ export const CreateArtifactCommentThreadBody = zod.object({
         .describe("A few words just after them."),
       selector: zod
         .string()
-        .min(1)
+        .min(createArtifactCommentThreadBodyAnchorSelectorMin)
         .max(createArtifactCommentThreadBodyAnchorSelectorMax)
         .optional()
         .describe("The element, as a CSS selector. Required for element."),
@@ -390,7 +417,7 @@ export const CreateArtifactCommentThreadBody = zod.object({
     .object({
       botId: zod
         .string()
-        .min(1)
+        .min(createArtifactCommentThreadBodySendToBotBotIdMin)
         .max(createArtifactCommentThreadBodySendToBotBotIdMax)
         .regex(createArtifactCommentThreadBodySendToBotBotIdRegExp)
         .optional()
@@ -401,12 +428,16 @@ export const CreateArtifactCommentThreadBody = zod.object({
     .optional(),
 });
 
+export const createArtifactCommentThreadResponseVersionMin = 1;
+
+export const createArtifactCommentThreadResponseAnchorOneExactMin = 1;
 export const createArtifactCommentThreadResponseAnchorOneExactMax = 1000;
 
 export const createArtifactCommentThreadResponseAnchorOnePrefixMax = 64;
 
 export const createArtifactCommentThreadResponseAnchorOneSuffixMax = 64;
 
+export const createArtifactCommentThreadResponseAnchorOneSelectorMin = 1;
 export const createArtifactCommentThreadResponseAnchorOneSelectorMax = 500;
 
 export const createArtifactCommentThreadResponseAnchorOneLabelMax = 200;
@@ -414,7 +445,10 @@ export const createArtifactCommentThreadResponseAnchorOneLabelMax = 200;
 export const CreateArtifactCommentThreadResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(createArtifactCommentThreadResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -422,7 +456,7 @@ export const CreateArtifactCommentThreadResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(createArtifactCommentThreadResponseAnchorOneExactMin)
             .max(createArtifactCommentThreadResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -438,7 +472,7 @@ export const CreateArtifactCommentThreadResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(createArtifactCommentThreadResponseAnchorOneSelectorMin)
             .max(createArtifactCommentThreadResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),
@@ -589,12 +623,15 @@ export const CreateArtifactCommentThreadResponse = zod.object({
  * Return one thread with every comment in it, open or resolved. Anybody signed in who may view the artifact may read it.
  * @summary Read a comment thread
  */
+export const getArtifactCommentThreadPathOrganizationIdMin = 1;
 
+export const getArtifactCommentThreadPathArtifactIdMin = 1;
 export const getArtifactCommentThreadPathArtifactIdMax = 200;
 
 export const getArtifactCommentThreadPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const getArtifactCommentThreadPathThreadIdMin = 1;
 export const getArtifactCommentThreadPathThreadIdMax = 200;
 
 export const getArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
@@ -602,30 +639,34 @@ export const getArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
 export const GetArtifactCommentThreadParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getArtifactCommentThreadPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(getArtifactCommentThreadPathArtifactIdMin)
     .max(getArtifactCommentThreadPathArtifactIdMax)
     .regex(getArtifactCommentThreadPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(getArtifactCommentThreadPathThreadIdMin)
     .max(getArtifactCommentThreadPathThreadIdMax)
     .regex(getArtifactCommentThreadPathThreadIdRegExp)
     .describe("The comment thread's id."),
 });
 
+export const getArtifactCommentThreadResponseVersionMin = 1;
+
+export const getArtifactCommentThreadResponseAnchorOneExactMin = 1;
 export const getArtifactCommentThreadResponseAnchorOneExactMax = 1000;
 
 export const getArtifactCommentThreadResponseAnchorOnePrefixMax = 64;
 
 export const getArtifactCommentThreadResponseAnchorOneSuffixMax = 64;
 
+export const getArtifactCommentThreadResponseAnchorOneSelectorMin = 1;
 export const getArtifactCommentThreadResponseAnchorOneSelectorMax = 500;
 
 export const getArtifactCommentThreadResponseAnchorOneLabelMax = 200;
@@ -633,7 +674,10 @@ export const getArtifactCommentThreadResponseAnchorOneLabelMax = 200;
 export const GetArtifactCommentThreadResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(getArtifactCommentThreadResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -641,7 +685,7 @@ export const GetArtifactCommentThreadResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(getArtifactCommentThreadResponseAnchorOneExactMin)
             .max(getArtifactCommentThreadResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -657,7 +701,7 @@ export const GetArtifactCommentThreadResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(getArtifactCommentThreadResponseAnchorOneSelectorMin)
             .max(getArtifactCommentThreadResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),
@@ -808,12 +852,15 @@ export const GetArtifactCommentThreadResponse = zod.object({
  * Add a comment to a thread. A reply to a resolved thread opens it again. Anybody signed in who may view the artifact may reply.
  * @summary Reply in a comment thread
  */
+export const createArtifactCommentPathOrganizationIdMin = 1;
 
+export const createArtifactCommentPathArtifactIdMin = 1;
 export const createArtifactCommentPathArtifactIdMax = 200;
 
 export const createArtifactCommentPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const createArtifactCommentPathThreadIdMin = 1;
 export const createArtifactCommentPathThreadIdMax = 200;
 
 export const createArtifactCommentPathThreadIdRegExp = new RegExp("\\S");
@@ -821,36 +868,38 @@ export const createArtifactCommentPathThreadIdRegExp = new RegExp("\\S");
 export const CreateArtifactCommentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentPathArtifactIdMin)
     .max(createArtifactCommentPathArtifactIdMax)
     .regex(createArtifactCommentPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentPathThreadIdMin)
     .max(createArtifactCommentPathThreadIdMax)
     .regex(createArtifactCommentPathThreadIdRegExp)
     .describe("The comment thread's id."),
 });
 
+export const createArtifactCommentHeaderIdempotencyKeyMin = 1;
 export const createArtifactCommentHeaderIdempotencyKeyMax = 128;
 
 export const CreateArtifactCommentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createArtifactCommentHeaderIdempotencyKeyMin)
     .max(createArtifactCommentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createArtifactCommentBodyBodyMin = 1;
 export const createArtifactCommentBodyBodyMax = 4000;
 
 export const createArtifactCommentBodyBodyRegExp = new RegExp("\\S");
@@ -858,18 +907,22 @@ export const createArtifactCommentBodyBodyRegExp = new RegExp("\\S");
 export const CreateArtifactCommentBody = zod.object({
   body: zod
     .string()
-    .min(1)
+    .min(createArtifactCommentBodyBodyMin)
     .max(createArtifactCommentBodyBodyMax)
     .regex(createArtifactCommentBodyBodyRegExp)
     .describe("The comment, as Markdown. Trimmed."),
 });
 
+export const createArtifactCommentResponseVersionMin = 1;
+
+export const createArtifactCommentResponseAnchorOneExactMin = 1;
 export const createArtifactCommentResponseAnchorOneExactMax = 1000;
 
 export const createArtifactCommentResponseAnchorOnePrefixMax = 64;
 
 export const createArtifactCommentResponseAnchorOneSuffixMax = 64;
 
+export const createArtifactCommentResponseAnchorOneSelectorMin = 1;
 export const createArtifactCommentResponseAnchorOneSelectorMax = 500;
 
 export const createArtifactCommentResponseAnchorOneLabelMax = 200;
@@ -877,7 +930,10 @@ export const createArtifactCommentResponseAnchorOneLabelMax = 200;
 export const CreateArtifactCommentResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(createArtifactCommentResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -885,7 +941,7 @@ export const CreateArtifactCommentResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(createArtifactCommentResponseAnchorOneExactMin)
             .max(createArtifactCommentResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -901,7 +957,7 @@ export const CreateArtifactCommentResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(createArtifactCommentResponseAnchorOneSelectorMin)
             .max(createArtifactCommentResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),
@@ -1052,15 +1108,19 @@ export const CreateArtifactCommentResponse = zod.object({
  * Delete one of the caller's own comments. Deleting a thread's only comment deletes the thread. Only the person who wrote it may delete it, and a Bot's reply is deleted by the person it answered for.
  * @summary Delete a comment
  */
+export const deleteArtifactCommentPathOrganizationIdMin = 1;
 
+export const deleteArtifactCommentPathArtifactIdMin = 1;
 export const deleteArtifactCommentPathArtifactIdMax = 200;
 
 export const deleteArtifactCommentPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const deleteArtifactCommentPathThreadIdMin = 1;
 export const deleteArtifactCommentPathThreadIdMax = 200;
 
 export const deleteArtifactCommentPathThreadIdRegExp = new RegExp("\\S");
+export const deleteArtifactCommentPathCommentIdMin = 1;
 export const deleteArtifactCommentPathCommentIdMax = 200;
 
 export const deleteArtifactCommentPathCommentIdRegExp = new RegExp("\\S");
@@ -1068,36 +1128,37 @@ export const deleteArtifactCommentPathCommentIdRegExp = new RegExp("\\S");
 export const DeleteArtifactCommentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteArtifactCommentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(deleteArtifactCommentPathArtifactIdMin)
     .max(deleteArtifactCommentPathArtifactIdMax)
     .regex(deleteArtifactCommentPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(deleteArtifactCommentPathThreadIdMin)
     .max(deleteArtifactCommentPathThreadIdMax)
     .regex(deleteArtifactCommentPathThreadIdRegExp)
     .describe("The comment thread's id."),
   commentId: zod
     .string()
-    .min(1)
+    .min(deleteArtifactCommentPathCommentIdMin)
     .max(deleteArtifactCommentPathCommentIdMax)
     .regex(deleteArtifactCommentPathCommentIdRegExp)
     .describe("The comment's id."),
 });
 
+export const deleteArtifactCommentHeaderIdempotencyKeyMin = 1;
 export const deleteArtifactCommentHeaderIdempotencyKeyMax = 128;
 
 export const DeleteArtifactCommentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteArtifactCommentHeaderIdempotencyKeyMin)
     .max(deleteArtifactCommentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1110,12 +1171,15 @@ export const DeleteArtifactCommentResponse = zod.void();
  * Mark a thread resolved. Resolving one already resolved changes nothing. The person who started it, and anybody who may edit the artifact, may resolve it.
  * @summary Resolve a comment thread
  */
+export const resolveArtifactCommentThreadPathOrganizationIdMin = 1;
 
+export const resolveArtifactCommentThreadPathArtifactIdMin = 1;
 export const resolveArtifactCommentThreadPathArtifactIdMax = 200;
 
 export const resolveArtifactCommentThreadPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const resolveArtifactCommentThreadPathThreadIdMin = 1;
 export const resolveArtifactCommentThreadPathThreadIdMax = 200;
 
 export const resolveArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
@@ -1123,42 +1187,47 @@ export const resolveArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
 export const ResolveArtifactCommentThreadParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(resolveArtifactCommentThreadPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(resolveArtifactCommentThreadPathArtifactIdMin)
     .max(resolveArtifactCommentThreadPathArtifactIdMax)
     .regex(resolveArtifactCommentThreadPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(resolveArtifactCommentThreadPathThreadIdMin)
     .max(resolveArtifactCommentThreadPathThreadIdMax)
     .regex(resolveArtifactCommentThreadPathThreadIdRegExp)
     .describe("The comment thread's id."),
 });
 
+export const resolveArtifactCommentThreadHeaderIdempotencyKeyMin = 1;
 export const resolveArtifactCommentThreadHeaderIdempotencyKeyMax = 128;
 
 export const ResolveArtifactCommentThreadHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(resolveArtifactCommentThreadHeaderIdempotencyKeyMin)
     .max(resolveArtifactCommentThreadHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const resolveArtifactCommentThreadResponseVersionMin = 1;
+
+export const resolveArtifactCommentThreadResponseAnchorOneExactMin = 1;
 export const resolveArtifactCommentThreadResponseAnchorOneExactMax = 1000;
 
 export const resolveArtifactCommentThreadResponseAnchorOnePrefixMax = 64;
 
 export const resolveArtifactCommentThreadResponseAnchorOneSuffixMax = 64;
 
+export const resolveArtifactCommentThreadResponseAnchorOneSelectorMin = 1;
 export const resolveArtifactCommentThreadResponseAnchorOneSelectorMax = 500;
 
 export const resolveArtifactCommentThreadResponseAnchorOneLabelMax = 200;
@@ -1166,7 +1235,10 @@ export const resolveArtifactCommentThreadResponseAnchorOneLabelMax = 200;
 export const ResolveArtifactCommentThreadResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(resolveArtifactCommentThreadResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -1174,7 +1246,7 @@ export const ResolveArtifactCommentThreadResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(resolveArtifactCommentThreadResponseAnchorOneExactMin)
             .max(resolveArtifactCommentThreadResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -1190,7 +1262,7 @@ export const ResolveArtifactCommentThreadResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(resolveArtifactCommentThreadResponseAnchorOneSelectorMin)
             .max(resolveArtifactCommentThreadResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),
@@ -1341,12 +1413,15 @@ export const ResolveArtifactCommentThreadResponse = zod.object({
  * Open a resolved thread again. Reopening one already open changes nothing. Anybody who may resolve it may reopen it.
  * @summary Reopen a comment thread
  */
+export const reopenArtifactCommentThreadPathOrganizationIdMin = 1;
 
+export const reopenArtifactCommentThreadPathArtifactIdMin = 1;
 export const reopenArtifactCommentThreadPathArtifactIdMax = 200;
 
 export const reopenArtifactCommentThreadPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const reopenArtifactCommentThreadPathThreadIdMin = 1;
 export const reopenArtifactCommentThreadPathThreadIdMax = 200;
 
 export const reopenArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
@@ -1354,42 +1429,47 @@ export const reopenArtifactCommentThreadPathThreadIdRegExp = new RegExp("\\S");
 export const ReopenArtifactCommentThreadParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(reopenArtifactCommentThreadPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(reopenArtifactCommentThreadPathArtifactIdMin)
     .max(reopenArtifactCommentThreadPathArtifactIdMax)
     .regex(reopenArtifactCommentThreadPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(reopenArtifactCommentThreadPathThreadIdMin)
     .max(reopenArtifactCommentThreadPathThreadIdMax)
     .regex(reopenArtifactCommentThreadPathThreadIdRegExp)
     .describe("The comment thread's id."),
 });
 
+export const reopenArtifactCommentThreadHeaderIdempotencyKeyMin = 1;
 export const reopenArtifactCommentThreadHeaderIdempotencyKeyMax = 128;
 
 export const ReopenArtifactCommentThreadHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(reopenArtifactCommentThreadHeaderIdempotencyKeyMin)
     .max(reopenArtifactCommentThreadHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const reopenArtifactCommentThreadResponseVersionMin = 1;
+
+export const reopenArtifactCommentThreadResponseAnchorOneExactMin = 1;
 export const reopenArtifactCommentThreadResponseAnchorOneExactMax = 1000;
 
 export const reopenArtifactCommentThreadResponseAnchorOnePrefixMax = 64;
 
 export const reopenArtifactCommentThreadResponseAnchorOneSuffixMax = 64;
 
+export const reopenArtifactCommentThreadResponseAnchorOneSelectorMin = 1;
 export const reopenArtifactCommentThreadResponseAnchorOneSelectorMax = 500;
 
 export const reopenArtifactCommentThreadResponseAnchorOneLabelMax = 200;
@@ -1397,7 +1477,10 @@ export const reopenArtifactCommentThreadResponseAnchorOneLabelMax = 200;
 export const ReopenArtifactCommentThreadResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(reopenArtifactCommentThreadResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -1405,7 +1488,7 @@ export const ReopenArtifactCommentThreadResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(reopenArtifactCommentThreadResponseAnchorOneExactMin)
             .max(reopenArtifactCommentThreadResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -1421,7 +1504,7 @@ export const ReopenArtifactCommentThreadResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(reopenArtifactCommentThreadResponseAnchorOneSelectorMin)
             .max(reopenArtifactCommentThreadResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),
@@ -1572,12 +1655,15 @@ export const ReopenArtifactCommentThreadResponse = zod.object({
  * Hand the thread to a Bot, which reads it and answers as "<Bot> for <person>" with the caller's access, and may change the artifact and resolve the thread. The Bot is the one that made the artifact unless botId names another, and must be one the caller may use. The Bot works in a conversation of the caller's own with it, which botRequest.conversationId names. Sending a thread again, after the Bot answered or failed, asks it again. Anybody signed in who may view the artifact may send a thread.
  * @summary Send a comment thread to a Bot
  */
+export const sendArtifactCommentThreadToBotPathOrganizationIdMin = 1;
 
+export const sendArtifactCommentThreadToBotPathArtifactIdMin = 1;
 export const sendArtifactCommentThreadToBotPathArtifactIdMax = 200;
 
 export const sendArtifactCommentThreadToBotPathArtifactIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const sendArtifactCommentThreadToBotPathThreadIdMin = 1;
 export const sendArtifactCommentThreadToBotPathThreadIdMax = 200;
 
 export const sendArtifactCommentThreadToBotPathThreadIdRegExp = new RegExp(
@@ -1587,36 +1673,38 @@ export const sendArtifactCommentThreadToBotPathThreadIdRegExp = new RegExp(
 export const SendArtifactCommentThreadToBotParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(sendArtifactCommentThreadToBotPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   artifactId: zod
     .string()
-    .min(1)
+    .min(sendArtifactCommentThreadToBotPathArtifactIdMin)
     .max(sendArtifactCommentThreadToBotPathArtifactIdMax)
     .regex(sendArtifactCommentThreadToBotPathArtifactIdRegExp)
     .describe("The artifact's id, as its link carries it."),
   threadId: zod
     .string()
-    .min(1)
+    .min(sendArtifactCommentThreadToBotPathThreadIdMin)
     .max(sendArtifactCommentThreadToBotPathThreadIdMax)
     .regex(sendArtifactCommentThreadToBotPathThreadIdRegExp)
     .describe("The comment thread's id."),
 });
 
+export const sendArtifactCommentThreadToBotHeaderIdempotencyKeyMin = 1;
 export const sendArtifactCommentThreadToBotHeaderIdempotencyKeyMax = 128;
 
 export const SendArtifactCommentThreadToBotHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(sendArtifactCommentThreadToBotHeaderIdempotencyKeyMin)
     .max(sendArtifactCommentThreadToBotHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const sendArtifactCommentThreadToBotBodyBotIdMin = 1;
 export const sendArtifactCommentThreadToBotBodyBotIdMax = 128;
 
 export const sendArtifactCommentThreadToBotBodyBotIdRegExp = new RegExp("\\S");
@@ -1624,7 +1712,7 @@ export const sendArtifactCommentThreadToBotBodyBotIdRegExp = new RegExp("\\S");
 export const SendArtifactCommentThreadToBotBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(sendArtifactCommentThreadToBotBodyBotIdMin)
     .max(sendArtifactCommentThreadToBotBodyBotIdMax)
     .regex(sendArtifactCommentThreadToBotBodyBotIdRegExp)
     .optional()
@@ -1633,12 +1721,16 @@ export const SendArtifactCommentThreadToBotBody = zod.object({
     ),
 });
 
+export const sendArtifactCommentThreadToBotResponseVersionMin = 1;
+
+export const sendArtifactCommentThreadToBotResponseAnchorOneExactMin = 1;
 export const sendArtifactCommentThreadToBotResponseAnchorOneExactMax = 1000;
 
 export const sendArtifactCommentThreadToBotResponseAnchorOnePrefixMax = 64;
 
 export const sendArtifactCommentThreadToBotResponseAnchorOneSuffixMax = 64;
 
+export const sendArtifactCommentThreadToBotResponseAnchorOneSelectorMin = 1;
 export const sendArtifactCommentThreadToBotResponseAnchorOneSelectorMax = 500;
 
 export const sendArtifactCommentThreadToBotResponseAnchorOneLabelMax = 200;
@@ -1646,7 +1738,10 @@ export const sendArtifactCommentThreadToBotResponseAnchorOneLabelMax = 200;
 export const SendArtifactCommentThreadToBotResponse = zod.object({
   id: zod.string(),
   artifactId: zod.string(),
-  version: zod.int().min(1).describe("The version it was started on."),
+  version: zod
+    .int()
+    .min(sendArtifactCommentThreadToBotResponseVersionMin)
+    .describe("The version it was started on."),
   anchor: zod
     .union([
       zod
@@ -1654,7 +1749,7 @@ export const SendArtifactCommentThreadToBotResponse = zod.object({
           kind: zod.enum(["text", "element"]),
           exact: zod
             .string()
-            .min(1)
+            .min(sendArtifactCommentThreadToBotResponseAnchorOneExactMin)
             .max(sendArtifactCommentThreadToBotResponseAnchorOneExactMax)
             .optional()
             .describe("The words commented on. Required for text."),
@@ -1670,7 +1765,7 @@ export const SendArtifactCommentThreadToBotResponse = zod.object({
             .describe("A few words just after them."),
           selector: zod
             .string()
-            .min(1)
+            .min(sendArtifactCommentThreadToBotResponseAnchorOneSelectorMin)
             .max(sendArtifactCommentThreadToBotResponseAnchorOneSelectorMax)
             .optional()
             .describe("The element, as a CSS selector. Required for element."),

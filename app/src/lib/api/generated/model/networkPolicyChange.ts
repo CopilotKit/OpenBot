@@ -8,7 +8,7 @@ import type { NetworkMode } from "./networkMode";
 /**
  * What changes about a network policy: only the parts to change. A part left out keeps the value it has. authoring goes with the change it explains; sent alone, it is recorded with the policy as it stands.
  */
-export interface NetworkPolicyChange {
+export type NetworkPolicyChange = {
   mode?: NetworkMode;
   /**
    * The whole list, which replaces the policy's list.
@@ -18,4 +18,9 @@ export interface NetworkPolicyChange {
   /** For the organization's, whether it applies to every team and group too. A team's or group's is never locked. */
   locked?: boolean;
   authoring?: Authoring;
-}
+} & (
+  | { mode: NetworkMode }
+  | { rules: EgressRule[] }
+  | { locked: boolean }
+  | { authoring: Authoring }
+);

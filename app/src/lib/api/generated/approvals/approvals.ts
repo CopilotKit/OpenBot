@@ -67,11 +67,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -135,10 +169,21 @@ export const getListApprovalsQueryKey = (
   personId: string,
   params?: ListApprovalsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/approvals`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listApprovals>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListApprovalsQueryOptions = <
@@ -189,7 +234,13 @@ export const getListApprovalsQueryOptions = <
     Awaited<ReturnType<typeof listApprovals>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listApprovals>>,
+      TError
+    >;
+  };
 };
 
 export type ListApprovalsQueryResult = NonNullable<
@@ -204,6 +255,10 @@ export type ListApprovalsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals
+ */
 export function useListApprovals<
   TData = Awaited<ReturnType<typeof listApprovals>>,
   TError =
@@ -234,8 +289,16 @@ export function useListApprovals<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovals>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals
+ */
 export function useListApprovals<
   TData = Awaited<ReturnType<typeof listApprovals>>,
   TError =
@@ -266,36 +329,16 @@ export function useListApprovals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListApprovals<
-  TData = Awaited<ReturnType<typeof listApprovals>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListApprovalsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovals>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals
  */
-
 export function useListApprovals<
   TData = Awaited<ReturnType<typeof listApprovals>>,
   TError =
@@ -318,7 +361,43 @@ export function useListApprovals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovals>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals
+ */
+export function useListApprovals<
+  TData = Awaited<ReturnType<typeof listApprovals>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListApprovalsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listApprovals>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovals>>,
+    TError
+  >;
 } {
   const queryOptions = getListApprovalsQueryOptions(
     organizationId,
@@ -330,7 +409,13 @@ export function useListApprovals<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listApprovals>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -355,37 +440,16 @@ export const decideApproval = async (
   headers: DecideApprovalHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Approval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Approval>(
     getDecideApprovalUrl(organizationId, personId, approvalId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(decideApprovalRequest),
     },
   );
@@ -468,6 +532,7 @@ export type DecideApprovalMutationVariables = {
 };
 
 /**
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 export const useDecideApproval = <
@@ -544,10 +609,21 @@ export const getListQuestionsQueryKey = (
   personId: string,
   params?: ListQuestionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/questions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listQuestions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListQuestionsQueryOptions = <
@@ -598,7 +674,13 @@ export const getListQuestionsQueryOptions = <
     Awaited<ReturnType<typeof listQuestions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listQuestions>>,
+      TError
+    >;
+  };
 };
 
 export type ListQuestionsQueryResult = NonNullable<
@@ -613,6 +695,10 @@ export type ListQuestionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the questions a person's Bots asked
+ */
 export function useListQuestions<
   TData = Awaited<ReturnType<typeof listQuestions>>,
   TError =
@@ -643,8 +729,16 @@ export function useListQuestions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listQuestions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the questions a person's Bots asked
+ */
 export function useListQuestions<
   TData = Awaited<ReturnType<typeof listQuestions>>,
   TError =
@@ -675,36 +769,16 @@ export function useListQuestions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListQuestions<
-  TData = Awaited<ReturnType<typeof listQuestions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListQuestionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listQuestions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the questions a person's Bots asked
  */
-
 export function useListQuestions<
   TData = Awaited<ReturnType<typeof listQuestions>>,
   TError =
@@ -727,7 +801,43 @@ export function useListQuestions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listQuestions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the questions a person's Bots asked
+ */
+export function useListQuestions<
+  TData = Awaited<ReturnType<typeof listQuestions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListQuestionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listQuestions>>,
+    TError
+  >;
 } {
   const queryOptions = getListQuestionsQueryOptions(
     organizationId,
@@ -739,7 +849,13 @@ export function useListQuestions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listQuestions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -764,37 +880,16 @@ export const respondToQuestion = async (
   headers: RespondToQuestionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<QuestionAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<QuestionAnswer>(
     getRespondToQuestionUrl(organizationId, personId, questionId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(respondToQuestionRequest),
     },
   );
@@ -878,6 +973,7 @@ export type RespondToQuestionMutationVariables = {
 };
 
 /**
+ * Answer a question a Bot asked, so the work that asked carries on with the answer. Sent from the open conversation (inConversation), a question the person's own turn asked is closed and that conversation runs the answer as its next turn: continueHere says which happened. A question already answered is refused. Only the person themselves may answer it.
  * @summary Answer a Bot's question
  */
 export const useRespondToQuestion = <
@@ -929,33 +1025,12 @@ export const dismissQuestion = async (
   headers: DismissQuestionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDismissQuestionUrl(organizationId, personId, questionId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1035,6 +1110,7 @@ export type DismissQuestionMutationVariables = {
 };
 
 /**
+ * Stop a question waiting on the person without answering it. The work that asked has already ended, so nothing is carried on and the Bot is told nothing. Only the person themselves may dismiss it.
  * @summary Put a Bot's question down unanswered
  */
 export const useDismissQuestion = <
@@ -1096,9 +1172,20 @@ export const getGetApprovalPreferencesQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/approval-preferences`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getApprovalPreferences>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetApprovalPreferencesQueryOptions = <
@@ -1152,7 +1239,13 @@ export const getGetApprovalPreferencesQueryOptions = <
     Awaited<ReturnType<typeof getApprovalPreferences>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalPreferences>>,
+      TError
+    >;
+  };
 };
 
 export type GetApprovalPreferencesQueryResult = NonNullable<
@@ -1167,6 +1260,10 @@ export type GetApprovalPreferencesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * @summary Read a person's approval preferences
+ */
 export function useGetApprovalPreferences<
   TData = Awaited<ReturnType<typeof getApprovalPreferences>>,
   TError =
@@ -1200,8 +1297,16 @@ export function useGetApprovalPreferences<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPreferences>>,
+    TError
+  >;
 };
+/**
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * @summary Read a person's approval preferences
+ */
 export function useGetApprovalPreferences<
   TData = Awaited<ReturnType<typeof getApprovalPreferences>>,
   TError =
@@ -1235,39 +1340,16 @@ export function useGetApprovalPreferences<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetApprovalPreferences<
-  TData = Awaited<ReturnType<typeof getApprovalPreferences>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getApprovalPreferences>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPreferences>>,
+    TError
+  >;
 };
 /**
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
  * @summary Read a person's approval preferences
  */
-
 export function useGetApprovalPreferences<
   TData = Awaited<ReturnType<typeof getApprovalPreferences>>,
   TError =
@@ -1293,7 +1375,46 @@ export function useGetApprovalPreferences<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPreferences>>,
+    TError
+  >;
+};
+/**
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * @summary Read a person's approval preferences
+ */
+export function useGetApprovalPreferences<
+  TData = Awaited<ReturnType<typeof getApprovalPreferences>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPreferences>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPreferences>>,
+    TError
+  >;
 } {
   const queryOptions = getGetApprovalPreferencesQueryOptions(
     organizationId,
@@ -1304,7 +1425,13 @@ export function useGetApprovalPreferences<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalPreferences>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1327,37 +1454,16 @@ export const updateApprovalPreferences = async (
   headers: UpdateApprovalPreferencesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalPreferences> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalPreferences>(
     getUpdateApprovalPreferencesUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateApprovalPreferencesRequest),
     },
   );
@@ -1440,6 +1546,7 @@ export type UpdateApprovalPreferencesMutationVariables = {
 };
 
 /**
+ * Change the preferences sent and keep the rest. At least one is required. Turning asking off closes the approvals that were only waiting because of it, and their conversations carry on. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may change them.
  * @summary Change a person's approval preferences
  */
 export const useUpdateApprovalPreferences = <
@@ -1519,10 +1626,21 @@ export const getListPersonApprovalRulesQueryKey = (
   personId: string,
   params?: ListPersonApprovalRulesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/approval-rules`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPersonApprovalRules>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListPersonApprovalRulesQueryOptions = <
@@ -1577,7 +1695,13 @@ export const getListPersonApprovalRulesQueryOptions = <
     Awaited<ReturnType<typeof listPersonApprovalRules>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonApprovalRules>>,
+      TError
+    >;
+  };
 };
 
 export type ListPersonApprovalRulesQueryResult = NonNullable<
@@ -1592,6 +1716,10 @@ export type ListPersonApprovalRulesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the rules a person saved for their own Bots' actions, newest first. The organization's rules (listApprovalRules) come ahead of them. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own approval rules
+ */
 export function useListPersonApprovalRules<
   TData = Awaited<ReturnType<typeof listPersonApprovalRules>>,
   TError =
@@ -1626,8 +1754,16 @@ export function useListPersonApprovalRules<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonApprovalRules>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the rules a person saved for their own Bots' actions, newest first. The organization's rules (listApprovalRules) come ahead of them. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own approval rules
+ */
 export function useListPersonApprovalRules<
   TData = Awaited<ReturnType<typeof listPersonApprovalRules>>,
   TError =
@@ -1662,40 +1798,16 @@ export function useListPersonApprovalRules<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListPersonApprovalRules<
-  TData = Awaited<ReturnType<typeof listPersonApprovalRules>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListPersonApprovalRulesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listPersonApprovalRules>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonApprovalRules>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the rules a person saved for their own Bots' actions, newest first. The organization's rules (listApprovalRules) come ahead of them. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's own approval rules
  */
-
 export function useListPersonApprovalRules<
   TData = Awaited<ReturnType<typeof listPersonApprovalRules>>,
   TError =
@@ -1722,7 +1834,47 @@ export function useListPersonApprovalRules<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonApprovalRules>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the rules a person saved for their own Bots' actions, newest first. The organization's rules (listApprovalRules) come ahead of them. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own approval rules
+ */
+export function useListPersonApprovalRules<
+  TData = Awaited<ReturnType<typeof listPersonApprovalRules>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListPersonApprovalRulesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listPersonApprovalRules>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonApprovalRules>>,
+    TError
+  >;
 } {
   const queryOptions = getListPersonApprovalRulesQueryOptions(
     organizationId,
@@ -1734,7 +1886,13 @@ export function useListPersonApprovalRules<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonApprovalRules>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1757,37 +1915,16 @@ export const createPersonApprovalRule = async (
   headers: CreatePersonApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getCreatePersonApprovalRuleUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleInput),
     },
   );
@@ -1869,6 +2006,7 @@ export type CreatePersonApprovalRuleMutationVariables = {
 };
 
 /**
+ * Save a rule for the person's own Bots: which Bot, tool, effect and target it covers, each an exact value or a pattern, and what happens to an action it covers. A rule that allows closes the approvals it now covers that were only waiting on the person, and their conversations carry on. Recorded on the audit trail. Needs the Custom rules switch, and is refused while the organization has switched people's own rules off. Only the person themselves may save one.
  * @summary Save an approval rule of a person's own
  */
 export const useCreatePersonApprovalRule = <
@@ -1924,37 +2062,16 @@ export const updatePersonApprovalRule = async (
   headers: UpdatePersonApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getUpdatePersonApprovalRuleUrl(organizationId, personId, approvalRuleId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleChange),
     },
   );
@@ -2039,6 +2156,7 @@ export type UpdatePersonApprovalRuleMutationVariables = {
 };
 
 /**
+ * Change the fields sent on one of the person's own rules and keep the rest. At least one is required. Recorded on the audit trail. Needs the Custom rules switch, and is refused while the organization has switched people's own rules off. Only the person themselves may change it.
  * @summary Change an approval rule of a person's own
  */
 export const useUpdatePersonApprovalRule = <
@@ -2093,33 +2211,12 @@ export const deletePersonApprovalRule = async (
   headers: DeletePersonApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeletePersonApprovalRuleUrl(organizationId, personId, approvalRuleId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2200,6 +2297,7 @@ export type DeletePersonApprovalRuleMutationVariables = {
 };
 
 /**
+ * Remove one of the person's own rules, so the actions it covered are decided without it. Recorded on the audit trail. Only the person themselves may remove it.
  * @summary Remove an approval rule of a person's own
  */
 export const useDeletePersonApprovalRule = <
@@ -2279,10 +2377,21 @@ export const getListConversationGrantsQueryKey = (
   personId: string,
   params?: ListConversationGrantsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/conversation-grants`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConversationGrants>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListConversationGrantsQueryOptions = <
@@ -2337,7 +2446,13 @@ export const getListConversationGrantsQueryOptions = <
     Awaited<ReturnType<typeof listConversationGrants>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationGrants>>,
+      TError
+    >;
+  };
 };
 
 export type ListConversationGrantsQueryResult = NonNullable<
@@ -2352,6 +2467,10 @@ export type ListConversationGrantsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a person allowed for a conversation
+ */
 export function useListConversationGrants<
   TData = Awaited<ReturnType<typeof listConversationGrants>>,
   TError =
@@ -2386,8 +2505,16 @@ export function useListConversationGrants<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationGrants>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a person allowed for a conversation
+ */
 export function useListConversationGrants<
   TData = Awaited<ReturnType<typeof listConversationGrants>>,
   TError =
@@ -2422,40 +2549,16 @@ export function useListConversationGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListConversationGrants<
-  TData = Awaited<ReturnType<typeof listConversationGrants>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListConversationGrantsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listConversationGrants>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationGrants>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a person allowed for a conversation
  */
-
 export function useListConversationGrants<
   TData = Awaited<ReturnType<typeof listConversationGrants>>,
   TError =
@@ -2482,7 +2585,47 @@ export function useListConversationGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationGrants>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a person allowed for a conversation
+ */
+export function useListConversationGrants<
+  TData = Awaited<ReturnType<typeof listConversationGrants>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListConversationGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationGrants>>,
+    TError
+  >;
 } {
   const queryOptions = getListConversationGrantsQueryOptions(
     organizationId,
@@ -2494,7 +2637,13 @@ export function useListConversationGrants<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationGrants>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2518,27 +2667,6 @@ export const deleteConversationGrant = async (
   headers: DeleteConversationGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteConversationGrantUrl(
       organizationId,
@@ -2548,7 +2676,7 @@ export const deleteConversationGrant = async (
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2630,6 +2758,7 @@ export type DeleteConversationGrantMutationVariables = {
 };
 
 /**
+ * Turn off one "Allow for this conversation", so the next such action in that conversation asks again. Recorded on the audit trail. Only the person themselves may turn it off.
  * @summary Turn off what a person allowed for a conversation
  */
 export const useDeleteConversationGrant = <
@@ -2697,9 +2826,20 @@ export const getGetApprovalModeQueryKey = (
   personId: string,
   conversationId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/approval-modes/${conversationId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getApprovalMode>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetApprovalModeQueryOptions = <
@@ -2756,7 +2896,13 @@ export const getGetApprovalModeQueryOptions = <
     Awaited<ReturnType<typeof getApprovalMode>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalMode>>,
+      TError
+    >;
+  };
 };
 
 export type GetApprovalModeQueryResult = NonNullable<
@@ -2771,6 +2917,10 @@ export type GetApprovalModeQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * @summary Read how a conversation asks
+ */
 export function useGetApprovalMode<
   TData = Awaited<ReturnType<typeof getApprovalMode>>,
   TError =
@@ -2805,8 +2955,16 @@ export function useGetApprovalMode<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalMode>>,
+    TError
+  >;
 };
+/**
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * @summary Read how a conversation asks
+ */
 export function useGetApprovalMode<
   TData = Awaited<ReturnType<typeof getApprovalMode>>,
   TError =
@@ -2841,40 +2999,16 @@ export function useGetApprovalMode<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetApprovalMode<
-  TData = Awaited<ReturnType<typeof getApprovalMode>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  conversationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getApprovalMode>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalMode>>,
+    TError
+  >;
 };
 /**
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
-
 export function useGetApprovalMode<
   TData = Awaited<ReturnType<typeof getApprovalMode>>,
   TError =
@@ -2901,7 +3035,47 @@ export function useGetApprovalMode<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalMode>>,
+    TError
+  >;
+};
+/**
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * @summary Read how a conversation asks
+ */
+export function useGetApprovalMode<
+  TData = Awaited<ReturnType<typeof getApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalMode>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalMode>>,
+    TError
+  >;
 } {
   const queryOptions = getGetApprovalModeQueryOptions(
     organizationId,
@@ -2913,7 +3087,13 @@ export function useGetApprovalMode<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalMode>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2936,37 +3116,16 @@ export const runComputerStep = async (
   headers: RunComputerStepHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComputerStepOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ComputerStepOutcome>(
     getRunComputerStepUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(computerStepRequest),
     },
   );
@@ -3047,6 +3206,7 @@ export type RunComputerStepMutationVariables = {
 };
 
 /**
+ * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
 export const useRunComputerStep = <
@@ -3131,10 +3291,21 @@ export const getListConversationApprovalsQueryKey = (
   conversationId: string,
   params?: ListConversationApprovalsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/conversations/${conversationId}/approvals`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConversationApprovals>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListConversationApprovalsQueryOptions = <
@@ -3200,7 +3371,13 @@ export const getListConversationApprovalsQueryOptions = <
     Awaited<ReturnType<typeof listConversationApprovals>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationApprovals>>,
+      TError
+    >;
+  };
 };
 
 export type ListConversationApprovalsQueryResult = NonNullable<
@@ -3215,6 +3392,10 @@ export type ListConversationApprovalsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals in one conversation
+ */
 export function useListConversationApprovals<
   TData = Awaited<ReturnType<typeof listConversationApprovals>>,
   TError =
@@ -3250,8 +3431,16 @@ export function useListConversationApprovals<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationApprovals>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals in one conversation
+ */
 export function useListConversationApprovals<
   TData = Awaited<ReturnType<typeof listConversationApprovals>>,
   TError =
@@ -3287,41 +3476,16 @@ export function useListConversationApprovals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListConversationApprovals<
-  TData = Awaited<ReturnType<typeof listConversationApprovals>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ApprovalsOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  conversationId: string,
-  params?: ListConversationApprovalsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listConversationApprovals>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationApprovals>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals in one conversation
  */
-
 export function useListConversationApprovals<
   TData = Awaited<ReturnType<typeof listConversationApprovals>>,
   TError =
@@ -3349,7 +3513,48 @@ export function useListConversationApprovals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationApprovals>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's approvals in one conversation
+ */
+export function useListConversationApprovals<
+  TData = Awaited<ReturnType<typeof listConversationApprovals>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  params?: ListConversationApprovalsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationApprovals>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationApprovals>>,
+    TError
+  >;
 } {
   const queryOptions = getListConversationApprovalsQueryOptions(
     organizationId,
@@ -3362,7 +3567,13 @@ export function useListConversationApprovals<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationApprovals>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

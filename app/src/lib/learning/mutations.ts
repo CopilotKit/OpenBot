@@ -156,7 +156,7 @@ export function shownParticipation(
 export function participationChange(
   edits: ParticipationEdits,
 ): UpdateLearningSettingsRequest {
-  const change: UpdateLearningSettingsRequest = {};
+  const change = {} as UpdateLearningSettingsRequest;
   if (edits.enabled && !sameValue(edits.enabled.from, edits.enabled.to))
     change.enabled = edits.enabled.to;
   if (

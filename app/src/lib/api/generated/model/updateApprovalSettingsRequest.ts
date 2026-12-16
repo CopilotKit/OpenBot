@@ -4,10 +4,15 @@
 import type { ApprovalActionKinds } from "./approvalActionKinds";
 import type { HostCommandPolicy } from "./hostCommandPolicy";
 
-export interface UpdateApprovalSettingsRequest {
+export type UpdateApprovalSettingsRequest = {
   enforceAutoReview?: boolean;
   customRulesEnabled?: boolean;
   hostCommandsCap?: HostCommandPolicy;
   /** The kinds to change. A kind left out stays as it was set. */
   actionKinds?: ApprovalActionKinds;
-}
+} & (
+  | { enforceAutoReview: boolean }
+  | { customRulesEnabled: boolean }
+  | { hostCommandsCap: HostCommandPolicy }
+  | { actionKinds: ApprovalActionKinds }
+);

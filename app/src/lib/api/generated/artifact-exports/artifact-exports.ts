@@ -39,11 +39,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -87,37 +121,16 @@ export const createArtifactExport = async (
   headers: CreateArtifactExportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactExport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactExport>(
     getCreateArtifactExportUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createArtifactExportRequest),
     },
   );
@@ -201,6 +214,13 @@ export type CreateArtifactExportMutationVariables = {
 };
 
 /**
+ * Start making a file of one version of the artifact, in a format its kind takes: a document as pdf, docx or markdown; slides as pptx, pdf or png (a .zip with one picture per slide); a dashboard as pdf or png; a sheet as xlsx or csv (a .zip with one file per tab when it has more than one); a diagram as svg, png or pdf; a page as html (one self-contained file), pdf or png. version defaults to the artifact's current version.
+ *
+ * PowerPoint, Word and Excel files are native: a deck's text, tables and charts are PowerPoint's own and stay editable, a sheet keeps its column types, frozen header and formulas, and every such file is opened again and checked before it is offered. PDF and PNG are drawn the way OpenBot shows the artifact. Pictures an artifact links from the web are not fetched for a file; pictures stored with the artifact are.
+ *
+ * The file is made in the background: read getArtifactExport until its status is ready, then downloadArtifactExport. A version never changes, so the same version and format is made once and answered ready at once after that. One that failed, or that an earlier OpenBot made, is made again. Anybody who can open the artifact can export it. The file is kept with the artifact and removed with it.
+ *
+ * Somebody outside the organization who may read the artifact on the artifacts address (getArtifact) can make a file of its current version there, and of no other version. Their Idempotency-Key is checked but not kept: asking again answers the same export.
  * @summary Turn a version of an artifact into a file
  */
 export const useCreateArtifactExport = <
@@ -269,9 +289,20 @@ export const getGetArtifactExportQueryKey = (
   artifactId: string,
   exportId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/exports/${exportId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactExport>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactExportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactExportsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactExportQueryOptions = <
@@ -328,7 +359,13 @@ export const getGetArtifactExportQueryOptions = <
     Awaited<ReturnType<typeof getArtifactExport>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactExport>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactExportQueryResult = NonNullable<
@@ -343,6 +380,10 @@ export type GetArtifactExportQueryError =
   | ArtifactExportsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.
+ * @summary Read an artifact export
+ */
 export function useGetArtifactExport<
   TData = Awaited<ReturnType<typeof getArtifactExport>>,
   TError =
@@ -377,8 +418,16 @@ export function useGetArtifactExport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactExport>>,
+    TError
+  >;
 };
+/**
+ * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.
+ * @summary Read an artifact export
+ */
 export function useGetArtifactExport<
   TData = Awaited<ReturnType<typeof getArtifactExport>>,
   TError =
@@ -413,40 +462,16 @@ export function useGetArtifactExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactExport<
-  TData = Awaited<ReturnType<typeof getArtifactExport>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactExportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactExportsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  exportId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactExport>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactExport>>,
+    TError
+  >;
 };
 /**
+ * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.
  * @summary Read an artifact export
  */
-
 export function useGetArtifactExport<
   TData = Awaited<ReturnType<typeof getArtifactExport>>,
   TError =
@@ -473,7 +498,47 @@ export function useGetArtifactExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactExport>>,
+    TError
+  >;
+};
+/**
+ * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.
+ * @summary Read an artifact export
+ */
+export function useGetArtifactExport<
+  TData = Awaited<ReturnType<typeof getArtifactExport>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactExportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactExportsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  exportId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactExport>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactExport>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactExportQueryOptions(
     organizationId,
@@ -485,7 +550,13 @@ export function useGetArtifactExport<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactExport>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -509,33 +580,12 @@ export const downloadArtifactExport = async (
   headers?: DownloadArtifactExportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Blob> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Blob>(
     getDownloadArtifactExportUrl(organizationId, artifactId, exportId),
     {
       ...options,
       method: "GET",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -545,9 +595,22 @@ export const getDownloadArtifactExportQueryKey = (
   artifactId: string,
   exportId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/exports/${exportId}/file`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof downloadArtifactExport>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactExportNotFoundResponse
+    | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactExportsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDownloadArtifactExportQueryOptions = <
@@ -607,7 +670,13 @@ export const getDownloadArtifactExportQueryOptions = <
     Awaited<ReturnType<typeof downloadArtifactExport>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadArtifactExport>>,
+      TError
+    >;
+  };
 };
 
 export type DownloadArtifactExportQueryResult = NonNullable<
@@ -624,6 +693,10 @@ export type DownloadArtifactExportQueryError =
   | ArtifactExportsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.
+ * @summary Download an artifact export's file
+ */
 export function useDownloadArtifactExport<
   TData = Awaited<ReturnType<typeof downloadArtifactExport>>,
   TError =
@@ -661,8 +734,16 @@ export function useDownloadArtifactExport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactExport>>,
+    TError
+  >;
 };
+/**
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.
+ * @summary Download an artifact export's file
+ */
 export function useDownloadArtifactExport<
   TData = Awaited<ReturnType<typeof downloadArtifactExport>>,
   TError =
@@ -700,43 +781,16 @@ export function useDownloadArtifactExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDownloadArtifactExport<
-  TData = Awaited<ReturnType<typeof downloadArtifactExport>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactExportNotFoundResponse
-    | ArtifactExportNotReadyResponse
-    | ArtifactExportRangeNotSatisfiableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactExportsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  exportId: string,
-  headers?: DownloadArtifactExportHeaders,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof downloadArtifactExport>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactExport>>,
+    TError
+  >;
 };
 /**
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.
  * @summary Download an artifact export's file
  */
-
 export function useDownloadArtifactExport<
   TData = Awaited<ReturnType<typeof downloadArtifactExport>>,
   TError =
@@ -766,7 +820,50 @@ export function useDownloadArtifactExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactExport>>,
+    TError
+  >;
+};
+/**
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.
+ * @summary Download an artifact export's file
+ */
+export function useDownloadArtifactExport<
+  TData = Awaited<ReturnType<typeof downloadArtifactExport>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactExportNotFoundResponse
+    | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactExportsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  exportId: string,
+  headers?: DownloadArtifactExportHeaders,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof downloadArtifactExport>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactExport>>,
+    TError
+  >;
 } {
   const queryOptions = getDownloadArtifactExportQueryOptions(
     organizationId,
@@ -779,7 +876,13 @@ export function useDownloadArtifactExport<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadArtifactExport>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

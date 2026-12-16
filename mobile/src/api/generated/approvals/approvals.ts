@@ -27,6 +27,54 @@ import type {
 
 import { apiRequest } from "../../request";
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
+
 export const getListApprovalsUrl = (
   organizationId: string,
   personId: string,
@@ -85,37 +133,11 @@ export const decideApproval = async (
   decideApprovalRequest: DecideApprovalRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Approval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Approval>(
     getDecideApprovalUrl(organizationId, personId, approvalId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(decideApprovalRequest),
+      ...jsonRequestOptions("POST", decideApprovalRequest, options?.headers),
     },
   );
 };
@@ -178,37 +200,11 @@ export const respondToQuestion = async (
   respondToQuestionRequest: RespondToQuestionRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<QuestionAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<QuestionAnswer>(
     getRespondToQuestionUrl(organizationId, personId, questionId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(respondToQuestionRequest),
+      ...jsonRequestOptions("POST", respondToQuestionRequest, options?.headers),
     },
   );
 };
@@ -282,37 +278,15 @@ export const updateApprovalPreferences = async (
   updateApprovalPreferencesRequest: UpdateApprovalPreferencesRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalPreferences> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalPreferences>(
     getUpdateApprovalPreferencesUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateApprovalPreferencesRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updateApprovalPreferencesRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -373,37 +347,11 @@ export const createPersonApprovalRule = async (
   approvalRuleInput: ApprovalRuleInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getCreatePersonApprovalRuleUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleInput),
+      ...jsonRequestOptions("POST", approvalRuleInput, options?.headers),
     },
   );
 };
@@ -427,37 +375,11 @@ export const updatePersonApprovalRule = async (
   approvalRuleChange: ApprovalRuleChange,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getUpdatePersonApprovalRuleUrl(organizationId, personId, approvalRuleId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleChange),
+      ...jsonRequestOptions("PATCH", approvalRuleChange, options?.headers),
     },
   );
 };
@@ -603,37 +525,11 @@ export const runComputerStep = async (
   computerStepRequest: ComputerStepRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComputerStepOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ComputerStepOutcome>(
     getRunComputerStepUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(computerStepRequest),
+      ...jsonRequestOptions("POST", computerStepRequest, options?.headers),
     },
   );
 };

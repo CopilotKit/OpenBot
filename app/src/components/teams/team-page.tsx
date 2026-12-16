@@ -92,6 +92,7 @@ import {
 } from "./team-paths";
 import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
 import { useTeamsNamed } from "./use-teams";
+import type { UpdateTeamRequest } from "@/lib/api/generated/model";
 
 /**
  * One team: what it is called and for, the team it is under, and its people.
@@ -492,7 +493,7 @@ function DetailsDialog({
               const change = changedFields(
                 opened,
                 teamDetailsFrom({ name, description }),
-              );
+              ) as UpdateTeamRequest;
               // Nothing changed is not a save.
               if (Object.keys(change).length === 0) {
                 onClose();

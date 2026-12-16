@@ -17,11 +17,12 @@ import * as zod from "zod";
  * An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
  * @summary Read how many tokens were used
  */
+export const getTokenUsagePathOrganizationIdMin = 1;
 
 export const GetTokenUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getTokenUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -29,12 +30,15 @@ export const GetTokenUsageParams = zod.object({
 
 export const getTokenUsageQueryIntervalDefault = `day`;
 export const getTokenUsageQueryGroupByDefault = `person`;
+export const getTokenUsageQueryPersonMin = 1;
 export const getTokenUsageQueryPersonMax = 200;
 
 export const getTokenUsageQueryPersonRegExp = new RegExp("\\S");
 export const getTokenUsageQueryLimitDefault = 50;
+export const getTokenUsageQueryLimitMin = 1;
 export const getTokenUsageQueryLimitMax = 100;
 
+export const getTokenUsageQueryCursorMin = 1;
 export const getTokenUsageQueryCursorMax = 4096;
 
 export const getTokenUsageQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -66,7 +70,7 @@ export const GetTokenUsageQueryParams = zod.object({
     ),
   person: zod
     .string()
-    .min(1)
+    .min(getTokenUsageQueryPersonMin)
     .max(getTokenUsageQueryPersonMax)
     .regex(getTokenUsageQueryPersonRegExp)
     .optional()
@@ -75,13 +79,13 @@ export const GetTokenUsageQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(getTokenUsageQueryLimitMin)
     .max(getTokenUsageQueryLimitMax)
     .default(getTokenUsageQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(getTokenUsageQueryCursorMin)
     .max(getTokenUsageQueryCursorMax)
     .regex(getTokenUsageQueryCursorRegExp)
     .optional()
@@ -381,17 +385,19 @@ export const GetTokenUsageResponse = zod
  * Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody's. Anybody else may export only their own, with person=me.
  * @summary Export token usage as CSV
  */
+export const exportTokenUsagePathOrganizationIdMin = 1;
 
 export const ExportTokenUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(exportTokenUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const exportTokenUsageQueryIntervalDefault = `day`;
+export const exportTokenUsageQueryPersonMin = 1;
 export const exportTokenUsageQueryPersonMax = 200;
 
 export const exportTokenUsageQueryPersonRegExp = new RegExp("\\S");
@@ -417,7 +423,7 @@ export const ExportTokenUsageQueryParams = zod.object({
     ),
   person: zod
     .string()
-    .min(1)
+    .min(exportTokenUsageQueryPersonMin)
     .max(exportTokenUsageQueryPersonMax)
     .regex(exportTokenUsageQueryPersonRegExp)
     .optional()

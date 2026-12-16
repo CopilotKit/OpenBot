@@ -70,11 +70,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -138,10 +172,21 @@ export const getListConnectionsQueryKey = (
   personId: string,
   params?: ListConnectionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/connections`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConnections>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListConnectionsQueryOptions = <
@@ -196,7 +241,13 @@ export const getListConnectionsQueryOptions = <
     Awaited<ReturnType<typeof listConnections>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConnections>>,
+      TError
+    >;
+  };
 };
 
 export type ListConnectionsQueryResult = NonNullable<
@@ -211,6 +262,10 @@ export type ListConnectionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the apps a person connected their own accounts to, so their Bots can act there for them, oldest first. An app's one shared account is not listed here: read it with getSharedConnection. A connection whose access was withdrawn stays listed, revoked, until the person connects again. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connections
+ */
 export function useListConnections<
   TData = Awaited<ReturnType<typeof listConnections>>,
   TError =
@@ -245,8 +300,16 @@ export function useListConnections<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnections>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the apps a person connected their own accounts to, so their Bots can act there for them, oldest first. An app's one shared account is not listed here: read it with getSharedConnection. A connection whose access was withdrawn stays listed, revoked, until the person connects again. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connections
+ */
 export function useListConnections<
   TData = Awaited<ReturnType<typeof listConnections>>,
   TError =
@@ -281,40 +344,16 @@ export function useListConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListConnections<
-  TData = Awaited<ReturnType<typeof listConnections>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListConnectionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listConnections>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnections>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the apps a person connected their own accounts to, so their Bots can act there for them, oldest first. An app's one shared account is not listed here: read it with getSharedConnection. A connection whose access was withdrawn stays listed, revoked, until the person connects again. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's connections
  */
-
 export function useListConnections<
   TData = Awaited<ReturnType<typeof listConnections>>,
   TError =
@@ -341,7 +380,47 @@ export function useListConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnections>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the apps a person connected their own accounts to, so their Bots can act there for them, oldest first. An app's one shared account is not listed here: read it with getSharedConnection. A connection whose access was withdrawn stays listed, revoked, until the person connects again. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connections
+ */
+export function useListConnections<
+  TData = Awaited<ReturnType<typeof listConnections>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListConnectionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConnections>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnections>>,
+    TError
+  >;
 } {
   const queryOptions = getListConnectionsQueryOptions(
     organizationId,
@@ -353,7 +432,13 @@ export function useListConnections<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConnections>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -390,9 +475,20 @@ export const getGetConnectionQueryKey = (
   personId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/connections/${appId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getConnection>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetConnectionQueryOptions = <
@@ -445,7 +541,13 @@ export const getGetConnectionQueryOptions = <
     Awaited<ReturnType<typeof getConnection>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnection>>,
+      TError
+    >;
+  };
 };
 
 export type GetConnectionQueryResult = NonNullable<
@@ -460,6 +562,10 @@ export type GetConnectionQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return a person's connection to one app. Not found when they haven't connected it, or when the app uses one shared account, which getSharedConnection reads. Only the person themselves may read it.
+ * @summary Read a person's connection to an app
+ */
 export function useGetConnection<
   TData = Awaited<ReturnType<typeof getConnection>>,
   TError =
@@ -490,8 +596,16 @@ export function useGetConnection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnection>>,
+    TError
+  >;
 };
+/**
+ * Return a person's connection to one app. Not found when they haven't connected it, or when the app uses one shared account, which getSharedConnection reads. Only the person themselves may read it.
+ * @summary Read a person's connection to an app
+ */
 export function useGetConnection<
   TData = Awaited<ReturnType<typeof getConnection>>,
   TError =
@@ -522,36 +636,16 @@ export function useGetConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetConnection<
-  TData = Awaited<ReturnType<typeof getConnection>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ConnectionNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getConnection>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnection>>,
+    TError
+  >;
 };
 /**
+ * Return a person's connection to one app. Not found when they haven't connected it, or when the app uses one shared account, which getSharedConnection reads. Only the person themselves may read it.
  * @summary Read a person's connection to an app
  */
-
 export function useGetConnection<
   TData = Awaited<ReturnType<typeof getConnection>>,
   TError =
@@ -574,7 +668,43 @@ export function useGetConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnection>>,
+    TError
+  >;
+};
+/**
+ * Return a person's connection to one app. Not found when they haven't connected it, or when the app uses one shared account, which getSharedConnection reads. Only the person themselves may read it.
+ * @summary Read a person's connection to an app
+ */
+export function useGetConnection<
+  TData = Awaited<ReturnType<typeof getConnection>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnection>>,
+    TError
+  >;
 } {
   const queryOptions = getGetConnectionQueryOptions(
     organizationId,
@@ -586,7 +716,13 @@ export function useGetConnection<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnection>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -611,37 +747,16 @@ export const connectApp = async (
   headers: ConnectAppHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionStart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionStart>(
     getConnectAppUrl(organizationId, personId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(connectAppRequest),
     },
   );
@@ -728,6 +843,7 @@ export type ConnectAppMutationVariables = {
 };
 
 /**
+ * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.
  * @summary Start connecting a person's account at an app
  */
 export const useConnectApp = <
@@ -781,33 +897,12 @@ export const confirmConnection = async (
   headers: ConfirmConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionConfirmation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionConfirmation>(
     getConfirmConnectionUrl(organizationId, personId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -892,6 +987,7 @@ export type ConfirmConnectionMutationVariables = {
 };
 
 /**
+ * Ask the app whether the person's account is really connected, and record its answer: kept when it says yes, forgotten here when it says no. Call it when the person comes back from the app's sign-in page, and whenever a page shows the connection, because a connection can be ended at the app itself. Asking again records nothing new. When the app can't be asked, the last answer stands. An app whose sign-in OpenBot keeps itself has nothing to confirm. Only the person themselves may confirm their connections.
  * @summary Check with the app that a person's account is connected
  */
 export const useConfirmConnection = <
@@ -945,33 +1041,12 @@ export const recheckConnection = async (
   headers: RecheckConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionCheck> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionCheck>(
     getRecheckConnectionUrl(organizationId, personId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1056,6 +1131,7 @@ export type RecheckConnectionMutationVariables = {
 };
 
 /**
+ * Try the key a person connected an app with, by one safe, read-only call in their account, and record whether it worked and when. For apps that take a key. The call counts against the person's own limits at the app, so make it when the person asks, never on page load. A key the app refuses is answered 400 with the app's reason, and the record keeps that the check failed. checkedAction null means the app offers nothing safe to try. Only the person themselves may check their connections.
  * @summary Check that a person's key still works
  */
 export const useRecheckConnection = <
@@ -1109,33 +1185,12 @@ export const disconnectApp = async (
   headers: DisconnectAppHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Disconnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Disconnection>(
     getDisconnectAppUrl(organizationId, personId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1219,6 +1274,7 @@ export type DisconnectAppMutationVariables = {
 };
 
 /**
+ * End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
  * @summary Disconnect a person's account from an app
  */
 export const useDisconnectApp = <
@@ -1285,9 +1341,23 @@ export const getGetConnectionDisconnectPreviewQueryKey = (
   personId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/connections/${appId}/disconnect-preview`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AppServiceFailedResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetConnectionDisconnectPreviewQueryOptions = <
@@ -1347,7 +1417,13 @@ export const getGetConnectionDisconnectPreviewQueryOptions = <
     Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+      TError
+    >;
+  };
 };
 
 export type GetConnectionDisconnectPreviewQueryResult = NonNullable<
@@ -1365,6 +1441,10 @@ export type GetConnectionDisconnectPreviewQueryError =
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Name the other apps a disconnect would also end, because they share this connection's sign-in at the app, and count the ones that couldn't be checked. Changes nothing. Only the person themselves may read it.
+ * @summary Read what disconnecting an app would also end
+ */
 export function useGetConnectionDisconnectPreview<
   TData = Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
   TError =
@@ -1402,8 +1482,16 @@ export function useGetConnectionDisconnectPreview<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+    TError
+  >;
 };
+/**
+ * Name the other apps a disconnect would also end, because they share this connection's sign-in at the app, and count the ones that couldn't be checked. Changes nothing. Only the person themselves may read it.
+ * @summary Read what disconnecting an app would also end
+ */
 export function useGetConnectionDisconnectPreview<
   TData = Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
   TError =
@@ -1441,43 +1529,16 @@ export function useGetConnectionDisconnectPreview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetConnectionDisconnectPreview<
-  TData = Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
-  TError =
-    | ConnectionRefusedResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | AppNotFoundResponse
-    | ConnectionConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | AppServiceFailedResponse
-    | ConnectionsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+    TError
+  >;
 };
 /**
+ * Name the other apps a disconnect would also end, because they share this connection's sign-in at the app, and count the ones that couldn't be checked. Changes nothing. Only the person themselves may read it.
  * @summary Read what disconnecting an app would also end
  */
-
 export function useGetConnectionDisconnectPreview<
   TData = Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
   TError =
@@ -1507,7 +1568,50 @@ export function useGetConnectionDisconnectPreview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+    TError
+  >;
+};
+/**
+ * Name the other apps a disconnect would also end, because they share this connection's sign-in at the app, and count the ones that couldn't be checked. Changes nothing. Only the person themselves may read it.
+ * @summary Read what disconnecting an app would also end
+ */
+export function useGetConnectionDisconnectPreview<
+  TData = Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+  TError =
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AppServiceFailedResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+    TError
+  >;
 } {
   const queryOptions = getGetConnectionDisconnectPreviewQueryOptions(
     organizationId,
@@ -1519,7 +1623,13 @@ export function useGetConnectionDisconnectPreview<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnectionDisconnectPreview>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1556,9 +1666,22 @@ export const getGetConnectionAuthorizationsQueryKey = (
   personId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/connections/${appId}/authorizations`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetConnectionAuthorizationsQueryOptions = <
@@ -1617,7 +1740,13 @@ export const getGetConnectionAuthorizationsQueryOptions = <
     Awaited<ReturnType<typeof getConnectionAuthorizations>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+      TError
+    >;
+  };
 };
 
 export type GetConnectionAuthorizationsQueryResult = NonNullable<
@@ -1634,6 +1763,10 @@ export type GetConnectionAuthorizationsQueryError =
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what a person's account at an app allows, action by action: authorized, waiting for the person's consent (authorizeConnectionAction), waiting for an administrator to set something up, or unknown. Every action at once, in one answer. readable is false when the app couldn't be asked; actions is then empty and reason says why. Only the person themselves may read it.
+ * @summary Read what a person's account at an app allows
+ */
 export function useGetConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getConnectionAuthorizations>>,
   TError =
@@ -1670,8 +1803,16 @@ export function useGetConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+    TError
+  >;
 };
+/**
+ * Return what a person's account at an app allows, action by action: authorized, waiting for the person's consent (authorizeConnectionAction), waiting for an administrator to set something up, or unknown. Every action at once, in one answer. readable is false when the app couldn't be asked; actions is then empty and reason says why. Only the person themselves may read it.
+ * @summary Read what a person's account at an app allows
+ */
 export function useGetConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getConnectionAuthorizations>>,
   TError =
@@ -1708,42 +1849,16 @@ export function useGetConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetConnectionAuthorizations<
-  TData = Awaited<ReturnType<typeof getConnectionAuthorizations>>,
-  TError =
-    | ConnectionRefusedResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | AppNotFoundResponse
-    | ConnectionConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ConnectionsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getConnectionAuthorizations>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+    TError
+  >;
 };
 /**
+ * Return what a person's account at an app allows, action by action: authorized, waiting for the person's consent (authorizeConnectionAction), waiting for an administrator to set something up, or unknown. Every action at once, in one answer. readable is false when the app couldn't be asked; actions is then empty and reason says why. Only the person themselves may read it.
  * @summary Read what a person's account at an app allows
  */
-
 export function useGetConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getConnectionAuthorizations>>,
   TError =
@@ -1772,7 +1887,49 @@ export function useGetConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+    TError
+  >;
+};
+/**
+ * Return what a person's account at an app allows, action by action: authorized, waiting for the person's consent (authorizeConnectionAction), waiting for an administrator to set something up, or unknown. Every action at once, in one answer. readable is false when the app couldn't be asked; actions is then empty and reason says why. Only the person themselves may read it.
+ * @summary Read what a person's account at an app allows
+ */
+export function useGetConnectionAuthorizations<
+  TData = Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+  TError =
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+    TError
+  >;
 } {
   const queryOptions = getGetConnectionAuthorizationsQueryOptions(
     organizationId,
@@ -1784,7 +1941,13 @@ export function useGetConnectionAuthorizations<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getConnectionAuthorizations>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1809,37 +1972,16 @@ export const authorizeConnectionAction = async (
   headers: AuthorizeConnectionActionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AuthorizationStart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AuthorizationStart>(
     getAuthorizeConnectionActionUrl(organizationId, personId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(authorizeActionRequest),
     },
   );
@@ -1927,6 +2069,7 @@ export type AuthorizeConnectionActionMutationVariables = {
 };
 
 /**
+ * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
  * @summary Start a person's consent for one action
  */
 export const useAuthorizeConnectionAction = <
@@ -2011,10 +2154,24 @@ export const getListConnectedAccountsQueryKey = (
   appId: string,
   params?: ListConnectedAccountsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/connections/${appId}/accounts`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConnectedAccounts>>,
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AppServiceFailedResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListConnectedAccountsQueryOptions = <
@@ -2075,7 +2232,13 @@ export const getListConnectedAccountsQueryOptions = <
     Awaited<ReturnType<typeof listConnectedAccounts>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConnectedAccounts>>,
+      TError
+    >;
+  };
 };
 
 export type ListConnectedAccountsQueryResult = NonNullable<
@@ -2093,6 +2256,10 @@ export type ListConnectedAccountsQueryError =
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the accounts a person connected at one app, such as a work and a personal mailbox, in the order they connected them. The app is asked each time, so an account connected or ended elsewhere is listed as it stands. isDefault marks the one their Bots use when they name none. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's accounts at an app
+ */
 export function useListConnectedAccounts<
   TData = Awaited<ReturnType<typeof listConnectedAccounts>>,
   TError =
@@ -2131,8 +2298,16 @@ export function useListConnectedAccounts<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnectedAccounts>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the accounts a person connected at one app, such as a work and a personal mailbox, in the order they connected them. The app is asked each time, so an account connected or ended elsewhere is listed as it stands. isDefault marks the one their Bots use when they name none. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's accounts at an app
+ */
 export function useListConnectedAccounts<
   TData = Awaited<ReturnType<typeof listConnectedAccounts>>,
   TError =
@@ -2171,44 +2346,16 @@ export function useListConnectedAccounts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListConnectedAccounts<
-  TData = Awaited<ReturnType<typeof listConnectedAccounts>>,
-  TError =
-    | ConnectionRefusedResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | AppNotFoundResponse
-    | ConnectionConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | AppServiceFailedResponse
-    | ConnectionsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  appId: string,
-  params?: ListConnectedAccountsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listConnectedAccounts>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnectedAccounts>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the accounts a person connected at one app, such as a work and a personal mailbox, in the order they connected them. The app is asked each time, so an account connected or ended elsewhere is listed as it stands. isDefault marks the one their Bots use when they name none. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's accounts at an app
  */
-
 export function useListConnectedAccounts<
   TData = Awaited<ReturnType<typeof listConnectedAccounts>>,
   TError =
@@ -2239,7 +2386,51 @@ export function useListConnectedAccounts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnectedAccounts>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the accounts a person connected at one app, such as a work and a personal mailbox, in the order they connected them. The app is asked each time, so an account connected or ended elsewhere is listed as it stands. isDefault marks the one their Bots use when they name none. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's accounts at an app
+ */
+export function useListConnectedAccounts<
+  TData = Awaited<ReturnType<typeof listConnectedAccounts>>,
+  TError =
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AppNotFoundResponse
+    | ConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AppServiceFailedResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  appId: string,
+  params?: ListConnectedAccountsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConnectedAccounts>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConnectedAccounts>>,
+    TError
+  >;
 } {
   const queryOptions = getListConnectedAccountsQueryOptions(
     organizationId,
@@ -2252,7 +2443,13 @@ export function useListConnectedAccounts<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConnectedAccounts>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2278,27 +2475,6 @@ export const makeConnectedAccountDefault = async (
   headers: MakeConnectedAccountDefaultHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getMakeConnectedAccountDefaultUrl(
       organizationId,
@@ -2309,7 +2485,7 @@ export const makeConnectedAccountDefault = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2394,6 +2570,7 @@ export type MakeConnectedAccountDefaultMutationVariables = {
 };
 
 /**
+ * Make one of a person's accounts at an app the one their Bots use when they name none. Only the person themselves may choose.
  * @summary Choose the account a person's Bots use at an app
  */
 export const useMakeConnectedAccountDefault = <
@@ -2451,27 +2628,6 @@ export const disconnectConnectedAccount = async (
   headers: DisconnectConnectedAccountHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AccountDisconnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AccountDisconnection>(
     getDisconnectConnectedAccountUrl(
       organizationId,
@@ -2482,7 +2638,7 @@ export const disconnectConnectedAccount = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2569,6 +2725,7 @@ export type DisconnectConnectedAccountMutationVariables = {
 };
 
 /**
+ * End one of a person's accounts at an app and keep the others. The app is asked to end that account's access first. Ending the last account ends the connection, as disconnectApp does, and connectionEnded says so. Only the person themselves may disconnect their accounts.
  * @summary Disconnect one of a person's accounts at an app
  */
 export const useDisconnectConnectedAccount = <
@@ -2635,9 +2792,20 @@ export const getGetSharedConnectionQueryKey = (
   organizationId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/apps/${appId}/shared-connection`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSharedConnection>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSharedConnectionQueryOptions = <
@@ -2688,7 +2856,13 @@ export const getGetSharedConnectionQueryOptions = <
     Awaited<ReturnType<typeof getSharedConnection>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSharedConnection>>,
+      TError
+    >;
+  };
 };
 
 export type GetSharedConnectionQueryResult = NonNullable<
@@ -2703,6 +2877,10 @@ export type GetSharedConnectionQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the one account an app in Shared mode acts as for everybody in the organization: whether it is connected, who connected it, and the app's own name for the account. Each organization connects its own, and one organization's shared account is never used in another. Any member of the organization may read it. Not found when the app is connected by each person instead, as getConnection reads.
+ * @summary Read an app's shared account
+ */
 export function useGetSharedConnection<
   TData = Awaited<ReturnType<typeof getSharedConnection>>,
   TError =
@@ -2736,8 +2914,16 @@ export function useGetSharedConnection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnection>>,
+    TError
+  >;
 };
+/**
+ * Return the one account an app in Shared mode acts as for everybody in the organization: whether it is connected, who connected it, and the app's own name for the account. Each organization connects its own, and one organization's shared account is never used in another. Any member of the organization may read it. Not found when the app is connected by each person instead, as getConnection reads.
+ * @summary Read an app's shared account
+ */
 export function useGetSharedConnection<
   TData = Awaited<ReturnType<typeof getSharedConnection>>,
   TError =
@@ -2771,39 +2957,16 @@ export function useGetSharedConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSharedConnection<
-  TData = Awaited<ReturnType<typeof getSharedConnection>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | SharedConnectionNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSharedConnection>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnection>>,
+    TError
+  >;
 };
 /**
+ * Return the one account an app in Shared mode acts as for everybody in the organization: whether it is connected, who connected it, and the app's own name for the account. Each organization connects its own, and one organization's shared account is never used in another. Any member of the organization may read it. Not found when the app is connected by each person instead, as getConnection reads.
  * @summary Read an app's shared account
  */
-
 export function useGetSharedConnection<
   TData = Awaited<ReturnType<typeof getSharedConnection>>,
   TError =
@@ -2829,7 +2992,46 @@ export function useGetSharedConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnection>>,
+    TError
+  >;
+};
+/**
+ * Return the one account an app in Shared mode acts as for everybody in the organization: whether it is connected, who connected it, and the app's own name for the account. Each organization connects its own, and one organization's shared account is never used in another. Any member of the organization may read it. Not found when the app is connected by each person instead, as getConnection reads.
+ * @summary Read an app's shared account
+ */
+export function useGetSharedConnection<
+  TData = Awaited<ReturnType<typeof getSharedConnection>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSharedConnection>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnection>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSharedConnectionQueryOptions(
     organizationId,
@@ -2840,7 +3042,13 @@ export function useGetSharedConnection<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSharedConnection>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2863,37 +3071,16 @@ export const connectSharedApp = async (
   headers: ConnectSharedAppHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionStart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionStart>(
     getConnectSharedAppUrl(organizationId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(connectSharedAppRequest),
     },
   );
@@ -2979,6 +3166,7 @@ export type ConnectSharedAppMutationVariables = {
 };
 
 /**
+ * Start connecting the one account an app in Shared mode acts as for everybody in the organization, and say what happens next, as connectApp does: consent answers the address of the app's sign-in page, form answers the boxes to fill in, connected means it is connected already. The person comes back to the app's page, where confirmSharedConnection checks the result. Where an app connects once, a shared account already connected is a conflict: disconnect it first. Only an administrator of the organization may connect it. The address and the values are never logged.
  * @summary Start connecting an app's shared account
  */
 export const useConnectSharedApp = <
@@ -3030,33 +3218,12 @@ export const confirmSharedConnection = async (
   headers: ConfirmSharedConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionConfirmation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionConfirmation>(
     getConfirmSharedConnectionUrl(organizationId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -3139,6 +3306,7 @@ export type ConfirmSharedConnectionMutationVariables = {
 };
 
 /**
+ * Ask the app whether its shared account is really connected, and record its answer, as confirmConnection does for a person's own. Call it when the administrator comes back from the app's sign-in page. Asking again records nothing new. Only an administrator may confirm it.
  * @summary Check with the app that its shared account is connected
  */
 export const useConfirmSharedConnection = <
@@ -3193,33 +3361,12 @@ export const recheckSharedConnection = async (
   headers: RecheckSharedConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConnectionCheck> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConnectionCheck>(
     getRecheckSharedConnectionUrl(organizationId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -3302,6 +3449,7 @@ export type RecheckSharedConnectionMutationVariables = {
 };
 
 /**
+ * Try the key an app's shared account was connected with, by one safe, read-only call, and record whether it worked and when, as recheckConnection does for a person's own. Make it when an administrator asks, never on page load. Only an administrator may check it.
  * @summary Check that an app's shared key still works
  */
 export const useRecheckSharedConnection = <
@@ -3356,33 +3504,12 @@ export const disconnectSharedApp = async (
   headers: DisconnectSharedAppHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Disconnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Disconnection>(
     getDisconnectSharedAppUrl(organizationId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -3460,6 +3587,7 @@ export type DisconnectSharedAppMutationVariables = {
 };
 
 /**
+ * End an app's shared account: the app is asked to end the access first, then OpenBot forgets it. Every Bot using the app loses it until an administrator connects an account again. Other apps that share the same sign-in at the app end with it. Safe to repeat. Only an administrator may disconnect it.
  * @summary Disconnect an app's shared account
  */
 export const useDisconnectSharedApp = <
@@ -3526,9 +3654,22 @@ export const getGetSharedConnectionAuthorizationsQueryKey = (
   organizationId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/apps/${appId}/shared-connection/authorizations`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSharedConnectionAuthorizationsQueryOptions = <
@@ -3584,7 +3725,13 @@ export const getGetSharedConnectionAuthorizationsQueryOptions = <
     Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+      TError
+    >;
+  };
 };
 
 export type GetSharedConnectionAuthorizationsQueryResult = NonNullable<
@@ -3601,6 +3748,10 @@ export type GetSharedConnectionAuthorizationsQueryError =
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what an app's shared account allows, action by action, as getConnectionAuthorizations does for a person's own. Anybody signed in may read it, since every Bot using the app acts as this account. Every action at once, in one answer.
+ * @summary Read what an app's shared account allows
+ */
 export function useGetSharedConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
   TError =
@@ -3636,8 +3787,16 @@ export function useGetSharedConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+    TError
+  >;
 };
+/**
+ * Return what an app's shared account allows, action by action, as getConnectionAuthorizations does for a person's own. Anybody signed in may read it, since every Bot using the app acts as this account. Every action at once, in one answer.
+ * @summary Read what an app's shared account allows
+ */
 export function useGetSharedConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
   TError =
@@ -3673,41 +3832,16 @@ export function useGetSharedConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSharedConnectionAuthorizations<
-  TData = Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
-  TError =
-    | ConnectionRefusedResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | AppNotFoundResponse
-    | SharedConnectionConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ConnectionsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+    TError
+  >;
 };
 /**
+ * Return what an app's shared account allows, action by action, as getConnectionAuthorizations does for a person's own. Anybody signed in may read it, since every Bot using the app acts as this account. Every action at once, in one answer.
  * @summary Read what an app's shared account allows
  */
-
 export function useGetSharedConnectionAuthorizations<
   TData = Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
   TError =
@@ -3735,7 +3869,48 @@ export function useGetSharedConnectionAuthorizations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+    TError
+  >;
+};
+/**
+ * Return what an app's shared account allows, action by action, as getConnectionAuthorizations does for a person's own. Anybody signed in may read it, since every Bot using the app acts as this account. Every action at once, in one answer.
+ * @summary Read what an app's shared account allows
+ */
+export function useGetSharedConnectionAuthorizations<
+  TData = Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+  TError =
+    | ConnectionRefusedResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AppNotFoundResponse
+    | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ConnectionsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSharedConnectionAuthorizationsQueryOptions(
     organizationId,
@@ -3746,7 +3921,13 @@ export function useGetSharedConnectionAuthorizations<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSharedConnectionAuthorizations>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3769,37 +3950,16 @@ export const authorizeSharedConnectionAction = async (
   headers: AuthorizeSharedConnectionActionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AuthorizationStart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AuthorizationStart>(
     getAuthorizeSharedConnectionActionUrl(organizationId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(authorizeActionRequest),
     },
   );
@@ -3886,6 +4046,7 @@ export type AuthorizeSharedConnectionActionMutationVariables = {
 };
 
 /**
+ * Start consent for one action of an app's shared account, where the app grants access action by action, and answer the address of the app's consent page, as authorizeConnectionAction does for a person's own. Only an administrator may authorize for the shared account. The address is never logged.
  * @summary Start consent for one action on an app's shared account
  */
 export const useAuthorizeSharedConnectionAction = <

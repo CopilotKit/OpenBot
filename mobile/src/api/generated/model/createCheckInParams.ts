@@ -3,8 +3,6 @@
  */
 
 export type CreateCheckInParams = {
-  /**
-   * Refuse, with 409, a check-in on a thing the Bot already watches, instead of turning that one back on.
-   */
+  /** Refuse, with 409, a check-in on a thing the Bot already watches, instead of turning that one back on. */
   refuseExisting?: boolean;
 };

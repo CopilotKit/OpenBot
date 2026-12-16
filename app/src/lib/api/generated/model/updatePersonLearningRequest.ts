@@ -3,8 +3,8 @@
  */
 import type { LearningSharingMode } from "./learningSharingMode";
 
-export interface UpdatePersonLearningRequest {
+export type UpdatePersonLearningRequest = {
   mode?: LearningSharingMode;
   /** Only in a single-person OpenBot. */
   autoApprove?: boolean;
-}
+} & ({ mode: LearningSharingMode } | { autoApprove: boolean });

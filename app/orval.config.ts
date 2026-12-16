@@ -42,6 +42,24 @@ export default defineConfig({
         fetch: { includeHttpResponseReturnType: false },
         query: { signal: true },
         operations: {
+          // The page model's answer streams as server-sent events, which lib/api/request.ts reads as
+          // text and lib/artifacts/page-permissions/page-calls.ts reads from a copy of the response as
+          // it arrives. `inferred` keeps orval's plain request for it, not orval's own event stream,
+          // which needs apiRequest to hand back the raw Response.
+          askArtifactPageModel: {
+            mutator: {
+              path: "src/lib/api/request.ts",
+              name: "apiRequest",
+              inferred: true,
+            },
+          },
+          // `client` goes as a text field holding JSON, as the server reads it (lib/api/bug-report-form.ts).
+          createBugReport: {
+            formData: {
+              path: "src/lib/api/bug-report-form.ts",
+              name: "bugReportForm",
+            },
+          },
           // A part of a move's bundle is bytes, which no example in the spec can be: an empty one.
           downloadExportPart: { mock: { data: new Blob([]) } },
           // Two answers (200 ended, 202 stopping) would be picked between at random, with a package the

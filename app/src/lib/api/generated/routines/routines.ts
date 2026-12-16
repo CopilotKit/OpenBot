@@ -53,11 +53,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -115,10 +149,21 @@ export const getListRoutinesQueryKey = (
   organizationId: string,
   params?: ListRoutinesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/routines`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listRoutines>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListRoutinesQueryOptions = <
@@ -159,7 +204,13 @@ export const getListRoutinesQueryOptions = <
     Awaited<ReturnType<typeof listRoutines>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRoutines>>,
+      TError
+    >;
+  };
 };
 
 export type ListRoutinesQueryResult = NonNullable<
@@ -174,6 +225,10 @@ export type ListRoutinesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
+ * @summary List routines
+ */
 export function useListRoutines<
   TData = Awaited<ReturnType<typeof listRoutines>>,
   TError =
@@ -203,8 +258,12 @@ export function useListRoutines<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRoutines>>, TError>;
 };
+/**
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
+ * @summary List routines
+ */
 export function useListRoutines<
   TData = Awaited<ReturnType<typeof listRoutines>>,
   TError =
@@ -234,35 +293,12 @@ export function useListRoutines<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListRoutines<
-  TData = Awaited<ReturnType<typeof listRoutines>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListRoutinesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listRoutines>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRoutines>>, TError>;
 };
 /**
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
-
 export function useListRoutines<
   TData = Awaited<ReturnType<typeof listRoutines>>,
   TError =
@@ -284,7 +320,34 @@ export function useListRoutines<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRoutines>>, TError>;
+};
+/**
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
+ * @summary List routines
+ */
+export function useListRoutines<
+  TData = Awaited<ReturnType<typeof listRoutines>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListRoutinesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listRoutines>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRoutines>>, TError>;
 } {
   const queryOptions = getListRoutinesQueryOptions(
     organizationId,
@@ -295,7 +358,13 @@ export function useListRoutines<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRoutines>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -314,35 +383,14 @@ export const createRoutine = async (
   headers: CreateRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineResponse>(getCreateRoutineUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(createRoutineRequest),
   });
 };
@@ -415,6 +463,7 @@ export type CreateRoutineMutationVariables = {
 };
 
 /**
+ * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a routine
  */
 export const useCreateRoutine = <
@@ -461,35 +510,14 @@ export const readRoutineSentence = async (
   headers: ReadRoutineSentenceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineReading> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineReading>(getReadRoutineSentenceUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(routineSentence),
   });
 };
@@ -567,6 +595,7 @@ export type ReadRoutineSentenceMutationVariables = {
 };
 
 /**
+ * Read a sentence in English as New routine's answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.
  * @summary Read a sentence as a routine's answers
  */
 export const useReadRoutineSentence = <
@@ -630,9 +659,20 @@ export const getGetRoutineQueryKey = (
   organizationId: string,
   routineId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/routines/${routineId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRoutine>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetRoutineQueryOptions = <
@@ -677,7 +717,9 @@ export const getGetRoutineQueryOptions = <
     Awaited<ReturnType<typeof getRoutine>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
+  };
 };
 
 export type GetRoutineQueryResult = NonNullable<
@@ -692,6 +734,10 @@ export type GetRoutineQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
 export function useGetRoutine<
   TData = Awaited<ReturnType<typeof getRoutine>>,
   TError =
@@ -721,8 +767,12 @@ export function useGetRoutine<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
 };
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
 export function useGetRoutine<
   TData = Awaited<ReturnType<typeof getRoutine>>,
   TError =
@@ -752,35 +802,12 @@ export function useGetRoutine<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetRoutine<
-  TData = Awaited<ReturnType<typeof getRoutine>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | RoutineNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  routineId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
 };
 /**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
  * @summary Get a routine
  */
-
 export function useGetRoutine<
   TData = Awaited<ReturnType<typeof getRoutine>>,
   TError =
@@ -802,7 +829,34 @@ export function useGetRoutine<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
+};
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+export function useGetRoutine<
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
 } {
   const queryOptions = getGetRoutineQueryOptions(
     organizationId,
@@ -813,7 +867,9 @@ export function useGetRoutine<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRoutine>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -836,37 +892,16 @@ export const updateRoutine = async (
   headers: UpdateRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineResponse>(
     getUpdateRoutineUrl(organizationId, routineId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateRoutineRequest),
     },
   );
@@ -947,6 +982,7 @@ export type UpdateRoutineMutationVariables = {
 };
 
 /**
+ * Change one of the caller's routines: its name, what the Bot does, its schedule or its time zone. Only the fields sent change. It keeps its id, its conversation and its runs. A new schedule or time zone follows the same rules as a new routine's, and its next run is worked out from now. One that does not exist, or is somebody else's, is not found. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Change a routine
  */
 export const useUpdateRoutine = <
@@ -996,31 +1032,10 @@ export const deleteRoutine = async (
   headers: DeleteRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteRoutineUrl(organizationId, routineId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1092,6 +1107,7 @@ export type DeleteRoutineMutationVariables = {
 };
 
 /**
+ * Delete one of the caller's routines. It never runs again; what its runs already said stays in its conversation. One that does not exist, or is somebody else's, is not found.
  * @summary Delete a routine
  */
 export const useDeleteRoutine = <
@@ -1141,33 +1157,12 @@ export const pauseRoutine = async (
   headers: PauseRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineSwitch> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineSwitch>(
     getPauseRoutineUrl(organizationId, routineId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1240,6 +1235,7 @@ export type PauseRoutineMutationVariables = {
 };
 
 /**
+ * Switch one of the caller's routines off. A paused routine keeps its schedule and never runs, by the schedule or by Run now, until it is resumed. Pausing one that is paused already changes nothing.
  * @summary Pause a routine
  */
 export const usePauseRoutine = <
@@ -1289,33 +1285,12 @@ export const resumeRoutine = async (
   headers: ResumeRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineSwitch> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineSwitch>(
     getResumeRoutineUrl(organizationId, routineId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1388,6 +1363,7 @@ export type ResumeRoutineMutationVariables = {
 };
 
 /**
+ * Switch one of the caller's routines back on, from its next scheduled time. Refused when its goal is complete, when its time zone is one OpenBot does not know, or when the caller already has 20 routines switched on.
  * @summary Resume a routine
  */
 export const useResumeRoutine = <
@@ -1434,33 +1410,12 @@ export const runRoutine = async (
   headers: RunRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutineRunAccepted> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutineRunAccepted>(
     getRunRoutineUrl(organizationId, routineId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1535,6 +1490,7 @@ export type RunRoutineMutationVariables = {
 };
 
 /**
+ * Start one run of the routine now. It does real work: the Bot carries out the instruction in the routine's conversation exactly as a scheduled run would. Accepted, not finished: the run appears in the routine's runs, and what the Bot says appears in the conversation. A paused routine is refused, and so is a second run while one is still open. Recorded on the audit trail.
  * @summary Run a routine now
  */
 export const useRunRoutine = <
@@ -1612,10 +1568,21 @@ export const getListRoutineRunsQueryKey = (
   routineId: string,
   params?: ListRoutineRunsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/routines/${routineId}/runs`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listRoutineRuns>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListRoutineRunsQueryOptions = <
@@ -1670,7 +1637,13 @@ export const getListRoutineRunsQueryOptions = <
     Awaited<ReturnType<typeof listRoutineRuns>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRoutineRuns>>,
+      TError
+    >;
+  };
 };
 
 export type ListRoutineRunsQueryResult = NonNullable<
@@ -1685,6 +1658,10 @@ export type ListRoutineRunsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a routine's runs
+ */
 export function useListRoutineRuns<
   TData = Awaited<ReturnType<typeof listRoutineRuns>>,
   TError =
@@ -1719,8 +1696,16 @@ export function useListRoutineRuns<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRoutineRuns>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a routine's runs
+ */
 export function useListRoutineRuns<
   TData = Awaited<ReturnType<typeof listRoutineRuns>>,
   TError =
@@ -1755,40 +1740,16 @@ export function useListRoutineRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListRoutineRuns<
-  TData = Awaited<ReturnType<typeof listRoutineRuns>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | RoutineNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  routineId: string,
-  params?: ListRoutineRunsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listRoutineRuns>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRoutineRuns>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a routine's runs
  */
-
 export function useListRoutineRuns<
   TData = Awaited<ReturnType<typeof listRoutineRuns>>,
   TError =
@@ -1815,7 +1776,47 @@ export function useListRoutineRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRoutineRuns>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a routine's runs
+ */
+export function useListRoutineRuns<
+  TData = Awaited<ReturnType<typeof listRoutineRuns>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  params?: ListRoutineRunsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listRoutineRuns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRoutineRuns>>,
+    TError
+  >;
 } {
   const queryOptions = getListRoutineRunsQueryOptions(
     organizationId,
@@ -1827,7 +1828,13 @@ export function useListRoutineRuns<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRoutineRuns>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

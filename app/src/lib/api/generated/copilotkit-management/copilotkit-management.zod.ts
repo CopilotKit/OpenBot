@@ -7,11 +7,12 @@ import * as zod from "zod";
  * Return where connecting this OpenBot to CopilotKit's management service stands: not connected; waiting for somebody at CopilotKit's page to approve the code; connecting by itself, once approved, with the management agent OpenBot's own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent's last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence's organization approves at CopilotKit's page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.
  * @summary Read whether this OpenBot is connected to CopilotKit management
  */
+export const getManagementEnrollmentPathOrganizationIdMin = 1;
 
 export const GetManagementEnrollmentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getManagementEnrollmentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -20,6 +21,13 @@ export const GetManagementEnrollmentParams = zod.object({
 export const getManagementEnrollmentResponseUserCodeRegExp = new RegExp(
   "^[A-Z0-9]{4}-[A-Z0-9]{4}$",
 );
+export const getManagementEnrollmentResponseInstallIdMin = 1;
+
+export const getManagementEnrollmentResponseHelmCommandMin = 1;
+
+export const getManagementEnrollmentResponseHelmCommandNoteMin = 1;
+
+export const getManagementEnrollmentResponseInstallNameMin = 1;
 
 export const getManagementEnrollmentResponseWindowWeekdayMin = 0;
 export const getManagementEnrollmentResponseWindowWeekdayMax = 6;
@@ -29,6 +37,10 @@ export const getManagementEnrollmentResponseWindowStartUtcRegExp = new RegExp(
 );
 export const getManagementEnrollmentResponseWindowHoursMin = 4;
 export const getManagementEnrollmentResponseWindowHoursMax = 168;
+
+export const getManagementEnrollmentResponseAgentVersionMin = 1;
+
+export const getManagementEnrollmentResponseLastErrorMin = 1;
 
 export const GetManagementEnrollmentResponse = zod
   .object({
@@ -60,21 +72,21 @@ export const GetManagementEnrollmentResponse = zod
       .describe("When the code stops working, while waiting for approval."),
     installId: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseInstallIdMin)
       .optional()
       .describe(
         "The id the managed updates service gave this OpenBot, once the code is approved.",
       ),
     helmCommand: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseHelmCommandMin)
       .optional()
       .describe(
         "The command that installs the management agent in this OpenBot's cluster, while waiting for the agent. It holds nothing secret: the agent collects its one-time token from OpenBot itself. On a release it pins the agent chart to this OpenBot's own version with --version, so the agent always matches the server that printed it.",
       ),
     helmCommandNote: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseHelmCommandNoteMin)
       .optional()
       .describe(
         "A sentence a person reads beside helmCommand, present only when this OpenBot isn't a published release (a build of main or a development build). No published agent chart matches such a build, so helmCommand names no chart version and Helm installs the newest published one. Absent on a release.",
@@ -93,7 +105,7 @@ export const GetManagementEnrollmentResponse = zod
       ),
     installName: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseInstallNameMin)
       .optional()
       .describe(
         "The name this OpenBot gave itself when it asked to be connected, which the approval page shows the approver, so they can match it. Present while waiting for approval.",
@@ -125,7 +137,7 @@ export const GetManagementEnrollmentResponse = zod
       .describe("When the agent last reported in, once connected."),
     agentVersion: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseAgentVersionMin)
       .optional()
       .describe(
         "The version of the agent that last reported in, once connected.",
@@ -138,7 +150,7 @@ export const GetManagementEnrollmentResponse = zod
       ),
     lastError: zod
       .string()
-      .min(1)
+      .min(getManagementEnrollmentResponseLastErrorMin)
       .optional()
       .describe(
         "What went wrong with the last attempt, in a sentence a person reads, with what to do next: for example a code that expired before anybody approved it, an approval that was refused, the management service out of reach, a connected agent that has stopped reporting in, or a Stop the service couldn't be told about. Absent when nothing did.",
@@ -158,22 +170,24 @@ export const GetManagementEnrollmentResponse = zod
  * Ask CopilotKit's management service to connect this OpenBot. OpenBot sends its CopilotKit licence and its name. Where OpenBot's own chart installs the management agent (agentInstalledByChart true), it connects by licence: the answer is waiting for approval with a short code, as below, and once the code is approved OpenBot collects the install's one-time token on its own, the agent picks it up, and the state is connecting, with no Helm command. A licence alone never approves anything. This also ends an opt-out: after an administrator disconnected OpenBot, this is how managed updates are turned back on, and OpenBot asks by itself again from then on. Where the chart turned the agent off, it is the approval flow: OpenBot gets back a short code and the page where somebody signed in to CopilotKit, as an admin of the organization the licence names, approves it (the OAuth device authorization grant, RFC 8628); OpenBot then waits for the approval on its own, and once approved the answer carries the Helm command that installs the agent, with nothing secret in it. Read getManagementEnrollment to follow either. A licence the service refuses answers 409 with the service's sentence, and the state keeps lastErrorCode. Started again while it is already under way, it changes nothing and answers where it stands. Already connected answers 409. Only an administrator of the organization `default` may start it, and only where getManagementEnrollment applies.
  * @summary Start connecting this OpenBot to CopilotKit management
  */
+export const startManagementEnrollmentPathOrganizationIdMin = 1;
 
 export const StartManagementEnrollmentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(startManagementEnrollmentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const startManagementEnrollmentHeaderIdempotencyKeyMin = 1;
 export const startManagementEnrollmentHeaderIdempotencyKeyMax = 128;
 
 export const StartManagementEnrollmentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(startManagementEnrollmentHeaderIdempotencyKeyMin)
     .max(startManagementEnrollmentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -183,6 +197,13 @@ export const StartManagementEnrollmentHeader = zod.object({
 export const startManagementEnrollmentResponseUserCodeRegExp = new RegExp(
   "^[A-Z0-9]{4}-[A-Z0-9]{4}$",
 );
+export const startManagementEnrollmentResponseInstallIdMin = 1;
+
+export const startManagementEnrollmentResponseHelmCommandMin = 1;
+
+export const startManagementEnrollmentResponseHelmCommandNoteMin = 1;
+
+export const startManagementEnrollmentResponseInstallNameMin = 1;
 
 export const startManagementEnrollmentResponseWindowWeekdayMin = 0;
 export const startManagementEnrollmentResponseWindowWeekdayMax = 6;
@@ -192,6 +213,10 @@ export const startManagementEnrollmentResponseWindowStartUtcRegExp = new RegExp(
 );
 export const startManagementEnrollmentResponseWindowHoursMin = 4;
 export const startManagementEnrollmentResponseWindowHoursMax = 168;
+
+export const startManagementEnrollmentResponseAgentVersionMin = 1;
+
+export const startManagementEnrollmentResponseLastErrorMin = 1;
 
 export const StartManagementEnrollmentResponse = zod
   .object({
@@ -223,21 +248,21 @@ export const StartManagementEnrollmentResponse = zod
       .describe("When the code stops working, while waiting for approval."),
     installId: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseInstallIdMin)
       .optional()
       .describe(
         "The id the managed updates service gave this OpenBot, once the code is approved.",
       ),
     helmCommand: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseHelmCommandMin)
       .optional()
       .describe(
         "The command that installs the management agent in this OpenBot's cluster, while waiting for the agent. It holds nothing secret: the agent collects its one-time token from OpenBot itself. On a release it pins the agent chart to this OpenBot's own version with --version, so the agent always matches the server that printed it.",
       ),
     helmCommandNote: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseHelmCommandNoteMin)
       .optional()
       .describe(
         "A sentence a person reads beside helmCommand, present only when this OpenBot isn't a published release (a build of main or a development build). No published agent chart matches such a build, so helmCommand names no chart version and Helm installs the newest published one. Absent on a release.",
@@ -256,7 +281,7 @@ export const StartManagementEnrollmentResponse = zod
       ),
     installName: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseInstallNameMin)
       .optional()
       .describe(
         "The name this OpenBot gave itself when it asked to be connected, which the approval page shows the approver, so they can match it. Present while waiting for approval.",
@@ -288,7 +313,7 @@ export const StartManagementEnrollmentResponse = zod
       .describe("When the agent last reported in, once connected."),
     agentVersion: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseAgentVersionMin)
       .optional()
       .describe(
         "The version of the agent that last reported in, once connected.",
@@ -301,7 +326,7 @@ export const StartManagementEnrollmentResponse = zod
       ),
     lastError: zod
       .string()
-      .min(1)
+      .min(startManagementEnrollmentResponseLastErrorMin)
       .optional()
       .describe(
         "What went wrong with the last attempt, in a sentence a person reads, with what to do next: for example a code that expired before anybody approved it, an approval that was refused, the management service out of reach, a connected agent that has stopped reporting in, or a Stop the service couldn't be told about. Absent when nothing did.",
@@ -321,22 +346,24 @@ export const StartManagementEnrollmentResponse = zod
  * Stop a connection that is under way, or disconnect a connected one, and record that an administrator opted out, so OpenBot doesn't connect itself again (opted-out) until somebody starts it again with startManagementEnrollment. Stopping forgets the code and the one-time token, so the agent can no longer collect it. CopilotKit's management service is told: a code nobody approved yet is withdrawn, so its approval page refuses it, and an install it already made is retired. Nothing is changed in the cluster. Not connected answers 204 too, and records the opt-out. Connected with the agent OpenBot's chart installed (agentInstalledByChart true), it retires the install at the service at once, which stops the agent's managed updates though it keeps running, and answers 204. The same goes for an agent the chart installed before management was turned off with Helm (agentRemovedWithChart true): that upgrade already removed it. Connected with an agent installed as its own Helm release, it finishes disconnecting after that agent is uninstalled with Helm: while the service still hears from the agent it answers 409, and once the agent hasn't reported in for more than five minutes it retires the install at the service, forgets the connection and answers 204, so OpenBot can be connected again later. Telling the service is best effort: out of reach, OpenBot stops anyway and lastError says the service wasn't told. Connected with the service out of reach, the last heartbeat OpenBot saw decides, and a recent one answers 502. Only an administrator of the organization `default` may stop it, and only where getManagementEnrollment applies.
  * @summary Stop connecting this OpenBot to CopilotKit management
  */
+export const cancelManagementEnrollmentPathOrganizationIdMin = 1;
 
 export const CancelManagementEnrollmentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(cancelManagementEnrollmentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const cancelManagementEnrollmentHeaderIdempotencyKeyMin = 1;
 export const cancelManagementEnrollmentHeaderIdempotencyKeyMax = 128;
 
 export const CancelManagementEnrollmentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(cancelManagementEnrollmentHeaderIdempotencyKeyMin)
     .max(cancelManagementEnrollmentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",

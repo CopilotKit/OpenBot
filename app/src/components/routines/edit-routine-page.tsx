@@ -176,12 +176,12 @@ export function EditRoutinePage({
 
   const form = useRoutineForm(opened.values, async (value) => {
     if (Object.keys(brokenRules(value)).length > 0) return;
-    const changes: UpdateRoutineRequest = changedFields(opened.saved, {
+    const changes = changedFields(opened.saved, {
       title: value.title.trim(),
       instruction: runsGoal ? undefined : value.instruction.trim(),
       cron: keeping ? undefined : cronFrom(value),
       timezone: timeZone,
-    });
+    }) as UpdateRoutineRequest;
     // Nothing changed is not a save: go back as Cancel would.
     if (Object.keys(changes).length === 0) {
       await done();

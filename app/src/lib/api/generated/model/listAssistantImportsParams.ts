@@ -19,8 +19,6 @@ export type ListAssistantImportsParams = {
    * @pattern ^[A-Za-z0-9_-]+$
    */
   cursor?: CursorParameter;
-  /**
-   * Only the imports from this source.
-   */
+  /** Only the imports from this source. */
   source?: ImportSourceInput;
 };

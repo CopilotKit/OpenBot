@@ -12,13 +12,9 @@ export type ListAppDirectoryParams = {
    * @pattern ^[^\x00]*$
    */
   search?: string;
-  /**
-   * Only the catalogue, or only the wider directory.
-   */
+  /** Only the catalogue, or only the wider directory. */
   source?: AppDirectorySource;
-  /**
-   * Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.
-   */
+  /** Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before. */
   unavailable?: boolean;
   /**
    * Most items in one page.

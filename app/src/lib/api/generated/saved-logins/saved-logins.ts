@@ -38,11 +38,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -106,10 +140,21 @@ export const getListSavedLoginsQueryKey = (
   personId: string,
   params?: ListSavedLoginsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/saved-logins`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSavedLogins>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSavedLoginsQueryOptions = <
@@ -164,7 +209,13 @@ export const getListSavedLoginsQueryOptions = <
     Awaited<ReturnType<typeof listSavedLogins>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSavedLogins>>,
+      TError
+    >;
+  };
 };
 
 export type ListSavedLoginsQueryResult = NonNullable<
@@ -179,6 +230,10 @@ export type ListSavedLoginsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's saved logins
+ */
 export function useListSavedLogins<
   TData = Awaited<ReturnType<typeof listSavedLogins>>,
   TError =
@@ -213,8 +268,16 @@ export function useListSavedLogins<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSavedLogins>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's saved logins
+ */
 export function useListSavedLogins<
   TData = Awaited<ReturnType<typeof listSavedLogins>>,
   TError =
@@ -249,40 +312,16 @@ export function useListSavedLogins<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSavedLogins<
-  TData = Awaited<ReturnType<typeof listSavedLogins>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListSavedLoginsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listSavedLogins>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSavedLogins>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's saved logins
  */
-
 export function useListSavedLogins<
   TData = Awaited<ReturnType<typeof listSavedLogins>>,
   TError =
@@ -309,7 +348,47 @@ export function useListSavedLogins<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSavedLogins>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's saved logins
+ */
+export function useListSavedLogins<
+  TData = Awaited<ReturnType<typeof listSavedLogins>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListSavedLoginsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSavedLogins>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSavedLogins>>,
+    TError
+  >;
 } {
   const queryOptions = getListSavedLoginsQueryOptions(
     organizationId,
@@ -321,7 +400,13 @@ export function useListSavedLogins<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSavedLogins>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -345,33 +430,12 @@ export const deleteSavedLogin = async (
   headers: DeleteSavedLoginHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteSavedLoginUrl(organizationId, personId, savedLoginId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -452,6 +516,7 @@ export type DeleteSavedLoginMutationVariables = {
 };
 
 /**
+ * Forget a saved login, password included. Only the person who saved it may delete it. One already deleted is not found, which a client can read as done.
  * @summary Delete a saved login
  */
 export const useDeleteSavedLogin = <
@@ -497,31 +562,10 @@ export const purgeSavedLogins = async (
   headers: PurgeSavedLoginsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SavedLoginsPurged> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SavedLoginsPurged>(getPurgeSavedLoginsUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -593,6 +637,7 @@ export type PurgeSavedLoginsMutationVariables = {
 };
 
 /**
+ * Delete, passwords included, the saved logins in the organization that nobody may use any more, in two groups. The first is every current member the Password manager switch is off for. The switch is read for each person as it applies to them, by their role, directory groups and teams, as getPersonCapabilities answers it: a group or team that turns it back on for its members keeps their logins. The second is every person removed from the organization: somebody who is no longer a member of it, or whose address can't sign in to this OpenBot any more. Every other saved login stays. The answer counts what was deleted in each group, 0 where there was nothing to delete, and the purge is recorded on the audit trail. The second group is almost always 0: removing somebody already deletes their saved logins, and a daily sweep deletes any left behind. It is a safety net, so a 0 there is expected. getUnusableSavedLogins reads the same two counts without deleting anything. Only an administrator of the organization may do this. The personal edition has no switches to set and nobody to remove, so it doesn't serve this and answers 404.
  * @summary Delete the saved logins nobody may use
  */
 export const usePurgeSavedLogins = <
@@ -647,9 +692,19 @@ export const getUnusableSavedLogins = async (
 };
 
 export const getGetUnusableSavedLoginsQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/saved-logins/unusable`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetUnusableSavedLoginsQueryOptions = <
@@ -693,7 +748,13 @@ export const getGetUnusableSavedLoginsQueryOptions = <
     Awaited<ReturnType<typeof getUnusableSavedLogins>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+      TError
+    >;
+  };
 };
 
 export type GetUnusableSavedLoginsQueryResult = NonNullable<
@@ -707,6 +768,10 @@ export type GetUnusableSavedLoginsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Count, without deleting anything, the saved logins in the organization that nobody may use any more: exactly what purgeSavedLogins would delete at this moment, in the same two groups. The first is every current member the Password manager switch is off for, read for each person by their role, directory groups and teams, as getPersonCapabilities answers it. The second is every person removed from the organization: somebody who is no longer a member of it, or whose address can't sign in to this OpenBot any more. Each count is 0 where there is nothing to delete. The second group is almost always 0: removing somebody already deletes their saved logins, and a daily sweep deletes any left behind. It is a safety net, so a 0 there is expected. A client reads this to say how many a purge will delete before asking for one. Only an administrator of the organization may read it. The personal edition has no switches to set and nobody to remove, so it doesn't serve this and answers 404.
+ * @summary Count the saved logins nobody may use
+ */
 export function useGetUnusableSavedLogins<
   TData = Awaited<ReturnType<typeof getUnusableSavedLogins>>,
   TError =
@@ -738,8 +803,16 @@ export function useGetUnusableSavedLogins<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+    TError
+  >;
 };
+/**
+ * Count, without deleting anything, the saved logins in the organization that nobody may use any more: exactly what purgeSavedLogins would delete at this moment, in the same two groups. The first is every current member the Password manager switch is off for, read for each person by their role, directory groups and teams, as getPersonCapabilities answers it. The second is every person removed from the organization: somebody who is no longer a member of it, or whose address can't sign in to this OpenBot any more. Each count is 0 where there is nothing to delete. The second group is almost always 0: removing somebody already deletes their saved logins, and a daily sweep deletes any left behind. It is a safety net, so a 0 there is expected. A client reads this to say how many a purge will delete before asking for one. Only an administrator of the organization may read it. The personal edition has no switches to set and nobody to remove, so it doesn't serve this and answers 404.
+ * @summary Count the saved logins nobody may use
+ */
 export function useGetUnusableSavedLogins<
   TData = Awaited<ReturnType<typeof getUnusableSavedLogins>>,
   TError =
@@ -771,37 +844,16 @@ export function useGetUnusableSavedLogins<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetUnusableSavedLogins<
-  TData = Awaited<ReturnType<typeof getUnusableSavedLogins>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getUnusableSavedLogins>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+    TError
+  >;
 };
 /**
+ * Count, without deleting anything, the saved logins in the organization that nobody may use any more: exactly what purgeSavedLogins would delete at this moment, in the same two groups. The first is every current member the Password manager switch is off for, read for each person by their role, directory groups and teams, as getPersonCapabilities answers it. The second is every person removed from the organization: somebody who is no longer a member of it, or whose address can't sign in to this OpenBot any more. Each count is 0 where there is nothing to delete. The second group is almost always 0: removing somebody already deletes their saved logins, and a daily sweep deletes any left behind. It is a safety net, so a 0 there is expected. A client reads this to say how many a purge will delete before asking for one. Only an administrator of the organization may read it. The personal edition has no switches to set and nobody to remove, so it doesn't serve this and answers 404.
  * @summary Count the saved logins nobody may use
  */
-
 export function useGetUnusableSavedLogins<
   TData = Awaited<ReturnType<typeof getUnusableSavedLogins>>,
   TError =
@@ -825,7 +877,44 @@ export function useGetUnusableSavedLogins<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+    TError
+  >;
+};
+/**
+ * Count, without deleting anything, the saved logins in the organization that nobody may use any more: exactly what purgeSavedLogins would delete at this moment, in the same two groups. The first is every current member the Password manager switch is off for, read for each person by their role, directory groups and teams, as getPersonCapabilities answers it. The second is every person removed from the organization: somebody who is no longer a member of it, or whose address can't sign in to this OpenBot any more. Each count is 0 where there is nothing to delete. The second group is almost always 0: removing somebody already deletes their saved logins, and a daily sweep deletes any left behind. It is a safety net, so a 0 there is expected. A client reads this to say how many a purge will delete before asking for one. Only an administrator of the organization may read it. The personal edition has no switches to set and nobody to remove, so it doesn't serve this and answers 404.
+ * @summary Count the saved logins nobody may use
+ */
+export function useGetUnusableSavedLogins<
+  TData = Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+    TError
+  >;
 } {
   const queryOptions = getGetUnusableSavedLoginsQueryOptions(
     organizationId,
@@ -835,7 +924,13 @@ export function useGetUnusableSavedLogins<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUnusableSavedLogins>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

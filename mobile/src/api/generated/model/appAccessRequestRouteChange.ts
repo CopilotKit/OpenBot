@@ -6,7 +6,7 @@ import type { AppAccessRequestChannel } from "./appAccessRequestChannel";
 /**
  * Ways to turn on and off for hearing about requests for apps. Every way not named keeps what it has, as UpdateRouteChange does.
  */
-export interface AppAccessRequestRouteChange {
+export type AppAccessRequestRouteChange = {
   /**
    * Ways to turn on.
    * @maxItems 5
@@ -17,4 +17,7 @@ export interface AppAccessRequestRouteChange {
    * @maxItems 5
    */
   remove?: AppAccessRequestChannel[];
-}
+} & (
+  | { add: AppAccessRequestChannel[] }
+  | { remove: AppAccessRequestChannel[] }
+);

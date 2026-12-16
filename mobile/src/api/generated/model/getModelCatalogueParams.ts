@@ -4,8 +4,6 @@
 import type { ModelCatalogueViewParameter } from "./modelCatalogueViewParameter";
 
 export type GetModelCatalogueParams = {
-  /**
-   * offered, the default: the models people may pick, narrowed to the ones an administrator allowed. all: every model the provider or gateway lists, before that narrowing, for an administrator choosing which to allow. Only an administrator may ask for all.
-   */
+  /** offered, the default: the models people may pick, narrowed to the ones an administrator allowed. all: every model the provider or gateway lists, before that narrowing, for an administrator choosing which to allow. Only an administrator may ask for all. */
   view?: ModelCatalogueViewParameter;
 };

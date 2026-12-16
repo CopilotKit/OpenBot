@@ -3,8 +3,12 @@
  */
 import type { HostCommandPolicy } from "./hostCommandPolicy";
 
-export interface UpdateApprovalPreferencesRequest {
+export type UpdateApprovalPreferencesRequest = {
   enabled?: boolean;
   autoReview?: boolean;
   hostCommands?: HostCommandPolicy;
-}
+} & (
+  | { enabled: boolean }
+  | { autoReview: boolean }
+  | { hostCommands: HostCommandPolicy }
+);

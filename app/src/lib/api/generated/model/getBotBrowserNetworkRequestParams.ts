@@ -3,8 +3,6 @@
  */
 
 export type GetBotBrowserNetworkRequestParams = {
-  /**
-   * Whether to read the start of the response body too. Left out, no body.
-   */
+  /** Whether to read the start of the response body too. Left out, no body. */
   body?: boolean;
 };

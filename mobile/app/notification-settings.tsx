@@ -6,6 +6,7 @@ import type {
   NotificationSettings,
   NotificationTransport,
   NotificationTransportOption,
+  UpdateNotificationSettingsRequestRouting,
   UpdateRoute,
 } from "../src/api/generated/model";
 import {
@@ -129,7 +130,7 @@ export default function NotificationSettingsScreen() {
       updateNotificationSettings(ORGANIZATION_ID, ME, {
         routing: {
           [kind]: next.length === EVERY_TRANSPORT.length ? "all" : next,
-        },
+        } as UpdateNotificationSettingsRequestRouting,
       }),
     );
   }

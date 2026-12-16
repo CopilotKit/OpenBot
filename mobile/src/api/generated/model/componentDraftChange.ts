@@ -6,7 +6,7 @@ import type { PlaygroundDraftSource } from "./playgroundDraftSource";
 /**
  * What changes about a component's draft: only the parts to change. A part left out keeps the value it has.
  */
-export interface ComponentDraftChange {
+export type ComponentDraftChange = {
   /**
    * Trimmed. Only a Playground component's can change.
    * @minLength 1
@@ -17,4 +17,8 @@ export interface ComponentDraftChange {
   description?: string;
   /** A Playground component's whole source, which replaces the draft's. */
   source?: PlaygroundDraftSource;
-}
+} & (
+  | { title: string }
+  | { description: string }
+  | { source: PlaygroundDraftSource }
+);

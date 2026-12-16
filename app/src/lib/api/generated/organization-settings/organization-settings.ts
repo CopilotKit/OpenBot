@@ -85,19 +85,80 @@ type UnionToIntersection<U> = (U extends any ? (k: U) => void : never) extends (
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>]
-  ? {
-      [P in keyof Writable<T>]: T[P] extends object
-        ? NonReadonly<NonNullable<T[P]>>
-        : T[P];
-    }
-  : DistributeReadOnlyOverUnions<T>;
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
+type NonReadonly<T> = T extends
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? T
+    : T extends Blob
+      ? T
+      : T extends readonly unknown[]
+        ? number extends T["length"]
+          ? "0" extends keyof T
+            ? { [P in keyof T]: NonReadonly<T[P]> }
+            : T extends readonly [...unknown[], unknown]
+              ? { [P in keyof T]: NonReadonly<T[P]> }
+              : T extends unknown[]
+                ? Array<NonReadonly<T[number]>>
+                : ReadonlyArray<NonReadonly<T[number]>>
+          : { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends object
+          ? [T] extends [UnionToIntersection<T>]
+            ? {
+                [P in keyof Writable<T>]: T[P] extends Blob
+                  ? T[P]
+                  : T[P] extends object
+                    ? NonReadonly<NonNullable<T[P]>>
+                    : T[P];
+              }
+            : DistributeReadOnlyOverUnions<T>
+          : T;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -136,7 +197,14 @@ export const getDeployment = async (
 };
 
 export const getGetDeploymentQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/deployment`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/deployment`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getDeployment>>,
+    OrganizationNotFoundResponse | ServerErrorResponse | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetDeploymentQueryOptions = <
@@ -172,7 +240,13 @@ export const getGetDeploymentQueryOptions = <
     Awaited<ReturnType<typeof getDeployment>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getDeployment>>,
+      TError
+    >;
+  };
 };
 
 export type GetDeploymentQueryResult = NonNullable<
@@ -183,6 +257,10 @@ export type GetDeploymentQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
+ * @summary Read what this OpenBot offers
+ */
 export function useGetDeployment<
   TData = Awaited<ReturnType<typeof getDeployment>>,
   TError =
@@ -207,8 +285,16 @@ export function useGetDeployment<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getDeployment>>,
+    TError
+  >;
 };
+/**
+ * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
+ * @summary Read what this OpenBot offers
+ */
 export function useGetDeployment<
   TData = Awaited<ReturnType<typeof getDeployment>>,
   TError =
@@ -233,30 +319,16 @@ export function useGetDeployment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetDeployment<
-  TData = Awaited<ReturnType<typeof getDeployment>>,
-  TError =
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getDeployment>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getDeployment>>,
+    TError
+  >;
 };
 /**
+ * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
  * @summary Read what this OpenBot offers
  */
-
 export function useGetDeployment<
   TData = Awaited<ReturnType<typeof getDeployment>>,
   TError =
@@ -273,14 +345,50 @@ export function useGetDeployment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getDeployment>>,
+    TError
+  >;
+};
+/**
+ * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
+ * @summary Read what this OpenBot offers
+ */
+export function useGetDeployment<
+  TData = Awaited<ReturnType<typeof getDeployment>>,
+  TError =
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getDeployment>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getDeployment>>,
+    TError
+  >;
 } {
   const queryOptions = getGetDeploymentQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getDeployment>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -307,7 +415,19 @@ export const getOrganizationSettings = async (
 };
 
 export const getGetOrganizationSettingsQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/settings`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/settings`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOrganizationSettings>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetOrganizationSettingsQueryOptions = <
@@ -352,7 +472,13 @@ export const getGetOrganizationSettingsQueryOptions = <
     Awaited<ReturnType<typeof getOrganizationSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetOrganizationSettingsQueryResult = NonNullable<
@@ -366,6 +492,10 @@ export type GetOrganizationSettingsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the settings the organization's administrators set for its members: single sign-on, recording computer actions, stopping idle computers, the model and app allowlists, sharing learned skills, check-ins a day and choosing a model. Each organization has its own, and a new one starts with OpenBot's defaults. Beside them, read only, what an administrator needs to set them: the model OpenBot runs on, the directory groups of the organization's members, the apps an allowlist can name, the hosts every computer may reach, and whether SCIM and OpenTelemetry are set up. Only an administrator of the organization may read them.
+ * @summary Read the organization's settings
+ */
 export function useGetOrganizationSettings<
   TData = Awaited<ReturnType<typeof getOrganizationSettings>>,
   TError =
@@ -397,8 +527,16 @@ export function useGetOrganizationSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationSettings>>,
+    TError
+  >;
 };
+/**
+ * Return the settings the organization's administrators set for its members: single sign-on, recording computer actions, stopping idle computers, the model and app allowlists, sharing learned skills, check-ins a day and choosing a model. Each organization has its own, and a new one starts with OpenBot's defaults. Beside them, read only, what an administrator needs to set them: the model OpenBot runs on, the directory groups of the organization's members, the apps an allowlist can name, the hosts every computer may reach, and whether SCIM and OpenTelemetry are set up. Only an administrator of the organization may read them.
+ * @summary Read the organization's settings
+ */
 export function useGetOrganizationSettings<
   TData = Awaited<ReturnType<typeof getOrganizationSettings>>,
   TError =
@@ -430,37 +568,16 @@ export function useGetOrganizationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetOrganizationSettings<
-  TData = Awaited<ReturnType<typeof getOrganizationSettings>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOrganizationSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationSettings>>,
+    TError
+  >;
 };
 /**
+ * Return the settings the organization's administrators set for its members: single sign-on, recording computer actions, stopping idle computers, the model and app allowlists, sharing learned skills, check-ins a day and choosing a model. Each organization has its own, and a new one starts with OpenBot's defaults. Beside them, read only, what an administrator needs to set them: the model OpenBot runs on, the directory groups of the organization's members, the apps an allowlist can name, the hosts every computer may reach, and whether SCIM and OpenTelemetry are set up. Only an administrator of the organization may read them.
  * @summary Read the organization's settings
  */
-
 export function useGetOrganizationSettings<
   TData = Awaited<ReturnType<typeof getOrganizationSettings>>,
   TError =
@@ -484,7 +601,44 @@ export function useGetOrganizationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationSettings>>,
+    TError
+  >;
+};
+/**
+ * Return the settings the organization's administrators set for its members: single sign-on, recording computer actions, stopping idle computers, the model and app allowlists, sharing learned skills, check-ins a day and choosing a model. Each organization has its own, and a new one starts with OpenBot's defaults. Beside them, read only, what an administrator needs to set them: the model OpenBot runs on, the directory groups of the organization's members, the apps an allowlist can name, the hosts every computer may reach, and whether SCIM and OpenTelemetry are set up. Only an administrator of the organization may read them.
+ * @summary Read the organization's settings
+ */
+export function useGetOrganizationSettings<
+  TData = Awaited<ReturnType<typeof getOrganizationSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetOrganizationSettingsQueryOptions(
     organizationId,
@@ -494,7 +648,13 @@ export function useGetOrganizationSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -513,37 +673,16 @@ export const updateOrganizationSettings = async (
   headers: UpdateOrganizationSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<OrganizationSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<OrganizationSettings>(
     getUpdateOrganizationSettingsUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateOrganizationSettingsRequest),
     },
   );
@@ -626,6 +765,7 @@ export type UpdateOrganizationSettingsMutationVariables = {
 };
 
 /**
+ * Change the settings sent and keep the rest. The settings sent are saved all or none: if any one is refused, none is saved. context is read-only, and sending it answers 400 with nothing saved. Each change is recorded on the audit trail with what it was before. Requiring single sign-on needs an identity provider registered first, and signs out everybody who signed in another way, apart from the administrators the deployment's configuration names and the caller. Where this OpenBot may keep more than one organization, requiring single sign-on is each organization's own rule: its members sign in through an identity provider, and saving it signs out only this organization's members who signed in another way. Where it keeps only one organization, that organization's rule holds for everybody who signs in, and sending ssoRequired in any other organization answers 409. Only an administrator of the organization may change them. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), single sign-on can't be required: sending ssoRequired true answers 409 with the code HOSTED_SIGN_IN_ONLY.
  * @summary Change the organization's settings
  */
 export const useUpdateOrganizationSettings = <
@@ -675,33 +815,12 @@ export const stopInactiveComputers = async (
   headers: StopInactiveComputersHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<InactiveComputersStopped> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<InactiveComputersStopped>(
     getStopInactiveComputersUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -774,6 +893,7 @@ export type StopInactiveComputersMutationVariables = {
 };
 
 /**
+ * Stop now every Bot computer idle for longer than the organization's setting allows, as the hourly sweep does. Nothing is stopped while another server is sweeping or the setting is off, and the answer says so. Only an administrator may do this.
  * @summary Stop idle computers now
  */
 export const useStopInactiveComputers = <
@@ -828,7 +948,18 @@ export const getAppsSetting = async (
 };
 
 export const getGetAppsSettingQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/settings/apps`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/settings/apps`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAppsSettingQueryOptions = <
@@ -866,7 +997,13 @@ export const getGetAppsSettingQueryOptions = <
     Awaited<ReturnType<typeof getAppsSetting>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAppsSetting>>,
+      TError
+    >;
+  };
 };
 
 export type GetAppsSettingQueryResult = NonNullable<
@@ -879,6 +1016,10 @@ export type GetAppsSettingQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
+ * @summary Read whether the organization's apps are open
+ */
 export function useGetAppsSetting<
   TData = Awaited<ReturnType<typeof getAppsSetting>>,
   TError =
@@ -905,8 +1046,16 @@ export function useGetAppsSetting<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    TError
+  >;
 };
+/**
+ * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
+ * @summary Read whether the organization's apps are open
+ */
 export function useGetAppsSetting<
   TData = Awaited<ReturnType<typeof getAppsSetting>>,
   TError =
@@ -933,32 +1082,16 @@ export function useGetAppsSetting<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAppsSetting<
-  TData = Awaited<ReturnType<typeof getAppsSetting>>,
-  TError =
-    | UnauthenticatedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    TError
+  >;
 };
 /**
+ * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
  * @summary Read whether the organization's apps are open
  */
-
 export function useGetAppsSetting<
   TData = Awaited<ReturnType<typeof getAppsSetting>>,
   TError =
@@ -977,14 +1110,52 @@ export function useGetAppsSetting<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    TError
+  >;
+};
+/**
+ * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
+ * @summary Read whether the organization's apps are open
+ */
+export function useGetAppsSetting<
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAppsSettingQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAppsSetting>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1003,35 +1174,14 @@ export const updateAppsSetting = async (
   headers: UpdateAppsSettingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppsSetting> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppsSetting>(getUpdateAppsSettingUrl(organizationId), {
     ...options,
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(updateAppsSettingRequest),
   });
 };
@@ -1105,6 +1255,7 @@ export type UpdateAppsSettingMutationVariables = {
 };
 
 /**
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const useUpdateAppsSetting = <
@@ -1151,37 +1302,16 @@ export const updateModelAllowlist = async (
   headers: UpdateModelAllowlistHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ModelAllowlist> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ModelAllowlist>(
     getUpdateModelAllowlistUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(modelAllowlistChange),
     },
   );
@@ -1256,6 +1386,7 @@ export type UpdateModelAllowlistMutationVariables = {
 };
 
 /**
+ * Turn the organization's model allowlist (modelAllowlist in OrganizationSettings) on or off, and put models on it or take them off, worked out from the list as it is stored now: every model not named keeps its place, so turning the list on never writes back a list read before another admin's save, and allowing one model never takes off one allowed elsewhere. A model added that is on the list already, or one taken off that isn't, changes nothing. Recorded on the audit trail with what it was before, as updateOrganizationSettings records it. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
  * @summary Change the allowed models an entry at a time
  */
 export const useUpdateModelAllowlist = <
@@ -1305,35 +1436,14 @@ export const updateMcpAllowlist = async (
   headers: UpdateMcpAllowlistHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<McpAllowlist> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<McpAllowlist>(getUpdateMcpAllowlistUrl(organizationId), {
     ...options,
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(mcpAllowlistChange),
   });
 };
@@ -1407,6 +1517,7 @@ export type UpdateMcpAllowlistMutationVariables = {
 };
 
 /**
+ * Turn the organization's list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin's save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
  * @summary Change the approved connectors an entry at a time
  */
 export const useUpdateMcpAllowlist = <
@@ -1464,9 +1575,19 @@ export const getWindowsAllowlist = async (
 };
 
 export const getGetWindowsAllowlistQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/windows-allowlist`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetWindowsAllowlistQueryOptions = <
@@ -1510,7 +1631,13 @@ export const getGetWindowsAllowlistQueryOptions = <
     Awaited<ReturnType<typeof getWindowsAllowlist>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsAllowlist>>,
+      TError
+    >;
+  };
 };
 
 export type GetWindowsAllowlistQueryResult = NonNullable<
@@ -1524,6 +1651,10 @@ export type GetWindowsAllowlistQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
 export function useGetWindowsAllowlist<
   TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
   TError =
@@ -1555,8 +1686,16 @@ export function useGetWindowsAllowlist<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    TError
+  >;
 };
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
 export function useGetWindowsAllowlist<
   TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
   TError =
@@ -1588,37 +1727,16 @@ export function useGetWindowsAllowlist<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetWindowsAllowlist<
-  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getWindowsAllowlist>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    TError
+  >;
 };
 /**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
  * @summary Read the programs Bots may use on Windows computers
  */
-
 export function useGetWindowsAllowlist<
   TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
   TError =
@@ -1642,7 +1760,44 @@ export function useGetWindowsAllowlist<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    TError
+  >;
+};
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
+export function useGetWindowsAllowlist<
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    TError
+  >;
 } {
   const queryOptions = getGetWindowsAllowlistQueryOptions(
     organizationId,
@@ -1652,7 +1807,13 @@ export function useGetWindowsAllowlist<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsAllowlist>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1671,37 +1832,16 @@ export const updateWindowsAllowlist = async (
   headers: UpdateWindowsAllowlistHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsAllowlist> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsAllowlist>(
     getUpdateWindowsAllowlistUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateWindowsAllowlistRequest),
     },
   );
@@ -1781,6 +1921,7 @@ export type UpdateWindowsAllowlistMutationVariables = {
 };
 
 /**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
  * @summary Choose the programs Bots may use on Windows computers
  */
 export const useUpdateWindowsAllowlist = <
@@ -1840,9 +1981,19 @@ export const getWindowsComputerSettings = async (
 export const getGetWindowsComputerSettingsQueryKey = (
   organizationId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/windows-computers`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetWindowsComputerSettingsQueryOptions = <
@@ -1887,7 +2038,13 @@ export const getGetWindowsComputerSettingsQueryOptions = <
     Awaited<ReturnType<typeof getWindowsComputerSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetWindowsComputerSettingsQueryResult = NonNullable<
@@ -1901,6 +2058,10 @@ export type GetWindowsComputerSettingsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
 export function useGetWindowsComputerSettings<
   TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
   TError =
@@ -1932,8 +2093,16 @@ export function useGetWindowsComputerSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    TError
+  >;
 };
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
 export function useGetWindowsComputerSettings<
   TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
   TError =
@@ -1965,37 +2134,16 @@ export function useGetWindowsComputerSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetWindowsComputerSettings<
-  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    TError
+  >;
 };
 /**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
  * @summary Read who may create Windows computers
  */
-
 export function useGetWindowsComputerSettings<
   TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
   TError =
@@ -2019,7 +2167,44 @@ export function useGetWindowsComputerSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    TError
+  >;
+};
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
+export function useGetWindowsComputerSettings<
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetWindowsComputerSettingsQueryOptions(
     organizationId,
@@ -2029,7 +2214,13 @@ export function useGetWindowsComputerSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2048,37 +2239,16 @@ export const updateWindowsComputerSettings = async (
   headers: UpdateWindowsComputerSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerSettings>(
     getUpdateWindowsComputerSettingsUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateWindowsComputerSettingsRequest),
     },
   );
@@ -2159,6 +2329,7 @@ export type UpdateWindowsComputerSettingsMutationVariables = {
 };
 
 /**
+ * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
  * @summary Choose who may create Windows computers
  */
 export const useUpdateWindowsComputerSettings = <
@@ -2232,10 +2403,21 @@ export const getGetModelUsageQueryKey = (
   organizationId: string,
   params?: GetModelUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/model-usage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetModelUsageQueryOptions = <
@@ -2276,7 +2458,13 @@ export const getGetModelUsageQueryOptions = <
     Awaited<ReturnType<typeof getModelUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelUsage>>,
+      TError
+    >;
+  };
 };
 
 export type GetModelUsageQueryResult = NonNullable<
@@ -2291,6 +2479,10 @@ export type GetModelUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
+ * @summary Read which models Bots ran on
+ */
 export function useGetModelUsage<
   TData = Awaited<ReturnType<typeof getModelUsage>>,
   TError =
@@ -2320,8 +2512,16 @@ export function useGetModelUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    TError
+  >;
 };
+/**
+ * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
+ * @summary Read which models Bots ran on
+ */
 export function useGetModelUsage<
   TData = Awaited<ReturnType<typeof getModelUsage>>,
   TError =
@@ -2351,35 +2551,16 @@ export function useGetModelUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetModelUsage<
-  TData = Awaited<ReturnType<typeof getModelUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetModelUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    TError
+  >;
 };
 /**
+ * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
  * @summary Read which models Bots ran on
  */
-
 export function useGetModelUsage<
   TData = Awaited<ReturnType<typeof getModelUsage>>,
   TError =
@@ -2401,7 +2582,42 @@ export function useGetModelUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    TError
+  >;
+};
+/**
+ * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
+ * @summary Read which models Bots ran on
+ */
+export function useGetModelUsage<
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetModelUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    TError
+  >;
 } {
   const queryOptions = getGetModelUsageQueryOptions(
     organizationId,
@@ -2412,7 +2628,13 @@ export function useGetModelUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2458,10 +2680,21 @@ export const getListComputerActionsQueryKey = (
   organizationId: string,
   params?: ListComputerActionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/computer-actions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listComputerActions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListComputerActionsQueryOptions = <
@@ -2508,7 +2741,13 @@ export const getListComputerActionsQueryOptions = <
     Awaited<ReturnType<typeof listComputerActions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComputerActions>>,
+      TError
+    >;
+  };
 };
 
 export type ListComputerActionsQueryResult = NonNullable<
@@ -2523,6 +2762,10 @@ export type ListComputerActionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the actions recorded on the organization's Bots' computers while recording computer actions is on, newest first. Records are kept for actionRecordRetentionDays. Only an administrator of the organization may read them. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List recorded computer actions
+ */
 export function useListComputerActions<
   TData = Awaited<ReturnType<typeof listComputerActions>>,
   TError =
@@ -2556,8 +2799,16 @@ export function useListComputerActions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComputerActions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the actions recorded on the organization's Bots' computers while recording computer actions is on, newest first. Records are kept for actionRecordRetentionDays. Only an administrator of the organization may read them. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List recorded computer actions
+ */
 export function useListComputerActions<
   TData = Awaited<ReturnType<typeof listComputerActions>>,
   TError =
@@ -2591,39 +2842,16 @@ export function useListComputerActions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListComputerActions<
-  TData = Awaited<ReturnType<typeof listComputerActions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListComputerActionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listComputerActions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComputerActions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the actions recorded on the organization's Bots' computers while recording computer actions is on, newest first. Records are kept for actionRecordRetentionDays. Only an administrator of the organization may read them. A missing cursor starts at the newest and nextCursor null ends the list.
  * @summary List recorded computer actions
  */
-
 export function useListComputerActions<
   TData = Awaited<ReturnType<typeof listComputerActions>>,
   TError =
@@ -2649,7 +2877,46 @@ export function useListComputerActions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComputerActions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the actions recorded on the organization's Bots' computers while recording computer actions is on, newest first. Records are kept for actionRecordRetentionDays. Only an administrator of the organization may read them. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List recorded computer actions
+ */
+export function useListComputerActions<
+  TData = Awaited<ReturnType<typeof listComputerActions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListComputerActionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listComputerActions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComputerActions>>,
+    TError
+  >;
 } {
   const queryOptions = getListComputerActionsQueryOptions(
     organizationId,
@@ -2660,7 +2927,13 @@ export function useListComputerActions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComputerActions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2684,7 +2957,19 @@ export const getSetupChecklist = async (
 };
 
 export const getGetSetupChecklistQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/setup-checklist`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/setup-checklist`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSetupChecklist>>,
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSetupChecklistQueryOptions = <
@@ -2728,7 +3013,13 @@ export const getGetSetupChecklistQueryOptions = <
     Awaited<ReturnType<typeof getSetupChecklist>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSetupChecklist>>,
+      TError
+    >;
+  };
 };
 
 export type GetSetupChecklistQueryResult = NonNullable<
@@ -2742,6 +3033,10 @@ export type GetSetupChecklistQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
+ * @summary Read the setup checklist
+ */
 export function useGetSetupChecklist<
   TData = Awaited<ReturnType<typeof getSetupChecklist>>,
   TError =
@@ -2773,8 +3068,16 @@ export function useGetSetupChecklist<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSetupChecklist>>,
+    TError
+  >;
 };
+/**
+ * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
+ * @summary Read the setup checklist
+ */
 export function useGetSetupChecklist<
   TData = Awaited<ReturnType<typeof getSetupChecklist>>,
   TError =
@@ -2806,37 +3109,16 @@ export function useGetSetupChecklist<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSetupChecklist<
-  TData = Awaited<ReturnType<typeof getSetupChecklist>>,
-  TError =
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSetupChecklist>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSetupChecklist>>,
+    TError
+  >;
 };
 /**
+ * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
  * @summary Read the setup checklist
  */
-
 export function useGetSetupChecklist<
   TData = Awaited<ReturnType<typeof getSetupChecklist>>,
   TError =
@@ -2860,7 +3142,44 @@ export function useGetSetupChecklist<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSetupChecklist>>,
+    TError
+  >;
+};
+/**
+ * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
+ * @summary Read the setup checklist
+ */
+export function useGetSetupChecklist<
+  TData = Awaited<ReturnType<typeof getSetupChecklist>>,
+  TError =
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSetupChecklist>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSetupChecklist>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSetupChecklistQueryOptions(
     organizationId,
@@ -2870,7 +3189,13 @@ export function useGetSetupChecklist<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSetupChecklist>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2888,31 +3213,10 @@ export const checkSetup = async (
   headers: CheckSetupHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SetupChecklist> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SetupChecklist>(getCheckSetupUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -2983,6 +3287,7 @@ export type CheckSetupMutationVariables = {
 };
 
 /**
+ * Ask Intelligence, the model provider and the computers again, then return the checklist as getSetupChecklist does.
  * @summary Check the setup again
  */
 export const useCheckSetup = <
@@ -3034,7 +3339,19 @@ export const getOpenBotUpdate = async (
 };
 
 export const getGetOpenBotUpdateQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/openbot-update`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/openbot-update`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetOpenBotUpdateQueryOptions = <
@@ -3078,7 +3395,13 @@ export const getGetOpenBotUpdateQueryOptions = <
     Awaited<ReturnType<typeof getOpenBotUpdate>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOpenBotUpdate>>,
+      TError
+    >;
+  };
 };
 
 export type GetOpenBotUpdateQueryResult = NonNullable<
@@ -3092,6 +3415,10 @@ export type GetOpenBotUpdateQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
 export function useGetOpenBotUpdate<
   TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
   TError =
@@ -3123,8 +3450,16 @@ export function useGetOpenBotUpdate<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    TError
+  >;
 };
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
 export function useGetOpenBotUpdate<
   TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
   TError =
@@ -3156,37 +3491,16 @@ export function useGetOpenBotUpdate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetOpenBotUpdate<
-  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OpenBotUpdateUnavailableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOpenBotUpdate>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    TError
+  >;
 };
 /**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
  * @summary Read whether a newer OpenBot is out
  */
-
 export function useGetOpenBotUpdate<
   TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
   TError =
@@ -3210,14 +3524,57 @@ export function useGetOpenBotUpdate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    TError
+  >;
+};
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
+export function useGetOpenBotUpdate<
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    TError
+  >;
 } {
   const queryOptions = getGetOpenBotUpdateQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOpenBotUpdate>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3248,9 +3605,18 @@ export const getArtifactCollaborationSetting = async (
 export const getGetArtifactCollaborationSettingQueryKey = (
   organizationId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/artifact-collaboration`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactCollaborationSettingQueryOptions = <
@@ -3297,7 +3663,13 @@ export const getGetArtifactCollaborationSettingQueryOptions = <
     Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactCollaborationSettingQueryResult = NonNullable<
@@ -3310,6 +3682,10 @@ export type GetArtifactCollaborationSettingQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
 export function useGetArtifactCollaborationSetting<
   TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
   TError =
@@ -3340,8 +3716,16 @@ export function useGetArtifactCollaborationSetting<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError
+  >;
 };
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
 export function useGetArtifactCollaborationSetting<
   TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
   TError =
@@ -3372,36 +3756,16 @@ export function useGetArtifactCollaborationSetting<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactCollaborationSetting<
-  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
-  TError =
-    | UnauthenticatedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError
+  >;
 };
 /**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
  * @summary Read the organization's artifact collaboration switches
  */
-
 export function useGetArtifactCollaborationSetting<
   TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
   TError =
@@ -3424,7 +3788,43 @@ export function useGetArtifactCollaborationSetting<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError
+  >;
+};
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactCollaborationSettingQueryOptions(
     organizationId,
@@ -3434,7 +3834,13 @@ export function useGetArtifactCollaborationSetting<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3455,37 +3861,16 @@ export const updateArtifactCollaborationSetting = async (
   headers: UpdateArtifactCollaborationSettingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCollaborationSetting> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCollaborationSetting>(
     getUpdateArtifactCollaborationSettingUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateArtifactCollaborationSettingRequest),
     },
   );
@@ -3566,6 +3951,7 @@ export type UpdateArtifactCollaborationSettingMutationVariables = {
 };
 
 /**
+ * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
  * @summary Turn artifact presence or connected apps in pages on or off
  */
 export const useUpdateArtifactCollaborationSetting = <

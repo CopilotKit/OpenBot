@@ -8,6 +8,10 @@ import type {
   AppsSetting,
   Capability,
   CapabilityChangeScopeKind,
+  McpAllowlistChange,
+  ModelAllowlistChange,
+  NetworkPolicyChange,
+  UpdateCapabilityRequest,
   WindowsAllowlist,
 } from "@/lib/api/generated/model";
 import {
@@ -137,13 +141,13 @@ export function setCapabilityMutationOptions(queryClient: QueryClient) {
       return updateCapability(
         organizationId(),
         capability,
-        scopeKind === "organization"
+        (scopeKind === "organization"
           ? { organization: allowed }
           : scopeKind === "role"
             ? { roles: { [scopeId]: allowed } }
             : scopeKind === "team"
               ? { teams: { [scopeId]: allowed } }
-              : { groups: { [scopeId]: allowed } },
+              : { groups: { [scopeId]: allowed } }) as UpdateCapabilityRequest,
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       );
@@ -237,7 +241,11 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
         return {
           value: await updateModelAllowlist(
             organizationId(),
-            entries(change, "addModels", "removeModels"),
+            entries(
+              change,
+              "addModels",
+              "removeModels",
+            ) as ModelAllowlistChange,
             { "Idempotency-Key": idempotencyKey() },
             { fallback: FALLBACK },
           ),
@@ -246,7 +254,11 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
         return {
           value: await updateMcpAllowlist(
             organizationId(),
-            entries(change, "addServers", "removeServers"),
+            entries(
+              change,
+              "addServers",
+              "removeServers",
+            ) as McpAllowlistChange,
             { "Idempotency-Key": idempotencyKey() },
             { fallback: FALLBACK },
           ),
@@ -425,7 +437,10 @@ export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
         return updateNetworkPolicy(
           organizationId(),
           id,
-          { ...changes, ...(authoring ? { authoring } : {}) },
+          {
+            ...changes,
+            ...(authoring ? { authoring } : {}),
+          } as NetworkPolicyChange,
           { "Idempotency-Key": idempotencyKey() },
           { fallback: FALLBACK },
         );

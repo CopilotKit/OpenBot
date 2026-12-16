@@ -290,7 +290,7 @@ export function playgroundChange(
   opened: PlaygroundDraftInput,
   now: PlaygroundDraftInput,
 ): ComponentDraftChange {
-  return changedFields(draftOf(opened), draftOf(now));
+  return changedFields(draftOf(opened), draftOf(now)) as ComponentDraftChange;
 }
 
 /**

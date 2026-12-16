@@ -255,7 +255,7 @@ export const updateMemory = (id: string, input: MemoryChange) =>
     organizationId(),
     ME,
     id,
-    input,
+    input as UpdateMemoryRequest,
     { "Idempotency-Key": idempotencyKey() },
     { fallback: "Could not update memory" },
   );

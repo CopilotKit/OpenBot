@@ -13,9 +13,7 @@ export type ListComponentsParams = {
    * @pattern \S
    */
   kind?: ComponentKindParameter;
-  /**
-   * How much of each component to send. full, the default, sends everything the caller may see, as before this parameter. summary sends no source and no draft: both are null, for an admin too. published sends no draft (null, for an admin too) and the source of each published Playground component, which is all a conversation draws from.
-   */
+  /** How much of each component to send. full, the default, sends everything the caller may see, as before this parameter. summary sends no source and no draft: both are null, for an admin too. published sends no draft (null, for an admin too) and the source of each published Playground component, which is all a conversation draws from. */
   view?: ComponentListViewParameter;
   /**
    * Most items in one page.

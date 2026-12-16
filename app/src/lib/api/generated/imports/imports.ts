@@ -45,11 +45,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -85,37 +119,16 @@ export const createAssistantImport = async (
   headers: CreateAssistantImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AssistantImport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AssistantImport>(
     getCreateAssistantImportUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(assistantImportInput),
     },
   );
@@ -188,6 +201,9 @@ export type CreateAssistantImportMutationVariables = {
 };
 
 /**
+ * Start an import of a file the caller exported from another assistant: a ChatGPT, Claude or Grok data export (the zip as it was downloaded, or a file from it), a Grok Bot's export, a SKILL.md folder as a zip, or, from OpenBot Desktop, a coding agent's folders as a zip. The answer says how big each part is; upload the file's parts with uploadAssistantImportPart, then start it with startAssistantImport. Everything imported belongs to the caller, in this organization only.
+ *
+ * source is optional: without it, OpenBot tells the source from the file's contents when the import starts. Served everywhere: OpenBot Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most maxFileBytes. A person starts at most 20 imports of files they upload a day; OpenBot Desktop's syncs of a coding agent (source claude-code, codex or cursor) have their own 30 a day for each source. Past either, the answer is 429 with Retry-After.
  * @summary Start importing a file from another assistant
  */
 export const useCreateAssistantImport = <
@@ -263,10 +279,19 @@ export const getListAssistantImportsQueryKey = (
   organizationId: string,
   params?: ListAssistantImportsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/assistant-imports`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAssistantImports>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListAssistantImportsQueryOptions = <
@@ -311,7 +336,13 @@ export const getListAssistantImportsQueryOptions = <
     Awaited<ReturnType<typeof listAssistantImports>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAssistantImports>>,
+      TError
+    >;
+  };
 };
 
 export type ListAssistantImportsQueryResult = NonNullable<
@@ -324,6 +355,10 @@ export type ListAssistantImportsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source's. Only the caller's own.
+ * @summary List the caller's imports
+ */
 export function useListAssistantImports<
   TData = Awaited<ReturnType<typeof listAssistantImports>>,
   TError =
@@ -355,8 +390,16 @@ export function useListAssistantImports<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAssistantImports>>,
+    TError
+  >;
 };
+/**
+ * List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source's. Only the caller's own.
+ * @summary List the caller's imports
+ */
 export function useListAssistantImports<
   TData = Awaited<ReturnType<typeof listAssistantImports>>,
   TError =
@@ -388,37 +431,16 @@ export function useListAssistantImports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListAssistantImports<
-  TData = Awaited<ReturnType<typeof listAssistantImports>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListAssistantImportsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listAssistantImports>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAssistantImports>>,
+    TError
+  >;
 };
 /**
+ * List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source's. Only the caller's own.
  * @summary List the caller's imports
  */
-
 export function useListAssistantImports<
   TData = Awaited<ReturnType<typeof listAssistantImports>>,
   TError =
@@ -442,7 +464,44 @@ export function useListAssistantImports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAssistantImports>>,
+    TError
+  >;
+};
+/**
+ * List the imports the caller started in this organization, newest first, each with its summary once imported: what came in from where, and when. With source, only that source's. Only the caller's own.
+ * @summary List the caller's imports
+ */
+export function useListAssistantImports<
+  TData = Awaited<ReturnType<typeof listAssistantImports>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAssistantImportsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAssistantImports>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAssistantImports>>,
+    TError
+  >;
 } {
   const queryOptions = getListAssistantImportsQueryOptions(
     organizationId,
@@ -453,7 +512,13 @@ export function useListAssistantImports<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAssistantImports>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -487,9 +552,18 @@ export const getGetAssistantImportQueryKey = (
   organizationId: string,
   assistantImportId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/assistant-imports/${assistantImportId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAssistantImport>>,
+    | UnauthenticatedResponse
+    | AssistantImportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAssistantImportQueryOptions = <
@@ -541,7 +615,13 @@ export const getGetAssistantImportQueryOptions = <
     Awaited<ReturnType<typeof getAssistantImport>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAssistantImport>>,
+      TError
+    >;
+  };
 };
 
 export type GetAssistantImportQueryResult = NonNullable<
@@ -554,6 +634,10 @@ export type GetAssistantImportQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return where the caller's import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.
+ * @summary Read an import
+ */
 export function useGetAssistantImport<
   TData = Awaited<ReturnType<typeof getAssistantImport>>,
   TError =
@@ -585,8 +669,16 @@ export function useGetAssistantImport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAssistantImport>>,
+    TError
+  >;
 };
+/**
+ * Return where the caller's import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.
+ * @summary Read an import
+ */
 export function useGetAssistantImport<
   TData = Awaited<ReturnType<typeof getAssistantImport>>,
   TError =
@@ -618,37 +710,16 @@ export function useGetAssistantImport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAssistantImport<
-  TData = Awaited<ReturnType<typeof getAssistantImport>>,
-  TError =
-    | UnauthenticatedResponse
-    | AssistantImportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  assistantImportId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAssistantImport>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAssistantImport>>,
+    TError
+  >;
 };
 /**
+ * Return where the caller's import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.
  * @summary Read an import
  */
-
 export function useGetAssistantImport<
   TData = Awaited<ReturnType<typeof getAssistantImport>>,
   TError =
@@ -672,7 +743,44 @@ export function useGetAssistantImport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAssistantImport>>,
+    TError
+  >;
+};
+/**
+ * Return where the caller's import stands: which parts have arrived, how far importing has got, and once imported, the summary: how many conversations, Bots, routines, skills and memories were added, updated or already here, whether custom instructions were added, which apps to connect again, and notes on anything left out and why. Only the person who started it reads it.
+ * @summary Read an import
+ */
+export function useGetAssistantImport<
+  TData = Awaited<ReturnType<typeof getAssistantImport>>,
+  TError =
+    | UnauthenticatedResponse
+    | AssistantImportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  assistantImportId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAssistantImport>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAssistantImport>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAssistantImportQueryOptions(
     organizationId,
@@ -683,7 +791,13 @@ export function useGetAssistantImport<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAssistantImport>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -708,27 +822,6 @@ export const uploadAssistantImportPart = async (
   headers: UploadAssistantImportPartHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AssistantImport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AssistantImport>(
     getUploadAssistantImportPartUrl(
       organizationId,
@@ -738,11 +831,11 @@ export const uploadAssistantImportPart = async (
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/octet-stream" },
+        headers,
+        options?.headers,
+      ),
       body: uploadAssistantImportPartBody,
     },
   );
@@ -827,6 +920,7 @@ export type UploadAssistantImportPartMutationVariables = {
 };
 
 /**
+ * Upload one part of the file: the bytes from (partNumber - 1) * partBytes, partBytes long, the last part whatever is left. Parts go in any order. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn't list. A part of the wrong size is refused with 400. At most 120 parts a minute for each person.
  * @summary Upload one part of the file
  */
 export const useUploadAssistantImportPart = <
@@ -881,33 +975,12 @@ export const startAssistantImport = async (
   headers: StartAssistantImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AssistantImport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AssistantImport>(
     getStartAssistantImportUrl(organizationId, assistantImportId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -984,6 +1057,9 @@ export type StartAssistantImportMutationVariables = {
 };
 
 /**
+ * Once every part has arrived, import the file in the background. The source is told from the file's contents first (or taken from the import's source), and a file OpenBot can't read is refused with 422 and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. An upload is read as the caller's own, so a file that holds more than one person's data (a Claude organization's export, which its Primary Owner downloads with every member's conversations) is refused with 422 and the code ASSISTANT_IMPORT_SEVERAL_PEOPLE before anything changes, each time it is started; each member's history comes to their own account through an Enterprise history sync (connectImportSync). Read getAssistantImport until status is imported or failed. Starting again while it runs, or after it finished, changes nothing and answers where it stands; starting a failed import tries again from where it stopped, and nothing already imported is imported twice. A missing part answers 409 with ASSISTANT_IMPORT_INCOMPLETE.
+ *
+ * Every conversation comes in marked with where it came from (Conversation.importedFrom), found by search, and goes on with the Bot its project became, or with the caller's own assistant. A conversation imported before is matched by its id there: changed since, it is updated in place; unchanged, it is left alone. The uploaded file is removed once the import is done.
  * @summary Import the uploaded file
  */
 export const useStartAssistantImport = <
@@ -1040,27 +1116,6 @@ export const addImportedProjectInstructions = async (
   headers: AddImportedProjectInstructionsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AssistantImport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AssistantImport>(
     getAddImportedProjectInstructionsUrl(
       organizationId,
@@ -1070,11 +1125,11 @@ export const addImportedProjectInstructions = async (
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(importedProjectInstructionsInput),
     },
   );
@@ -1160,6 +1215,9 @@ export type AddImportedProjectInstructionsMutationVariables = {
 };
 
 /**
+ * Some exports hold a project's conversations but not its name or instructions (ChatGPT's). The import lists those projects in summary.projects, each a Bot of the caller's. The person opens a chat in the project there, pastes the project prompt, and sends its whole answer here: the Bot takes the project's name and instructions from it, word for word, as a Bot's instructions are kept (instructions over the role description's limit go on in a file on the Bot's computer). Sending again replaces them. Importing the same export again leaves them as they are.
+ *
+ * The answer is read in the prompt's shape: a line PROJECT NAME:, then INSTRUCTIONS: on a line of its own, the instructions, and END OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for the instructions sets only the name. An answer not in that shape is refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED, and nothing changes. Answers with the import as it now stands.
  * @summary Give an imported project its name and instructions
  */
 export const useAddImportedProjectInstructions = <
@@ -1214,7 +1272,17 @@ export const getImportReminder = async (
 };
 
 export const getGetImportReminderQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/import-reminder`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/import-reminder`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportReminder>>,
+    | UnauthenticatedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetImportReminderQueryOptions = <
@@ -1256,7 +1324,13 @@ export const getGetImportReminderQueryOptions = <
     Awaited<ReturnType<typeof getImportReminder>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportReminder>>,
+      TError
+    >;
+  };
 };
 
 export type GetImportReminderQueryResult = NonNullable<
@@ -1268,6 +1342,10 @@ export type GetImportReminderQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * ChatGPT, Claude and Grok can't be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller's own.
+ * @summary Read the reminder to import a fresh export
+ */
 export function useGetImportReminder<
   TData = Awaited<ReturnType<typeof getImportReminder>>,
   TError =
@@ -1297,8 +1375,16 @@ export function useGetImportReminder<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportReminder>>,
+    TError
+  >;
 };
+/**
+ * ChatGPT, Claude and Grok can't be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller's own.
+ * @summary Read the reminder to import a fresh export
+ */
 export function useGetImportReminder<
   TData = Awaited<ReturnType<typeof getImportReminder>>,
   TError =
@@ -1328,35 +1414,16 @@ export function useGetImportReminder<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetImportReminder<
-  TData = Awaited<ReturnType<typeof getImportReminder>>,
-  TError =
-    | UnauthenticatedResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getImportReminder>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportReminder>>,
+    TError
+  >;
 };
 /**
+ * ChatGPT, Claude and Grok can't be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller's own.
  * @summary Read the reminder to import a fresh export
  */
-
 export function useGetImportReminder<
   TData = Awaited<ReturnType<typeof getImportReminder>>,
   TError =
@@ -1378,7 +1445,42 @@ export function useGetImportReminder<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportReminder>>,
+    TError
+  >;
+};
+/**
+ * ChatGPT, Claude and Grok can't be read by another app, so a person keeps OpenBot in step by uploading a fresh export now and then. This reminder says when, for each source they imported from: due lists the sources whose last import is older than everyDays. On by default once a person has imported, every 30 days. Only the caller's own.
+ * @summary Read the reminder to import a fresh export
+ */
+export function useGetImportReminder<
+  TData = Awaited<ReturnType<typeof getImportReminder>>,
+  TError =
+    | UnauthenticatedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getImportReminder>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportReminder>>,
+    TError
+  >;
 } {
   const queryOptions = getGetImportReminderQueryOptions(
     organizationId,
@@ -1388,7 +1490,13 @@ export function useGetImportReminder<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportReminder>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1407,37 +1515,16 @@ export const updateImportReminder = async (
   headers: UpdateImportReminderHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportReminder> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ImportReminder>(
     getUpdateImportReminderUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(importReminderInput),
     },
   );
@@ -1508,6 +1595,7 @@ export type UpdateImportReminderMutationVariables = {
 };
 
 /**
+ * Turn the caller's reminder to import a fresh export on or off, or change how many days pass before it is due. A field left out stays as it is. Snoozing one source's reminder is done by importing it again.
  * @summary Turn the reminder on or off, or change how often
  */
 export const useUpdateImportReminder = <

@@ -6,7 +6,7 @@ import type { UpdateLearningSettingsRequestBotChanges } from "./updateLearningSe
 import type { UpdateLearningSettingsRequestBots } from "./updateLearningSettingsRequestBots";
 import type { UpdateLearningSettingsRequestPersonalReview } from "./updateLearningSettingsRequestPersonalReview";
 
-export interface UpdateLearningSettingsRequest {
+export type UpdateLearningSettingsRequest = {
   enabled?: boolean;
   defaultTarget?: LearningTarget | null;
   /** Replaces every Bot's own space. To change some Bots and keep the others as they are, send botChanges and botsToDefault instead. */
@@ -21,4 +21,11 @@ export interface UpdateLearningSettingsRequest {
    */
   botsToDefault?: string[];
   personalReview?: UpdateLearningSettingsRequestPersonalReview;
-}
+} & (
+  | { enabled: boolean }
+  | { defaultTarget: LearningTarget | null }
+  | { bots: UpdateLearningSettingsRequestBots }
+  | { botChanges: UpdateLearningSettingsRequestBotChanges }
+  | { botsToDefault: string[] }
+  | { personalReview: UpdateLearningSettingsRequestPersonalReview }
+);

@@ -6,7 +6,7 @@ import type { AllowlistEntry } from "./allowlistEntry";
 /**
  * What changes about the list of approved apps: only the parts sent. Every entry not named keeps its place.
  */
-export interface McpAllowlistChange {
+export type McpAllowlistChange = {
   /** Whether the list limits anything. Off, every app is allowed. On, every app already added is approved too. */
   enabled?: boolean;
   /**
@@ -19,4 +19,8 @@ export interface McpAllowlistChange {
    * @maxItems 500
    */
   removeServers?: AllowlistEntry[];
-}
+} & (
+  | { enabled: boolean }
+  | { addServers: AllowlistEntry[] }
+  | { removeServers: AllowlistEntry[] }
+);

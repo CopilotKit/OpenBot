@@ -68,11 +68,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -139,10 +173,22 @@ export const getListArtifactsQueryKey = (
   organizationId: string,
   params?: ListArtifactsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifacts>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactsQueryOptions = <
@@ -184,7 +230,13 @@ export const getListArtifactsQueryOptions = <
     Awaited<ReturnType<typeof listArtifacts>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifacts>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactsQueryResult = NonNullable<
@@ -200,6 +252,10 @@ export type ListArtifactsQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * @summary List artifacts
+ */
 export function useListArtifacts<
   TData = Awaited<ReturnType<typeof listArtifacts>>,
   TError =
@@ -230,8 +286,16 @@ export function useListArtifacts<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifacts>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * @summary List artifacts
+ */
 export function useListArtifacts<
   TData = Awaited<ReturnType<typeof listArtifacts>>,
   TError =
@@ -262,36 +326,16 @@ export function useListArtifacts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifacts<
-  TData = Awaited<ReturnType<typeof listArtifacts>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListArtifactsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listArtifacts>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifacts>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
  * @summary List artifacts
  */
-
 export function useListArtifacts<
   TData = Awaited<ReturnType<typeof listArtifacts>>,
   TError =
@@ -314,7 +358,43 @@ export function useListArtifacts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifacts>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * @summary List artifacts
+ */
+export function useListArtifacts<
+  TData = Awaited<ReturnType<typeof listArtifacts>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListArtifactsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listArtifacts>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifacts>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactsQueryOptions(
     organizationId,
@@ -325,7 +405,13 @@ export function useListArtifacts<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifacts>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -344,35 +430,14 @@ export const createArtifact = async (
   headers: CreateArtifactHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(getCreateArtifactUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(createArtifactRequest),
   });
 };
@@ -451,6 +516,7 @@ export type CreateArtifactMutationVariables = {
 };
 
 /**
+ * Create an artifact owned by the caller, with its first version (v1) holding content. It is private to the caller until they share it. content is the kind's own document (see ArtifactContent). source names the conversation and the Bot's turn that made it, when one did. The answer carries the artifact and its first version, and its ETag is that version for the next save's If-Match. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create an artifact
  */
 export const useCreateArtifact = <
@@ -517,9 +583,21 @@ export const getGetArtifactQueryKey = (
   organizationId: string,
   artifactId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifact>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactQueryOptions = <
@@ -566,7 +644,13 @@ export const getGetArtifactQueryOptions = <
     Awaited<ReturnType<typeof getArtifact>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifact>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactQueryResult = NonNullable<
@@ -582,6 +666,12 @@ export type GetArtifactQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+ *
+ * On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
+ * @summary Read an artifact
+ */
 export function useGetArtifact<
   TData = Awaited<ReturnType<typeof getArtifact>>,
   TError =
@@ -612,8 +702,14 @@ export function useGetArtifact<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtifact>>, TError>;
 };
+/**
+ * Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+ *
+ * On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
+ * @summary Read an artifact
+ */
 export function useGetArtifact<
   TData = Awaited<ReturnType<typeof getArtifact>>,
   TError =
@@ -644,36 +740,14 @@ export function useGetArtifact<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifact<
-  TData = Awaited<ReturnType<typeof getArtifact>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getArtifact>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtifact>>, TError>;
 };
 /**
+ * Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+ *
+ * On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
  * @summary Read an artifact
  */
-
 export function useGetArtifact<
   TData = Awaited<ReturnType<typeof getArtifact>>,
   TError =
@@ -696,7 +770,37 @@ export function useGetArtifact<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtifact>>, TError>;
+};
+/**
+ * Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+ *
+ * On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
+ * @summary Read an artifact
+ */
+export function useGetArtifact<
+  TData = Awaited<ReturnType<typeof getArtifact>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getArtifact>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtifact>>, TError>;
 } {
   const queryOptions = getGetArtifactQueryOptions(
     organizationId,
@@ -707,7 +811,13 @@ export function useGetArtifact<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifact>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -730,37 +840,16 @@ export const updateArtifact = async (
   headers: UpdateArtifactHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactResponse>(
     getUpdateArtifactUrl(organizationId, artifactId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateArtifactRequest),
     },
   );
@@ -843,6 +932,7 @@ export type UpdateArtifactMutationVariables = {
 };
 
 /**
+ * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version, so it takes no If-Match; its open viewers are told on the artifact's events socket and read it again. Pinning is the caller's own and needs only the right to open it.
  * @summary Rename an artifact, or pin it
  */
 export const useUpdateArtifact = <
@@ -893,31 +983,10 @@ export const deleteArtifact = async (
   headers: DeleteArtifactHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteArtifactUrl(organizationId, artifactId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -991,6 +1060,7 @@ export type DeleteArtifactMutationVariables = {
 };
 
 /**
+ * Delete an artifact with every version of it and every image it uses. Nobody can open it from then on, its link included. Only its owner can. Deleting one that is not there changes nothing.
  * @summary Delete an artifact
  */
 export const useDeleteArtifact = <
@@ -1053,9 +1123,21 @@ export const getGetArtifactContentQueryKey = (
   organizationId: string,
   artifactId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/content`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactContent>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactContentQueryOptions = <
@@ -1110,7 +1192,13 @@ export const getGetArtifactContentQueryOptions = <
     Awaited<ReturnType<typeof getArtifactContent>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactContent>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactContentQueryResult = NonNullable<
@@ -1126,6 +1214,10 @@ export type GetArtifactContentQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
+ * @summary Read an artifact's current content
+ */
 export function useGetArtifactContent<
   TData = Awaited<ReturnType<typeof getArtifactContent>>,
   TError =
@@ -1160,8 +1252,16 @@ export function useGetArtifactContent<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactContent>>,
+    TError
+  >;
 };
+/**
+ * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
+ * @summary Read an artifact's current content
+ */
 export function useGetArtifactContent<
   TData = Awaited<ReturnType<typeof getArtifactContent>>,
   TError =
@@ -1196,40 +1296,16 @@ export function useGetArtifactContent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactContent<
-  TData = Awaited<ReturnType<typeof getArtifactContent>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactContent>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactContent>>,
+    TError
+  >;
 };
 /**
+ * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
  * @summary Read an artifact's current content
  */
-
 export function useGetArtifactContent<
   TData = Awaited<ReturnType<typeof getArtifactContent>>,
   TError =
@@ -1256,7 +1332,47 @@ export function useGetArtifactContent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactContent>>,
+    TError
+  >;
+};
+/**
+ * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
+ * @summary Read an artifact's current content
+ */
+export function useGetArtifactContent<
+  TData = Awaited<ReturnType<typeof getArtifactContent>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactContent>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactContent>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactContentQueryOptions(
     organizationId,
@@ -1267,7 +1383,13 @@ export function useGetArtifactContent<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactContent>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1290,37 +1412,16 @@ export const saveArtifactContent = async (
   headers: SaveArtifactContentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(
     getSaveArtifactContentUrl(organizationId, artifactId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(saveArtifactContentRequest),
     },
   );
@@ -1410,6 +1511,7 @@ export type SaveArtifactContentMutationVariables = {
 };
 
 /**
+ * Save the whole content as a new version. If-Match names the version the content was built on; when that is no longer the current version the save is refused with 412 and the current version (ARTIFACT_VERSION_CONFLICT), so the caller reads it, merges and saves again. content is checked against the artifact's kind. The answer carries the new version, and its ETag is that version.
  * @summary Save a new version
  */
 export const useSaveArtifactContent = <
@@ -1467,37 +1569,16 @@ export const applyArtifactEdits = async (
   headers: ApplyArtifactEditsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(
     getApplyArtifactEditsUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(applyArtifactEditsRequest),
     },
   );
@@ -1587,6 +1668,7 @@ export type ApplyArtifactEditsMutationVariables = {
 };
 
 /**
+ * Replace exact pieces of text in the current version and save the result as a new version. Each edit's oldText must appear exactly once in the text as it stands after the edits before it, and is replaced by its newText. The edits apply all or none: when one finds no match (ARTIFACT_EDIT_NOT_FOUND) or more than one (ARTIFACT_EDIT_NOT_UNIQUE), nothing is saved and the problem names that edit by editIndex. The text an edit works on is the document's Markdown, the diagram's source, or one file of a page (path, the page's entry when absent); for slides, a dashboard or a sheet it is the content written as JSON with two-space indents, as getArtifactContent's content reads when written that way, and the result must still be JSON of the kind. If-Match names the version the edits were made against, as for a save.
  * @summary Change part of an artifact
  */
 export const useApplyArtifactEdits = <
@@ -1644,37 +1726,16 @@ export const applyArtifactPatch = async (
   headers: ApplyArtifactPatchHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(
     getApplyArtifactPatchUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(applyArtifactPatchRequest),
     },
   );
@@ -1764,6 +1825,7 @@ export type ApplyArtifactPatchMutationVariables = {
 };
 
 /**
+ * Apply a JSON Patch (RFC 6902) to the current version's content and save the result as a new version. Made for slides, dashboards and sheets, where one value changes without the rest being sent; it works on every kind's content. The operations apply all or none: when one can't apply (a path that isn't there, or a test that fails) or the result isn't content of the kind, nothing is saved and the problem names that operation by operationIndex (ARTIFACT_PATCH_FAILED). If-Match names the version the patch was made against, as for a save.
  * @summary Change an artifact's content with JSON Patch
  */
 export const useApplyArtifactPatch = <
@@ -1847,10 +1909,22 @@ export const getListArtifactVersionsQueryKey = (
   artifactId: string,
   params?: ListArtifactVersionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/versions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifactVersions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactVersionsQueryOptions = <
@@ -1906,7 +1980,13 @@ export const getListArtifactVersionsQueryOptions = <
     Awaited<ReturnType<typeof listArtifactVersions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactVersions>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactVersionsQueryResult = NonNullable<
@@ -1922,6 +2002,10 @@ export type ListArtifactVersionsQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the artifact's versions, newest first: each one's number, who made it (a person, a Bot for a person, or a connected Bot), its note, when it was made and its size. Every version is kept; a restore adds a new one and removes none. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List an artifact's versions
+ */
 export function useListArtifactVersions<
   TData = Awaited<ReturnType<typeof listArtifactVersions>>,
   TError =
@@ -1957,8 +2041,16 @@ export function useListArtifactVersions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactVersions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the artifact's versions, newest first: each one's number, who made it (a person, a Bot for a person, or a connected Bot), its note, when it was made and its size. Every version is kept; a restore adds a new one and removes none. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List an artifact's versions
+ */
 export function useListArtifactVersions<
   TData = Awaited<ReturnType<typeof listArtifactVersions>>,
   TError =
@@ -1994,41 +2086,16 @@ export function useListArtifactVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifactVersions<
-  TData = Awaited<ReturnType<typeof listArtifactVersions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  params?: ListArtifactVersionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listArtifactVersions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactVersions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the artifact's versions, newest first: each one's number, who made it (a person, a Bot for a person, or a connected Bot), its note, when it was made and its size. Every version is kept; a restore adds a new one and removes none. A missing cursor starts at the newest and nextCursor null ends the list.
  * @summary List an artifact's versions
  */
-
 export function useListArtifactVersions<
   TData = Awaited<ReturnType<typeof listArtifactVersions>>,
   TError =
@@ -2056,7 +2123,48 @@ export function useListArtifactVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactVersions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the artifact's versions, newest first: each one's number, who made it (a person, a Bot for a person, or a connected Bot), its note, when it was made and its size. Every version is kept; a restore adds a new one and removes none. A missing cursor starts at the newest and nextCursor null ends the list.
+ * @summary List an artifact's versions
+ */
+export function useListArtifactVersions<
+  TData = Awaited<ReturnType<typeof listArtifactVersions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  params?: ListArtifactVersionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listArtifactVersions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactVersions>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactVersionsQueryOptions(
     organizationId,
@@ -2068,7 +2176,13 @@ export function useListArtifactVersions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactVersions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2105,9 +2219,21 @@ export const getGetArtifactVersionQueryKey = (
   artifactId: string,
   versionNumber: number,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/versions/${versionNumber}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactVersion>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactVersionQueryOptions = <
@@ -2165,7 +2291,13 @@ export const getGetArtifactVersionQueryOptions = <
     Awaited<ReturnType<typeof getArtifactVersion>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactVersion>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactVersionQueryResult = NonNullable<
@@ -2181,6 +2313,10 @@ export type GetArtifactVersionQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
+ * @summary Read one version of an artifact
+ */
 export function useGetArtifactVersion<
   TData = Awaited<ReturnType<typeof getArtifactVersion>>,
   TError =
@@ -2216,8 +2352,16 @@ export function useGetArtifactVersion<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactVersion>>,
+    TError
+  >;
 };
+/**
+ * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
+ * @summary Read one version of an artifact
+ */
 export function useGetArtifactVersion<
   TData = Awaited<ReturnType<typeof getArtifactVersion>>,
   TError =
@@ -2253,41 +2397,16 @@ export function useGetArtifactVersion<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactVersion<
-  TData = Awaited<ReturnType<typeof getArtifactVersion>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactVersionNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  versionNumber: number,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactVersion>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactVersion>>,
+    TError
+  >;
 };
 /**
+ * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
  * @summary Read one version of an artifact
  */
-
 export function useGetArtifactVersion<
   TData = Awaited<ReturnType<typeof getArtifactVersion>>,
   TError =
@@ -2315,7 +2434,48 @@ export function useGetArtifactVersion<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactVersion>>,
+    TError
+  >;
+};
+/**
+ * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
+ * @summary Read one version of an artifact
+ */
+export function useGetArtifactVersion<
+  TData = Awaited<ReturnType<typeof getArtifactVersion>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  versionNumber: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactVersion>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactVersion>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactVersionQueryOptions(
     organizationId,
@@ -2327,7 +2487,13 @@ export function useGetArtifactVersion<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactVersion>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2352,37 +2518,16 @@ export const restoreArtifactVersion = async (
   restoreArtifactVersionRequest?: RestoreArtifactVersionRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(
     getRestoreArtifactVersionUrl(organizationId, artifactId, versionNumber),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(restoreArtifactVersionRequest),
     },
   );
@@ -2473,6 +2618,7 @@ export type RestoreArtifactVersionMutationVariables = {
 };
 
 /**
+ * Make an earlier version's content the current one, as a new version on top: restoring v2 of an artifact at v5 makes v6, a copy of v2. No version is removed. If-Match names the current version, as for a save, so a restore never undoes a save the caller hasn't seen.
  * @summary Restore an earlier version
  */
 export const useRestoreArtifactVersion = <
@@ -2554,10 +2700,22 @@ export const getDiffArtifactVersionsQueryKey = (
   artifactId: string,
   params?: DiffArtifactVersionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/diff`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof diffArtifactVersions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDiffArtifactVersionsQueryOptions = <
@@ -2613,7 +2771,13 @@ export const getDiffArtifactVersionsQueryOptions = <
     Awaited<ReturnType<typeof diffArtifactVersions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof diffArtifactVersions>>,
+      TError
+    >;
+  };
 };
 
 export type DiffArtifactVersionsQueryResult = NonNullable<
@@ -2629,6 +2793,10 @@ export type DiffArtifactVersionsQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say what changed from one version to another. For a document, a diagram or a page it is a text diff (format text): one unified diff for each text that changed, the Markdown, the source, or each file of a page. For slides, a dashboard or a sheet it is a JSON Patch (format json) that turns the from version's content into the to version's. to is the current version when absent.
+ * @summary Compare two versions
+ */
 export function useDiffArtifactVersions<
   TData = Awaited<ReturnType<typeof diffArtifactVersions>>,
   TError =
@@ -2664,8 +2832,16 @@ export function useDiffArtifactVersions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof diffArtifactVersions>>,
+    TError
+  >;
 };
+/**
+ * Say what changed from one version to another. For a document, a diagram or a page it is a text diff (format text): one unified diff for each text that changed, the Markdown, the source, or each file of a page. For slides, a dashboard or a sheet it is a JSON Patch (format json) that turns the from version's content into the to version's. to is the current version when absent.
+ * @summary Compare two versions
+ */
 export function useDiffArtifactVersions<
   TData = Awaited<ReturnType<typeof diffArtifactVersions>>,
   TError =
@@ -2701,41 +2877,16 @@ export function useDiffArtifactVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDiffArtifactVersions<
-  TData = Awaited<ReturnType<typeof diffArtifactVersions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactVersionNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  params: DiffArtifactVersionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof diffArtifactVersions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof diffArtifactVersions>>,
+    TError
+  >;
 };
 /**
+ * Say what changed from one version to another. For a document, a diagram or a page it is a text diff (format text): one unified diff for each text that changed, the Markdown, the source, or each file of a page. For slides, a dashboard or a sheet it is a JSON Patch (format json) that turns the from version's content into the to version's. to is the current version when absent.
  * @summary Compare two versions
  */
-
 export function useDiffArtifactVersions<
   TData = Awaited<ReturnType<typeof diffArtifactVersions>>,
   TError =
@@ -2763,7 +2914,48 @@ export function useDiffArtifactVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof diffArtifactVersions>>,
+    TError
+  >;
+};
+/**
+ * Say what changed from one version to another. For a document, a diagram or a page it is a text diff (format text): one unified diff for each text that changed, the Markdown, the source, or each file of a page. For slides, a dashboard or a sheet it is a JSON Patch (format json) that turns the from version's content into the to version's. to is the current version when absent.
+ * @summary Compare two versions
+ */
+export function useDiffArtifactVersions<
+  TData = Awaited<ReturnType<typeof diffArtifactVersions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  params: DiffArtifactVersionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof diffArtifactVersions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof diffArtifactVersions>>,
+    TError
+  >;
 } {
   const queryOptions = getDiffArtifactVersionsQueryOptions(
     organizationId,
@@ -2775,7 +2967,13 @@ export function useDiffArtifactVersions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof diffArtifactVersions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2798,37 +2996,16 @@ export const duplicateArtifact = async (
   duplicateArtifactRequest?: DuplicateArtifactRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactWriteResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactWriteResult>(
     getDuplicateArtifactUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(duplicateArtifactRequest),
     },
   );
@@ -2914,6 +3091,7 @@ export type DuplicateArtifactMutationVariables = {
 };
 
 /**
+ * Make a new artifact owned by the caller from one they can open: a copy of its current version (or of version, when given) as v1 of the copy, with the images it uses. The copy is private to the caller and starts its own history. Its title is the original's with "(copy)" after it unless title is given.
  * @summary Duplicate an artifact
  */
 export const useDuplicateArtifact = <
@@ -2968,33 +3146,12 @@ export const uploadArtifactAsset = async (
   const formData = new FormData();
   formData.append(`file`, artifactAssetUpload.file);
 
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactAsset>(
     getUploadArtifactAssetUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
       body: formData,
     },
   );
@@ -3080,6 +3237,7 @@ export type UploadArtifactAssetMutationVariables = {
 };
 
 /**
+ * Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by the ref in the answer (asset:<sha256>). At most 20 MiB. Needs the right to edit the artifact.
  * @summary Add an image or other file an artifact uses
  */
 export const useUploadArtifactAsset = <
@@ -3149,9 +3307,21 @@ export const getDownloadArtifactAssetQueryKey = (
   artifactId: string,
   assetSha256: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/assets/${assetSha256}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof downloadArtifactAsset>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDownloadArtifactAssetQueryOptions = <
@@ -3209,7 +3379,13 @@ export const getDownloadArtifactAssetQueryOptions = <
     Awaited<ReturnType<typeof downloadArtifactAsset>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadArtifactAsset>>,
+      TError
+    >;
+  };
 };
 
 export type DownloadArtifactAssetQueryResult = NonNullable<
@@ -3225,6 +3401,10 @@ export type DownloadArtifactAssetQueryError =
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
+ * @summary Download an asset
+ */
 export function useDownloadArtifactAsset<
   TData = Awaited<ReturnType<typeof downloadArtifactAsset>>,
   TError =
@@ -3260,8 +3440,16 @@ export function useDownloadArtifactAsset<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactAsset>>,
+    TError
+  >;
 };
+/**
+ * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
+ * @summary Download an asset
+ */
 export function useDownloadArtifactAsset<
   TData = Awaited<ReturnType<typeof downloadArtifactAsset>>,
   TError =
@@ -3297,41 +3485,16 @@ export function useDownloadArtifactAsset<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDownloadArtifactAsset<
-  TData = Awaited<ReturnType<typeof downloadArtifactAsset>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ArtifactAssetNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ArtifactsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  assetSha256: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof downloadArtifactAsset>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactAsset>>,
+    TError
+  >;
 };
 /**
+ * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
  * @summary Download an asset
  */
-
 export function useDownloadArtifactAsset<
   TData = Awaited<ReturnType<typeof downloadArtifactAsset>>,
   TError =
@@ -3359,7 +3522,48 @@ export function useDownloadArtifactAsset<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactAsset>>,
+    TError
+  >;
+};
+/**
+ * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
+ * @summary Download an asset
+ */
+export function useDownloadArtifactAsset<
+  TData = Awaited<ReturnType<typeof downloadArtifactAsset>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ArtifactsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  assetSha256: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof downloadArtifactAsset>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadArtifactAsset>>,
+    TError
+  >;
 } {
   const queryOptions = getDownloadArtifactAssetQueryOptions(
     organizationId,
@@ -3371,7 +3575,13 @@ export function useDownloadArtifactAsset<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadArtifactAsset>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

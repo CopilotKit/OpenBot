@@ -6,9 +6,7 @@ import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
 
 export type ListBotGrantsParams = {
-  /**
-   * Only grants of this kind.
-   */
+  /** Only grants of this kind. */
   kind?: BotGrantKind;
   /**
    * Most items in one page.

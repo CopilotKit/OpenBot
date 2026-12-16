@@ -42,11 +42,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -84,37 +118,16 @@ export const startVoiceCall = async (
   headers: StartVoiceCallHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<VoiceConnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<VoiceConnection>(
     getStartVoiceCallUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(voiceCallRequest),
     },
   );
@@ -199,6 +212,7 @@ export type StartVoiceCallMutationVariables = {
 };
 
 /**
+ * Open a voice call with the Bot of a conversation that has exactly one. Where calls run over WebRTC, send the browser's audio offer as sdp and the answer comes back; where they run over a WebSocket, the answer says where to connect and with what. One call at a time for each person, and a few attempts a minute.
  * @summary Start a voice call with a conversation's Bot
  */
 export const useStartVoiceCall = <
@@ -277,10 +291,22 @@ export const getListVoiceSessionsQueryKey = (
   conversationId: string,
   params?: ListVoiceSessionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/conversations/${conversationId}/voice-sessions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listVoiceSessions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListVoiceSessionsQueryOptions = <
@@ -336,7 +362,13 @@ export const getListVoiceSessionsQueryOptions = <
     Awaited<ReturnType<typeof listVoiceSessions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listVoiceSessions>>,
+      TError
+    >;
+  };
 };
 
 export type ListVoiceSessionsQueryResult = NonNullable<
@@ -352,6 +384,10 @@ export type ListVoiceSessionsQueryError =
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the voice calls the caller had in the conversation, oldest first, each with its transcript and summary. A page holds at most 50. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the voice calls saved in a conversation
+ */
 export function useListVoiceSessions<
   TData = Awaited<ReturnType<typeof listVoiceSessions>>,
   TError =
@@ -387,8 +423,16 @@ export function useListVoiceSessions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listVoiceSessions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the voice calls the caller had in the conversation, oldest first, each with its transcript and summary. A page holds at most 50. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the voice calls saved in a conversation
+ */
 export function useListVoiceSessions<
   TData = Awaited<ReturnType<typeof listVoiceSessions>>,
   TError =
@@ -424,41 +468,16 @@ export function useListVoiceSessions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListVoiceSessions<
-  TData = Awaited<ReturnType<typeof listVoiceSessions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ConversationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ServiceUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  conversationId: string,
-  params?: ListVoiceSessionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listVoiceSessions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listVoiceSessions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the voice calls the caller had in the conversation, oldest first, each with its transcript and summary. A page holds at most 50. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the voice calls saved in a conversation
  */
-
 export function useListVoiceSessions<
   TData = Awaited<ReturnType<typeof listVoiceSessions>>,
   TError =
@@ -486,7 +505,48 @@ export function useListVoiceSessions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listVoiceSessions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the voice calls the caller had in the conversation, oldest first, each with its transcript and summary. A page holds at most 50. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the voice calls saved in a conversation
+ */
+export function useListVoiceSessions<
+  TData = Awaited<ReturnType<typeof listVoiceSessions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListVoiceSessionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listVoiceSessions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listVoiceSessions>>,
+    TError
+  >;
 } {
   const queryOptions = getListVoiceSessionsQueryOptions(
     organizationId,
@@ -498,7 +558,13 @@ export function useListVoiceSessions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listVoiceSessions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -521,37 +587,16 @@ export const saveVoiceSession = async (
   headers: SaveVoiceSessionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<VoiceSessionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<VoiceSessionResponse>(
     getSaveVoiceSessionUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(voiceSessionInput),
     },
   );
@@ -635,6 +680,7 @@ export type SaveVoiceSessionMutationVariables = {
 };
 
 /**
+ * Keep a finished voice call in the conversation: when it ran, and what was said. The server writes its summary before answering. The call's id is the caller's own, so saving the same call again returns it rather than keeping it twice. When the summary cannot be written yet the transcript is still saved, and the same request may be sent again.
  * @summary Save a voice call's transcript
  */
 export const useSaveVoiceSession = <
@@ -690,9 +736,21 @@ export const getVoiceConfiguration = async (
 };
 
 export const getGetVoiceConfigurationQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/voice-configuration`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getVoiceConfiguration>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetVoiceConfigurationQueryOptions = <
@@ -738,7 +796,13 @@ export const getGetVoiceConfigurationQueryOptions = <
     Awaited<ReturnType<typeof getVoiceConfiguration>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getVoiceConfiguration>>,
+      TError
+    >;
+  };
 };
 
 export type GetVoiceConfigurationQueryResult = NonNullable<
@@ -754,6 +818,10 @@ export type GetVoiceConfigurationQueryError =
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say whether this OpenBot's voice calls run over WebRTC or a WebSocket, so the app prepares the right one before starting a call. Unavailable when voice calls are not set up.
+ * @summary Get how voice calls connect
+ */
 export function useGetVoiceConfiguration<
   TData = Awaited<ReturnType<typeof getVoiceConfiguration>>,
   TError =
@@ -787,8 +855,16 @@ export function useGetVoiceConfiguration<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getVoiceConfiguration>>,
+    TError
+  >;
 };
+/**
+ * Say whether this OpenBot's voice calls run over WebRTC or a WebSocket, so the app prepares the right one before starting a call. Unavailable when voice calls are not set up.
+ * @summary Get how voice calls connect
+ */
 export function useGetVoiceConfiguration<
   TData = Awaited<ReturnType<typeof getVoiceConfiguration>>,
   TError =
@@ -822,39 +898,16 @@ export function useGetVoiceConfiguration<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetVoiceConfiguration<
-  TData = Awaited<ReturnType<typeof getVoiceConfiguration>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ServiceUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getVoiceConfiguration>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getVoiceConfiguration>>,
+    TError
+  >;
 };
 /**
+ * Say whether this OpenBot's voice calls run over WebRTC or a WebSocket, so the app prepares the right one before starting a call. Unavailable when voice calls are not set up.
  * @summary Get how voice calls connect
  */
-
 export function useGetVoiceConfiguration<
   TData = Awaited<ReturnType<typeof getVoiceConfiguration>>,
   TError =
@@ -880,7 +933,46 @@ export function useGetVoiceConfiguration<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getVoiceConfiguration>>,
+    TError
+  >;
+};
+/**
+ * Say whether this OpenBot's voice calls run over WebRTC or a WebSocket, so the app prepares the right one before starting a call. Unavailable when voice calls are not set up.
+ * @summary Get how voice calls connect
+ */
+export function useGetVoiceConfiguration<
+  TData = Awaited<ReturnType<typeof getVoiceConfiguration>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getVoiceConfiguration>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getVoiceConfiguration>>,
+    TError
+  >;
 } {
   const queryOptions = getGetVoiceConfigurationQueryOptions(
     organizationId,
@@ -890,7 +982,13 @@ export function useGetVoiceConfiguration<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getVoiceConfiguration>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -45,11 +45,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -110,10 +144,21 @@ export const getListAuditEventsQueryKey = (
   organizationId: string,
   params?: ListAuditEventsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/audit-events`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAuditEvents>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListAuditEventsQueryOptions = <
@@ -159,7 +204,13 @@ export const getListAuditEventsQueryOptions = <
     Awaited<ReturnType<typeof listAuditEvents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAuditEvents>>,
+      TError
+    >;
+  };
 };
 
 export type ListAuditEventsQueryResult = NonNullable<
@@ -174,6 +225,10 @@ export type ListAuditEventsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
+ * @summary List audit events
+ */
 export function useListAuditEvents<
   TData = Awaited<ReturnType<typeof listAuditEvents>>,
   TError =
@@ -207,8 +262,16 @@ export function useListAuditEvents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditEvents>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
+ * @summary List audit events
+ */
 export function useListAuditEvents<
   TData = Awaited<ReturnType<typeof listAuditEvents>>,
   TError =
@@ -242,39 +305,16 @@ export function useListAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListAuditEvents<
-  TData = Awaited<ReturnType<typeof listAuditEvents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListAuditEventsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listAuditEvents>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditEvents>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
  * @summary List audit events
  */
-
 export function useListAuditEvents<
   TData = Awaited<ReturnType<typeof listAuditEvents>>,
   TError =
@@ -300,7 +340,46 @@ export function useListAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditEvents>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
+ * @summary List audit events
+ */
+export function useListAuditEvents<
+  TData = Awaited<ReturnType<typeof listAuditEvents>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditEventsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditEvents>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditEvents>>,
+    TError
+  >;
 } {
   const queryOptions = getListAuditEventsQueryOptions(
     organizationId,
@@ -311,7 +390,13 @@ export function useListAuditEvents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAuditEvents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -354,10 +439,21 @@ export const getExportAuditEventsQueryKey = (
   organizationId: string,
   params?: ExportAuditEventsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/audit-events/export`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportAuditEvents>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getExportAuditEventsQueryOptions = <
@@ -404,7 +500,13 @@ export const getExportAuditEventsQueryOptions = <
     Awaited<ReturnType<typeof exportAuditEvents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportAuditEvents>>,
+      TError
+    >;
+  };
 };
 
 export type ExportAuditEventsQueryResult = NonNullable<
@@ -419,6 +521,10 @@ export type ExportAuditEventsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
+ * @summary Export audit events as CSV
+ */
 export function useExportAuditEvents<
   TData = Awaited<ReturnType<typeof exportAuditEvents>>,
   TError =
@@ -452,8 +558,16 @@ export function useExportAuditEvents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportAuditEvents>>,
+    TError
+  >;
 };
+/**
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
+ * @summary Export audit events as CSV
+ */
 export function useExportAuditEvents<
   TData = Awaited<ReturnType<typeof exportAuditEvents>>,
   TError =
@@ -487,39 +601,16 @@ export function useExportAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useExportAuditEvents<
-  TData = Awaited<ReturnType<typeof exportAuditEvents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ExportAuditEventsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof exportAuditEvents>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportAuditEvents>>,
+    TError
+  >;
 };
 /**
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
  * @summary Export audit events as CSV
  */
-
 export function useExportAuditEvents<
   TData = Awaited<ReturnType<typeof exportAuditEvents>>,
   TError =
@@ -545,7 +636,46 @@ export function useExportAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportAuditEvents>>,
+    TError
+  >;
+};
+/**
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
+ * @summary Export audit events as CSV
+ */
+export function useExportAuditEvents<
+  TData = Awaited<ReturnType<typeof exportAuditEvents>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ExportAuditEventsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof exportAuditEvents>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportAuditEvents>>,
+    TError
+  >;
 } {
   const queryOptions = getExportAuditEventsQueryOptions(
     organizationId,
@@ -556,7 +686,13 @@ export function useExportAuditEvents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportAuditEvents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -602,10 +738,21 @@ export const getGetAuditEventVocabularyQueryKey = (
   organizationId: string,
   params?: GetAuditEventVocabularyParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/audit-events/vocabulary`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAuditEventVocabularyQueryOptions = <
@@ -655,7 +802,13 @@ export const getGetAuditEventVocabularyQueryOptions = <
     Awaited<ReturnType<typeof getAuditEventVocabulary>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+      TError
+    >;
+  };
 };
 
 export type GetAuditEventVocabularyQueryResult = NonNullable<
@@ -670,6 +823,10 @@ export type GetAuditEventVocabularyQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
+ * @summary Read what the audit filters can name
+ */
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
@@ -703,8 +860,16 @@ export function useGetAuditEventVocabulary<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+    TError
+  >;
 };
+/**
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
+ * @summary Read what the audit filters can name
+ */
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
@@ -738,39 +903,16 @@ export function useGetAuditEventVocabulary<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAuditEventVocabulary<
-  TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetAuditEventVocabularyParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAuditEventVocabulary>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+    TError
+  >;
 };
 /**
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
  * @summary Read what the audit filters can name
  */
-
 export function useGetAuditEventVocabulary<
   TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
   TError =
@@ -796,7 +938,46 @@ export function useGetAuditEventVocabulary<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+    TError
+  >;
+};
+/**
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
+ * @summary Read what the audit filters can name
+ */
+export function useGetAuditEventVocabulary<
+  TData = Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetAuditEventVocabularyParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAuditEventVocabularyQueryOptions(
     organizationId,
@@ -807,7 +988,13 @@ export function useGetAuditEventVocabulary<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAuditEventVocabulary>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -853,10 +1040,21 @@ export const getListAuditVocabularyBotsQueryKey = (
   organizationId: string,
   params?: ListAuditVocabularyBotsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/audit-events/vocabulary/bots`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListAuditVocabularyBotsQueryOptions = <
@@ -906,7 +1104,13 @@ export const getListAuditVocabularyBotsQueryOptions = <
     Awaited<ReturnType<typeof listAuditVocabularyBots>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+      TError
+    >;
+  };
 };
 
 export type ListAuditVocabularyBotsQueryResult = NonNullable<
@@ -921,6 +1125,10 @@ export type ListAuditVocabularyBotsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
 export function useListAuditVocabularyBots<
   TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
   TError =
@@ -954,8 +1162,16 @@ export function useListAuditVocabularyBots<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
 export function useListAuditVocabularyBots<
   TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
   TError =
@@ -989,39 +1205,16 @@ export function useListAuditVocabularyBots<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListAuditVocabularyBots<
-  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListAuditVocabularyBotsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
  * @summary List the Bots an audit filter can name
  */
-
 export function useListAuditVocabularyBots<
   TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
   TError =
@@ -1047,7 +1240,46 @@ export function useListAuditVocabularyBots<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
+export function useListAuditVocabularyBots<
+  TData = Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAuditVocabularyBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+    TError
+  >;
 } {
   const queryOptions = getListAuditVocabularyBotsQueryOptions(
     organizationId,
@@ -1058,7 +1290,13 @@ export function useListAuditVocabularyBots<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAuditVocabularyBots>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1077,35 +1315,14 @@ export const askAuditEvents = async (
   headers: AskAuditEventsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AuditAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AuditAnswer>(getAskAuditEventsUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(auditQuestion),
   });
 };
@@ -1184,6 +1401,7 @@ export type AskAuditEventsMutationVariables = {
 };
 
 /**
+ * Turn a question in English into filters on the audit trail. The deployment's model chooses the filters and never answers the question itself: the events the filters list are the answer. Every filter is checked against what the trail can name (getAuditEventVocabulary), and filters that still fail on the model's second try are refused, never guessed at. A second call that never sees the question reads the filters back in one line. Nothing changes but the trail, which records each question with the filters it became. Only an administrator may ask. A repeated request with the same Idempotency-Key and body returns the first answer without asking the model again.
  * @summary Ask the audit trail a question
  */
 export const useAskAuditEvents = <
@@ -1260,10 +1478,21 @@ export const getListDeploymentAuditEventsQueryKey = (
   organizationId: string,
   params?: ListDeploymentAuditEventsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/deployment/audit-events`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListDeploymentAuditEventsQueryOptions = <
@@ -1313,7 +1542,13 @@ export const getListDeploymentAuditEventsQueryOptions = <
     Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+      TError
+    >;
+  };
 };
 
 export type ListDeploymentAuditEventsQueryResult = NonNullable<
@@ -1328,6 +1563,10 @@ export type ListDeploymentAuditEventsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of this OpenBot's own trail, newest first: what happened to the installation and to no organization. That includes what the server found when it started, a Recorder connect code nobody knows, identity providers registered or removed, and the configuration making somebody the admin who runs this OpenBot. Where this OpenBot keeps one organization, those events are on that organization's trail, and this list is empty. Only the admin who runs this OpenBot may read it. Where it keeps one organization, that is the organization's admins. Where it may hold several, it is the people its configuration names (INITIAL_ADMIN_EMAILS), asking in an organization they administer, and any other admin is refused. eventType, from and to narrow the events as they do on an organization's trail. A missing cursor starts at the newest event, and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Events older than the audit retention window are removed, as they are from every organization's trail.
+ * @summary List this OpenBot's own audit events
+ */
 export function useListDeploymentAuditEvents<
   TData = Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
   TError =
@@ -1361,8 +1600,16 @@ export function useListDeploymentAuditEvents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+    TError
+  >;
 };
+/**
+ * Return one page of this OpenBot's own trail, newest first: what happened to the installation and to no organization. That includes what the server found when it started, a Recorder connect code nobody knows, identity providers registered or removed, and the configuration making somebody the admin who runs this OpenBot. Where this OpenBot keeps one organization, those events are on that organization's trail, and this list is empty. Only the admin who runs this OpenBot may read it. Where it keeps one organization, that is the organization's admins. Where it may hold several, it is the people its configuration names (INITIAL_ADMIN_EMAILS), asking in an organization they administer, and any other admin is refused. eventType, from and to narrow the events as they do on an organization's trail. A missing cursor starts at the newest event, and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Events older than the audit retention window are removed, as they are from every organization's trail.
+ * @summary List this OpenBot's own audit events
+ */
 export function useListDeploymentAuditEvents<
   TData = Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
   TError =
@@ -1396,39 +1643,16 @@ export function useListDeploymentAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListDeploymentAuditEvents<
-  TData = Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListDeploymentAuditEventsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+    TError
+  >;
 };
 /**
+ * Return one page of this OpenBot's own trail, newest first: what happened to the installation and to no organization. That includes what the server found when it started, a Recorder connect code nobody knows, identity providers registered or removed, and the configuration making somebody the admin who runs this OpenBot. Where this OpenBot keeps one organization, those events are on that organization's trail, and this list is empty. Only the admin who runs this OpenBot may read it. Where it keeps one organization, that is the organization's admins. Where it may hold several, it is the people its configuration names (INITIAL_ADMIN_EMAILS), asking in an organization they administer, and any other admin is refused. eventType, from and to narrow the events as they do on an organization's trail. A missing cursor starts at the newest event, and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Events older than the audit retention window are removed, as they are from every organization's trail.
  * @summary List this OpenBot's own audit events
  */
-
 export function useListDeploymentAuditEvents<
   TData = Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
   TError =
@@ -1454,7 +1678,46 @@ export function useListDeploymentAuditEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+    TError
+  >;
+};
+/**
+ * Return one page of this OpenBot's own trail, newest first: what happened to the installation and to no organization. That includes what the server found when it started, a Recorder connect code nobody knows, identity providers registered or removed, and the configuration making somebody the admin who runs this OpenBot. Where this OpenBot keeps one organization, those events are on that organization's trail, and this list is empty. Only the admin who runs this OpenBot may read it. Where it keeps one organization, that is the organization's admins. Where it may hold several, it is the people its configuration names (INITIAL_ADMIN_EMAILS), asking in an organization they administer, and any other admin is refused. eventType, from and to narrow the events as they do on an organization's trail. A missing cursor starts at the newest event, and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Events older than the audit retention window are removed, as they are from every organization's trail.
+ * @summary List this OpenBot's own audit events
+ */
+export function useListDeploymentAuditEvents<
+  TData = Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListDeploymentAuditEventsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+    TError
+  >;
 } {
   const queryOptions = getListDeploymentAuditEventsQueryOptions(
     organizationId,
@@ -1465,7 +1728,13 @@ export function useListDeploymentAuditEvents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDeploymentAuditEvents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

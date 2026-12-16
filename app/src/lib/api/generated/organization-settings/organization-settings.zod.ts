@@ -7,19 +7,27 @@ import * as zod from "zod";
  * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
  * @summary Read what this OpenBot offers
  */
+export const getDeploymentPathOrganizationIdMin = 1;
 
 export const GetDeploymentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getDeploymentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getDeploymentResponseAttachmentLimitsImageBytesMin = 1;
+
+export const getDeploymentResponseAttachmentLimitsDocumentBytesMin = 1;
+
+export const getDeploymentResponseAttachmentLimitsFileBytesMin = 1;
+
 export const getDeploymentResponseApiItemRegExp = new RegExp(
   "^v[1-9][0-9]{0,3}$",
 );
+export const getDeploymentResponseApiMin = 1;
 
 export const getDeploymentResponseMinimumClientsWebRegExp = new RegExp(
   "^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$",
@@ -42,6 +50,9 @@ export const getDeploymentResponseSecurityMinimumClientsMobileRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
 export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
+export const getDeploymentResponseLauncherApiMin = 1;
+
+export const getDeploymentResponseExtensionApiMin = 1;
 
 export const getDeploymentResponseArtifactsUrlMax = 2048;
 
@@ -288,16 +299,19 @@ export const GetDeploymentResponse = zod
       ),
     attachmentLimits: zod
       .object({
-        imageBytes: zod.int().min(1).describe("The largest image."),
+        imageBytes: zod
+          .int()
+          .min(getDeploymentResponseAttachmentLimitsImageBytesMin)
+          .describe("The largest image."),
         documentBytes: zod
           .int()
-          .min(1)
+          .min(getDeploymentResponseAttachmentLimitsDocumentBytesMin)
           .describe(
             "The largest document: a PDF, or a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx).",
           ),
         fileBytes: zod
           .int()
-          .min(1)
+          .min(getDeploymentResponseAttachmentLimitsFileBytesMin)
           .describe("The largest text file, or a file of any other kind."),
       })
       .optional()
@@ -330,7 +344,7 @@ export const GetDeploymentResponse = zod
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
-      .min(1)
+      .min(getDeploymentResponseApiMin)
       .optional()
       .describe(
         "The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.",
@@ -391,14 +405,14 @@ export const GetDeploymentResponse = zod
       ),
     launcherApi: zod
       .int()
-      .min(1)
+      .min(getDeploymentResponseLauncherApiMin)
       .optional()
       .describe(
         "The version of what OpenBot Desktop supplies when it starts this OpenBot on its own computer. It changes when Desktop must supply something new.",
       ),
     extensionApi: zod
       .int()
-      .min(1)
+      .min(getDeploymentResponseExtensionApiMin)
       .optional()
       .describe(
         "The version of what the OpenBot Recorder and this OpenBot exchange.",
@@ -442,11 +456,12 @@ export const GetDeploymentResponse = zod
  * Return the settings the organization's administrators set for its members: single sign-on, recording computer actions, stopping idle computers, the model and app allowlists, sharing learned skills, check-ins a day and choosing a model. Each organization has its own, and a new one starts with OpenBot's defaults. Beside them, read only, what an administrator needs to set them: the model OpenBot runs on, the directory groups of the organization's members, the apps an allowlist can name, the hosts every computer may reach, and whether SCIM and OpenTelemetry are set up. Only an administrator of the organization may read them.
  * @summary Read the organization's settings
  */
+export const getOrganizationSettingsPathOrganizationIdMin = 1;
 
 export const GetOrganizationSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getOrganizationSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -455,18 +470,21 @@ export const GetOrganizationSettingsParams = zod.object({
 export const getOrganizationSettingsResponseOneInactiveComputerDaysMin = 0;
 export const getOrganizationSettingsResponseOneInactiveComputerDaysMax = 3650;
 
+export const getOrganizationSettingsResponseOneModelAllowlistModelsItemMin = 1;
 export const getOrganizationSettingsResponseOneModelAllowlistModelsItemMax = 200;
 
 export const getOrganizationSettingsResponseOneModelAllowlistModelsItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const getOrganizationSettingsResponseOneModelAllowlistModelsMax = 500;
 
+export const getOrganizationSettingsResponseOneMcpAllowlistServersItemMin = 1;
 export const getOrganizationSettingsResponseOneMcpAllowlistServersItemMax = 200;
 
 export const getOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const getOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
 
+export const getOrganizationSettingsResponseOneProactiveDailyRunsMin = 1;
 export const getOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
 
 export const GetOrganizationSettingsResponse = zod
@@ -547,7 +565,7 @@ export const GetOrganizationSettingsResponse = zod
         .array(
           zod
             .string()
-            .min(1)
+            .min(getOrganizationSettingsResponseOneModelAllowlistModelsItemMin)
             .max(getOrganizationSettingsResponseOneModelAllowlistModelsItemMax)
             .regex(
               getOrganizationSettingsResponseOneModelAllowlistModelsItemRegExp,
@@ -566,7 +584,7 @@ export const GetOrganizationSettingsResponse = zod
         .array(
           zod
             .string()
-            .min(1)
+            .min(getOrganizationSettingsResponseOneMcpAllowlistServersItemMin)
             .max(getOrganizationSettingsResponseOneMcpAllowlistServersItemMax)
             .regex(
               getOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp,
@@ -582,7 +600,7 @@ export const GetOrganizationSettingsResponse = zod
       ),
     proactiveDailyRuns: zod
       .int()
-      .min(1)
+      .min(getOrganizationSettingsResponseOneProactiveDailyRunsMin)
       .max(getOrganizationSettingsResponseOneProactiveDailyRunsMax)
       .describe(
         "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
@@ -602,22 +620,24 @@ export const GetOrganizationSettingsResponse = zod
  * Change the settings sent and keep the rest. The settings sent are saved all or none: if any one is refused, none is saved. context is read-only, and sending it answers 400 with nothing saved. Each change is recorded on the audit trail with what it was before. Requiring single sign-on needs an identity provider registered first, and signs out everybody who signed in another way, apart from the administrators the deployment's configuration names and the caller. Where this OpenBot may keep more than one organization, requiring single sign-on is each organization's own rule: its members sign in through an identity provider, and saving it signs out only this organization's members who signed in another way. Where it keeps only one organization, that organization's rule holds for everybody who signs in, and sending ssoRequired in any other organization answers 409. Only an administrator of the organization may change them. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), single sign-on can't be required: sending ssoRequired true answers 409 with the code HOSTED_SIGN_IN_ONLY.
  * @summary Change the organization's settings
  */
+export const updateOrganizationSettingsPathOrganizationIdMin = 1;
 
 export const UpdateOrganizationSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateOrganizationSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateOrganizationSettingsHeaderIdempotencyKeyMin = 1;
 export const updateOrganizationSettingsHeaderIdempotencyKeyMax = 128;
 
 export const UpdateOrganizationSettingsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateOrganizationSettingsHeaderIdempotencyKeyMin)
     .max(updateOrganizationSettingsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -627,72 +647,25 @@ export const UpdateOrganizationSettingsHeader = zod.object({
 export const updateOrganizationSettingsBodyOneInactiveComputerDaysMin = 0;
 export const updateOrganizationSettingsBodyOneInactiveComputerDaysMax = 3650;
 
+export const updateOrganizationSettingsBodyOneModelAllowlistModelsItemMin = 1;
 export const updateOrganizationSettingsBodyOneModelAllowlistModelsItemMax = 200;
 
 export const updateOrganizationSettingsBodyOneModelAllowlistModelsItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsBodyOneModelAllowlistModelsMax = 500;
 
+export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemMin = 1;
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemMax = 200;
 
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersMax = 500;
 
+export const updateOrganizationSettingsBodyOneProactiveDailyRunsMin = 1;
 export const updateOrganizationSettingsBodyOneProactiveDailyRunsMax = 1440;
 
 export const UpdateOrganizationSettingsBody = zod
   .object({
-    context: zod
-      .object({
-        builtInModel: zod
-          .string()
-          .nullable()
-          .describe("The model OpenBot's own Bots run on, when one is set."),
-        directoryGroups: zod
-          .array(zod.string())
-          .describe(
-            "The directory groups the organization's members belong to, by name.",
-          ),
-        apps: zod
-          .array(
-            zod.object({
-              id: zod.string(),
-              title: zod.string(),
-              url: zod.string(),
-            }),
-          )
-          .describe("The apps an allowlist can name."),
-        defaultDestinations: zod
-          .array(zod.string())
-          .describe(
-            "The package registries and source hosts every computer may reach unless the list is the only thing allowed.",
-          ),
-        scim: zod.object({
-          configured: zod.boolean(),
-          connectionId: zod.string(),
-          baseUrl: zod.string().nullable(),
-          rotating: zod
-            .boolean()
-            .describe(
-              "Whether a second token is set while the first is being replaced.",
-            ),
-        }),
-        otel: zod.object({
-          configured: zod.boolean(),
-        }),
-        actionRecordRetentionDays: zod
-          .int()
-          .describe("How many days recorded computer actions are kept."),
-        computerMode: zod
-          .enum(["per-person", "shared", "none"])
-          .optional()
-          .describe(
-            "How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person's Bots run on one computer, so a command one Bot runs can read another person's files there. That suits a proof of concept, not people's real work. none: Bots have no computers. Absent from a server that predates it.",
-          ),
-      })
-      .optional()
-      .describe("What an administrator needs to set the settings. Read only."),
     ssoRequired: zod
       .boolean()
       .optional()
@@ -724,7 +697,7 @@ export const UpdateOrganizationSettingsBody = zod
           .array(
             zod
               .string()
-              .min(1)
+              .min(updateOrganizationSettingsBodyOneModelAllowlistModelsItemMin)
               .max(updateOrganizationSettingsBodyOneModelAllowlistModelsItemMax)
               .regex(
                 updateOrganizationSettingsBodyOneModelAllowlistModelsItemRegExp,
@@ -745,7 +718,7 @@ export const UpdateOrganizationSettingsBody = zod
           .array(
             zod
               .string()
-              .min(1)
+              .min(updateOrganizationSettingsBodyOneMcpAllowlistServersItemMin)
               .max(updateOrganizationSettingsBodyOneMcpAllowlistServersItemMax)
               .regex(
                 updateOrganizationSettingsBodyOneMcpAllowlistServersItemRegExp,
@@ -763,7 +736,7 @@ export const UpdateOrganizationSettingsBody = zod
       ),
     proactiveDailyRuns: zod
       .int()
-      .min(1)
+      .min(updateOrganizationSettingsBodyOneProactiveDailyRunsMin)
       .max(updateOrganizationSettingsBodyOneProactiveDailyRunsMax)
       .optional()
       .describe(
@@ -784,18 +757,21 @@ export const UpdateOrganizationSettingsBody = zod
 export const updateOrganizationSettingsResponseOneInactiveComputerDaysMin = 0;
 export const updateOrganizationSettingsResponseOneInactiveComputerDaysMax = 3650;
 
+export const updateOrganizationSettingsResponseOneModelAllowlistModelsItemMin = 1;
 export const updateOrganizationSettingsResponseOneModelAllowlistModelsItemMax = 200;
 
 export const updateOrganizationSettingsResponseOneModelAllowlistModelsItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsResponseOneModelAllowlistModelsMax = 500;
 
+export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemMin = 1;
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemMax = 200;
 
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
 
+export const updateOrganizationSettingsResponseOneProactiveDailyRunsMin = 1;
 export const updateOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
 
 export const UpdateOrganizationSettingsResponse = zod
@@ -876,7 +852,9 @@ export const UpdateOrganizationSettingsResponse = zod
         .array(
           zod
             .string()
-            .min(1)
+            .min(
+              updateOrganizationSettingsResponseOneModelAllowlistModelsItemMin,
+            )
             .max(
               updateOrganizationSettingsResponseOneModelAllowlistModelsItemMax,
             )
@@ -897,7 +875,9 @@ export const UpdateOrganizationSettingsResponse = zod
         .array(
           zod
             .string()
-            .min(1)
+            .min(
+              updateOrganizationSettingsResponseOneMcpAllowlistServersItemMin,
+            )
             .max(
               updateOrganizationSettingsResponseOneMcpAllowlistServersItemMax,
             )
@@ -915,7 +895,7 @@ export const UpdateOrganizationSettingsResponse = zod
       ),
     proactiveDailyRuns: zod
       .int()
-      .min(1)
+      .min(updateOrganizationSettingsResponseOneProactiveDailyRunsMin)
       .max(updateOrganizationSettingsResponseOneProactiveDailyRunsMax)
       .describe(
         "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
@@ -935,22 +915,24 @@ export const UpdateOrganizationSettingsResponse = zod
  * Stop now every Bot computer idle for longer than the organization's setting allows, as the hourly sweep does. Nothing is stopped while another server is sweeping or the setting is off, and the answer says so. Only an administrator may do this.
  * @summary Stop idle computers now
  */
+export const stopInactiveComputersPathOrganizationIdMin = 1;
 
 export const StopInactiveComputersParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(stopInactiveComputersPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const stopInactiveComputersHeaderIdempotencyKeyMin = 1;
 export const stopInactiveComputersHeaderIdempotencyKeyMax = 128;
 
 export const StopInactiveComputersHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(stopInactiveComputersHeaderIdempotencyKeyMin)
     .max(stopInactiveComputersHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -971,11 +953,12 @@ export const StopInactiveComputersResponse = zod.object({
  * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
  * @summary Read whether the organization's apps are open
  */
+export const getAppsSettingPathOrganizationIdMin = 1;
 
 export const GetAppsSettingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getAppsSettingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -997,22 +980,24 @@ export const GetAppsSettingResponse = zod
  * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
+export const updateAppsSettingPathOrganizationIdMin = 1;
 
 export const UpdateAppsSettingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateAppsSettingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateAppsSettingHeaderIdempotencyKeyMin = 1;
 export const updateAppsSettingHeaderIdempotencyKeyMax = 128;
 
 export const UpdateAppsSettingHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateAppsSettingHeaderIdempotencyKeyMin)
     .max(updateAppsSettingHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1049,28 +1034,31 @@ export const UpdateAppsSettingResponse = zod
  * Turn the organization's model allowlist (modelAllowlist in OrganizationSettings) on or off, and put models on it or take them off, worked out from the list as it is stored now: every model not named keeps its place, so turning the list on never writes back a list read before another admin's save, and allowing one model never takes off one allowed elsewhere. A model added that is on the list already, or one taken off that isn't, changes nothing. Recorded on the audit trail with what it was before, as updateOrganizationSettings records it. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
  * @summary Change the allowed models an entry at a time
  */
+export const updateModelAllowlistPathOrganizationIdMin = 1;
 
 export const UpdateModelAllowlistParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateModelAllowlistPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateModelAllowlistHeaderIdempotencyKeyMin = 1;
 export const updateModelAllowlistHeaderIdempotencyKeyMax = 128;
 
 export const UpdateModelAllowlistHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateModelAllowlistHeaderIdempotencyKeyMin)
     .max(updateModelAllowlistHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateModelAllowlistBodyAddModelsItemMin = 1;
 export const updateModelAllowlistBodyAddModelsItemMax = 200;
 
 export const updateModelAllowlistBodyAddModelsItemRegExp = new RegExp(
@@ -1078,6 +1066,7 @@ export const updateModelAllowlistBodyAddModelsItemRegExp = new RegExp(
 );
 export const updateModelAllowlistBodyAddModelsMax = 500;
 
+export const updateModelAllowlistBodyRemoveModelsItemMin = 1;
 export const updateModelAllowlistBodyRemoveModelsItemMax = 200;
 
 export const updateModelAllowlistBodyRemoveModelsItemRegExp = new RegExp(
@@ -1097,7 +1086,7 @@ export const UpdateModelAllowlistBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateModelAllowlistBodyAddModelsItemMin)
           .max(updateModelAllowlistBodyAddModelsItemMax)
           .regex(updateModelAllowlistBodyAddModelsItemRegExp),
       )
@@ -1108,7 +1097,7 @@ export const UpdateModelAllowlistBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateModelAllowlistBodyRemoveModelsItemMin)
           .max(updateModelAllowlistBodyRemoveModelsItemMax)
           .regex(updateModelAllowlistBodyRemoveModelsItemRegExp),
       )
@@ -1137,28 +1126,31 @@ export const UpdateModelAllowlistResponse = zod
  * Turn the organization's list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin's save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
  * @summary Change the approved connectors an entry at a time
  */
+export const updateMcpAllowlistPathOrganizationIdMin = 1;
 
 export const UpdateMcpAllowlistParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateMcpAllowlistPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateMcpAllowlistHeaderIdempotencyKeyMin = 1;
 export const updateMcpAllowlistHeaderIdempotencyKeyMax = 128;
 
 export const UpdateMcpAllowlistHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateMcpAllowlistHeaderIdempotencyKeyMin)
     .max(updateMcpAllowlistHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateMcpAllowlistBodyAddServersItemMin = 1;
 export const updateMcpAllowlistBodyAddServersItemMax = 200;
 
 export const updateMcpAllowlistBodyAddServersItemRegExp = new RegExp(
@@ -1166,6 +1158,7 @@ export const updateMcpAllowlistBodyAddServersItemRegExp = new RegExp(
 );
 export const updateMcpAllowlistBodyAddServersMax = 500;
 
+export const updateMcpAllowlistBodyRemoveServersItemMin = 1;
 export const updateMcpAllowlistBodyRemoveServersItemMax = 200;
 
 export const updateMcpAllowlistBodyRemoveServersItemRegExp = new RegExp(
@@ -1185,7 +1178,7 @@ export const UpdateMcpAllowlistBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateMcpAllowlistBodyAddServersItemMin)
           .max(updateMcpAllowlistBodyAddServersItemMax)
           .regex(updateMcpAllowlistBodyAddServersItemRegExp),
       )
@@ -1196,7 +1189,7 @@ export const UpdateMcpAllowlistBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateMcpAllowlistBodyRemoveServersItemMin)
           .max(updateMcpAllowlistBodyRemoveServersItemMax)
           .regex(updateMcpAllowlistBodyRemoveServersItemRegExp),
       )
@@ -1227,11 +1220,12 @@ export const UpdateMcpAllowlistResponse = zod
  * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
  * @summary Read the programs Bots may use on Windows computers
  */
+export const getWindowsAllowlistPathOrganizationIdMin = 1;
 
 export const GetWindowsAllowlistParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getWindowsAllowlistPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1265,22 +1259,24 @@ export const GetWindowsAllowlistResponse = zod
  * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
  * @summary Choose the programs Bots may use on Windows computers
  */
+export const updateWindowsAllowlistPathOrganizationIdMin = 1;
 
 export const UpdateWindowsAllowlistParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateWindowsAllowlistPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateWindowsAllowlistHeaderIdempotencyKeyMin = 1;
 export const updateWindowsAllowlistHeaderIdempotencyKeyMax = 128;
 
 export const UpdateWindowsAllowlistHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateWindowsAllowlistHeaderIdempotencyKeyMin)
     .max(updateWindowsAllowlistHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1372,11 +1368,12 @@ export const UpdateWindowsAllowlistResponse = zod
  * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
  * @summary Read who may create Windows computers
  */
+export const getWindowsComputerSettingsPathOrganizationIdMin = 1;
 
 export const GetWindowsComputerSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getWindowsComputerSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1408,22 +1405,24 @@ export const GetWindowsComputerSettingsResponse = zod
  * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
  * @summary Choose who may create Windows computers
  */
+export const updateWindowsComputerSettingsPathOrganizationIdMin = 1;
 
 export const UpdateWindowsComputerSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateWindowsComputerSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateWindowsComputerSettingsHeaderIdempotencyKeyMin = 1;
 export const updateWindowsComputerSettingsHeaderIdempotencyKeyMax = 128;
 
 export const UpdateWindowsComputerSettingsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateWindowsComputerSettingsHeaderIdempotencyKeyMin)
     .max(updateWindowsComputerSettingsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1466,23 +1465,25 @@ export const UpdateWindowsComputerSettingsResponse = zod
  * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
  * @summary Read which models Bots ran on
  */
+export const getModelUsagePathOrganizationIdMin = 1;
 
 export const GetModelUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getModelUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const getModelUsageQueryDaysDefault = 30;
+export const getModelUsageQueryDaysMin = 1;
 export const getModelUsageQueryDaysMax = 365;
 
 export const GetModelUsageQueryParams = zod.object({
   days: zod
     .int()
-    .min(1)
+    .min(getModelUsageQueryDaysMin)
     .max(getModelUsageQueryDaysMax)
     .default(getModelUsageQueryDaysDefault)
     .describe("How many days back, 1 to 365."),
@@ -1519,19 +1520,22 @@ export const GetModelUsageResponse = zod.object({
  * Return one page of the actions recorded on the organization's Bots' computers while recording computer actions is on, newest first. Records are kept for actionRecordRetentionDays. Only an administrator of the organization may read them. A missing cursor starts at the newest and nextCursor null ends the list.
  * @summary List recorded computer actions
  */
+export const listComputerActionsPathOrganizationIdMin = 1;
 
 export const ListComputerActionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listComputerActionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listComputerActionsQueryLimitDefault = 50;
+export const listComputerActionsQueryLimitMin = 1;
 export const listComputerActionsQueryLimitMax = 100;
 
+export const listComputerActionsQueryCursorMin = 1;
 export const listComputerActionsQueryCursorMax = 4096;
 
 export const listComputerActionsQueryCursorRegExp = new RegExp(
@@ -1541,13 +1545,13 @@ export const listComputerActionsQueryCursorRegExp = new RegExp(
 export const ListComputerActionsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listComputerActionsQueryLimitMin)
     .max(listComputerActionsQueryLimitMax)
     .default(listComputerActionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listComputerActionsQueryCursorMin)
     .max(listComputerActionsQueryCursorMax)
     .regex(listComputerActionsQueryCursorRegExp)
     .optional()
@@ -1590,11 +1594,12 @@ export const ListComputerActionsResponse = zod.object({
  * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
  * @summary Read the setup checklist
  */
+export const getSetupChecklistPathOrganizationIdMin = 1;
 
 export const GetSetupChecklistParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSetupChecklistPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1641,22 +1646,24 @@ export const GetSetupChecklistResponse = zod.object({
  * Ask Intelligence, the model provider and the computers again, then return the checklist as getSetupChecklist does.
  * @summary Check the setup again
  */
+export const checkSetupPathOrganizationIdMin = 1;
 
 export const CheckSetupParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(checkSetupPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const checkSetupHeaderIdempotencyKeyMin = 1;
 export const checkSetupHeaderIdempotencyKeyMax = 128;
 
 export const CheckSetupHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(checkSetupHeaderIdempotencyKeyMin)
     .max(checkSetupHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1704,11 +1711,12 @@ export const CheckSetupResponse = zod.object({
  * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
  * @summary Read whether a newer OpenBot is out
  */
+export const getOpenBotUpdatePathOrganizationIdMin = 1;
 
 export const GetOpenBotUpdateParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getOpenBotUpdatePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1769,11 +1777,12 @@ export const GetOpenBotUpdateResponse = zod
  * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
  * @summary Read the organization's artifact collaboration switches
  */
+export const getArtifactCollaborationSettingPathOrganizationIdMin = 1;
 
 export const GetArtifactCollaborationSettingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getArtifactCollaborationSettingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1794,22 +1803,24 @@ export const GetArtifactCollaborationSettingResponse = zod.object({
  * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
  * @summary Turn artifact presence or connected apps in pages on or off
  */
+export const updateArtifactCollaborationSettingPathOrganizationIdMin = 1;
 
 export const UpdateArtifactCollaborationSettingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateArtifactCollaborationSettingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateArtifactCollaborationSettingHeaderIdempotencyKeyMin = 1;
 export const updateArtifactCollaborationSettingHeaderIdempotencyKeyMax = 128;
 
 export const UpdateArtifactCollaborationSettingHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateArtifactCollaborationSettingHeaderIdempotencyKeyMin)
     .max(updateArtifactCollaborationSettingHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",

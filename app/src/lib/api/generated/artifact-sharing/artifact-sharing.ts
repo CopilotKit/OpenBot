@@ -60,11 +60,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -113,9 +147,20 @@ export const getGetArtifactSharingQueryKey = (
   organizationId: string,
   artifactId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/sharing`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactSharing>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactSharingQueryOptions = <
@@ -169,7 +214,13 @@ export const getGetArtifactSharingQueryOptions = <
     Awaited<ReturnType<typeof getArtifactSharing>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactSharing>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactSharingQueryResult = NonNullable<
@@ -184,6 +235,10 @@ export type GetArtifactSharingQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return an artifact's sharing: its audience (only its owner, everyone in the organization, or anyone with the link), the people and teams it is shared with and their roles, the outside people invited by email, the pending requests for access, what the organization's policy allows, and the caller's own access with what it comes from. Anybody in the organization who can view the artifact can read it; only its owner and its editors are shown the invitations and the requests for access. An artifact the caller can't view answers 404, exactly as one that does not exist.
+ * @summary Read who can see and edit an artifact
+ */
 export function useGetArtifactSharing<
   TData = Awaited<ReturnType<typeof getArtifactSharing>>,
   TError =
@@ -217,8 +272,16 @@ export function useGetArtifactSharing<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactSharing>>,
+    TError
+  >;
 };
+/**
+ * Return an artifact's sharing: its audience (only its owner, everyone in the organization, or anyone with the link), the people and teams it is shared with and their roles, the outside people invited by email, the pending requests for access, what the organization's policy allows, and the caller's own access with what it comes from. Anybody in the organization who can view the artifact can read it; only its owner and its editors are shown the invitations and the requests for access. An artifact the caller can't view answers 404, exactly as one that does not exist.
+ * @summary Read who can see and edit an artifact
+ */
 export function useGetArtifactSharing<
   TData = Awaited<ReturnType<typeof getArtifactSharing>>,
   TError =
@@ -252,39 +315,16 @@ export function useGetArtifactSharing<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactSharing<
-  TData = Awaited<ReturnType<typeof getArtifactSharing>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | SharedArtifactNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactSharing>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactSharing>>,
+    TError
+  >;
 };
 /**
+ * Return an artifact's sharing: its audience (only its owner, everyone in the organization, or anyone with the link), the people and teams it is shared with and their roles, the outside people invited by email, the pending requests for access, what the organization's policy allows, and the caller's own access with what it comes from. Anybody in the organization who can view the artifact can read it; only its owner and its editors are shown the invitations and the requests for access. An artifact the caller can't view answers 404, exactly as one that does not exist.
  * @summary Read who can see and edit an artifact
  */
-
 export function useGetArtifactSharing<
   TData = Awaited<ReturnType<typeof getArtifactSharing>>,
   TError =
@@ -310,7 +350,46 @@ export function useGetArtifactSharing<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactSharing>>,
+    TError
+  >;
+};
+/**
+ * Return an artifact's sharing: its audience (only its owner, everyone in the organization, or anyone with the link), the people and teams it is shared with and their roles, the outside people invited by email, the pending requests for access, what the organization's policy allows, and the caller's own access with what it comes from. Anybody in the organization who can view the artifact can read it; only its owner and its editors are shown the invitations and the requests for access. An artifact the caller can't view answers 404, exactly as one that does not exist.
+ * @summary Read who can see and edit an artifact
+ */
+export function useGetArtifactSharing<
+  TData = Awaited<ReturnType<typeof getArtifactSharing>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactSharing>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactSharing>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactSharingQueryOptions(
     organizationId,
@@ -321,7 +400,13 @@ export function useGetArtifactSharing<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactSharing>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -344,37 +429,16 @@ export const setArtifactVisibility = async (
   headers: SetArtifactVisibilityHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getSetArtifactVisibilityUrl(organizationId, artifactId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(setArtifactVisibilityRequest),
     },
   );
@@ -456,6 +520,7 @@ export type SetArtifactVisibilityMutationVariables = {
 };
 
 /**
+ * Set an artifact's audience: private (its owner and the people and teams it is shared with), organization (everyone in the organization can view it) or public (anyone with its link can view it, signed in or not). Only its owner can. Public needs the organization's policy to allow public links (PUBLIC_LINKS_OFF) and an OpenBot that serves artifacts at a public address (PUBLIC_LINKS_UNAVAILABLE, as on OpenBot Desktop). Taking an artifact off public ends every outside viewer's access at once: open viewers close, and its cached public pages are purged. Setting the audience it already has changes nothing. Returns the sharing as it now is.
  * @summary Set who an artifact is open to
  */
 export const useSetArtifactVisibility = <
@@ -511,37 +576,16 @@ export const shareArtifactWithPerson = async (
   headers: ShareArtifactWithPersonHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getShareArtifactWithPersonUrl(organizationId, artifactId, personId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(artifactGrantRequest),
     },
   );
@@ -625,6 +669,7 @@ export type ShareArtifactWithPersonMutationVariables = {
 };
 
 /**
+ * Give a member of the organization access to an artifact as a viewer or an editor, or change the role they have. A viewer can read the artifact and its versions; an editor can also change it and share it. Its owner and its editors can, and an editor can't change the owner's access. The person can use it from their next request, and a request for access they made is answered by it. Somebody who is not a member of the organization is not found: invite them by email instead (createArtifactInvite).
  * @summary Share an artifact with a person
  */
 export const useShareArtifactWithPerson = <
@@ -679,33 +724,12 @@ export const unshareArtifactWithPerson = async (
   headers: UnshareArtifactWithPersonHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing | void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing | void>(
     getUnshareArtifactWithPersonUrl(organizationId, artifactId, personId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -786,6 +810,7 @@ export type UnshareArtifactWithPersonMutationVariables = {
 };
 
 /**
+ * Take away the access a person was given to an artifact. It ends at once: their open viewers close, and their next request is refused. They keep any access that comes from elsewhere: a team they are in, or the artifact's audience. Its owner and its editors can, and anybody can take away their own. Taking away access nobody gave changes nothing. Returns the sharing as it now is, or 204 when the caller took away their own and can no longer view it.
  * @summary Stop sharing an artifact with a person
  */
 export const useUnshareArtifactWithPerson = <
@@ -841,37 +866,16 @@ export const shareArtifactWithTeam = async (
   headers: ShareArtifactWithTeamHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getShareArtifactWithTeamUrl(organizationId, artifactId, teamId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(artifactGrantRequest),
     },
   );
@@ -955,6 +959,7 @@ export type ShareArtifactWithTeamMutationVariables = {
 };
 
 /**
+ * Give a team of the organization access to an artifact as a viewer or an editor, or change the role it has. Everybody in the team, and in the teams beneath it, has that access while they are in it, and loses it the moment they leave. Its owner and its editors can. A team of another organization is not found.
  * @summary Share an artifact with a team
  */
 export const useShareArtifactWithTeam = <
@@ -1009,33 +1014,12 @@ export const unshareArtifactWithTeam = async (
   headers: UnshareArtifactWithTeamHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getUnshareArtifactWithTeamUrl(organizationId, artifactId, teamId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1116,6 +1100,7 @@ export type UnshareArtifactWithTeamMutationVariables = {
 };
 
 /**
+ * Take away the access a team was given to an artifact. It ends at once for everybody who had it only through the team. Its owner and its editors can. Taking away access nobody gave changes nothing.
  * @summary Stop sharing an artifact with a team
  */
 export const useUnshareArtifactWithTeam = <
@@ -1169,37 +1154,16 @@ export const createArtifactInvite = async (
   headers: CreateArtifactInviteHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CreatedArtifactInvite> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CreatedArtifactInvite>(
     getCreateArtifactInviteUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createArtifactInviteRequest),
     },
   );
@@ -1281,6 +1245,7 @@ export type CreateArtifactInviteMutationVariables = {
 };
 
 /**
+ * Invite somebody outside the organization to view an artifact. They are emailed a link and a one-time code, which lets them open the artifact without an OpenBot account. A code works once and runs out after expiresAt; once used, their access lasts until it is taken away. Inviting an address that already has a pending invitation sends a new code and the old one stops working. An address of a member of the organization is refused (INVITEE_IS_MEMBER): share with them instead. Its owner and its editors can, when the organization's policy allows outside invitations (OUTSIDE_INVITES_OFF). At most 50 outside people per artifact. The answer carries the link with its code this once, so the inviter can pass it on when the email wasn't sent (emailed false).
  * @summary Invite somebody outside the organization by email
  */
 export const useCreateArtifactInvite = <
@@ -1335,33 +1300,12 @@ export const revokeArtifactInvite = async (
   headers: RevokeArtifactInviteHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getRevokeArtifactInviteUrl(organizationId, artifactId, inviteId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1442,6 +1386,7 @@ export type RevokeArtifactInviteMutationVariables = {
 };
 
 /**
+ * Take back an invitation to somebody outside the organization. Its code stops working, and if they already used it their access ends at once: their open viewers close and their next request is refused. Its owner and its editors can. Taking back one that is already taken back changes nothing.
  * @summary Take back an outside invitation
  */
 export const useRevokeArtifactInvite = <
@@ -1496,33 +1441,12 @@ export const dismissArtifactAccessRequest = async (
   headers: DismissArtifactAccessRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactSharing>(
     getDismissArtifactAccessRequestUrl(organizationId, artifactId, requestId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1603,6 +1527,7 @@ export type DismissArtifactAccessRequestMutationVariables = {
 };
 
 /**
+ * Turn down a request for access to an artifact without sharing it. The person who asked is not told. To say yes, share the artifact with them (shareArtifactWithPerson), which answers their request too. Its owner and its editors can. Turning down one already answered changes nothing.
  * @summary Turn down a request for access
  */
 export const useDismissArtifactAccessRequest = <
@@ -1656,37 +1581,16 @@ export const requestArtifactAccess = async (
   headers: RequestArtifactAccessHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactAccessRequested> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactAccessRequested>(
     getRequestArtifactAccessUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(requestArtifactAccessRequest),
     },
   );
@@ -1768,6 +1672,7 @@ export type RequestArtifactAccessMutationVariables = {
 };
 
 /**
+ * Ask an artifact's owner for access, as a viewer or an editor. Any member of the organization can. The owner is told by email where OpenBot can send mail, and sees the request in the artifact's Share dialog. Asking again while a request is pending changes its role and message. The answer is the same whether or not the artifact exists or the caller can already see it, so asking reveals nothing.
  * @summary Ask for access to an artifact
  */
 export const useRequestArtifactAccess = <
@@ -1822,9 +1727,19 @@ export const getArtifactPolicy = async (
 };
 
 export const getGetArtifactPolicyQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/artifacts`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactPolicy>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactPolicyQueryOptions = <
@@ -1868,7 +1783,13 @@ export const getGetArtifactPolicyQueryOptions = <
     Awaited<ReturnType<typeof getArtifactPolicy>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPolicy>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactPolicyQueryResult = NonNullable<
@@ -1882,6 +1803,10 @@ export type GetArtifactPolicyQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what the organization allows its members to do with artifacts: public links, invitations to people outside it, connected apps inside artifact pages, and how long artifact versions are kept. A new organization starts with everything on and versions kept for good. Only an admin of the organization can read it; everybody else sees what applies to them in an artifact's sharing.
+ * @summary Read the organization's artifact policy
+ */
 export function useGetArtifactPolicy<
   TData = Awaited<ReturnType<typeof getArtifactPolicy>>,
   TError =
@@ -1913,8 +1838,16 @@ export function useGetArtifactPolicy<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPolicy>>,
+    TError
+  >;
 };
+/**
+ * Return what the organization allows its members to do with artifacts: public links, invitations to people outside it, connected apps inside artifact pages, and how long artifact versions are kept. A new organization starts with everything on and versions kept for good. Only an admin of the organization can read it; everybody else sees what applies to them in an artifact's sharing.
+ * @summary Read the organization's artifact policy
+ */
 export function useGetArtifactPolicy<
   TData = Awaited<ReturnType<typeof getArtifactPolicy>>,
   TError =
@@ -1946,37 +1879,16 @@ export function useGetArtifactPolicy<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactPolicy<
-  TData = Awaited<ReturnType<typeof getArtifactPolicy>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactPolicy>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPolicy>>,
+    TError
+  >;
 };
 /**
+ * Return what the organization allows its members to do with artifacts: public links, invitations to people outside it, connected apps inside artifact pages, and how long artifact versions are kept. A new organization starts with everything on and versions kept for good. Only an admin of the organization can read it; everybody else sees what applies to them in an artifact's sharing.
  * @summary Read the organization's artifact policy
  */
-
 export function useGetArtifactPolicy<
   TData = Awaited<ReturnType<typeof getArtifactPolicy>>,
   TError =
@@ -2000,7 +1912,44 @@ export function useGetArtifactPolicy<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPolicy>>,
+    TError
+  >;
+};
+/**
+ * Return what the organization allows its members to do with artifacts: public links, invitations to people outside it, connected apps inside artifact pages, and how long artifact versions are kept. A new organization starts with everything on and versions kept for good. Only an admin of the organization can read it; everybody else sees what applies to them in an artifact's sharing.
+ * @summary Read the organization's artifact policy
+ */
+export function useGetArtifactPolicy<
+  TData = Awaited<ReturnType<typeof getArtifactPolicy>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactPolicy>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPolicy>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactPolicyQueryOptions(
     organizationId,
@@ -2010,7 +1959,13 @@ export function useGetArtifactPolicy<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPolicy>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2029,37 +1984,16 @@ export const updateArtifactPolicy = async (
   headers: UpdateArtifactPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactPolicy> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactPolicy>(
     getUpdateArtifactPolicyUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateArtifactPolicyRequest),
     },
   );
@@ -2134,6 +2068,7 @@ export type UpdateArtifactPolicyMutationVariables = {
 };
 
 /**
+ * Change the settings sent and keep the rest. Only an admin of the organization can. Turning public links off ends every public link in the organization at once: outside viewers lose access, open viewers close and cached public pages are purged, while everyone in the organization can still view those artifacts. Turning outside invitations off ends every outside person's access the same way. Turning either back on gives back what it took away. Each change is recorded on the audit trail with what it was before.
  * @summary Change the organization's artifact policy
  */
 export const useUpdateArtifactPolicy = <
@@ -2182,35 +2117,14 @@ export const redeemArtifactInvite = async (
   headers: RedeemArtifactInviteHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RedeemedArtifactInvite> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RedeemedArtifactInvite>(getRedeemArtifactInviteUrl(), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(redeemArtifactInviteRequest),
   });
 };
@@ -2279,6 +2193,7 @@ export type RedeemArtifactInviteMutationVariables = {
 };
 
 /**
+ * Use the one-time code from an invitation email to open an artifact without an OpenBot account. Called on the artifacts address (the host of the artifact's link), which answers with a cookie of its own that lets this browser view that one artifact. The code works once: used again, run out or taken back, it answers 404 with INVITE_CODE_INVALID, the same answer as a code that never existed. Anybody may call it, signed in or not. Repeated wrong codes are slowed down (RATE_LIMITED).
  * @summary Open an artifact with an invitation's code
  */
 export const useRedeemArtifactInvite = <

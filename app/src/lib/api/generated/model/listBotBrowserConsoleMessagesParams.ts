@@ -10,9 +10,7 @@ export type ListBotBrowserConsoleMessagesParams = {
    * @maxLength 200
    */
   tabId?: string;
-  /**
-   * Only messages of this level. Left out, every level.
-   */
+  /** Only messages of this level. Left out, every level. */
   level?: BrowserConsoleLevelFilter;
   /**
    * A message's id: only the messages after it. Left out, the newest `limit` messages. An id that has fallen out of the buffer reads as left out, and `dropped` says how many were lost.

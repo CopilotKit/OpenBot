@@ -48,11 +48,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -113,10 +147,21 @@ export const getListNetworkPoliciesQueryKey = (
   organizationId: string,
   params?: ListNetworkPoliciesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/network-policies`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listNetworkPolicies>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListNetworkPoliciesQueryOptions = <
@@ -163,7 +208,13 @@ export const getListNetworkPoliciesQueryOptions = <
     Awaited<ReturnType<typeof listNetworkPolicies>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNetworkPolicies>>,
+      TError
+    >;
+  };
 };
 
 export type ListNetworkPoliciesQueryResult = NonNullable<
@@ -178,6 +229,10 @@ export type ListNetworkPoliciesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the network policies: where Bot computers may connect, for the organization and for a directory group. A group's policy applies to its members unless the organization's is locked. The organization's first, then each group's by name. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where Bot computers may connect
+ */
 export function useListNetworkPolicies<
   TData = Awaited<ReturnType<typeof listNetworkPolicies>>,
   TError =
@@ -211,8 +266,16 @@ export function useListNetworkPolicies<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNetworkPolicies>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the network policies: where Bot computers may connect, for the organization and for a directory group. A group's policy applies to its members unless the organization's is locked. The organization's first, then each group's by name. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where Bot computers may connect
+ */
 export function useListNetworkPolicies<
   TData = Awaited<ReturnType<typeof listNetworkPolicies>>,
   TError =
@@ -246,39 +309,16 @@ export function useListNetworkPolicies<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListNetworkPolicies<
-  TData = Awaited<ReturnType<typeof listNetworkPolicies>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListNetworkPoliciesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listNetworkPolicies>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNetworkPolicies>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the network policies: where Bot computers may connect, for the organization and for a directory group. A group's policy applies to its members unless the organization's is locked. The organization's first, then each group's by name. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List where Bot computers may connect
  */
-
 export function useListNetworkPolicies<
   TData = Awaited<ReturnType<typeof listNetworkPolicies>>,
   TError =
@@ -304,7 +344,46 @@ export function useListNetworkPolicies<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNetworkPolicies>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the network policies: where Bot computers may connect, for the organization and for a directory group. A group's policy applies to its members unless the organization's is locked. The organization's first, then each group's by name. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where Bot computers may connect
+ */
+export function useListNetworkPolicies<
+  TData = Awaited<ReturnType<typeof listNetworkPolicies>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListNetworkPoliciesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listNetworkPolicies>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNetworkPolicies>>,
+    TError
+  >;
 } {
   const queryOptions = getListNetworkPoliciesQueryOptions(
     organizationId,
@@ -315,7 +394,13 @@ export function useListNetworkPolicies<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNetworkPolicies>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -338,37 +423,16 @@ export const replaceNetworkPolicy = async (
   headers: ReplaceNetworkPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<NetworkPolicy> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<NetworkPolicy>(
     getReplaceNetworkPolicyUrl(organizationId, networkPolicyId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(networkPolicyInput),
     },
   );
@@ -450,6 +514,7 @@ export type ReplaceNetworkPolicyMutationVariables = {
 };
 
 /**
+ * Set the organization's network policy, or a directory group's, making it if there is none. The list is checked as the computers read it, and the policy reaches every running computer it covers. The audit trail records the policy, and the sentence it was written from when it was described in English. Only an administrator may set one.
  * @summary Set where Bot computers may connect
  */
 export const useReplaceNetworkPolicy = <
@@ -503,37 +568,16 @@ export const updateNetworkPolicy = async (
   headers: UpdateNetworkPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<NetworkPolicy> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<NetworkPolicy>(
     getUpdateNetworkPolicyUrl(organizationId, networkPolicyId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(networkPolicyChange),
     },
   );
@@ -615,6 +659,7 @@ export type UpdateNetworkPolicyMutationVariables = {
 };
 
 /**
+ * Change only the parts of a network policy that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new mode never writes back a list another admin saved since. The list, when sent, replaces the policy's list, and is checked as the computers read it. The policy reaches every running computer it covers, and the audit trail records it, with the sentence it was written from when it was described in English. A policy that was never set is not found: make it with replaceNetworkPolicy. Only an administrator may change one. getDeployment says partialNetworkPolicyChanges where this is served.
  * @summary Change part of a network policy
  */
 export const useUpdateNetworkPolicy = <
@@ -667,33 +712,12 @@ export const deleteNetworkPolicy = async (
   headers: DeleteNetworkPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteNetworkPolicyUrl(organizationId, networkPolicyId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -772,6 +796,7 @@ export type DeleteNetworkPolicyMutationVariables = {
 };
 
 /**
+ * Remove the organization's network policy, or a group's, so the level beneath decides: the group falls back to the organization's, and the organization to the default list. Recorded on the audit trail. Only an administrator may remove one. One that was never set is not found.
  * @summary Remove a network policy
  */
 export const useDeleteNetworkPolicy = <
@@ -821,37 +846,16 @@ export const translateNetworkPolicy = async (
   headers: TranslateNetworkPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<NetworkTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<NetworkTranslation>(
     getTranslateNetworkPolicyUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(changeDescription),
     },
   );
@@ -935,6 +939,7 @@ export type TranslateNetworkPolicyMutationVariables = {
 };
 
 /**
+ * Turn a description in English into a list of hosts and addresses Bot computers may connect to, written by the deployment's model and checked as a save would check it. Nothing is saved. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Write a network list from a description
  */
 export const useTranslateNetworkPolicy = <
@@ -986,37 +991,16 @@ export const replayNetworkPolicy = async (
   headers: ReplayNetworkPolicyHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<NetworkReplayReport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<NetworkReplayReport>(
     getReplayNetworkPolicyUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(networkPolicyCandidate),
     },
   );
@@ -1093,6 +1077,7 @@ export type ReplayNetworkPolicyMutationVariables = {
 };
 
 /**
+ * Say what a policy would have done to the pages Bots visited lately, without saving it: which sites it would block that are allowed today, and the other way round. Only an administrator may ask.
  * @summary Test a network policy against recent page visits
  */
 export const useReplayNetworkPolicy = <

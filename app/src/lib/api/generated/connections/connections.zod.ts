@@ -7,7 +7,9 @@ import * as zod from "zod";
  * Return one page of the apps a person connected their own accounts to, so their Bots can act there for them, oldest first. An app's one shared account is not listed here: read it with getSharedConnection. A connection whose access was withdrawn stays listed, revoked, until the person connects again. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's connections
  */
+export const listConnectionsPathOrganizationIdMin = 1;
 
+export const listConnectionsPathPersonIdMin = 1;
 export const listConnectionsPathPersonIdMax = 200;
 
 export const listConnectionsPathPersonIdRegExp = new RegExp("\\S");
@@ -15,13 +17,13 @@ export const listConnectionsPathPersonIdRegExp = new RegExp("\\S");
 export const ListConnectionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listConnectionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listConnectionsPathPersonIdMin)
     .max(listConnectionsPathPersonIdMax)
     .regex(listConnectionsPathPersonIdRegExp)
     .describe(
@@ -30,8 +32,10 @@ export const ListConnectionsParams = zod.object({
 });
 
 export const listConnectionsQueryLimitDefault = 50;
+export const listConnectionsQueryLimitMin = 1;
 export const listConnectionsQueryLimitMax = 100;
 
+export const listConnectionsQueryCursorMin = 1;
 export const listConnectionsQueryCursorMax = 4096;
 
 export const listConnectionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -39,13 +43,13 @@ export const listConnectionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListConnectionsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listConnectionsQueryLimitMin)
     .max(listConnectionsQueryLimitMax)
     .default(listConnectionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listConnectionsQueryCursorMin)
     .max(listConnectionsQueryCursorMax)
     .regex(listConnectionsQueryCursorRegExp)
     .optional()
@@ -140,10 +144,13 @@ export const ListConnectionsResponse = zod.object({
  * Return a person's connection to one app. Not found when they haven't connected it, or when the app uses one shared account, which getSharedConnection reads. Only the person themselves may read it.
  * @summary Read a person's connection to an app
  */
+export const getConnectionPathOrganizationIdMin = 1;
 
+export const getConnectionPathPersonIdMin = 1;
 export const getConnectionPathPersonIdMax = 200;
 
 export const getConnectionPathPersonIdRegExp = new RegExp("\\S");
+export const getConnectionPathAppIdMin = 1;
 export const getConnectionPathAppIdMax = 200;
 
 export const getConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -151,13 +158,13 @@ export const getConnectionPathAppIdRegExp = new RegExp("\\S");
 export const GetConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getConnectionPathPersonIdMin)
     .max(getConnectionPathPersonIdMax)
     .regex(getConnectionPathPersonIdRegExp)
     .describe(
@@ -165,7 +172,7 @@ export const GetConnectionParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getConnectionPathAppIdMin)
     .max(getConnectionPathAppIdMax)
     .regex(getConnectionPathAppIdRegExp)
     .describe(
@@ -239,10 +246,13 @@ export const GetConnectionResponse = zod
  * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.
  * @summary Start connecting a person's account at an app
  */
+export const connectAppPathOrganizationIdMin = 1;
 
+export const connectAppPathPersonIdMin = 1;
 export const connectAppPathPersonIdMax = 200;
 
 export const connectAppPathPersonIdRegExp = new RegExp("\\S");
+export const connectAppPathAppIdMin = 1;
 export const connectAppPathAppIdMax = 200;
 
 export const connectAppPathAppIdRegExp = new RegExp("\\S");
@@ -250,13 +260,13 @@ export const connectAppPathAppIdRegExp = new RegExp("\\S");
 export const ConnectAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(connectAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(connectAppPathPersonIdMin)
     .max(connectAppPathPersonIdMax)
     .regex(connectAppPathPersonIdRegExp)
     .describe(
@@ -264,7 +274,7 @@ export const ConnectAppParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(connectAppPathAppIdMin)
     .max(connectAppPathAppIdMax)
     .regex(connectAppPathAppIdRegExp)
     .describe(
@@ -272,12 +282,13 @@ export const ConnectAppParams = zod.object({
     ),
 });
 
+export const connectAppHeaderIdempotencyKeyMin = 1;
 export const connectAppHeaderIdempotencyKeyMax = 128;
 
 export const ConnectAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(connectAppHeaderIdempotencyKeyMin)
     .max(connectAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -401,10 +412,13 @@ export const ConnectAppResponse = zod
  * Ask the app whether the person's account is really connected, and record its answer: kept when it says yes, forgotten here when it says no. Call it when the person comes back from the app's sign-in page, and whenever a page shows the connection, because a connection can be ended at the app itself. Asking again records nothing new. When the app can't be asked, the last answer stands. An app whose sign-in OpenBot keeps itself has nothing to confirm. Only the person themselves may confirm their connections.
  * @summary Check with the app that a person's account is connected
  */
+export const confirmConnectionPathOrganizationIdMin = 1;
 
+export const confirmConnectionPathPersonIdMin = 1;
 export const confirmConnectionPathPersonIdMax = 200;
 
 export const confirmConnectionPathPersonIdRegExp = new RegExp("\\S");
+export const confirmConnectionPathAppIdMin = 1;
 export const confirmConnectionPathAppIdMax = 200;
 
 export const confirmConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -412,13 +426,13 @@ export const confirmConnectionPathAppIdRegExp = new RegExp("\\S");
 export const ConfirmConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(confirmConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(confirmConnectionPathPersonIdMin)
     .max(confirmConnectionPathPersonIdMax)
     .regex(confirmConnectionPathPersonIdRegExp)
     .describe(
@@ -426,7 +440,7 @@ export const ConfirmConnectionParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(confirmConnectionPathAppIdMin)
     .max(confirmConnectionPathAppIdMax)
     .regex(confirmConnectionPathAppIdRegExp)
     .describe(
@@ -434,12 +448,13 @@ export const ConfirmConnectionParams = zod.object({
     ),
 });
 
+export const confirmConnectionHeaderIdempotencyKeyMin = 1;
 export const confirmConnectionHeaderIdempotencyKeyMax = 128;
 
 export const ConfirmConnectionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(confirmConnectionHeaderIdempotencyKeyMin)
     .max(confirmConnectionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -456,10 +471,13 @@ export const ConfirmConnectionResponse = zod.object({
  * Try the key a person connected an app with, by one safe, read-only call in their account, and record whether it worked and when. For apps that take a key. The call counts against the person's own limits at the app, so make it when the person asks, never on page load. A key the app refuses is answered 400 with the app's reason, and the record keeps that the check failed. checkedAction null means the app offers nothing safe to try. Only the person themselves may check their connections.
  * @summary Check that a person's key still works
  */
+export const recheckConnectionPathOrganizationIdMin = 1;
 
+export const recheckConnectionPathPersonIdMin = 1;
 export const recheckConnectionPathPersonIdMax = 200;
 
 export const recheckConnectionPathPersonIdRegExp = new RegExp("\\S");
+export const recheckConnectionPathAppIdMin = 1;
 export const recheckConnectionPathAppIdMax = 200;
 
 export const recheckConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -467,13 +485,13 @@ export const recheckConnectionPathAppIdRegExp = new RegExp("\\S");
 export const RecheckConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(recheckConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(recheckConnectionPathPersonIdMin)
     .max(recheckConnectionPathPersonIdMax)
     .regex(recheckConnectionPathPersonIdRegExp)
     .describe(
@@ -481,7 +499,7 @@ export const RecheckConnectionParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(recheckConnectionPathAppIdMin)
     .max(recheckConnectionPathAppIdMax)
     .regex(recheckConnectionPathAppIdRegExp)
     .describe(
@@ -489,12 +507,13 @@ export const RecheckConnectionParams = zod.object({
     ),
 });
 
+export const recheckConnectionHeaderIdempotencyKeyMin = 1;
 export const recheckConnectionHeaderIdempotencyKeyMax = 128;
 
 export const RecheckConnectionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(recheckConnectionHeaderIdempotencyKeyMin)
     .max(recheckConnectionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -521,10 +540,13 @@ export const RecheckConnectionResponse = zod
  * End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
  * @summary Disconnect a person's account from an app
  */
+export const disconnectAppPathOrganizationIdMin = 1;
 
+export const disconnectAppPathPersonIdMin = 1;
 export const disconnectAppPathPersonIdMax = 200;
 
 export const disconnectAppPathPersonIdRegExp = new RegExp("\\S");
+export const disconnectAppPathAppIdMin = 1;
 export const disconnectAppPathAppIdMax = 200;
 
 export const disconnectAppPathAppIdRegExp = new RegExp("\\S");
@@ -532,13 +554,13 @@ export const disconnectAppPathAppIdRegExp = new RegExp("\\S");
 export const DisconnectAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(disconnectAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(disconnectAppPathPersonIdMin)
     .max(disconnectAppPathPersonIdMax)
     .regex(disconnectAppPathPersonIdRegExp)
     .describe(
@@ -546,7 +568,7 @@ export const DisconnectAppParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(disconnectAppPathAppIdMin)
     .max(disconnectAppPathAppIdMax)
     .regex(disconnectAppPathAppIdRegExp)
     .describe(
@@ -554,12 +576,13 @@ export const DisconnectAppParams = zod.object({
     ),
 });
 
+export const disconnectAppHeaderIdempotencyKeyMin = 1;
 export const disconnectAppHeaderIdempotencyKeyMax = 128;
 
 export const DisconnectAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(disconnectAppHeaderIdempotencyKeyMin)
     .max(disconnectAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -578,12 +601,15 @@ export const DisconnectAppResponse = zod.object({
  * Name the other apps a disconnect would also end, because they share this connection's sign-in at the app, and count the ones that couldn't be checked. Changes nothing. Only the person themselves may read it.
  * @summary Read what disconnecting an app would also end
  */
+export const getConnectionDisconnectPreviewPathOrganizationIdMin = 1;
 
+export const getConnectionDisconnectPreviewPathPersonIdMin = 1;
 export const getConnectionDisconnectPreviewPathPersonIdMax = 200;
 
 export const getConnectionDisconnectPreviewPathPersonIdRegExp = new RegExp(
   "\\S",
 );
+export const getConnectionDisconnectPreviewPathAppIdMin = 1;
 export const getConnectionDisconnectPreviewPathAppIdMax = 200;
 
 export const getConnectionDisconnectPreviewPathAppIdRegExp = new RegExp("\\S");
@@ -591,13 +617,13 @@ export const getConnectionDisconnectPreviewPathAppIdRegExp = new RegExp("\\S");
 export const GetConnectionDisconnectPreviewParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getConnectionDisconnectPreviewPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getConnectionDisconnectPreviewPathPersonIdMin)
     .max(getConnectionDisconnectPreviewPathPersonIdMax)
     .regex(getConnectionDisconnectPreviewPathPersonIdRegExp)
     .describe(
@@ -605,7 +631,7 @@ export const GetConnectionDisconnectPreviewParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getConnectionDisconnectPreviewPathAppIdMin)
     .max(getConnectionDisconnectPreviewPathAppIdMax)
     .regex(getConnectionDisconnectPreviewPathAppIdRegExp)
     .describe(
@@ -631,10 +657,13 @@ export const GetConnectionDisconnectPreviewResponse = zod.object({
  * Return what a person's account at an app allows, action by action: authorized, waiting for the person's consent (authorizeConnectionAction), waiting for an administrator to set something up, or unknown. Every action at once, in one answer. readable is false when the app couldn't be asked; actions is then empty and reason says why. Only the person themselves may read it.
  * @summary Read what a person's account at an app allows
  */
+export const getConnectionAuthorizationsPathOrganizationIdMin = 1;
 
+export const getConnectionAuthorizationsPathPersonIdMin = 1;
 export const getConnectionAuthorizationsPathPersonIdMax = 200;
 
 export const getConnectionAuthorizationsPathPersonIdRegExp = new RegExp("\\S");
+export const getConnectionAuthorizationsPathAppIdMin = 1;
 export const getConnectionAuthorizationsPathAppIdMax = 200;
 
 export const getConnectionAuthorizationsPathAppIdRegExp = new RegExp("\\S");
@@ -642,13 +671,13 @@ export const getConnectionAuthorizationsPathAppIdRegExp = new RegExp("\\S");
 export const GetConnectionAuthorizationsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getConnectionAuthorizationsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getConnectionAuthorizationsPathPersonIdMin)
     .max(getConnectionAuthorizationsPathPersonIdMax)
     .regex(getConnectionAuthorizationsPathPersonIdRegExp)
     .describe(
@@ -656,7 +685,7 @@ export const GetConnectionAuthorizationsParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getConnectionAuthorizationsPathAppIdMin)
     .max(getConnectionAuthorizationsPathAppIdMax)
     .regex(getConnectionAuthorizationsPathAppIdRegExp)
     .describe(
@@ -735,10 +764,13 @@ export const GetConnectionAuthorizationsResponse = zod.object({
  * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
  * @summary Start a person's consent for one action
  */
+export const authorizeConnectionActionPathOrganizationIdMin = 1;
 
+export const authorizeConnectionActionPathPersonIdMin = 1;
 export const authorizeConnectionActionPathPersonIdMax = 200;
 
 export const authorizeConnectionActionPathPersonIdRegExp = new RegExp("\\S");
+export const authorizeConnectionActionPathAppIdMin = 1;
 export const authorizeConnectionActionPathAppIdMax = 200;
 
 export const authorizeConnectionActionPathAppIdRegExp = new RegExp("\\S");
@@ -746,13 +778,13 @@ export const authorizeConnectionActionPathAppIdRegExp = new RegExp("\\S");
 export const AuthorizeConnectionActionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(authorizeConnectionActionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(authorizeConnectionActionPathPersonIdMin)
     .max(authorizeConnectionActionPathPersonIdMax)
     .regex(authorizeConnectionActionPathPersonIdRegExp)
     .describe(
@@ -760,7 +792,7 @@ export const AuthorizeConnectionActionParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(authorizeConnectionActionPathAppIdMin)
     .max(authorizeConnectionActionPathAppIdMax)
     .regex(authorizeConnectionActionPathAppIdRegExp)
     .describe(
@@ -768,18 +800,20 @@ export const AuthorizeConnectionActionParams = zod.object({
     ),
 });
 
+export const authorizeConnectionActionHeaderIdempotencyKeyMin = 1;
 export const authorizeConnectionActionHeaderIdempotencyKeyMax = 128;
 
 export const AuthorizeConnectionActionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(authorizeConnectionActionHeaderIdempotencyKeyMin)
     .max(authorizeConnectionActionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const authorizeConnectionActionBodyActionMin = 1;
 export const authorizeConnectionActionBodyActionMax = 200;
 
 export const authorizeConnectionActionBodyActionRegExp = new RegExp("\\S");
@@ -788,7 +822,7 @@ export const authorizeConnectionActionBodyReturnToDefault = `connections`;
 export const AuthorizeConnectionActionBody = zod.object({
   action: zod
     .string()
-    .min(1)
+    .min(authorizeConnectionActionBodyActionMin)
     .max(authorizeConnectionActionBodyActionMax)
     .regex(authorizeConnectionActionBodyActionRegExp)
     .describe(
@@ -816,10 +850,13 @@ export const AuthorizeConnectionActionResponse = zod
  * Return one page of the accounts a person connected at one app, such as a work and a personal mailbox, in the order they connected them. The app is asked each time, so an account connected or ended elsewhere is listed as it stands. isDefault marks the one their Bots use when they name none. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's accounts at an app
  */
+export const listConnectedAccountsPathOrganizationIdMin = 1;
 
+export const listConnectedAccountsPathPersonIdMin = 1;
 export const listConnectedAccountsPathPersonIdMax = 200;
 
 export const listConnectedAccountsPathPersonIdRegExp = new RegExp("\\S");
+export const listConnectedAccountsPathAppIdMin = 1;
 export const listConnectedAccountsPathAppIdMax = 200;
 
 export const listConnectedAccountsPathAppIdRegExp = new RegExp("\\S");
@@ -827,13 +864,13 @@ export const listConnectedAccountsPathAppIdRegExp = new RegExp("\\S");
 export const ListConnectedAccountsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listConnectedAccountsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listConnectedAccountsPathPersonIdMin)
     .max(listConnectedAccountsPathPersonIdMax)
     .regex(listConnectedAccountsPathPersonIdRegExp)
     .describe(
@@ -841,7 +878,7 @@ export const ListConnectedAccountsParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(listConnectedAccountsPathAppIdMin)
     .max(listConnectedAccountsPathAppIdMax)
     .regex(listConnectedAccountsPathAppIdRegExp)
     .describe(
@@ -850,8 +887,10 @@ export const ListConnectedAccountsParams = zod.object({
 });
 
 export const listConnectedAccountsQueryLimitDefault = 50;
+export const listConnectedAccountsQueryLimitMin = 1;
 export const listConnectedAccountsQueryLimitMax = 100;
 
+export const listConnectedAccountsQueryCursorMin = 1;
 export const listConnectedAccountsQueryCursorMax = 4096;
 
 export const listConnectedAccountsQueryCursorRegExp = new RegExp(
@@ -861,13 +900,13 @@ export const listConnectedAccountsQueryCursorRegExp = new RegExp(
 export const ListConnectedAccountsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listConnectedAccountsQueryLimitMin)
     .max(listConnectedAccountsQueryLimitMax)
     .default(listConnectedAccountsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listConnectedAccountsQueryCursorMin)
     .max(listConnectedAccountsQueryCursorMax)
     .regex(listConnectedAccountsQueryCursorRegExp)
     .optional()
@@ -926,13 +965,17 @@ export const ListConnectedAccountsResponse = zod.object({
  * Make one of a person's accounts at an app the one their Bots use when they name none. Only the person themselves may choose.
  * @summary Choose the account a person's Bots use at an app
  */
+export const makeConnectedAccountDefaultPathOrganizationIdMin = 1;
 
+export const makeConnectedAccountDefaultPathPersonIdMin = 1;
 export const makeConnectedAccountDefaultPathPersonIdMax = 200;
 
 export const makeConnectedAccountDefaultPathPersonIdRegExp = new RegExp("\\S");
+export const makeConnectedAccountDefaultPathAppIdMin = 1;
 export const makeConnectedAccountDefaultPathAppIdMax = 200;
 
 export const makeConnectedAccountDefaultPathAppIdRegExp = new RegExp("\\S");
+export const makeConnectedAccountDefaultPathAccountIdMin = 1;
 export const makeConnectedAccountDefaultPathAccountIdMax = 200;
 
 export const makeConnectedAccountDefaultPathAccountIdRegExp = new RegExp("\\S");
@@ -940,13 +983,13 @@ export const makeConnectedAccountDefaultPathAccountIdRegExp = new RegExp("\\S");
 export const MakeConnectedAccountDefaultParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(makeConnectedAccountDefaultPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(makeConnectedAccountDefaultPathPersonIdMin)
     .max(makeConnectedAccountDefaultPathPersonIdMax)
     .regex(makeConnectedAccountDefaultPathPersonIdRegExp)
     .describe(
@@ -954,7 +997,7 @@ export const MakeConnectedAccountDefaultParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(makeConnectedAccountDefaultPathAppIdMin)
     .max(makeConnectedAccountDefaultPathAppIdMax)
     .regex(makeConnectedAccountDefaultPathAppIdRegExp)
     .describe(
@@ -962,7 +1005,7 @@ export const MakeConnectedAccountDefaultParams = zod.object({
     ),
   accountId: zod
     .string()
-    .min(1)
+    .min(makeConnectedAccountDefaultPathAccountIdMin)
     .max(makeConnectedAccountDefaultPathAccountIdMax)
     .regex(makeConnectedAccountDefaultPathAccountIdRegExp)
     .describe(
@@ -970,12 +1013,13 @@ export const MakeConnectedAccountDefaultParams = zod.object({
     ),
 });
 
+export const makeConnectedAccountDefaultHeaderIdempotencyKeyMin = 1;
 export const makeConnectedAccountDefaultHeaderIdempotencyKeyMax = 128;
 
 export const MakeConnectedAccountDefaultHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(makeConnectedAccountDefaultHeaderIdempotencyKeyMin)
     .max(makeConnectedAccountDefaultHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -988,13 +1032,17 @@ export const MakeConnectedAccountDefaultResponse = zod.void();
  * End one of a person's accounts at an app and keep the others. The app is asked to end that account's access first. Ending the last account ends the connection, as disconnectApp does, and connectionEnded says so. Only the person themselves may disconnect their accounts.
  * @summary Disconnect one of a person's accounts at an app
  */
+export const disconnectConnectedAccountPathOrganizationIdMin = 1;
 
+export const disconnectConnectedAccountPathPersonIdMin = 1;
 export const disconnectConnectedAccountPathPersonIdMax = 200;
 
 export const disconnectConnectedAccountPathPersonIdRegExp = new RegExp("\\S");
+export const disconnectConnectedAccountPathAppIdMin = 1;
 export const disconnectConnectedAccountPathAppIdMax = 200;
 
 export const disconnectConnectedAccountPathAppIdRegExp = new RegExp("\\S");
+export const disconnectConnectedAccountPathAccountIdMin = 1;
 export const disconnectConnectedAccountPathAccountIdMax = 200;
 
 export const disconnectConnectedAccountPathAccountIdRegExp = new RegExp("\\S");
@@ -1002,13 +1050,13 @@ export const disconnectConnectedAccountPathAccountIdRegExp = new RegExp("\\S");
 export const DisconnectConnectedAccountParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(disconnectConnectedAccountPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(disconnectConnectedAccountPathPersonIdMin)
     .max(disconnectConnectedAccountPathPersonIdMax)
     .regex(disconnectConnectedAccountPathPersonIdRegExp)
     .describe(
@@ -1016,7 +1064,7 @@ export const DisconnectConnectedAccountParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(disconnectConnectedAccountPathAppIdMin)
     .max(disconnectConnectedAccountPathAppIdMax)
     .regex(disconnectConnectedAccountPathAppIdRegExp)
     .describe(
@@ -1024,7 +1072,7 @@ export const DisconnectConnectedAccountParams = zod.object({
     ),
   accountId: zod
     .string()
-    .min(1)
+    .min(disconnectConnectedAccountPathAccountIdMin)
     .max(disconnectConnectedAccountPathAccountIdMax)
     .regex(disconnectConnectedAccountPathAccountIdRegExp)
     .describe(
@@ -1032,12 +1080,13 @@ export const DisconnectConnectedAccountParams = zod.object({
     ),
 });
 
+export const disconnectConnectedAccountHeaderIdempotencyKeyMin = 1;
 export const disconnectConnectedAccountHeaderIdempotencyKeyMax = 128;
 
 export const DisconnectConnectedAccountHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(disconnectConnectedAccountHeaderIdempotencyKeyMin)
     .max(disconnectConnectedAccountHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1065,7 +1114,9 @@ export const DisconnectConnectedAccountResponse = zod.object({
  * Return the one account an app in Shared mode acts as for everybody in the organization: whether it is connected, who connected it, and the app's own name for the account. Each organization connects its own, and one organization's shared account is never used in another. Any member of the organization may read it. Not found when the app is connected by each person instead, as getConnection reads.
  * @summary Read an app's shared account
  */
+export const getSharedConnectionPathOrganizationIdMin = 1;
 
+export const getSharedConnectionPathAppIdMin = 1;
 export const getSharedConnectionPathAppIdMax = 200;
 
 export const getSharedConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -1073,13 +1124,13 @@ export const getSharedConnectionPathAppIdRegExp = new RegExp("\\S");
 export const GetSharedConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSharedConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getSharedConnectionPathAppIdMin)
     .max(getSharedConnectionPathAppIdMax)
     .regex(getSharedConnectionPathAppIdRegExp)
     .describe(
@@ -1155,7 +1206,9 @@ export const GetSharedConnectionResponse = zod
  * Start connecting the one account an app in Shared mode acts as for everybody in the organization, and say what happens next, as connectApp does: consent answers the address of the app's sign-in page, form answers the boxes to fill in, connected means it is connected already. The person comes back to the app's page, where confirmSharedConnection checks the result. Where an app connects once, a shared account already connected is a conflict: disconnect it first. Only an administrator of the organization may connect it. The address and the values are never logged.
  * @summary Start connecting an app's shared account
  */
+export const connectSharedAppPathOrganizationIdMin = 1;
 
+export const connectSharedAppPathAppIdMin = 1;
 export const connectSharedAppPathAppIdMax = 200;
 
 export const connectSharedAppPathAppIdRegExp = new RegExp("\\S");
@@ -1163,13 +1216,13 @@ export const connectSharedAppPathAppIdRegExp = new RegExp("\\S");
 export const ConnectSharedAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(connectSharedAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(connectSharedAppPathAppIdMin)
     .max(connectSharedAppPathAppIdMax)
     .regex(connectSharedAppPathAppIdRegExp)
     .describe(
@@ -1177,12 +1230,13 @@ export const ConnectSharedAppParams = zod.object({
     ),
 });
 
+export const connectSharedAppHeaderIdempotencyKeyMin = 1;
 export const connectSharedAppHeaderIdempotencyKeyMax = 128;
 
 export const ConnectSharedAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(connectSharedAppHeaderIdempotencyKeyMin)
     .max(connectSharedAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1299,7 +1353,9 @@ export const ConnectSharedAppResponse = zod
  * Ask the app whether its shared account is really connected, and record its answer, as confirmConnection does for a person's own. Call it when the administrator comes back from the app's sign-in page. Asking again records nothing new. Only an administrator may confirm it.
  * @summary Check with the app that its shared account is connected
  */
+export const confirmSharedConnectionPathOrganizationIdMin = 1;
 
+export const confirmSharedConnectionPathAppIdMin = 1;
 export const confirmSharedConnectionPathAppIdMax = 200;
 
 export const confirmSharedConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -1307,13 +1363,13 @@ export const confirmSharedConnectionPathAppIdRegExp = new RegExp("\\S");
 export const ConfirmSharedConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(confirmSharedConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(confirmSharedConnectionPathAppIdMin)
     .max(confirmSharedConnectionPathAppIdMax)
     .regex(confirmSharedConnectionPathAppIdRegExp)
     .describe(
@@ -1321,12 +1377,13 @@ export const ConfirmSharedConnectionParams = zod.object({
     ),
 });
 
+export const confirmSharedConnectionHeaderIdempotencyKeyMin = 1;
 export const confirmSharedConnectionHeaderIdempotencyKeyMax = 128;
 
 export const ConfirmSharedConnectionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(confirmSharedConnectionHeaderIdempotencyKeyMin)
     .max(confirmSharedConnectionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1343,7 +1400,9 @@ export const ConfirmSharedConnectionResponse = zod.object({
  * Try the key an app's shared account was connected with, by one safe, read-only call, and record whether it worked and when, as recheckConnection does for a person's own. Make it when an administrator asks, never on page load. Only an administrator may check it.
  * @summary Check that an app's shared key still works
  */
+export const recheckSharedConnectionPathOrganizationIdMin = 1;
 
+export const recheckSharedConnectionPathAppIdMin = 1;
 export const recheckSharedConnectionPathAppIdMax = 200;
 
 export const recheckSharedConnectionPathAppIdRegExp = new RegExp("\\S");
@@ -1351,13 +1410,13 @@ export const recheckSharedConnectionPathAppIdRegExp = new RegExp("\\S");
 export const RecheckSharedConnectionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(recheckSharedConnectionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(recheckSharedConnectionPathAppIdMin)
     .max(recheckSharedConnectionPathAppIdMax)
     .regex(recheckSharedConnectionPathAppIdRegExp)
     .describe(
@@ -1365,12 +1424,13 @@ export const RecheckSharedConnectionParams = zod.object({
     ),
 });
 
+export const recheckSharedConnectionHeaderIdempotencyKeyMin = 1;
 export const recheckSharedConnectionHeaderIdempotencyKeyMax = 128;
 
 export const RecheckSharedConnectionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(recheckSharedConnectionHeaderIdempotencyKeyMin)
     .max(recheckSharedConnectionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1397,7 +1457,9 @@ export const RecheckSharedConnectionResponse = zod
  * End an app's shared account: the app is asked to end the access first, then OpenBot forgets it. Every Bot using the app loses it until an administrator connects an account again. Other apps that share the same sign-in at the app end with it. Safe to repeat. Only an administrator may disconnect it.
  * @summary Disconnect an app's shared account
  */
+export const disconnectSharedAppPathOrganizationIdMin = 1;
 
+export const disconnectSharedAppPathAppIdMin = 1;
 export const disconnectSharedAppPathAppIdMax = 200;
 
 export const disconnectSharedAppPathAppIdRegExp = new RegExp("\\S");
@@ -1405,13 +1467,13 @@ export const disconnectSharedAppPathAppIdRegExp = new RegExp("\\S");
 export const DisconnectSharedAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(disconnectSharedAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(disconnectSharedAppPathAppIdMin)
     .max(disconnectSharedAppPathAppIdMax)
     .regex(disconnectSharedAppPathAppIdRegExp)
     .describe(
@@ -1419,12 +1481,13 @@ export const DisconnectSharedAppParams = zod.object({
     ),
 });
 
+export const disconnectSharedAppHeaderIdempotencyKeyMin = 1;
 export const disconnectSharedAppHeaderIdempotencyKeyMax = 128;
 
 export const DisconnectSharedAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(disconnectSharedAppHeaderIdempotencyKeyMin)
     .max(disconnectSharedAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1443,7 +1506,9 @@ export const DisconnectSharedAppResponse = zod.object({
  * Return what an app's shared account allows, action by action, as getConnectionAuthorizations does for a person's own. Anybody signed in may read it, since every Bot using the app acts as this account. Every action at once, in one answer.
  * @summary Read what an app's shared account allows
  */
+export const getSharedConnectionAuthorizationsPathOrganizationIdMin = 1;
 
+export const getSharedConnectionAuthorizationsPathAppIdMin = 1;
 export const getSharedConnectionAuthorizationsPathAppIdMax = 200;
 
 export const getSharedConnectionAuthorizationsPathAppIdRegExp = new RegExp(
@@ -1453,13 +1518,13 @@ export const getSharedConnectionAuthorizationsPathAppIdRegExp = new RegExp(
 export const GetSharedConnectionAuthorizationsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSharedConnectionAuthorizationsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getSharedConnectionAuthorizationsPathAppIdMin)
     .max(getSharedConnectionAuthorizationsPathAppIdMax)
     .regex(getSharedConnectionAuthorizationsPathAppIdRegExp)
     .describe(
@@ -1538,7 +1603,9 @@ export const GetSharedConnectionAuthorizationsResponse = zod.object({
  * Start consent for one action of an app's shared account, where the app grants access action by action, and answer the address of the app's consent page, as authorizeConnectionAction does for a person's own. Only an administrator may authorize for the shared account. The address is never logged.
  * @summary Start consent for one action on an app's shared account
  */
+export const authorizeSharedConnectionActionPathOrganizationIdMin = 1;
 
+export const authorizeSharedConnectionActionPathAppIdMin = 1;
 export const authorizeSharedConnectionActionPathAppIdMax = 200;
 
 export const authorizeSharedConnectionActionPathAppIdRegExp = new RegExp("\\S");
@@ -1546,13 +1613,13 @@ export const authorizeSharedConnectionActionPathAppIdRegExp = new RegExp("\\S");
 export const AuthorizeSharedConnectionActionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(authorizeSharedConnectionActionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(authorizeSharedConnectionActionPathAppIdMin)
     .max(authorizeSharedConnectionActionPathAppIdMax)
     .regex(authorizeSharedConnectionActionPathAppIdRegExp)
     .describe(
@@ -1560,18 +1627,20 @@ export const AuthorizeSharedConnectionActionParams = zod.object({
     ),
 });
 
+export const authorizeSharedConnectionActionHeaderIdempotencyKeyMin = 1;
 export const authorizeSharedConnectionActionHeaderIdempotencyKeyMax = 128;
 
 export const AuthorizeSharedConnectionActionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(authorizeSharedConnectionActionHeaderIdempotencyKeyMin)
     .max(authorizeSharedConnectionActionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const authorizeSharedConnectionActionBodyActionMin = 1;
 export const authorizeSharedConnectionActionBodyActionMax = 200;
 
 export const authorizeSharedConnectionActionBodyActionRegExp = new RegExp(
@@ -1582,7 +1651,7 @@ export const authorizeSharedConnectionActionBodyReturnToDefault = `connections`;
 export const AuthorizeSharedConnectionActionBody = zod.object({
   action: zod
     .string()
-    .min(1)
+    .min(authorizeSharedConnectionActionBodyActionMin)
     .max(authorizeSharedConnectionActionBodyActionMax)
     .regex(authorizeSharedConnectionActionBodyActionRegExp)
     .describe(

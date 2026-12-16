@@ -37,11 +37,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -80,7 +114,18 @@ export const getWebPushKey = async (
 };
 
 export const getGetWebPushKeyQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/web-push-key`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/web-push-key`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getWebPushKey>>,
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetWebPushKeyQueryOptions = <
@@ -118,7 +163,13 @@ export const getGetWebPushKeyQueryOptions = <
     Awaited<ReturnType<typeof getWebPushKey>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWebPushKey>>,
+      TError
+    >;
+  };
 };
 
 export type GetWebPushKeyQueryResult = NonNullable<
@@ -131,6 +182,10 @@ export type GetWebPushKeyQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return this OpenBot's public application server key (VAPID, RFC 8292), the key a browser passes as applicationServerKey when it subscribes to push notifications, so that only this OpenBot can send to the subscription. It is the same in every organization here and stays the same across restarts and upgrades. A browser holding a subscription made with a different key unsubscribes and subscribes again with this one. Anybody signed in to the organization may read it: it is public by design.
+ * @summary Read the key a browser subscribes to push notifications with
+ */
 export function useGetWebPushKey<
   TData = Awaited<ReturnType<typeof getWebPushKey>>,
   TError =
@@ -157,8 +212,16 @@ export function useGetWebPushKey<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWebPushKey>>,
+    TError
+  >;
 };
+/**
+ * Return this OpenBot's public application server key (VAPID, RFC 8292), the key a browser passes as applicationServerKey when it subscribes to push notifications, so that only this OpenBot can send to the subscription. It is the same in every organization here and stays the same across restarts and upgrades. A browser holding a subscription made with a different key unsubscribes and subscribes again with this one. Anybody signed in to the organization may read it: it is public by design.
+ * @summary Read the key a browser subscribes to push notifications with
+ */
 export function useGetWebPushKey<
   TData = Awaited<ReturnType<typeof getWebPushKey>>,
   TError =
@@ -185,32 +248,16 @@ export function useGetWebPushKey<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetWebPushKey<
-  TData = Awaited<ReturnType<typeof getWebPushKey>>,
-  TError =
-    | UnauthenticatedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getWebPushKey>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWebPushKey>>,
+    TError
+  >;
 };
 /**
+ * Return this OpenBot's public application server key (VAPID, RFC 8292), the key a browser passes as applicationServerKey when it subscribes to push notifications, so that only this OpenBot can send to the subscription. It is the same in every organization here and stays the same across restarts and upgrades. A browser holding a subscription made with a different key unsubscribes and subscribes again with this one. Anybody signed in to the organization may read it: it is public by design.
  * @summary Read the key a browser subscribes to push notifications with
  */
-
 export function useGetWebPushKey<
   TData = Awaited<ReturnType<typeof getWebPushKey>>,
   TError =
@@ -229,14 +276,52 @@ export function useGetWebPushKey<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWebPushKey>>,
+    TError
+  >;
+};
+/**
+ * Return this OpenBot's public application server key (VAPID, RFC 8292), the key a browser passes as applicationServerKey when it subscribes to push notifications, so that only this OpenBot can send to the subscription. It is the same in every organization here and stays the same across restarts and upgrades. A browser holding a subscription made with a different key unsubscribes and subscribes again with this one. Anybody signed in to the organization may read it: it is public by design.
+ * @summary Read the key a browser subscribes to push notifications with
+ */
+export function useGetWebPushKey<
+  TData = Awaited<ReturnType<typeof getWebPushKey>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getWebPushKey>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWebPushKey>>,
+    TError
+  >;
 } {
   const queryOptions = getGetWebPushKeyQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWebPushKey>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -261,37 +346,16 @@ export const saveWebPushSubscription = async (
   headers: SaveWebPushSubscriptionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WebPushSubscriptionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WebPushSubscriptionResponse>(
     getSaveWebPushSubscriptionUrl(organizationId, personId, subscriptionId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(saveWebPushSubscriptionRequest),
     },
   );
@@ -377,6 +441,7 @@ export type SaveWebPushSubscriptionMutationVariables = {
 };
 
 /**
+ * Save the push subscription a browser made, under the id the app made for that browser, so the person's Bots send push notifications to it from this organization: replies, questions, approvals and sign-in requests, as the person's notification settings route push. Saving again replaces what the id holds; the app saves on every start, so a subscription the browser renewed replaces the old one. A subscription is saved once in each organization: saving its address under another id, or as another person, moves it there, so a browser that changes hands notifies only whoever saved it last. The address must be a browser push service's (Apple's, Google's, Mozilla's or Microsoft's). A subscription the push service says has ended is removed when the next notification to it is refused. Only the person themselves may save their subscriptions.
  * @summary Save this browser's push subscription
  */
 export const useSaveWebPushSubscription = <
@@ -431,33 +496,12 @@ export const deleteWebPushSubscription = async (
   headers: DeleteWebPushSubscriptionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteWebPushSubscriptionUrl(organizationId, personId, subscriptionId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -538,6 +582,7 @@ export type DeleteWebPushSubscriptionMutationVariables = {
 };
 
 /**
+ * Stop sending push notifications to a browser from this organization. Its subscriptions in the person's other organizations stay. The app does this when the person turns notifications off in that browser and when they sign out of it. Only the person themselves may remove their subscriptions. One already removed is not found, which a client can read as done.
  * @summary Stop push notifications to this browser
  */
 export const useDeleteWebPushSubscription = <
