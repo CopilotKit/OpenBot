@@ -25,25 +25,28 @@ import {
   IconPresentation,
   IconTable,
 } from "@/components/icons";
+import { WebImage } from "@/components/web-image";
 import {
   artifactClickTarget,
   openArtifactInApp,
 } from "@/lib/artifacts/artifact-links";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { apiUrl } from "@/lib/embed/config";
+import { isPlainClick } from "@/lib/link-clicks";
 import {
   MarkdownTable,
   MarkdownTableHead,
   TABLE_EXPORT_SKIP,
 } from "@/lib/markdown-table";
-import { isPlainClick } from "@/lib/link-clicks";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
-import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
 import {
   NO_SLACK_NAMES,
   remarkSlackMentions,
   type SlackNames,
 } from "@/lib/slack/mentions";
+import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
+import { cn } from "@/lib/utils";
+import { rehypeHoldWebResources } from "@/lib/web-resources";
 
 /**
  * Shared markdown rendering for Bot prose and tool results.
@@ -472,6 +475,11 @@ function botRehypePlugins(
       hardenWithoutMarker,
       // After the sanitizer, which keeps only the language classes it knows.
       rehypeDiffFences,
+      /*
+       * Last, on what is left to draw: nothing from another host loads until the person asks
+       * (lib/web-resources.ts). A picture keeps its place as Show image (`BotImage`).
+       */
+      rehypeHoldWebResources,
     ] as NonNullable<StreamdownProps["rehypePlugins"]>;
     rehypePluginsByFiles.set(key, plugins);
   }
@@ -504,6 +512,41 @@ function FileLink({
     >
       {children}
     </a>
+  );
+}
+
+/**
+ * A picture in a Bot's words. One from another host arrives with no address to load
+ * (`rehypeHoldWebResources` moved it to `data-web-image`) and is drawn as Show image; one of this
+ * OpenBot's own draws at once.
+ */
+export function BotImage({
+  node: _node,
+  "data-web-image": held,
+  src,
+  alt,
+  className,
+  ...rest
+}: ComponentProps<"img"> & { node?: unknown; "data-web-image"?: unknown }) {
+  if (typeof held === "string")
+    return (
+      <WebImage
+        alt={alt ?? ""}
+        className="my-4 max-w-sm rounded-lg"
+        imageClassName="my-4 block max-w-full rounded-lg"
+        src={held}
+      />
+    );
+  if (typeof src !== "string" || src === "") return null;
+  return (
+    <img
+      {...rest}
+      alt={alt}
+      className={cn("my-4 block max-w-full rounded-lg", className)}
+      decoding="async"
+      loading="lazy"
+      src={src}
+    />
   );
 }
 
@@ -847,8 +890,9 @@ export function BotMarkdown({
    * last word, and the reply ended on a stray "__". Off unless asked for, on every surface.
    */
   parseIncompleteMarkdown = false,
+  components,
   ...props
-}: Omit<StreamdownProps, "children"> & {
+}: Omit<StreamdownProps, "children" | "rehypePlugins"> & {
   children: string;
   /**
    * The files sent with these words, for a surface that keeps them on the message (a group's).
@@ -869,13 +913,19 @@ export function BotMarkdown({
   useEffect(() => {
     if (wantsMaths && !math) void loadMathPlugin();
   }, [wantsMaths, math]);
+  // A picture is `BotImage` unless the surface draws its own; either way a held one has no address.
+  const withImages = useMemo(
+    () => ({ img: BotImage, ...components }),
+    [components],
+  );
   return (
     // The links in the words read the same files (`FileLink`).
     <SentFilesContext.Provider value={sent}>
       <Streamdown
-        rehypePlugins={rehypePlugins}
         parseIncompleteMarkdown={parseIncompleteMarkdown}
         {...props}
+        components={withImages}
+        rehypePlugins={rehypePlugins}
         plugins={pluginsWithMath(plugins, math)}
       >
         {markdown}

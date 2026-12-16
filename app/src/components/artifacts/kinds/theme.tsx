@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cn } from "@/lib/utils";
+import { isOwnAddress } from "@/lib/web-resources";
 import { useArtifactMedium } from "./medium";
 import { fillScheme, resolveThemeVariables } from "./theme-colors";
 
@@ -116,16 +117,25 @@ export const ArtifactAssetsContext = createContext<AssetResolver | undefined>(
 );
 
 /**
- * An image source as the browser should load it, or nothing when it can't be shown. On paper
- * nothing is fetched: a picture from the web is shown as its placeholder.
+ * An image source as the browser should load it, or nothing when it can't be shown. A picture
+ * stored with the artifact, an inline one and one of this OpenBot's own load at once. One from
+ * another host is `held`: drawn as Show image, never loaded before the click
+ * (lib/web-resources.ts). On paper nothing is fetched: a picture from the web is its placeholder.
  */
-export function useImageSource(src: string): string | undefined {
+export function useImageSource(src: string): {
+  src?: string;
+  held?: string;
+} {
   const resolve = useContext(ArtifactAssetsContext);
   const medium = useArtifactMedium();
-  if (src.startsWith("asset:")) return resolve?.(src.slice("asset:".length));
-  if (/^https:\/\//i.test(src)) return medium === "print" ? undefined : src;
-  if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src;
-  return undefined;
+  if (src.startsWith("asset:"))
+    return { src: resolve?.(src.slice("asset:".length)) };
+  if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return { src };
+  if (/^https:\/\//i.test(src)) {
+    if (medium === "print") return {};
+    return isOwnAddress(src) ? { src } : { held: src };
+  }
+  return {};
 }
 
 /**
