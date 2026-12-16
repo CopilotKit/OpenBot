@@ -23,7 +23,15 @@
  * - `ai-sdk-retries`: a Vercel AI SDK call (`generateText`, `streamText`, `generateObject`,
  *   `streamObject`, `generateImage`, `embed`, `embedMany`) or a Mastra `Agent` that doesn't set
  *   `maxRetries`. The AI SDK asks a 429 or 5xx twice more by default and ignores `x-should-retry:
- *   false`, so on OpenBot's model gateway every final answer was asked three times.
+ *   false`, so on OpenBot's model gateway every final answer was asked three times. Claude Code's
+ *   own (`CLAUDE_CODE_MAX_RETRIES` set to anything but 0) counts too: it retries its own calls and
+ *   says so to the gateway (`x-openbot-retries: own`), and a second count of its own would stack.
+ * - `policy-copy`: one of the policy's own settings (`firstWaitMs`, `longestWaitMs`,
+ *   `longestAskedWaitMs`, `triesByKind`, `backgroundRetries`, `inARowBeforeFallback`, or their
+ *   Python names) given a number outside shared/model-retry.*: a copy that drifts from the policy.
+ *   The server's run carry-on kept the policy's 32 s ceiling so, by hand, until Dec 2026. A number
+ *   of the policy under a name of its own is not looked for: 500 ms and ten are every other wait's
+ *   numbers too, and the server's own waits (a database, a lock) would all be flagged.
  *
  * A loop that is not around a model, tool or Bot call (our own database, a lock, a lease), or one
  * that asks again for a reason the policy has no say in (a changed request, a renewed pass), says so
@@ -44,9 +52,48 @@ export type Finding = {
     | "retry-loop"
     | "client-retries"
     | "ai-sdk-retries"
+    | "policy-copy"
     | "retry-policy-without-a-reason";
   text: string;
 };
+
+/** The policy's settings, in TypeScript's names and Python's. */
+const SETTINGS =
+  "firstWaitMs|longestWaitMs|longestAskedWaitMs|triesByKind|backgroundRetries|inARowBeforeFallback|first_wait_ms|longest_wait_ms|longest_asked_wait_ms|tries_by_kind|background_retries|in_a_row_before_fallback";
+
+/**
+ * A setting of the policy given a number or an object of numbers: `longestWaitMs: 32_000`. Not one
+ * that reads the policy (`{ ...RETRY_POLICY.longestAskedWaitMs }`).
+ */
+const SETTING_COPY = new RegExp(
+  `\\b(?:${SETTINGS})\\b["']?\\s*(?::(?!:)|=(?!=))\\s*(?=[-0-9{])(?![^,;\\n]*\\b(?:RETRY_POLICY|POLICY)\\b)`,
+);
+
+/** Claude Code's own retries, set in its environment to anything but 0. */
+const CLAUDE_CODE_RETRIES =
+  /\bCLAUDE_CODE_MAX_RETRIES\b["']?\]?\s*(?::(?!:)|=(?!=))\s*["']?([^"',;\s)}\]]+)/;
+
+/** The files that are the policy itself. */
+const POLICY_FILES = /(^|\/)shared\/(model-retry\.(ts|json)|model_retry\.py)$/;
+
+/** Copies of the policy, read as text, line by line (TypeScript and Python alike). */
+function scanCopies(file: string, text: string, marker: RegExp): Finding[] {
+  if (POLICY_FILES.test(file)) return [];
+  const lines = text.split("\n");
+  const found: Finding[] = [];
+  const flag = (at: number, kind: Finding["kind"]) => {
+    const flagged = finding(file, lines, at, kind, marker);
+    if (flagged) found.push(flagged);
+  };
+  for (const [at, line] of lines.entries()) {
+    // A comment says what a setting is; it sets nothing.
+    if (/^\s*(\/\/|\*|\/\*|#)/.test(line)) continue;
+    const claudeCode = CLAUDE_CODE_RETRIES.exec(line);
+    if (claudeCode && claudeCode[1] !== "0") flag(at, "client-retries");
+    if (SETTING_COPY.test(line)) flag(at, "policy-copy");
+  }
+  return found;
+}
 
 /** Names that mean a loop decides by the one policy. */
 export const POLICY_NAMES =
@@ -315,9 +362,11 @@ export function scanPython(file: string, text: string): Finding[] {
 }
 
 export function scanFile(file: string, text: string): Finding[] {
-  return file.endsWith(".py")
-    ? scanPython(file, text)
-    : scanTypeScript(file, text);
+  const python = file.endsWith(".py");
+  return [
+    ...(python ? scanPython(file, text) : scanTypeScript(file, text)),
+    ...scanCopies(file, text, python ? MARKER_PY : MARKER_TS),
+  ].sort((a, b) => a.line - b.line);
 }
 
 /** Every finding in the tracked files of a checkout, under `folders`. */
