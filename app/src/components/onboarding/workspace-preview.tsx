@@ -82,7 +82,7 @@ export function WorkspacePreview({
           : `Your ${product}, so far`}
       </p>
       {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
-      <Card className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
+      <Card className="flex w-[108%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
           <span className="size-2 rounded-full bg-muted" />
           <span className="size-2 rounded-full bg-muted" />

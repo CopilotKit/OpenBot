@@ -45,7 +45,7 @@ export function StepHeading({
     <StepReveal
       className={cn(
         "text-pretty font-medium leading-tight tracking-tight",
-        large ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl",
+        large ? "text-3xl sm:text-4xl" : "text-2xl",
       )}
     >
       <h1 className="inline font-medium">

@@ -43,12 +43,13 @@ export function Stage({
   return (
     <div
       className={cn(
-        "grid min-h-dvh w-full",
-        right && "gap-3 lg:p-3",
+        "grid w-full flex-1",
+        !setup?.previewOnly && "min-h-dvh",
+        right && "gap-3 lg:gap-4 lg:p-4 xl:p-5",
         right &&
           (booking
             ? "lg:grid-cols-2"
-            : "lg:grid-cols-[minmax(0,7fr)_minmax(0,8fr)]"),
+            : "lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)]"),
       )}
     >
       <DesktopDragStrip />
@@ -56,7 +57,7 @@ export function Stage({
         className={cn(
           "flex min-w-0 flex-col px-6 pt-12 pb-8 sm:px-10",
           right &&
-            "lg:px-8 lg:pt-5 xl:px-11 in-data-[desktop-titlebar=overlay]:pt-12",
+            "lg:px-9 lg:pt-5 xl:px-12 in-data-[desktop-titlebar=overlay]:pt-12",
           booking && "hidden lg:flex",
         )}
       >
@@ -93,12 +94,9 @@ export function Stage({
             )}
           </header>
         )}
-        {/* The split form shares the original stage's width and aligns with its header. */}
+        {/* Keep the form at a readable measure while the preview takes the other pane. */}
         <div
-          className={cn(
-            "my-auto w-full max-w-lg py-10",
-            right ? "mx-auto lg:mx-0" : "mx-auto",
-          )}
+          className={cn("m-auto w-full py-10", right ? "max-w-md" : "max-w-lg")}
         >
           {children}
         </div>

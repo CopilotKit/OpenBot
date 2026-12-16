@@ -63,7 +63,7 @@ export function PreviewBar({
   return (
     <div
       aria-label="Onboarding preview"
-      className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-background/90 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur"
+      className="sticky top-0 z-50 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-background/90 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur"
       data-onboarding-preview=""
       role="toolbar"
     >

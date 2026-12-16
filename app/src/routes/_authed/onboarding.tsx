@@ -428,7 +428,7 @@ function OnboardingSteps({
   })();
 
   return (
-    <>
+    <div className="flex min-h-dvh w-full flex-col bg-background">
       {preview && (
         <PreviewBar
           current={current}
@@ -451,7 +451,7 @@ function OnboardingSteps({
       {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
         animate={{ opacity: leaving ? 0 : 1 }}
-        className={`relative min-h-dvh w-full overflow-clip bg-background ${leaving ? "pointer-events-none" : ""}`}
+        className={`relative flex w-full flex-1 flex-col overflow-clip ${leaving ? "pointer-events-none" : ""}`}
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >
@@ -474,7 +474,7 @@ function OnboardingSteps({
           }}
         >
           {preview && (
-            <p className="px-4 pt-14 text-center text-sm text-muted-foreground">
+            <p className="px-4 py-2 text-center text-xs text-muted-foreground">
               Preview only. Use the preview bar to change steps.
             </p>
           )}
@@ -486,6 +486,7 @@ function OnboardingSteps({
                   ? { duration: 0 }
                   : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
               }}
+              className="flex flex-1 flex-col"
               data-onboarding-step={current}
               exit={{
                 ...STEP_LEAVING,
@@ -502,8 +503,8 @@ function OnboardingSteps({
           </AnimatePresence>
         </SetupContext.Provider>
         {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
-        <PageSignOut className={preview ? "top-12" : undefined} />
+        <PageSignOut className={preview ? "top-9" : undefined} />
       </motion.div>
-    </>
+    </div>
   );
 }

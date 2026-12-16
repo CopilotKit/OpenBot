@@ -90,10 +90,9 @@ test("app tiles show their status and the scope of what Bots can do", async () =
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=apps");
   const apps = await grid(view);
-  // The stage's column: the same 32rem as every other step, not a wider one.
-  const column = apps.closest(".mx-auto");
-  expect(column?.className).toContain("max-w-lg");
-  expect(column?.className).not.toContain("max-w-3xl");
+  // The split form has the same measure on every setup screen.
+  const column = apps.closest(".m-auto");
+  expect(column?.className).toContain("max-w-md");
   const description = await view.findByText(
     "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
   );
