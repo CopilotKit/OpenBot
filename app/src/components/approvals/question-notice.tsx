@@ -122,6 +122,20 @@ type QuestionPart = NonNullable<WaitingQuestion["parts"]>[number];
 /** The form field a decision's answer is posted under. */
 const fieldOf = (index: number) => `part-${index}`;
 
+function questionFormData(form: HTMLFormElement): FormData {
+  const data = new FormData();
+  for (const control of form.querySelectorAll<HTMLInputElement>(
+    "input[name]",
+  )) {
+    if (control.type === "radio" || control.type === "checkbox") {
+      if (control.checked) data.append(control.name, control.value);
+    } else {
+      data.append(control.name, control.value);
+    }
+  }
+  return data;
+}
+
 /**
  * The whole answer to a question of several decisions, each on a line of its own under its label:
  * the option picked, what was typed in its own words, or both.
@@ -171,7 +185,7 @@ function QuestionParts({
         if (disabled) return;
         setSending(true);
         setError(null);
-        onAnswered(partsAnswer(parts, new FormData(event.currentTarget)))
+        onAnswered(partsAnswer(parts, questionFormData(event.currentTarget)))
           .catch((failure: Error) => setError(failure))
           .finally(() => setSending(false));
       }}
