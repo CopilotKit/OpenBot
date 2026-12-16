@@ -24,9 +24,16 @@ export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
  * - `conversation-work-turn`: a conversation's work names the person's own turn the server is carrying on, so a
  *   conversation reads as working from the moment the Bot starts on what was sent until it has answered
  *   (app/conversation.tsx), as the web app's does.
+ * - `shared-conversations`: the phone opens a shared conversation as one (src/shared-conversation/), so the server
+ *   lists them, one-Bot ones included, and marks them. The screens still show one as shared only to a person the
+ *   server offers them to (`deployment.sharedConversations`); to anyone else it opens as a plain group, as the web
+ *   app's does.
  */
 export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
-export const CAPABILITIES: readonly string[] = ["conversation-work-turn"];
+export const CAPABILITIES: readonly string[] = [
+  "conversation-work-turn",
+  "shared-conversations",
+];
 
 /**
  * The header the phone's IANA zone is named in on every request, so a person who only uses the phone app has
