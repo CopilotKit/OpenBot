@@ -11,6 +11,7 @@ import {
   knownCalls,
   NO_CALLS,
   stepLine,
+  stepIssues,
   stepLines,
   summarise,
 } from "../src/run-steps";
@@ -290,6 +291,63 @@ test("each step has its kind, which picks its icon as the web app's list does", 
   expect(kindOf("computer_navigate")).toBe("browser");
   expect(kindOf("run_subagent")).toBe("subtask");
   expect(kindOf("save_memory")).toBe("tool");
+});
+
+/*
+ * FOUND ON STAGING (16 Dec): a folded line counted steps that never happened as if they had. The line counts a step
+ * that didn't happen only while it names it beside the count ("1 issue"), as Claude Code says "Read 3 files · 1
+ * failed". A subtask OpenBot didn't start is not an issue, so it is not counted either.
+ */
+test("a folded line counts a step that didn't happen only with the issue named beside it", () => {
+  const answers = {
+    u1: "Refused. No subagent was started (one-round): one round of subtasks per task.",
+    u2: '{"answer":"April is summarised.","threadId":"t2","steps":3}',
+    u3: "Refused. Reading notes is turned off.",
+    u4: '{"ok":true,"content":"buy milk"}',
+  };
+  const steps = play([
+    { type: "RUN_STARTED", runId: "r1" },
+    ...call(
+      "s1",
+      "run_subagent",
+      { task: "Summarise the March invoices." },
+      { messageId: "u1", content: answers.u1 },
+    ),
+    ...call(
+      "s2",
+      "run_subagent",
+      { task: "Summarise the April invoices." },
+      { messageId: "u2", content: answers.u2 },
+    ),
+    ...call(
+      "f1",
+      "computer_read_file",
+      { path: "notes/missing.txt" },
+      { messageId: "u3", content: answers.u3 },
+    ),
+    ...call(
+      "f2",
+      "computer_read_file",
+      { path: "notes/todo.txt" },
+      { messageId: "u4", content: answers.u4 },
+    ),
+    { type: "RUN_FINISHED", runId: "r1" },
+  ]);
+  // Read back, as a reopened conversation reads them: each step's own answer.
+  const lines = stepLines(
+    Object.entries(answers).map(([id, text]) => read(id, "tool", text)),
+    knownCalls(NO_CALLS, steps),
+  );
+  expect(lines.map((line) => line.outcome)).toEqual([
+    "not-started",
+    undefined,
+    "refused",
+    undefined,
+  ]);
+  // Two reads, one of them the issue beside the count; one subtask, the one that ran.
+  expect(summarise(lines)).toMatch(/\b2 files\b/);
+  expect(summarise(lines)).toMatch(/\ba subtask\b/);
+  expect(stepIssues(lines)).toBe("1 issue");
 });
 
 test("a run of steps is said in one phrase, counted by kind, as the web app's folded line says it", () => {
