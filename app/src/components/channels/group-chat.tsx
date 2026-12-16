@@ -1,6 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -173,6 +179,29 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const newest = messages.at(-1);
   const newestIsMine = newest !== undefined && newest.ownerUserId === me?.id;
   const lastKey = `${messages.length}:${newest?.status ?? ""}`;
+  /*
+   * AND A READER AT THE END STAYS AT THE END WHILE THE LINES GROW. Landed once and then moved only for
+   * a new line, the view kept its place from the top while whatever came in late grew the lines above
+   * the end (the stylesheet or a font, a name read in after the lines, a card drawn): the end went
+   * out of view, and the newest line sat under the box, one row short in the shared conversations
+   * end-to-end run. So, as chat lists that stick to the bottom do (`use-stick-to-bottom`, and the
+   * message scroller a conversation with one Bot follows in), the lines are watched for a change of
+   * height, and a reader still at the end is put back there before the frame is painted. A reader who
+   * has scrolled back, or a group opened on its first unread line, is left where they are.
+   */
+  const stayAtEnd = useRef<(() => void) | null>(null);
+  const linesRef = useCallback((lines: HTMLDivElement | null) => {
+    stayAtEnd.current?.();
+    stayAtEnd.current = null;
+    if (lines === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const view = viewportRef.current;
+      if (view === null || !landed.current || !atBottom.current) return;
+      view.scrollTop = view.scrollHeight;
+    });
+    observer.observe(lines);
+    stayAtEnd.current = () => observer.disconnect();
+  }, []);
   /*
    * OLDER LINES AS THE PERSON SCROLLS BACK. A group opens with its newest page (`GROUP_PAGE`); near
    * the top, the page before is read and put in above. Also when the first page doesn't fill the
@@ -374,6 +403,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
                 transcriptColumn,
               )}
               data-transcript-column
+              ref={linesRef}
             >
               {messages.length === 0 && olderCursor === null ? (
                 <p className="text-sm text-muted-foreground">
