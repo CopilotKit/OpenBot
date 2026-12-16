@@ -15,6 +15,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Developer tools in a Bot's browser, drawn by a real browser: the panel under the Bot's screen fits the window with
@@ -177,7 +178,7 @@ function networkLog(): BrowserNetworkRequest[] {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-browser-dev-tools-layout.fixture.tsx"),
     ],

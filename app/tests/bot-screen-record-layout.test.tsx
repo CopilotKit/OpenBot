@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Record is on screen with the Bot's page, in a window of any width.
@@ -70,7 +71,7 @@ const HELD: BotBrowserApiState = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],

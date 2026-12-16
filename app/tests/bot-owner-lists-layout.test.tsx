@@ -27,6 +27,7 @@ import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's lists of every Bot in a real browser, each saying whose its Bot is: a skill's Bots, an
@@ -321,7 +322,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bot-owner-lists-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

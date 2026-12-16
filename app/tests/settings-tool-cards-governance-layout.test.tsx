@@ -18,6 +18,7 @@ import {
   waitingRequests,
 } from "./settings-tool-cards-governance.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The governance tools' cards hold their layout in a conversation, and read as the screens they come
@@ -316,7 +317,7 @@ async function overview(path: string): Promise<unknown> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-governance.fixture.tsx"),
     ],
