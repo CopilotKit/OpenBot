@@ -132,8 +132,7 @@ async function walk(
           { timeout: 3_000 },
         );
         seen.said.apps =
-          body?.querySelector("[data-apps-description] .sr-only")
-            ?.textContent ?? "";
+          body?.querySelector("[data-apps-description]")?.textContent ?? "";
         await press(view, "Continue");
         break;
       case "preferences":

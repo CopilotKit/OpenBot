@@ -44,14 +44,19 @@ export function Stage({
     <div
       className={cn(
         "grid min-h-dvh w-full",
-        right && "gap-3 lg:grid-cols-2 lg:p-3",
+        right && "gap-3 lg:p-3",
+        right &&
+          (booking
+            ? "lg:grid-cols-2"
+            : "lg:grid-cols-[minmax(0,7fr)_minmax(0,8fr)]"),
       )}
     >
       <DesktopDragStrip />
       <div
         className={cn(
           "flex min-w-0 flex-col px-6 pt-12 pb-8 sm:px-10",
-          right && "lg:pt-5 lg:pl-11 in-data-[desktop-titlebar=overlay]:pt-12",
+          right &&
+            "lg:px-8 lg:pt-5 xl:px-11 in-data-[desktop-titlebar=overlay]:pt-12",
           booking && "hidden lg:flex",
         )}
       >

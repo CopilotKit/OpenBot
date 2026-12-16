@@ -82,12 +82,12 @@ export function WorkspacePreview({
           : `Your ${product}, so far`}
       </p>
       {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
-      <Card className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg">
+      <Card className="flex w-[115%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
           <span className="size-2 rounded-full bg-muted" />
           <span className="size-2 rounded-full bg-muted" />
           <span className="size-2 rounded-full bg-muted" />
-          <span className="flex-1 text-center text-xs text-muted-foreground">
+          <span className="mx-auto rounded-md bg-secondary px-3 py-0.5 text-xs text-muted-foreground">
             {product}
           </span>
         </div>
@@ -143,7 +143,7 @@ export function WorkspacePreview({
               <span className="mt-auto truncate text-sm">{identity.name}</span>
             )}
           </div>
-          <div className="flex min-w-0 flex-col gap-5 p-5">
+          <div className="flex min-w-0 flex-col gap-4 p-5">
             <span className="text-sm font-semibold">Activity</span>
             <ActivityRows revealEntries rows={example ? examples : rows} />
           </div>

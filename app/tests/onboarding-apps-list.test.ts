@@ -141,5 +141,5 @@ test("the sentence names memory only where there is memory, and proactive work o
   expect(desktop).toContain("routines");
   const plain = appsSentence({ memory: false, proactive: false });
   expect(plain).not.toContain("proactive");
-  expect(plain).toContain("[routines] routines");
+  expect(plain).toContain("create routines");
 });

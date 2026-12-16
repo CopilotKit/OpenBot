@@ -1,12 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
-import {
-  type Icon,
-  IconBolt,
-  IconCheck,
-  IconHistory,
-  IconRepeat,
-} from "@/components/icons";
+import { IconCheck, IconLoader, IconPlus } from "@/components/icons";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
@@ -25,7 +19,6 @@ import {
   onboardingAppsQueryOptions,
 } from "@/lib/onboarding/apps";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
-import { cn } from "@/lib/utils";
 import { brandMark } from "./brand-marks";
 import { Stage } from "./stage";
 import {
@@ -39,29 +32,8 @@ import type { StepProps } from "./step-props";
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
 
-/** A small colored tile with a white glyph, set in a line like a word. */
-function WordIcon({ icon: Glyph, tone }: { icon: Icon; tone: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-6 items-center justify-center rounded-md align-middle text-white",
-        tone,
-      )}
-    >
-      <Glyph className="size-4" stroke={2} />
-    </span>
-  );
-}
-
-const ICONS = {
-  routines: <WordIcon icon={IconRepeat} tone="bg-chart-1" />,
-  memory: <WordIcon icon={IconHistory} tone="bg-chart-5" />,
-  proactive: <WordIcon icon={IconBolt} tone="bg-chart-2" />,
-};
-
 /**
- * Your apps. What this OpenBot's Bots do, "Bots work better with your apps", then up to ten apps
- * to connect, in two columns (one on a phone), followed by Continue.
+ * Up to ten apps to connect. Use two columns when there are several choices and room for them.
  *
  * A card connects the way the chat's Connect card does (`useConnectInNewTab`): the sign-in opens in
  * a new tab, this one stays on the step, and the card says Connected once the server lists it. An
@@ -89,36 +61,20 @@ export function AppsStep({ next, back }: StepProps) {
         <StepHeading
           lead={
             apps.data?.length === 1
-              ? "Connect this app now, or find other available apps later in Connections."
+              ? "Add it now or later in Connections."
               : "Bots work where you already do. Add a few now, or connect more anytime."
           }
           title="Connect your apps"
         />
-        <StepReveal delay={0.1}>
-          <p
-            className="text-pretty text-muted-foreground"
-            data-apps-description=""
-          >
-            <span className="sr-only">
-              {sentence
-                .replace(/\[\w+\]/g, "")
-                .replace(/ +([,.])/g, "$1")
-                .replace(/ {2,}/g, " ")}
-            </span>
-            <span aria-hidden>
-              {sentence.split(/(\[\w+\])/).map((part) => {
-                const key = part.slice(1, -1) as keyof typeof ICONS;
-                return part.startsWith("[") && Object.hasOwn(ICONS, key) ? (
-                  <React.Fragment key={key}>{ICONS[key]}</React.Fragment>
-                ) : (
-                  part
-                );
-              })}
-            </span>
-          </p>
-        </StepReveal>
         {apps.data ? (
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
+          <ul
+            className={
+              apps.data.length > 1
+                ? "grid grid-cols-1 gap-2 sm:grid-cols-2"
+                : "grid gap-2"
+            }
+            data-apps
+          >
             {apps.data.map((app, index) => (
               <li key={app.key}>
                 <StepReveal delay={0.14 + Math.min(index, 5) * 0.045}>
@@ -136,6 +92,14 @@ export function AppsStep({ next, back }: StepProps) {
             </Button>
           )}
         </StepActions>
+        <StepReveal delay={0.28}>
+          <p
+            className="text-pretty text-sm text-muted-foreground"
+            data-apps-description=""
+          >
+            {sentence}
+          </p>
+        </StepReveal>
       </div>
     </Stage>
   );
@@ -177,47 +141,59 @@ function AppCard({ app }: { app: OnboardingApp }) {
   const failure = add.error
     ? "Couldn't add that app. Try again."
     : connect.error?.message;
+  const opening = connect.pending || add.isPending;
   const status = connected
     ? "Connected"
     : waiting
       ? "Finish in the other tab"
-      : connect.pending || add.isPending
+      : opening
         ? "Opening…"
-        : null;
+        : failure
+          ? "Try again"
+          : "Not connected";
 
   return (
     <div className="flex flex-col gap-1.5">
       <Item
-        className={cn("bg-card text-left", connected && "border-primary")}
-        size="sm"
+        className="flex-nowrap text-left"
+        size="xs"
         render={
           <button
-            disabled={connect.pending || add.isPending}
+            disabled={opening}
+            aria-disabled={connected || undefined}
             onClick={press}
             type="button"
           />
         }
-        variant="outline"
+        variant="muted"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background">
           <PluginLogo logo={brandMark(app) ?? app.logo} name={app.title} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" data-app>
             {app.title}
           </span>
-          {status ? (
-            <span className="block text-muted-foreground text-sm">
-              {status}
-            </span>
-          ) : null}
+          <span
+            aria-live="polite"
+            className="block truncate text-xs text-muted-foreground"
+            title={status}
+          >
+            {status}
+          </span>
         </span>
         {connected ? (
-          <IconCheck aria-hidden className="size-4 text-primary" />
-        ) : status ? null : (
-          <span className="shrink-0 text-muted-foreground text-xs">
-            Connect
-          </span>
+          <IconCheck aria-hidden className="size-4 shrink-0 text-success" />
+        ) : opening || waiting ? (
+          <IconLoader
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin"
+          />
+        ) : (
+          <IconPlus
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
         )}
       </Item>
       {connect.blockedUrl && !connected ? (

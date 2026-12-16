@@ -86,7 +86,7 @@ test("the lines say what Bots do here, then the apps in two columns", async () =
   ).toEqual(["Gmail", "Slack"]);
 });
 
-test("as in the prototype: as wide as every other step, its icons, and Connect at each card's end", async () => {
+test("app tiles show their status and the scope of what Bots can do", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=apps");
   const apps = await grid(view);
@@ -94,23 +94,11 @@ test("as in the prototype: as wide as every other step, its icons, and Connect a
   const column = apps.closest(".mx-auto");
   expect(column?.className).toContain("max-w-lg");
   expect(column?.className).not.toContain("max-w-3xl");
-  // Routines repeat, learning looks back, proactive work is a bolt.
-  const sentence = await view.findByText(
+  const description = await view.findByText(
     "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
   );
-  const line = sentence.closest("[data-apps-description]")!;
-  expect(
-    [...line.querySelectorAll("svg")].map((icon) =>
-      (icon.getAttribute("class") ?? "")
-        .split(/\s+/)
-        .find((name) => name.startsWith("icon-")),
-    ),
-  ).toEqual(["icon-repeat", "icon-history", "icon-bolt"]);
-  for (const icon of line.querySelectorAll("svg")) {
-    expect(icon.parentElement?.classList.contains("text-white")).toBe(true);
-    expect(icon.getAttribute("stroke-width")).toBe("2");
-  }
-  expect((await card(view, "Gmail")).textContent).toMatch(/Connect$/);
+  expect(description.closest("[data-apps-description]")).toBeDefined();
+  expect((await card(view, "Gmail")).textContent).toContain("Not connected");
 });
 
 test("without memory the line leaves out learning", async () => {
@@ -129,6 +117,9 @@ test("a press opens the sign-in in a new tab, and the card says Connected once i
   expect(browser.claimed()).toBe(1);
   await waitFor(() => expect(server.connects).toEqual(["composio-gmail"]));
   await waitFor(() => expect(browser.sentTo).toHaveLength(1));
+  expect((await card(view, "Gmail")).textContent).toContain(
+    "Finish in the other tab",
+  );
   // Still on the step.
   await atStep(view, "apps");
 

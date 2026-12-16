@@ -156,9 +156,7 @@ export function onboardingAppsQueryOptions(canAdd: boolean) {
 }
 
 /**
- * The line above the apps, saying only what this OpenBot does: memory only where it is offered
- * (never in the personal edition), proactive work only where it is on for the person. `[name]` is
- * an icon, drawn like a word and left out of what a screen reader reads.
+ * The apps step describes capabilities the current OpenBot offers for this person.
  */
 export function appsSentence({
   memory,
@@ -168,9 +166,9 @@ export function appsSentence({
   proactive: boolean;
 }) {
   const clauses = [
-    "create [routines] routines",
-    ...(memory ? ["learn from past interactions [memory]"] : []),
-    ...(proactive ? ["do proactive work on your behalf [proactive]"] : []),
+    "create routines",
+    ...(memory ? ["learn from past interactions"] : []),
+    ...(proactive ? ["do proactive work on your behalf"] : []),
   ];
   const last = clauses.pop();
   const listed = clauses.length ? `${clauses.join(", ")} and ${last}` : last;
