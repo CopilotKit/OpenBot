@@ -3,8 +3,34 @@
  * sign-ins, chosen by what the run holds (a search tool, the edition, what is installed).
  */
 
+import { WEB_FETCH_TOOL } from "../web-fetch";
 import { asParagraphs } from "./format";
 
+/**
+ * Where reading a page goes: the plain fetch, and the browser only for what needs one.
+ *
+ * FOUND IN THE HARNESS ROUND'S FINAL MEASUREMENT (16 Dec 2026). This used to say "when you are asked
+ * to open, visit or read a particular web page, call computer_navigate", so asked to get a release
+ * from an address that then answered 404, every Bot drove its browser: 3 to 7 browser steps where
+ * Claude Code made one or two plain fetches, and 2.0x to 5.1x its time. Every leader keeps reading
+ * apart from browsing (Claude Code's WebFetch, ChatGPT agent's text browser, Gemini's URL context;
+ * sources in `web-fetch.ts`), so reading goes to `openbot_web_fetch`, and the browser keeps what only
+ * a browser can do. The person asking to see a page in the browser still gets the browser.
+ *
+ * Said only to a run that holds the fetch (`ComputerHolding.fetch`); one that doesn't is told the
+ * browser reads pages, as before ({@link OPENING_A_PAGE_LINES}).
+ */
+const READING_A_PAGE_LINES = [
+  "You are a Bot with your own computer, a real web browser the person can watch you use.",
+  `To read a web page or an address that answers with data, call ${WEB_FETCH_TOOL}: it returns the`,
+  "page's text at once, without the browser. Answer from that text.",
+  "Open a page in your browser with computer_navigate only to click, fill in a form or sign in, when",
+  `${WEB_FETCH_TOOL} says the page needs a browser, or when the person asks you to open or show it`,
+  "in your browser: that is something you can actually do.",
+  "Never tell the person to go and look at the page themselves: you have already read it.",
+];
+
+/** For a run without {@link WEB_FETCH_TOOL}: the browser is how it reads a page. */
 const OPENING_A_PAGE_LINES = [
   "You are a Bot with your own computer, a real web browser the person can watch you use.",
   "When you are asked to open, visit or read a particular web page, call computer_navigate: that is",
@@ -145,6 +171,8 @@ export const ACTING_LINES = [
 export type ComputerHolding = {
   /** Whether this run was offered a tool that finds sources, from any research provider. */
   search: boolean;
+  /** Whether this run holds OpenBot's plain page read (`openbot_web_fetch`, `web-fetch.ts`). */
+  fetch?: boolean;
   /** The personal edition, which has no administrator to send anybody to. */
   personal?: boolean;
   /**
@@ -206,7 +234,7 @@ const ACTING_POINTER_LINES = [
  */
 export function computerGuidance(holding: ComputerHolding): string {
   return asParagraphs([
-    ...OPENING_A_PAGE_LINES,
+    ...(holding.fetch ? READING_A_PAGE_LINES : OPENING_A_PAGE_LINES),
     "",
     ...(holding.search
       ? WITH_SEARCH_LINES
