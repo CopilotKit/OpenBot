@@ -53,7 +53,8 @@ function tagStyle(index: number): CSSProperties {
   const series = `var(--chart-${(index % 5) + 1})`;
   return {
     backgroundColor: `color-mix(in oklab, ${series} 16%, transparent)`,
-    color: `color-mix(in oklab, ${series} 72%, var(--card-foreground))`,
+    // Darkened towards the card's text, so a light series colour (a yellow) still reads on its tint.
+    color: `color-mix(in oklab, ${series} 60%, var(--card-foreground))`,
   };
 }
 
@@ -72,6 +73,7 @@ function Tag({
         "inline-flex w-fit items-center rounded-full px-3 py-1 text-sm font-semibold",
         onFill && "bg-current/15",
       )}
+      data-series={(index % 5) + 1}
       data-slot="card-tag"
       style={onFill ? undefined : tagStyle(index)}
     >
@@ -250,7 +252,6 @@ export function CardsView({ block }: { block: CardsBlock }) {
       >
         {items.map(({ item, key }) => (
           <li
-            aria-current={item.highlight ? "true" : undefined}
             className={cn(
               "h-full min-w-0",
               item.highlight && !inColumn && "relative z-10 scale-[1.07]",
@@ -279,7 +280,6 @@ export function CardsView({ block }: { block: CardsBlock }) {
     >
       {items.map(({ item, key }) => (
         <li
-          aria-current={item.highlight ? "true" : undefined}
           className="min-w-0"
           key={key}
         >
