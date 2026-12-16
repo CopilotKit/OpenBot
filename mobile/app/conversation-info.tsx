@@ -1,15 +1,19 @@
 import { router, useLocalSearchParams } from "expo-router";
+import { Button } from "heroui-native/button";
 import { View } from "react-native";
 import { authClient } from "../src/auth";
 import {
   BotOrb,
   BotTile,
   Notice,
+  Row,
+  Rows,
   ScrollScreen,
   Section,
   Text,
 } from "../src/components";
 import { queries } from "../src/queries";
+import { useSharedOffered } from "../src/shared-conversation/offered";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -24,6 +28,7 @@ export default function ConversationInfo() {
     Boolean(session && channelId),
   );
   const bots = useLoad(queries.bots(), Boolean(session));
+  const offered = useSharedOffered(Boolean(session));
   const members = (conversation.data?.conversation.botIds ?? []).map((id) => {
     const bot = bots.data?.find((item) => item.id === id);
     return {
@@ -71,6 +76,33 @@ export default function ConversationInfo() {
           ))}
         </View>
       </Section>
+      {/*
+        Offered shared conversations, a person starts one with everyone here, as the web app's group People does. The
+        group stays as it is, as Microsoft Teams and ChatGPT start a new group chat from one rather than changing it.
+      */}
+      {offered && conversation.data ? (
+        <Rows iconless>
+          <Row
+            title="Start a shared conversation"
+            description="Starts a new conversation with everyone here. This group stays as it is."
+            trailing={
+              <Button
+                size="sm"
+                variant="secondary"
+                accessibilityLabel="Start a shared conversation"
+                onPress={() =>
+                  router.push({
+                    pathname: "/new-conversation",
+                    params: { from: channelId },
+                  })
+                }
+              >
+                Start
+              </Button>
+            }
+          />
+        </Rows>
+      ) : null}
     </ScrollScreen>
   );
 }

@@ -32,11 +32,25 @@ export async function openConversationWith(
     botIds,
     ...(botIds.length > 1 ? { group: true } : {}),
   });
+  openMade(conversation.id, botId, fromSheet);
+}
+
+/**
+ * Open a conversation just made (a shared one New chat started, ./shared-conversation/people.ts), the way
+ * {@link openConversationWith} opens one: closing the sheet first, and in the pane beside Chats while there is one.
+ * `overChats` false is a sheet opened from somewhere else (a group's details): the pane would be behind that screen,
+ * so the conversation opens on the stack, in front.
+ */
+export function openMade(
+  channelId: string,
+  botId: string,
+  fromSheet = false,
+  overChats = true,
+) {
   if (fromSheet) router.dismiss();
-  // The New chat sheet opens from the Chats list only, so its pane is the one in front.
-  if (fromSheet && pane) return pane(conversation.id);
+  if (fromSheet && overChats && pane) return pane(channelId);
   router.push({
     pathname: "/conversation",
-    params: { channelId: conversation.id, agentId: botId },
+    params: { channelId, agentId: botId },
   });
 }

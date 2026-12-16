@@ -37,11 +37,12 @@ import {
   Monogram,
   Notice,
   PersonAvatar,
+  RecipientChip,
   RefusalNotice,
-  RunGuardNotice,
   Row,
   RowGlyph,
   Rows,
+  RunGuardNotice,
   ScrollScreen,
   SearchBar,
   SearchField,
@@ -823,6 +824,69 @@ export default function Gallery() {
           <View className="flex-row gap-3">
             <PersonAvatar name="Tyler Slaton" />
             <PersonAvatar name="someone@example.com" />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="A shared conversation's people">
+          <View className="gap-3">
+            <Rows>
+              <Row
+                leading={<PersonAvatar name="Ada Lovelace" size={32} />}
+                title="You"
+                description="Started this conversation"
+              />
+              <Row
+                leading={<PersonAvatar name="Grace Hopper" size={32} />}
+                title="Grace Hopper"
+                description="grace@example.com"
+                trailing={
+                  <Button size="sm" variant="secondary">
+                    Remove
+                  </Button>
+                }
+              />
+              <Row
+                leading={<PersonAvatar name="Lin Chen" size={32} />}
+                title="Lin Chen"
+                description="Adding…"
+              />
+              <Row
+                leading={<BotOrb seed="research" name="Research" size={32} />}
+                title="Research"
+                description="Bot"
+                trailing={
+                  <Button size="sm" variant="secondary">
+                    Remove
+                  </Button>
+                }
+              />
+            </Rows>
+            <Text variant="caption" tone="muted" className="px-1">
+              Grace Hopper was added.
+            </Text>
+          </View>
+        </Part>
+
+        <Part only={params.only} title="To: in New chat">
+          <View className="flex-row flex-wrap items-center gap-1.5">
+            <Text tone="muted" className="mr-1 text-sm">
+              To:
+            </Text>
+            <RecipientChip
+              leading={<BotOrb seed="research" name="Research" size={20} />}
+              name="Research"
+              onRemove={() => {}}
+            />
+            <RecipientChip
+              leading={<PersonAvatar name="Grace Hopper" size={20} />}
+              name="Grace Hopper"
+              onRemove={() => {}}
+            />
+            <RecipientChip
+              leading={<PersonAvatar name="someone@example.com" size={20} />}
+              name="someone.with.a.long.address@example.com"
+              onRemove={() => {}}
+            />
           </View>
         </Part>
 

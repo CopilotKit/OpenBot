@@ -43,6 +43,7 @@ export {
 export { Notice } from "./notice";
 export { PersonAvatar } from "./person-avatar";
 export { PrimaryButton } from "./primary-button";
+export { RecipientChip } from "./recipient-chip";
 export { CardRow, Row, Rows } from "./rows";
 export {
   Refresh,
@@ -61,7 +62,6 @@ export { type CardSwipe, SwipeCard } from "./swipe-card";
 export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
-export { UndoBar } from "./undo-bar";
 export {
   ComputerWaitCard,
   ComputerWaitEnded,
@@ -70,3 +70,4 @@ export {
   RunGuardNotice,
   StepsLine,
 } from "./transcript";
+export { UndoBar } from "./undo-bar";
