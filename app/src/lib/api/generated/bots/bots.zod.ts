@@ -220,7 +220,7 @@ export const ListBotsResponse = zod.object({
           .datetime({ offset: true })
           .nullish()
           .describe(
-            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
           ),
         createdAt: zod.iso
           .datetime({ offset: true })
@@ -585,7 +585,7 @@ export const CreateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -793,7 +793,7 @@ export const GetBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1142,7 +1142,7 @@ export const UpdateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1519,7 +1519,7 @@ export const ReadBotsResponse = zod.object({
           .datetime({ offset: true })
           .nullish()
           .describe(
-            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
           ),
         createdAt: zod.iso
           .datetime({ offset: true })
@@ -1740,7 +1740,7 @@ export const DuplicateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1960,7 +1960,7 @@ export const HideBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2180,7 +2180,7 @@ export const UnhideBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2400,7 +2400,7 @@ export const PinBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2620,7 +2620,7 @@ export const UnpinBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2882,7 +2882,7 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -3102,7 +3102,7 @@ export const RemoveBotKeyResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). It does not choose where a message nobody was named for goes: that is the caller's own General Assistant (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })

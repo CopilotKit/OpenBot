@@ -182,12 +182,12 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
   expect(
     await view.findByText("Shared Agent", {}, HOME_FIND_TIMEOUT),
   ).toBeTruthy();
-  // The hint shows only while the roster has a Bot, which the retained roster still supplies — the
-  // direct evidence that the composer is not the disabled, nothing-to-send-to state its alert
-  // describes. A Bot shared with the person is never their default, so it asks for an `@`.
+  // Names the default Bot only while `fallback` is set, which the retained roster still supplies —
+  // the direct evidence that the composer is not the disabled, nothing-to-send-to state its alert
+  // describes.
   expect(
     await view.findByText(
-      "Type @ to choose a Bot.",
+      "Shared Agent answers.",
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),
@@ -231,8 +231,8 @@ test("a failed REFETCH on / with explore empty shows it as empty, not broken", a
       "Couldn't load the Bots shared with you. Try again in a moment.",
     ),
   ).toBeNull();
-  // `agents` loaded (it holds "Mine Agent"), so the composer is enabled — the alert claiming a
-  // load failure must not appear beside that working composer.
+  // `agents` loaded (it holds "Mine Agent"), so `fallback` falls back to it and the composer is
+  // enabled — the alert claiming a load failure must not appear beside that working composer.
   expect(
     view.queryByText(
       "Couldn't load your Bots, so there's no one to send this to. Try again in a moment.",
@@ -246,13 +246,7 @@ test("a failed REFETCH on / with explore empty shows it as empty, not broken", a
  * nothing to explore there, the section is not shown; the team edition keeps its sentence (above).
  */
 test("on the personal edition, an empty Explore Bots says nothing about sharing", async () => {
-  // The personal edition's everyday Bot: its starter, the person's to edit.
-  const mine = agent({
-    id: "mine-1",
-    name: "Mine Agent",
-    packageBotId: "personal-assistant",
-    instructions: "Help with everyday life.",
-  });
+  const mine = agent({ id: "mine-1", name: "Mine Agent", mine: true });
   const queryClient = staleQueryClient([mine]);
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     edition: "personal",

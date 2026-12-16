@@ -343,8 +343,7 @@ function NewConversation({ composition }: { composition: string }) {
   const submit = async (draft: ComposerDraft) => {
     const recipient = recipients[0];
     if (!recipient) {
-      // With no default Bot, only a message that names one with `@` has somewhere to go.
-      if (fallback || draft.agentId) await submitToPicked(draft);
+      if (fallback) await submitToPicked(draft);
       return;
     }
     if (!canSend(recipients, draft.text, draft.attachments.length)) return;
@@ -556,7 +555,7 @@ function NewConversation({ composition }: { composition: string }) {
               }
               defaultModel={pickedBotModel.defaultModel}
               defaultPick={pickedBotModel.defaultPick}
-              disabled={!fallback && !mentionedBot}
+              disabled={!fallback}
               onChange={pickedBotModel.choose}
               value={pickedBotModel.value}
             />
@@ -582,10 +581,8 @@ function NewConversation({ composition }: { composition: string }) {
          * caret, and an Enter that went nowhere with nothing said. It takes words as home's does.
          * With a Bot for OpenBot to pick, Enter sends; with none, Enter opens To: (where New Bot is)
          * and says why. The words stay put, and the caret comes back to them once a Bot is picked.
-         * No default Bot (the person has no general Bot of their own) holds it the same way, unless
-         * the words name a Bot with `@`.
          */
-        {...(recipients.length === 0 && !fallback && !mentioned
+        {...(recipients.length === 0 && !fallback
           ? {
               onSendHeld: () => {
                 setAskedForBot(true);

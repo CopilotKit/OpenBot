@@ -40,10 +40,10 @@ OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Convers
 bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
 Home greets you and holds the message box.
 Write what you want and send it: your default Bot answers, and the line above the box names it.
-Your default Bot is always your own General Assistant (when OpenBot runs on your own computer, the
-Bot you picked at setup), whichever Bot you talked to last. Type @ to choose another Bot. If you deleted your own,
-the line asks you to type @, and a message sent with no @ stays in the box until you choose. A
-skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
+goes to the first of your Bots that has it.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl

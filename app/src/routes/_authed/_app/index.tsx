@@ -474,13 +474,10 @@ function RouteComponent() {
             <p
               className={cn(
                 "w-full truncate text-sm font-light text-muted-foreground text-center",
-                (!agents?.length || lockedBot) && "invisible",
+                (!fallback || lockedBot) && "invisible",
               )}
             >
-              {/* Held, unseen, from the first paint until the Bots list comes, so nothing moves. */}
-              {fallback || !agents?.length
-                ? `${fallback?.name ?? "Your Bot"} answers. Type @ to choose.`
-                : "Type @ to choose a Bot."}
+              {fallback?.name ?? "Your Bot"} answers. Type @ to choose.
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div
@@ -526,8 +523,7 @@ function RouteComponent() {
                 commands={skillCommands}
                 // As wide as a conversation's box (`transcriptColumn`), so it keeps its width once sent.
                 className="w-full max-w-3xl"
-                // With no default Bot, a message still goes to one named with `@`.
-                disabled={!agents?.length}
+                disabled={!fallback}
                 // The box reads its words once, when it mounts; a start that fails while this page is
                 // open is a new box with them in it, and so is a box for another Bot.
                 key={`${restores}:${lockedBot?.id ?? ""}`}
@@ -549,7 +545,7 @@ function RouteComponent() {
                     }
                     defaultModel={draftModel.defaultModel}
                     defaultPick={draftModel.defaultPick}
-                    disabled={!fallback && !addressed}
+                    disabled={!fallback}
                     onChange={draftModel.choose}
                     value={draftModel.value}
                   />
@@ -582,9 +578,9 @@ function RouteComponent() {
                   {failureSaid(error)}
                 </p>
               ) : failed && agents === undefined ? (
-                // The composer above is `disabled={!agents?.length}`, and a failed query does not
-                // by itself mean `agents` is undefined: TanStack Query keeps its last good `data`
-                // across a failed background refetch, and an empty list alone is also true of a query
+                // The composer above is `disabled={!fallback}`, and a failed query does not by
+                // itself mean `fallback` is undefined: TanStack Query keeps its last good `data`
+                // across a failed background refetch, and `!fallback` alone is also true of a query
                 // that loaded successfully and genuinely returned zero agents — a case where nobody
                 // failed to load anything. `agents === undefined` is the one condition that is only
                 // true when the query has never once returned successfully, so this alert can only

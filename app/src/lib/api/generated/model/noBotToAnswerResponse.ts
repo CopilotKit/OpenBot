@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * No Bot can answer the message: the caller has none, has no default Bot of their own for a message that names none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.
+ * No Bot can answer the message: the caller has none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.
  */
 export type NoBotToAnswerResponse = Problem;

@@ -24,7 +24,7 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A NEW CONVERSATION NOBODY WAS NAMED FOR GOES TO THE PERSON'S OWN GENERAL BOT, ALWAYS.
+ * A NEW CONVERSATION NOBODY WAS NAMED FOR GOES TO THE PERSON'S OWN GENERAL BOT.
  *
  * Found in dogfooding (OpenBot Desktop 1.2.9, on OpenBot Cloud): a person started a conversation
  * with nobody in To: and it opened on "LangGraph (TypeScript)", somebody else's public Bot they had
@@ -32,8 +32,9 @@ import { settleReactWork } from "./settle-react-work";
  * went to whichever specialist they had used last (harness round, 16 Dec 2026).
  *
  * Now it is their own General Assistant (or, in the personal edition, its everyday Bot): never the
- * Bot they last talked to, never a shared or public one. Without one there is no default, and the
- * message waits for a Bot named with `@`. A Bot they choose (To:, a link, `@`) is still the one.
+ * Bot they last talked to, never a shared or public one. Without one (deleted, or the deployment
+ * makes nobody their own) it is what it was: the Bot they last talked to, else their own first Bot,
+ * then the organization's. A Bot they choose (To:, a link, `@`) is still the one.
  *
  * Everything above `fetch` is real: the `/channel/new` route, its composer, the start sequence in
  * lib/channels/start.ts and the generated client. `fetch` answers as the server does.
@@ -260,21 +261,17 @@ test("a public Bot the person chose by link is still the one", async () => {
   await waitFor(() => expect(created).toEqual([{ botIds: [LANGGRAPH.id] }]));
 });
 
-test("without a general Bot of their own, nothing is sent to a Bot the person didn't choose", async () => {
+test("without a General Assistant of their own, it goes to the Bot they last talked to, as before", async () => {
   const roster = ROSTER.filter((entry) => entry.id !== OWN_GENERAL.id);
   const view = renderNew("/channel/new", roster);
 
-  await view.findByPlaceholderText("Choose a Bot…");
-  const editor = await view.findByRole("textbox", { name: "Message" });
+  await view.findByPlaceholderText(`${NICKY.name} answers, or choose a Bot…`);
   await send(view, "Which receipts are still unfiled?");
 
-  // Enter opens To: to choose one, and the words stay in the box.
-  await view.findByRole("status");
-  expect(created).toEqual([]);
-  expect(editor.textContent).toBe("Which receipts are still unfiled?");
+  await waitFor(() => expect(created).toEqual([{ botIds: [NICKY.id] }]));
 });
 
-test("the rule: their own General Assistant, else the personal edition's everyday Bot, never a shared, public or last-talked-to Bot", () => {
+test("the rule: their own General Assistant, else the personal edition's everyday Bot, else the Bot they last talked to", () => {
   // The personal edition: no General Assistant; the Bot picked at setup, else the Personal
   // Assistant. Nobody owns either, and only a personal starter carries `instructions`.
   const pickedStarter = bot("picked-harness", "LangGraph", {
@@ -304,9 +301,20 @@ test("the rule: their own General Assistant, else the personal edition's everyda
   expect(newConversationBot([NICKY, personalStarter])?.id).toBe(
     personalStarter.id,
   );
-  // Nothing of their own to answer: no default, whatever else is on the roster.
+  // No General Assistant of their own: as before, the Bot they last talked to, else their own
+  // first Bot, else the organization's. Undefined only with no Bot at all.
   expect(
-    newConversationBot([LANGGRAPH, PERSONAL, NICKY, SHARED, orgPicked]),
-  ).toBeUndefined();
+    newConversationBot([
+      LANGGRAPH,
+      { ...PERSONAL, lastTalkedToAt: null },
+      { ...NICKY, lastTalkedToAt: "2026-12-02T23:05:51.042Z" },
+      SHARED,
+      orgPicked,
+    ])?.id,
+  ).toBe(NICKY.id);
+  const untalked = { ...NICKY, lastConversationAt: null };
+  expect(newConversationBot([LANGGRAPH, untalked])?.id).toBe(NICKY.id);
+  expect(newConversationBot([LANGGRAPH])?.id).toBe(LANGGRAPH.id);
+  expect(newConversationBot([])).toBeUndefined();
   expect(newConversationBot(undefined)).toBeUndefined();
 });

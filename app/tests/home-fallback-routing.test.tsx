@@ -17,11 +17,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
-import {
-  NO_BOT_HAS_THE_SKILLS,
-  NO_DEFAULT_BOT,
-  pickBotFor,
-} from "@/lib/channels/start";
+import { NO_BOT_HAS_THE_SKILLS, pickBotFor } from "@/lib/channels/start";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 
@@ -382,21 +378,17 @@ test("the rule: the default Bot, else the first Bot with every skill, else a ref
   ).toThrow(NO_BOT_HAS_THE_SKILLS);
   // No Bot at all: refused.
   expect(() => pickBotFor({ skills: [], roster: [], botsFor })).toThrow();
-  // No general Bot of their own: a message with no `@` is refused and kept, never sent to a Bot
-  // they didn't choose; a skill still finds the Bot that has it.
+  // No General Assistant of their own: as before, the Bot they last talked to, else their own first
+  // Bot. A skill still finds the Bot that has it.
   const ownOther = agent({ id: "other", name: "Other", mine: true });
-  expect(() =>
-    pickBotFor({ skills: [], roster: [writer, ownOther], botsFor }),
-  ).toThrow(NO_DEFAULT_BOT);
+  expect(pickBotFor({ skills: [], roster: [writer, ownOther], botsFor })).toBe(
+    "other",
+  );
+  const talkedTo = { ...writer, lastTalkedToAt: "2026-12-15T09:00:00.000Z" };
+  expect(
+    pickBotFor({ skills: [], roster: [talkedTo, ownOther], botsFor }),
+  ).toBe("writer");
   expect(
     pickBotFor({ skills: ["draft"], roster: [writer, ownOther], botsFor }),
   ).toBe("writer");
-  // A skill every Bot's runs have, and no default: their own Bot before one shared with them.
-  expect(
-    pickBotFor({
-      skills: ["own"],
-      roster: [writer, ownOther],
-      botsFor: () => ["writer", "other"],
-    }),
-  ).toBe("other");
 });
