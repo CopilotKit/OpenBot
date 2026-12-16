@@ -752,6 +752,11 @@ A Bot can tell you how, but never signs a device out for you: signing out cuts o
 do it on the screen. In OpenBot Desktop connected to an OpenBot elsewhere, the page opens it in your
 browser.
 
+Your recent conversations, the 20 at the top of your list and any you opened in the last week, are
+kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
+Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
+device removes what it kept, and a deleted conversation never opens from it.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account
