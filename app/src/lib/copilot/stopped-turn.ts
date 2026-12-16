@@ -120,7 +120,7 @@ export const THREAD_BUSY =
  * argument to fetch()"), Node's ("socket hang up", "read ECONNRESET") and undici's ("terminated",
  * "other side closed"). Found on a Cloud dogfood: a Bot's connection to its model was cut, and the
  * run ended with Bun's sentence, which the conversation showed word for word, in red, with no way
- * on. Nothing in it is the person's to act on; the turn was cut off, and Carry on picks it up.
+ * on. Nothing in it is the person's to act on; the turn was cut off, and Continue picks it up.
  */
 const CONNECTION_CUT =
   /ECONNRESET|socket connection was closed unexpectedly|^socket hang up$|^other side closed$|^terminated$/i;
@@ -143,7 +143,7 @@ const BOT_CONNECTION_CUT =
  * Whether the server ended the turn asking the person to have the Bot carry on: a reply that came
  * back incomplete, or the connection to the Bot's model dropping part way ("The connection to Claude
  * dropped. Ask the Bot to carry on."). Those turns did work that stands, like a turn cut off here,
- * so they get the same Carry on.
+ * so they get the same Continue.
  */
 export function asksToCarryOn(said: string): boolean {
   return /\bAsk (?:it|the Bot) to carry on\.$/.test(said.trim());
@@ -164,7 +164,7 @@ const AG_UI_RULE_BROKEN = /Cannot send '[A-Z_]+'(?: event)?:/;
 
 /**
  * Said under a turn a Bot's own stream broke: what it sent didn't follow AG-UI's rules, and the AG-UI
- * client refused it. Its work so far stands, and Carry on asks it to go on.
+ * client refused it. Its work so far stands, and Continue asks it to go on.
  */
 export const UNREADABLE_REPLY =
   "The Bot sent something OpenBot couldn't read, so its turn ended. Ask it to carry on.";
@@ -209,7 +209,7 @@ export const BOT_CANNOT_RUN =
 
 /**
  * Said under a turn whose run went away under it: the server running it stopped part way, and the
- * backend ended the run for it ("Runner connection dropped"). Its work stands, and Carry on picks it
+ * backend ended the run for it ("Runner connection dropped"). Its work stands, and Continue picks it
  * up on a server that is running.
  *
  * NOT "STOPPED ANSWERING". FOUND ON OPENBOT CLOUD, 2026-12-01: the server carrying a long turn ran
