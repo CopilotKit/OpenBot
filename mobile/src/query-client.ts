@@ -11,6 +11,7 @@
  */
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
 import { pageHolds } from "./load-pages";
+import { readAt } from "./shared-copy/unread";
 
 /** An answer younger than this is shown as it is when a screen opens on it again; an older one is read again too. */
 const FRESH_MS = 30_000;
@@ -71,21 +72,31 @@ export type NewestMessage = {
   deleted?: boolean;
   lastMessage?: string | null;
   lastMessageAt?: string | null;
+  /** The Bot that said it, or null for a person: whether the conversation is unread turns on it. */
+  lastMessageBotId?: string | null;
 };
 
 /**
  * Write a conversation's newest message into the pages read a page at a time under `prefix` (a search's matches),
- * rather than read every page again: its last message and when, or the conversation taken out once it is deleted.
- * Pages that don't have it are left as they are.
+ * rather than read every page again: its last message, when, and who said it, so a Bot's new answer makes it unread
+ * there as in the Chats list; or the conversation taken out once it is deleted. Pages that don't have it are left as
+ * they are.
  */
 export function writeNewestMessage(
   prefix: QueryKey,
   message: NewestMessage,
 ): void {
-  type Item = { id: string; lastMessage?: unknown; lastMessageAt?: unknown };
+  type Item = {
+    id: string;
+    lastMessage?: unknown;
+    lastMessageAt?: unknown;
+    lastMessageBotId?: unknown;
+  };
   type Pages = { pages: { items: Item[] }[]; pageParams: unknown[] };
   const said =
-    message.lastMessage !== undefined || message.lastMessageAt !== undefined;
+    message.lastMessage !== undefined ||
+    message.lastMessageAt !== undefined ||
+    message.lastMessageBotId !== undefined;
   if (!said && !message.deleted) return;
   queryClient.setQueriesData<Pages>({ queryKey: prefix }, (held) => {
     if (!held || !Array.isArray(held.pages)) return held;
@@ -110,6 +121,9 @@ export function writeNewestMessage(
                       : {}),
                     ...(message.lastMessageAt !== undefined
                       ? { lastMessageAt: message.lastMessageAt }
+                      : {}),
+                    ...(message.lastMessageBotId !== undefined
+                      ? { lastMessageBotId: message.lastMessageBotId }
                       : {}),
                   }
                 : item,
@@ -147,6 +161,50 @@ export function writePinned(
         ),
       })),
     };
+  });
+}
+
+/**
+ * Write that the person read a conversation at `now` into every list under `prefix` that holds it: the Chats list and
+ * each Bot's (a newest page, `{ items }`) and each search's matches (`{ pages: [{ items }] }`), as the server writes
+ * it (shared-copy/unread.ts, `readAt`). So opening a conversation clears it in every list in the same moment, as in
+ * the web app, rather than when a list is next read: the server says nothing on the socket about a read. Lists that
+ * don't have it are left as they are.
+ */
+export function writeRead(prefix: QueryKey, channelId: string, now: string) {
+  type Item = { id: string; lastMessageAt?: string | null };
+  const mark = (items: Item[]) =>
+    items.some((item) => item.id === channelId)
+      ? items.map((item) =>
+          item.id === channelId
+            ? {
+                ...item,
+                lastReadAt: readAt(
+                  { lastMessageAt: item.lastMessageAt ?? null },
+                  now,
+                ),
+              }
+            : item,
+        )
+      : items;
+  queryClient.setQueriesData<unknown>({ queryKey: prefix }, (held: unknown) => {
+    if (!held || typeof held !== "object") return held;
+    if ("items" in held && Array.isArray(held.items)) {
+      const items = mark(held.items as Item[]);
+      return items === held.items ? held : { ...held, items };
+    }
+    if ("pages" in held && Array.isArray(held.pages)) {
+      let changed = false;
+      const pages = (held.pages as { items?: Item[] }[]).map((page) => {
+        if (!Array.isArray(page.items)) return page;
+        const items = mark(page.items);
+        if (items === page.items) return page;
+        changed = true;
+        return { ...page, items };
+      });
+      return changed ? { ...held, pages } : held;
+    }
+    return held;
   });
 }
 

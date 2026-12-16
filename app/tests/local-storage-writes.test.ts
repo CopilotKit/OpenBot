@@ -133,6 +133,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person declines an offer",
   },
+  "app/src/lib/copilot/kept-transcripts.ts": {
+    calls: 2,
+    when: "a recent conversation's content changed, at rest (left, or a turn over), to IndexedDB (kept-reads-store.ts): its entry and the index",
+  },
   "app/src/lib/copilot/stopped-dismissed.ts": {
     calls: 1,
     when: "a person dismisses a notice",

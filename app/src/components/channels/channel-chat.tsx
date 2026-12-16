@@ -2257,10 +2257,13 @@ export function ChannelChat({
    */
   const unreadableRef = useRef(unreadable);
   unreadableRef.current = unreadable;
+  /** Into the store it opened in: signing out empties it before this conversation closes. */
+  const openedInRef = useRef<number | null>(null);
+  if (openedInRef.current === null) openedInRef.current = transcriptEra();
   useEffect(() => {
     const threadId = channel.threadId;
-    // Into the store it opened in: signing out empties it before this conversation closes.
-    const openedIn = transcriptEra();
+    const channelId = channel.id;
+    const openedIn = openedInRef.current ?? transcriptEra();
     return () => {
       if (!historyInRef.current) return;
       keepTranscript(
@@ -2270,6 +2273,7 @@ export function ChannelChat({
           : [...withSettled(threadId, agentRef.current.messages)],
         {
           openedIn,
+          channelId,
           unreadable: unreadableRef.current,
           ...(olderThanRef.current !== undefined
             ? { olderThan: olderThanRef.current }
@@ -2277,7 +2281,7 @@ export function ChannelChat({
         },
       );
     };
-  }, [channel.threadId]);
+  }, [channel.threadId, channel.id]);
   // The steps settled off the agent are let go once this screen closes, after it kept what it drew.
   useEffect(() => () => forgetSettled(channel.threadId), [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
@@ -4471,6 +4475,28 @@ export function ChannelChat({
     !replaying &&
     !copyShown &&
     !historyLoading;
+  /*
+   * KEPT AT REST, NOT ONLY ON LEAVING: once its history is in, and again each time a turn is over, so
+   * a reload or OpenBot Desktop started again opens it at once too (kept-transcripts.ts, "ON THIS
+   * DEVICE"). Never while an answer streams in, which is not at rest, and written to the device only
+   * when it differs from the copy there, so a conversation sitting open writes nothing.
+   */
+  const keptAtRest = atRest && historyInRef.current;
+  useEffect(() => {
+    if (!keptAtRest) return;
+    keepTranscript(
+      channel.threadId,
+      [...withSettled(channel.threadId, agent.messages)],
+      {
+        openedIn: openedInRef.current ?? transcriptEra(),
+        channelId: channel.id,
+        unreadable: unreadableRef.current,
+        ...(olderThanRef.current !== undefined
+          ? { olderThan: olderThanRef.current }
+          : {}),
+      },
+    );
+  }, [keptAtRest, agent.messages, channel.threadId, channel.id]);
   const ask = lastAsk(shown.messages);
   /*
    * Only about the turn on screen: the run that ended answered the person's last message, and nothing

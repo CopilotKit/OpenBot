@@ -336,6 +336,23 @@ that to your **Standing instructions** once you approve the change on its card. 
 add a line such as "Answer in text, without drawings" yourself in **Settings**, under
 **Standing instructions**. Remove the line to have Bots draw again.
 
+## Pictures from the web in an answer
+
+A picture a Bot puts in a reply, an artifact or a drawn answer that comes from another website
+shows as a grey box with what it is, the site it's from, and a **Show image** button. Nothing is
+loaded from that site until you press it; then that one picture loads. A video or a recording
+from another site works the same way, with **Show video** or **Show audio**, and a diagram with
+pictures from the web has one **Show images** button under it.
+
+Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
+words from your conversation. A Bot that read something written to trick it could put your
+conversation in a picture's address, so OpenBot loads nothing from another site until you choose
+to.
+
+Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
+Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
+a grey box.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -571,6 +588,12 @@ minutes.
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
+- **Switch organization.** Where you belong to more than one organization, the menu under your name
+  shows the one you're working in. Choose it to see the others and switch. Your own organization is
+  **Personal**. If it has a name of its own, such as your company's, it shows beside it:
+  **Personal · Acme**. That's the name the sign-in page and your organization's settings use
+  for it too. An organization you're added to shows the next time you open this list, without
+  signing out.
 
 ## Report a bug
 
@@ -734,6 +757,11 @@ last active.
 A Bot can tell you how, but never signs a device out for you: signing out cuts off a sign-in, so you
 do it on the screen. In OpenBot Desktop connected to an OpenBot elsewhere, the page opens it in your
 browser.
+
+Your recent conversations, the 20 at the top of your list and any you opened in the last week, are
+kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
+Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
+device removes what it kept, and a deleted conversation never opens from it.
 
 ## Delete your account
 

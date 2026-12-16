@@ -1,3 +1,4 @@
+import { readAt } from "@openbot/shared/unread";
 import {
   type InfiniteData,
   mutationOptions,
@@ -16,6 +17,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
+import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
@@ -377,14 +379,15 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                 ? {
                     ...row,
                     /*
-                     * The later of now and the row's own lastMessageAt: lastMessageAt comes from
-                     * another clock, and a marker stamped "now" by a clock running behind it
-                     * would leave the row still reading as unseen — and the dot still lit.
+                     * The later of now and the row's own lastMessageAt (`shared/unread.ts`, as
+                     * the server and the phone write it): lastMessageAt comes from another clock,
+                     * and a marker stamped "now" by a clock running behind it would leave the row
+                     * still reading as unseen — and the dot still lit.
                      */
-                    lastReadAt:
-                      row.lastMessageAt && row.lastMessageAt > now
-                        ? row.lastMessageAt
-                        : now,
+                    lastReadAt: readAt(
+                      { lastMessageAt: row.lastMessageAt ?? null },
+                      now,
+                    ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
                   }
@@ -427,6 +430,8 @@ export function deleteChannelMutationOptions(
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
+      // Nothing of it is drawn again from what was kept, here or on this device.
+      forgetKeptConversation(channelId);
       inBackground(
         refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),

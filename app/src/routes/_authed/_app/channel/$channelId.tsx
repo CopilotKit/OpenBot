@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
@@ -57,6 +57,12 @@ import {
   listedChannel,
 } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { ClientError } from "@/lib/client";
+import {
+  forgetKeptConversation,
+  useKeptTranscriptReady,
+  warmKeptConversation,
+} from "@/lib/copilot/kept-transcripts";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   useNoBotComputers,
@@ -97,10 +103,13 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
   validateSearch: chatSearchSchema,
   // Only the conversation itself, never its history, so a sidebar hover can't pull a thread's history. A gone
   // conversation's error reaches the page's own notice, not the router's error screen.
-  loader: ({ context, params }) =>
-    loadFirstScreen(context.queryClient, [
+  loader: ({ context, params }) => {
+    // Its copy on this device, when it is a recent one, read while the server is asked for it.
+    warmKeptConversation(params.channelId);
+    return loadFirstScreen(context.queryClient, [
       channelQueryOptions(params.channelId),
-    ]),
+    ]);
+  },
   component: RouteComponent,
 });
 
@@ -133,6 +142,16 @@ function RouteComponent() {
    * to be gone.
    */
   const notHere = useConversationElsewhere(channelId, channel.error);
+  /*
+   * Deleted, or no longer the person's to open: what was kept of it, in memory and on this device,
+   * goes (lib/copilot/kept-transcripts.ts). It was never drawn: the chat waits on this read.
+   */
+  const lostAccess =
+    channel.error instanceof ClientError &&
+    (channel.error.status === 404 || channel.error.status === 403);
+  useEffect(() => {
+    if (lostAccess) forgetKeptConversation(channelId);
+  }, [lostAccess, channelId]);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -502,6 +521,8 @@ function ChannelBody({
    */
   failure: ReactNode;
 }) {
+  // A recent conversation's copy on this device is read first, so it draws the moment the chat mounts.
+  const keptReady = useKeptTranscriptReady(channel?.threadId);
   if (isPending) {
     // Nothing while the channel loads: a placeholder inside a local round-trip is a flicker. While
     // OpenBot can't be reached the wait has no end in sight, and the line above already says why.
@@ -536,6 +557,9 @@ function ChannelBody({
       />
     );
   }
+
+  // A moment at most: storage that is slow to answer only means the conversation opens without it.
+  if (!keptReady) return null;
 
   /*
    * Remount on channel changes so CopilotKit agent/thread state cannot leak between channels. And on

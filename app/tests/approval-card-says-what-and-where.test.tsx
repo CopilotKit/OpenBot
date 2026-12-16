@@ -127,8 +127,9 @@ const UPDATE_PREVIEW =
  * a folder on their own computer, which no Bot there can reach.
  */
 const COMMAND = "cd ~/ccswitch && git worktree list; ls ~ /tmp; ls ~/.ssh";
+// Auto-review's reason as the server words it for the card; its own reasoning stays on the trail.
 const COMMAND_REASON =
-  "The git commands in ~/ccswitch are read-only. The same command also lists the home directory and /tmp, and runs `ls ~/.ssh`, which the person never asked for.";
+  "OpenBot checked this against your request and your rules, and wants you to confirm it first.";
 
 const MESSAGES = [
   {
@@ -357,9 +358,18 @@ describe.skipIf(!asked)("an approval card", () => {
             expect(update).toContain("C0CPQKJ2HTN");
             expect(update).toContain("on Slack");
             expect(update).not.toContain("other people");
-            // A command on the Bot's own computer says so, never "on workspace".
-            expect(command).toContain("Run a command on its computer");
+            // A command on the Bot's own computer says whose, never "on workspace" and never a bare
+            // "its", which the heading has no subject for (dogfooding, 16 Dec 2026).
+            expect(command).toContain("Run a command on the Bot's computer");
             expect(command).not.toContain("on workspace");
+            expect(command).not.toContain("its computer");
+            // And what will happen: the command itself, whole, on the card that asks about it.
+            await expectSettled(() =>
+              cards(page)
+                .nth(3)
+                .getByLabel("Command", { exact: true })
+                .textContent(),
+            ).toBe(COMMAND);
             for (const text of [post, email, update]) {
               expect(text).not.toContain('{"');
               expect(text).not.toContain('":');
