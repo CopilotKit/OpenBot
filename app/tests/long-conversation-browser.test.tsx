@@ -8,6 +8,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -42,7 +43,7 @@ const TOTALS = [1_000, 10_000] as const;
 const VIEWPORT = "[data-slot=message-scroller-viewport]";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "long-conversation-browser.fixture.tsx"),
     ],

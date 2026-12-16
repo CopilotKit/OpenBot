@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's plan in a finished turn, in a real browser: open while the Bot waits on the person's reply,
@@ -37,7 +38,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "plan-checklist-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

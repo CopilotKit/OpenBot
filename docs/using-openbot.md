@@ -241,6 +241,12 @@ these it is and what to do: **Add credit** (it opens your provider's billing pag
 **Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
 fix it, and the card says so.
 
+Where your company runs OpenBot itself, its configuration names the AI provider, and nobody connects
+one under **AI providers**. With no key for that provider yet, the card says so and gives an admin
+**Add a model key**: in Admin, under **Vault**, add a credential of type **Model** and paste the
+provider's API key. Bots use it from the next message. Settings, under **AI providers**, says the
+same until a key is added.
+
 Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
 again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a

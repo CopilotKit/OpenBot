@@ -9,6 +9,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
@@ -59,7 +60,7 @@ const STATES = [
 ] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "delete-account.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

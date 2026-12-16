@@ -21,7 +21,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { useConnectProviderAddress } from "@/lib/ai-connection/can-connect";
+import { useConnectAiFix } from "@/lib/ai-connection/can-connect";
 import {
   type CheckVariables,
   checkAiConnectionMutationOptions,
@@ -105,7 +105,7 @@ function drawn(
   listed: CatalogueConnection | undefined,
   owner: string | undefined,
   canFix: boolean,
-  connectAddress: string | null,
+  connectFix: Fix | null,
 ): Drawn {
   const page = connection ? reconnectPath(connection, owner) : null;
   const fixAt = (label: string, href: string | null): Fix | null =>
@@ -152,10 +152,12 @@ function drawn(
       return {
         icon: IconPlugOff,
         title: "No AI connected",
-        // Anybody who can connect one: their own on OpenBot Cloud, an admin's for everyone.
-        fix: connectAddress
-          ? { label: "Connect your AI", href: connectAddress }
-          : null,
+        /*
+         * Anybody who can connect one: their own on OpenBot Cloud, an admin's for everyone in
+         * Settings, or, on a company's own OpenBot, an admin's model key in the Vault
+         * (`useConnectAiFix`).
+         */
+        fix: connectFix,
         otherModel: false,
       };
     case "sign-in-ended":
@@ -291,9 +293,7 @@ export function StoppedConnectionNotice({
     answer && !answer.ready && answer.problem
       ? answer.problem
       : (stopped?.problem ?? null);
-  const connectAddress = useConnectProviderAddress(
-    problem?.code === "not-connected",
-  );
+  const connectFix = useConnectAiFix(problem?.code === "not-connected");
   const shown =
     (stopped !== null || working) &&
     (!onlyWhenSaid ||
@@ -338,7 +338,7 @@ export function StoppedConnectionNotice({
     listed,
     owner,
     canFix,
-    connectAddress,
+    connectFix,
   );
   const Icon = card.icon;
   // The connection Check again asks about, where the problem is one a check can clear.

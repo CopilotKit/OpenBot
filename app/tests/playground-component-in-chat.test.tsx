@@ -8,6 +8,7 @@ import { still } from "./page-still";
 import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one
@@ -53,7 +54,7 @@ const GRANTS = new RegExp(
 const GRANTS_LATER_MS = 400;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "playground-component-in-chat.fixture.tsx"),
     ],

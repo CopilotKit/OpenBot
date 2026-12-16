@@ -53,7 +53,10 @@ jobs:
     name: Start the build on Expo
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    # main-green waits up to 90 minutes for CI at the commit (below): main's browser jobs run in
+    # batches, up to 20 minutes after a push, then up to 15 for a handoff, then their own time
+    # (scripts/ci-settle.ts). Then 15 minutes for the work.
+    timeout-minutes: 105
     environment: ${{ inputs.profile == 'production' && 'mobile-release' || 'mobile-preview' }}
     permissions:
       contents: read
@@ -70,6 +73,9 @@ jobs:
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
         if: inputs.profile == 'production'
+        # A batch's longest path (scripts/main-green.test.ts holds it to ci.yml's limits).
+        with:
+          wait-minutes: "90"
       - name: Refuse an upload of a build that is not for the stores
         if: inputs.submit && inputs.profile != 'production'
         run: |

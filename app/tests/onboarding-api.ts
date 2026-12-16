@@ -43,6 +43,7 @@ export const TERMS_ACCEPT_PATH = `${TERMS_PATH}/accept`;
 export const PERSONAL_AI_PATH = `${ORGANIZATION}/people/me/ai-connection`;
 export const ORGANIZATION_AI_PATH = `${ORGANIZATION}/ai-connection`;
 export const ORGANIZATION_PROFILE_PATH = `${ORGANIZATION}/profile`;
+export const ONBOARDING_EVENTS_PATH = `${ORGANIZATION}/onboarding-events`;
 export const MY_ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 
 export type OnboardingSetup =
@@ -108,6 +109,8 @@ export type OnboardingServer = {
   connects: string[];
   /** The app of each confirm asked after a sign-in, which records it as connected. */
   confirms: string[];
+  /** What each onboarding report said (recordOnboardingEvent), with its Idempotency-Key. */
+  onboardingEvents: { body: Record<string, unknown>; key: string | null }[];
 };
 
 export const GENERAL_ASSISTANT = {
@@ -258,6 +261,7 @@ export function serveOnboarding(
     askFirstChanges: [],
     connects: [],
     confirms: [],
+    onboardingEvents: [],
     accepted: 0,
     signOuts: 0,
     botsHeld: null,
@@ -369,6 +373,13 @@ export function serveOnboarding(
           available: state.personalAi.available,
           signIns: [],
         });
+      }
+      if (path === ONBOARDING_EVENTS_PATH && method === "POST") {
+        server.onboardingEvents.push({
+          body: body(),
+          key: new Headers(init?.headers).get("idempotency-key"),
+        });
+        return new NativeResponse(null, { status: 204 });
       }
       if (path === ORGANIZATION_AI_PATH && method === "GET") {
         if (state.user.role === "member")

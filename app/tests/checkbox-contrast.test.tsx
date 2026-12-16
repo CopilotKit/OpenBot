@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An unticked tickbox can be seen, in light and in dark.
@@ -46,7 +47,7 @@ const NON_TEXT_CONTRAST = 3;
 const MARGIN = 6;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "checkbox-contrast.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

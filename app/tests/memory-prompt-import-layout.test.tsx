@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Bringing memory from another assistant, laid out and used in a real Chromium: Memory's way in,
@@ -34,7 +35,7 @@ const ANSWER = [
 ].join("\n");
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "memory-prompt-import-layout.fixture.tsx"),
     ],

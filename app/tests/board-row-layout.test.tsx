@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Needs you board row keeps its words readable at every width the board is drawn at.
@@ -38,7 +39,7 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = { phone: 390, chat: 650, wide: 768 } as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "board-row-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

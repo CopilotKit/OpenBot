@@ -120,6 +120,16 @@ restricted one with trusted ingress turned on, for OpenBot. Keep the restricted 
 public proxy route, port mapping and load balancer, and keep each conversation on the instance it
 started on. A deployment that only OpenBot uses runs the restricted one alone.
 
+## Turn off your model client's own retries
+
+When your Bot calls its model through OpenBot's model gateway, set your model client's retries to 0
+(`maxRetries: 0` in the Vercel AI SDK and the OpenAI and Anthropic SDKs, `max_retries=0` in Python).
+On Mastra, set `maxRetries: 0` on the `Agent` and give it a `StreamErrorRetryProcessor` with
+`maxRetries: 0` in its `errorProcessors`, as OpenBot's own Mastra Bot does. The gateway already asks the model again as often as is worth it, so your
+client's own retries would only ask again what can't pass, and the person waits longer to hear why.
+The OpenAI and Anthropic SDKs already obey the gateway's `x-should-retry: false`. The Vercel AI SDK
+ignores it, so on that SDK this setting matters most.
+
 ## Frameworks that need nothing
 
 The OpenAI Agents SDK, Microsoft Agent Framework, AG2, LlamaIndex, Cloudflare Agents and Spring AI

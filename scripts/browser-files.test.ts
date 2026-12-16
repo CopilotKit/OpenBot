@@ -109,6 +109,8 @@ describe("each real-browser job's files, found in this tree", () => {
     const NOT_BROWSER: Record<string, string> = {
       "app/tests/browser-engines.test.ts":
         "checks how the switch and the engines are read; opens no browser",
+      "app/tests/mark-read-in-background.test.ts":
+        "takes `deferred` from press-at-once.harness, whose stylesheet helper's module bundles with browserBuild; opens no browser",
     };
     const readsSwitch =
       /\benv(?:\.OPENBOT_APP_BROWSER\b|\[\s*["']OPENBOT_APP_BROWSER["']\s*\])/;
