@@ -20,11 +20,11 @@ import { afterTerms } from "@/lib/service-terms/queries";
 import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -464,6 +464,8 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [] };
 
+const getStarted = (page: Page) =>
+  page.getByRole("button", { name: "Get started" }).click();
 const primary = (page: Page) => page.locator("[data-onboarding-primary]");
 const agree = (page: Page) =>
   page.getByRole("checkbox", {
@@ -499,7 +501,8 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
-        // Unticked, and Continue waits for it. The page's Sign out is the only other way.
+        await getStarted(page);
+        // The agreement starts unchecked and submission waits for consent.
         await expectSettled(() => agree(page).isChecked()).toBe(false);
         await expectSettled(() => primary(page).isDisabled()).toBe(true);
         await expectSettled(() =>
@@ -529,6 +532,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await heading(page, "Welcome to OpenBot");
 
         // The sentence is the box's label.
+        await getStarted(page);
         await tick(page);
         await expectSettled(() => agree(page).isChecked()).toBe(true);
         await expectSettled(() => primary(page).isDisabled()).toBe(false);
@@ -560,6 +564,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       );
       try {
         await heading(page, "Welcome to OpenBot");
+        await getStarted(page);
         await tick(page);
         await primary(page).waitFor();
         // Every frame from the press on: is a heading on the page, and how visible is the terms'.
@@ -631,6 +636,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       const page = await open("/", server, engine, "light", WIDE);
       try {
         await heading(page, "Welcome to OpenBot");
+        await getStarted(page);
         await tick(page);
         server.publish("2027-03-01");
         await primary(page).click();
@@ -673,6 +679,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         );
         try {
           await heading(page, "Welcome to OpenBot");
+          await getStarted(page);
           await tick(page);
           await primary(page).click();
           await page.locator("[data-app-home]").waitFor();
@@ -697,7 +704,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       };
       const page = await open("/settings", server, engine, "light", WIDE);
       try {
-        await heading(page, "Welcome to OpenBot");
+        await heading(page, "Before you get started");
         expect(at(page)).toBe("/terms");
         await page
           .getByText("Couldn't load the terms. Try again to continue.")
@@ -706,6 +713,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await expectSettled(() => primary(page).isDisabled()).toBe(true);
         server.termsAnswer = null;
         await page.getByRole("button", { name: "Try again" }).click();
+        await getStarted(page);
         await page.locator("label[for=terms-agree]").waitFor();
         await tick(page);
         await primary(page).click();
@@ -730,7 +738,7 @@ const THAI: Record<string, string> = {
   "Terms of Service": "ข้อกำหนดในการให้บริการ",
   and: "และ",
   "Acceptable Use Policy": "นโยบายการใช้งานที่ยอมรับได้",
-  Continue: "ดำเนินการต่อ",
+  "Agree and continue": "ยอมรับและดำเนินการต่อ",
   "Sign out": "ออกจากระบบ",
   "Welcome to OpenBot": "ยินดีต้อนรับสู่ OpenBot",
   "Get started": "เริ่มต้นใช้งาน",
@@ -829,6 +837,7 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
           });
           try {
             await heading(page, "Welcome to OpenBot");
+            await getStarted(page);
             await shoot(page, "untranslated", engine, theme, window);
             // Until a translator has been at the page, a node that isn't where it's said to be is
             // still refused, as the browser refuses it: a bug of OpenBot's is never hidden.
@@ -846,7 +855,7 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
             await translate(page);
             // Word by word now, so the button's own word is what shows it was translated.
             await page
-              .getByText(THAI.Continue ?? "")
+              .getByText(THAI["Agree and continue"] ?? "")
               .first()
               .waitFor();
             await shoot(page, "translated", engine, theme, window);
@@ -913,13 +922,14 @@ describe.concurrent.skipIf(!asked)(
           // Wherever the gate sends them, the first page they see is the terms.
           const first = page.getByRole("heading", { level: 1 }).first();
           await first.waitFor();
-          await expectSettled(() => first.getAttribute("aria-label")).toBe(
-            "Welcome to OpenBot",
+          await expectSettled(() => first.textContent()).toBe(
+            "Before you get started",
           );
           expect(at(page)).toBe("/terms");
           // Once the read answers, the person agrees and goes on, as after any failed read.
           server.termsAnswer = null;
           await page.getByRole("button", { name: "Try again" }).click();
+          await getStarted(page);
           await tick(page);
           await primary(page).click();
           await page.locator("[data-app-settings]").waitFor();
@@ -944,7 +954,7 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
       );
       try {
         await heading(welcome, "Welcome to OpenBot");
-        await welcome.getByRole("button", { name: "Continue" }).waitFor();
+        await welcome.getByRole("button", { name: "Get started" }).waitFor();
         expect(await measured(welcome)).toEqual(FINE);
       } finally {
         await welcome.close();
@@ -958,12 +968,55 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
       );
       try {
         await heading(page, "Welcome to OpenBot");
+        await getStarted(page);
         await primary(page).waitFor();
         expect(await measured(page)).toEqual(FINE);
       } finally {
         await page.close();
       }
     }, 60_000);
+});
+
+describe.skipIf(!asked)("Onboarding after accepting terms", () => {
+  for (const engine of engines) {
+    for (const [theme, window] of [
+      ["light", WIDE],
+      ["dark", { width: 1024, height: 640 }],
+      ["light", PHONE],
+    ] as const) {
+      test(`Business and first task fit in ${theme} at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        const page = await open(
+          "/onboarding?step=business",
+          server,
+          engine,
+          theme,
+          window,
+        );
+        try {
+          await heading(page, "Bring OpenBot to your organization");
+          await style(page);
+          await expectSettled(() =>
+            page.locator("[data-business-art]").isVisible(),
+          ).toBe(window.width >= 1024);
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "business", engine, theme, window);
+          await page.getByRole("button", { name: "Maybe later" }).click();
+          await page.locator("[data-setup-recap]").waitFor();
+          await style(page);
+          expect((await measured(page)).sideways).toBe(false);
+          expect(await page.locator("[data-first-task-box]").isVisible()).toBe(
+            true,
+          );
+          expect(await page.locator("[data-business-art]").count()).toBe(0);
+          await shoot(page, "first-task", engine, theme, window);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+  }
 });
 
 /** OpenBot Desktop's script for its Mac window, whose title bar lies over the page. */
@@ -1135,6 +1188,7 @@ test.skipIf(!asked || !shots)(
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "screen", engine, theme, window);
             await shootEnd(page, "screen", engine, theme, window);
+            await getStarted(page);
             await tick(page);
             await shoot(page, "screen-ticked", engine, theme, window);
             await primary(page).click();

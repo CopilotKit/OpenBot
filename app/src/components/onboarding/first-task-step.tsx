@@ -34,11 +34,12 @@ import {
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
+import { ActivityRows } from "./activity-rows";
+import { useSetup } from "./setup-context";
 import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
-const GREETING = "Welcome! Let's create your first task";
 /** The Bot fades in over this, in the middle. */
 const WHO_IN_S = 0.6;
 /** The greeting's bubble comes this long after the Bot, and its words 0.3s after that. */
@@ -125,6 +126,9 @@ function boxIn(element: HTMLElement, root: HTMLElement): Box {
  * does nothing. A completion that fails says so here and leaves everything usable.
  */
 export function FirstTaskStep({ finish }: StepProps) {
+  const setup = useSetup();
+  const name = setup?.identity.name?.trim().split(/\s+/)[0];
+  const greetingText = name ? `You're all set, ${name}.` : "You're all set.";
   const reduce = useReducedMotionConfig() ?? false;
   const agents = useQuery(agentListQueryOptions());
   const bot = fallbackBot(agents.data);
@@ -347,16 +351,22 @@ export function FirstTaskStep({ finish }: StepProps) {
                   className="font-normal text-base"
                   delay={reduce ? 0 : WORDS_AFTER_S}
                   onDone={() => setSaid(true)}
-                  text={GREETING}
+                  text={greetingText}
                 />
               </motion.div>
             </Part>
             {/* The suggestions, as the card a Bot asks a question with. */}
             <Part shown={phase >= 2}>
               <Reveal
-                className="w-full"
+                className="flex w-full flex-col gap-4"
                 onShown={() => setPhase((at) => Math.max(at, 3) as Phase)}
               >
+                <div className="flex flex-col gap-4" data-setup-recap="">
+                  {setup?.rows.length ? (
+                    <ActivityRows rows={setup.rows} />
+                  ) : null}
+                  <p>Now let's create your first task.</p>
+                </div>
                 <div data-first-task="">
                   <DecisionCard
                     caption="Or describe a new task below."

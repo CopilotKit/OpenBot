@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import {
   type Icon,
@@ -19,6 +18,7 @@ import {
   offersMemory,
 } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { isActiveApp } from "@/lib/onboarding/activity";
 import {
   appsSentence,
   type OnboardingApp,
@@ -27,16 +27,8 @@ import {
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
 import { brandMark } from "./brand-marks";
-import {
-  Part,
-  Reveal,
-  SETTLE_EASE,
-  Stage,
-  usePlaying,
-  useSequence,
-} from "./stage";
+import { Stage } from "./stage";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
@@ -63,14 +55,14 @@ const ICONS = {
 
 /**
  * Your apps. What this OpenBot's Bots do, "Bots work better with your apps", then up to ten apps
- * to connect, in two columns (one on a phone), coming in one after another, then Continue.
+ * to connect, in two columns (one on a phone), followed by Continue.
  *
  * A card connects the way the chat's Connect card does (`useConnectInNewTab`): the sign-in opens in
  * a new tab, this one stays on the step, and the card says Connected once the server lists it. An
  * app from the catalogue that isn't added yet is added on the same press, first. Continue is always
  * there: apps are optional.
  */
-export function AppsStep({ next }: StepProps) {
+export function AppsStep({ next, back }: StepProps) {
   const me = useQuery(currentUserQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const mine = useQuery(myCapabilitiesQueryOptions());
@@ -79,7 +71,6 @@ export function AppsStep({ next }: StepProps) {
     deployment.data?.edition === "personal" ||
     (role !== undefined && role !== "member");
   const apps = useQuery(onboardingAppsQueryOptions(canAdd));
-  const { shown, next: then } = useSequence(4);
 
   const sentence = appsSentence({
     memory: offersMemory(deployment.data),
@@ -89,90 +80,52 @@ export function AppsStep({ next }: StepProps) {
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          icons={ICONS}
-          // The prototype's pause: the sentence settles, and 0.4s later the next line comes.
-          onDone={() => setTimeout(then, SENTENCE_PAUSE_MS)}
-          text={sentence}
-        />
-        <Part shown={shown(1)}>
-          <TextEffect
-            as="h2"
-            className="text-xl"
-            onStarted={then}
-            text="Bots work better with your apps"
-          />
-        </Part>
+        <h1 className="text-2xl font-semibold">Connect your apps</h1>
+        <p
+          className="text-pretty text-muted-foreground"
+          data-apps-description=""
+        >
+          <span className="sr-only">
+            {sentence
+              .replace(/\[\w+\]/g, "")
+              .replace(/ +([,.])/g, "$1")
+              .replace(/ {2,}/g, " ")}
+          </span>
+          <span aria-hidden>
+            {sentence.split(/(\[\w+\])/).map((part) => {
+              const key = part.slice(1, -1) as keyof typeof ICONS;
+              return part.startsWith("[") && Object.hasOwn(ICONS, key) ? (
+                <React.Fragment key={key}>{ICONS[key]}</React.Fragment>
+              ) : (
+                part
+              );
+            })}
+          </span>
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {apps.data?.length === 1
+            ? "You can connect this app now and find other available apps in Connections later."
+            : "Connect the apps you want your Bots to use. You can add more later."}
+        </p>
         {apps.data ? (
-          <Part shown={shown(2)}>
-            <AppGrid apps={apps.data} onShown={then} />
-          </Part>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
+            {apps.data.map((app) => (
+              <li key={app.key}>
+                <AppCard app={app} />
+              </li>
+            ))}
+          </ul>
         ) : null}
-        <Part shown={shown(3)}>
-          <Reveal className="self-end">
-            <Button onClick={next}>Continue</Button>
-          </Reveal>
-        </Part>
+        <div className="flex justify-end gap-2">
+          {back && (
+            <Button onClick={back} variant="ghost">
+              Back
+            </Button>
+          )}
+          <Button onClick={next}>Continue</Button>
+        </div>
       </div>
     </Stage>
-  );
-}
-
-/** Each card's own lead-in, after the one before it. */
-const CARD_STAGGER = 0.06;
-/** From the first card's start to Continue's. */
-const GRID_NEXT_MS = 1000;
-const SENTENCE_PAUSE_MS = 400;
-
-function AppGrid({
-  apps,
-  onShown,
-}: {
-  apps: readonly OnboardingApp[];
-  onShown: () => void;
-}) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const playing = usePlaying();
-  // Continue comes a second after the cards start, as the last ones settle.
-  React.useEffect(() => {
-    if (!playing) return;
-    if (reduce) {
-      onShown();
-      return;
-    }
-    const timer = setTimeout(onShown, GRID_NEXT_MS);
-    return () => clearTimeout(timer);
-  }, [reduce, onShown, playing]);
-  return (
-    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
-      {apps.map((app, index) => (
-        <motion.li
-          animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
-          initial={reduce ? false : { opacity: 0, y: 8 }}
-          key={app.key}
-          transition={
-            reduce
-              ? { duration: 0 }
-              : {
-                  opacity: {
-                    duration: 0.5,
-                    ease: "easeOut",
-                    delay: index * CARD_STAGGER,
-                  },
-                  y: {
-                    duration: 0.6,
-                    ease: SETTLE_EASE,
-                    delay: index * CARD_STAGGER,
-                  },
-                }
-          }
-        >
-          <AppCard app={app} />
-        </motion.li>
-      ))}
-    </ul>
   );
 }
 
@@ -186,11 +139,10 @@ function AppCard({ app }: { app: OnboardingApp }) {
     ...connectionsQueryOptions(),
     refetchInterval: connect.waiting ? CHECK_EVERY_MS : false,
   });
-  const connected =
-    serverId !== null &&
-    (connections.data?.connections ?? []).some(
-      (row) => row.serverId === serverId && row.revoked !== true,
-    );
+  const connected = isActiveApp(
+    serverId ?? app.serverId,
+    connections.data?.connections ?? [],
+  );
   const { waiting, stopWaiting } = connect;
   React.useEffect(() => {
     if (connected && waiting) stopWaiting();

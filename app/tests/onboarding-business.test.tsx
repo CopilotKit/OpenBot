@@ -82,22 +82,24 @@ async function arrive() {
   const view = openOnboarding("/onboarding?step=business");
   await view.findByRole("heading", {
     level: 1,
-    name: "Make your teammates move at lightspeed",
+    name: "Bring OpenBot to your organization",
   });
   await view.findByRole("button", { name: "Maybe later" });
   return view;
 }
 
-test("one card: the light, the name, what it adds, then Maybe later and Book a demo, and no calendar yet", async () => {
+test("the offer and the art occupy separate panels", async () => {
   const view = await arrive();
   const card = view.container.querySelector("[data-business-offer]");
   if (!card) throw new Error("no card");
   // The light is a picture only: hidden from screen readers, drawn on a canvas.
-  const light = card.querySelector("canvas")?.parentElement;
+  const light = view.container.querySelector(
+    "[data-business-art] canvas",
+  )?.parentElement;
   expect(light?.getAttribute("aria-hidden")).toBe("true");
   expect(card.textContent).toContain("OpenBot for Business");
-  await view.findByText(/Bring OpenBot to your whole organization/);
-  expect(buttons(view)).toEqual(["Maybe later", "Book a demo"]);
+  await view.findByText(/Run OpenBot on your own servers/);
+  expect(buttons(view)).toEqual(["Back", "Maybe later", "Book a demo"]);
   expect(view.container.querySelector("iframe")).toBeNull();
 });
 
@@ -123,7 +125,17 @@ test("Book a demo opens the calendar in the step, and Not now is the only way on
   const view = await arrive();
   fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
   expect((await calendar(view)).getAttribute("src")).toBe(BOOKING_CALENDAR);
-  expect(buttons(view)).toEqual(["Not now"]);
+  expect(buttons(view)).toEqual(["Back", "Not now"]);
+});
+
+test("Back from booking returns to the Business offer", async () => {
+  const view = await arrive();
+  fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
+  await calendar(view);
+  fireEvent.click(view.getByRole("button", { name: "Back" }));
+  expect(view.queryByTitle("Booking calendar")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Maybe later" }));
+  await atStep(view, "task");
 });
 
 test("Maybe later moves on without opening anything", async () => {
@@ -160,7 +172,7 @@ test("a calendar that can't load brings the card back with Book a call, which op
   );
   expect(view.container.querySelector("iframe")).toBeNull();
   expect(view.container.querySelector("[data-business-offer]")).not.toBeNull();
-  expect(buttons(view)).toEqual(["Maybe later", "Book a call"]);
+  expect(buttons(view)).toEqual(["Back", "Maybe later", "Book a call"]);
   fireEvent.click(view.getByRole("button", { name: "Book a call" }));
   expect(opened).toEqual([
     [OPENBOT_FOR_BUSINESS, "_blank", "noopener,noreferrer"],

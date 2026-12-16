@@ -137,7 +137,7 @@ test("the starter Bot's own name and the greeting", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=task");
   expect(await whoSaid(view)).toBe("Personal Assistant");
-  await view.findByLabelText("Welcome! Let's create your first task");
+  await view.findByLabelText("You're all set, Maya.");
   await waitFor(() =>
     expect(found(view, "[data-first-task-box]").innerHTML).toContain(
       "Describe a new task",
@@ -172,6 +172,10 @@ test("the suggestions are our decision card: one row each, the connected app's f
   serveOnboarding("cloud-member", { connected: ["composio-gmail"] });
   const view = openOnboarding("/onboarding?step=task");
   const suggestions = await card(view);
+  const recap = view.container.querySelector("[data-setup-recap]");
+  expect(recap?.compareDocumentPosition(suggestions) ?? 0).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   expect(suggestions.querySelector("[data-slot=decision-card]")).not.toBeNull();
   expect(suggestions.textContent).toContain("Pick your first task");
   expect(suggestions.textContent).toContain("Or describe a new task below.");

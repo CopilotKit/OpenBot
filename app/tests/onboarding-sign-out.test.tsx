@@ -167,6 +167,7 @@ test("the terms card has no Sign out of its own, and the page has one", async ()
     terms: { version: "2026-12-01", accepted: null },
   });
   const view = open("/terms");
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
   await view.findByRole("checkbox", {
     name: "I agree to the Terms of Service and Acceptable Use Policy",
   });

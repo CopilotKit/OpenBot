@@ -20,9 +20,9 @@ import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskFirstSwitch } from "./ask-first-switch";
-import { Part, Reveal, Stage, useSequence } from "./stage";
+import { useSetup } from "./setup-context";
+import { Stage } from "./stage";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
 const BLOCKED =
@@ -36,30 +36,26 @@ const BLOCKED =
  */
 export function PreferencesStep({
   next,
+  back,
   vigilant,
   notifications,
 }: StepProps & { vigilant: boolean; notifications: boolean }) {
-  const { shown, next: then } = useSequence(3);
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          onStarted={then}
-          text="What about your preferences?"
-        />
-        <Part shown={shown(1)}>
-          <Reveal after={600} className="flex flex-col gap-3" onShown={then}>
-            {vigilant ? <AskFirstSwitch /> : null}
-            {notifications ? <NotificationsSwitch /> : null}
-          </Reveal>
-        </Part>
-        <Part shown={shown(2)}>
-          <Reveal className="self-end">
-            <Button onClick={next}>Continue</Button>
-          </Reveal>
-        </Part>
+        <h1 className="text-2xl font-semibold">Your preferences</h1>
+        <div className="flex flex-col gap-3">
+          {vigilant && <AskFirstSwitch />}
+          {notifications && <NotificationsSwitch />}
+        </div>
+        <div className="flex justify-end gap-2">
+          {back && (
+            <Button onClick={back} variant="ghost">
+              Back
+            </Button>
+          )}
+          <Button onClick={next}>Continue</Button>
+        </div>
       </div>
     </Stage>
   );
@@ -73,6 +69,7 @@ export function PreferencesStep({
  * switch can't work yet, it says what to do first.
  */
 function NotificationsSwitch() {
+  const setup = useSetup();
   const { offer, turnOn, pending, error } = useNotificationsOffer();
   const [on, setOn] = React.useState(false);
   const [blocked, setBlocked] = React.useState(false);
@@ -98,7 +95,10 @@ function NotificationsSwitch() {
     turnOn(({ failed }) => {
       if (failed) setOn(false);
       if (failed?.message === NOT_ALLOWED) setBlocked(true);
-      else if (!failed) setAnswered(true);
+      else if (!failed) {
+        setAnswered(true);
+        setup?.confirmNotifications();
+      }
     });
   };
 

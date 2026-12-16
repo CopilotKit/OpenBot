@@ -10,15 +10,13 @@ import * as React from "react";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import {
   FollowSystemMotion,
-  Part,
-  Reveal,
   STEP_FADE_MS,
   STEP_HERE,
   STEP_LEAVING,
   Stage,
-  useSequence,
 } from "@/components/onboarding/stage";
-import { TextEffect } from "@/components/onboarding/text-effect";
+import { WelcomeContent } from "@/components/onboarding/welcome-content";
+import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -64,10 +62,8 @@ export const Route = createFileRoute("/_authed/terms")({
  * Acceptable Use Policy before they use it, and again whenever the version changes. The signed-in
  * gate (`_authed`) sends them here from anywhere until they do.
  *
- * Drawn as onboarding's first screen, on its stage, so it reads as the start of signing up. A first
- * agreement brings in, one after another: "Welcome to OpenBot", the training line struck out (a
- * `del`, so a screen reader reads it as deleted), the terms card, and the promise under it. A
- * person who agreed to an earlier version is told the terms changed, and sees only the card.
+ * A first agreement follows the product introduction in the same split layout. Someone who
+ * agreed to an earlier version sees the updated terms directly.
  *
  * The box starts unticked and Continue waits for it. Both names open in a new tab, which OpenBot
  * Desktop opens in the person's browser. The page's Sign out, at its top right (`PageSignOut`), is
@@ -94,6 +90,7 @@ function TermsScreen() {
   const accept = useMutation(acceptServiceTermsMutationOptions(queryClient));
   const [agreedTo, setAgreedTo] = React.useState<string | null>(null);
   // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
+  const [showAgreement, setShowAgreement] = React.useState(false);
   const [pressed, setPressed] = React.useState(false);
 
   const agreed = terms.data?.acceptanceNeeded === false;
@@ -134,7 +131,7 @@ function TermsScreen() {
   if (terms.data && firstAnswer.current === null)
     firstAnswer.current = Boolean(terms.data.accepted);
   const changed = firstAnswer.current ?? false;
-  const { shown, next: then } = useSequence(changed ? 1 : 4);
+  const welcome = !changed && !showAgreement && !terms.isError;
 
   if (terms.isPending || (agreed && !pressed)) return null;
 
@@ -184,16 +181,29 @@ function TermsScreen() {
       ) : null}
       {notice}
       <div className="flex flex-wrap items-center justify-end gap-2">
+        {!changed && !failed && (
+          <Button
+            onClick={() => {
+              setAgreedTo(null);
+              accept.reset();
+              setShowAgreement(false);
+            }}
+            disabled={accept.isPending || leaving}
+            variant="ghost"
+          >
+            Back
+          </Button>
+        )}
         <Button
           data-onboarding-primary=""
           disabled={!checked || accept.isPending || leaving}
           onClick={() => {
-            if (!current || !checked) return;
+            if (!current || !checked || accept.isPending || leaving) return;
             setPressed(true);
             accept.mutate(current.version);
           }}
         >
-          Continue
+          Agree and continue
         </Button>
       </div>
     </Card>
@@ -212,91 +222,25 @@ function TermsScreen() {
           : { duration: STEP_FADE_MS / 1000, ease: "easeIn" }
       }
     >
-      <Stage>
-        {changed ? (
-          <div className="flex flex-col gap-6">
-            <h1 className="text-xl font-medium">The terms have changed</h1>
-            {card}
-          </div>
+      <Stage panel={changed ? null : <WorkspacePreview example />}>
+        {welcome ? (
+          <WelcomeContent onStart={() => setShowAgreement(true)} />
         ) : (
           <div className="flex flex-col gap-6">
-            <TextEffect
-              as="h1"
-              className="text-xl font-medium"
-              onStarted={then}
-              text={`Welcome to ${PRODUCT}`}
-            />
-            <Part shown={shown(1)}>
-              <StruckLine onDone={then} />
-            </Part>
-            <Part shown={shown(2)}>
-              <Reveal onShown={then}>{card}</Reveal>
-            </Part>
-            <Part shown={shown(3)}>
-              <TextEffect
-                className="text-lg text-pretty"
-                text="We'll never sell your data or use it for training purposes."
-              />
-            </Part>
+            <h1 className="text-2xl font-semibold">
+              {changed ? "The terms have changed" : "Before you get started"}
+            </h1>
+            {card}
+            {!changed && !failed && (
+              <p className="text-sm text-muted-foreground">
+                We'll never sell your data or use it for training purposes.
+              </p>
+            )}
           </div>
         )}
       </Stage>
       <PageSignOut />
     </motion.div>
-  );
-}
-
-/**
- * "Give us permission to train AI models with your data", fading in word by word, then struck
- * through by a line drawn across it, as the words go gray. A `del`, so a screen reader reads it as
- * deleted; the line is drawn rather than the browser's own, so it can come in after the words.
- * The prototype's beats: the strike 0.3s after the words settle, drawn in 0.8s, and the next part
- * a second after it starts.
- */
-const STRIKE_AFTER_MS = 300;
-const STRIKE_S = 0.8;
-const STRIKE_NEXT_MS = 1000;
-
-function StruckLine({ onDone }: { onDone: () => void }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const [said, setSaid] = React.useState(false);
-  const [strike, setStrike] = React.useState(false);
-  const done = React.useRef(onDone);
-  done.current = onDone;
-  React.useEffect(() => {
-    if (!said) return;
-    const timer = setTimeout(
-      () => setStrike(true),
-      reduce ? 0 : STRIKE_AFTER_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [said, reduce]);
-  React.useEffect(() => {
-    if (!strike) return;
-    // A timer, not the line's animation end, as for the words.
-    const timer = setTimeout(() => done.current(), reduce ? 0 : STRIKE_NEXT_MS);
-    return () => clearTimeout(timer);
-  }, [strike, reduce]);
-  return (
-    <del
-      className={`relative self-start text-xl no-underline transition-colors duration-600 ${strike ? "text-muted-foreground" : "text-foreground"}`}
-    >
-      <TextEffect
-        as="p"
-        onDone={() => setSaid(true)}
-        text="Give us permission to train AI models with your data"
-      />
-      <motion.span
-        animate={{ scaleX: strike ? 1 : 0 }}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-[58%] h-0.5 origin-left bg-current"
-        initial={false}
-        transition={{
-          duration: reduce ? 0 : STRIKE_S,
-          ease: [0.6, 0, 0.2, 1],
-        }}
-      />
-    </del>
   );
 }
 

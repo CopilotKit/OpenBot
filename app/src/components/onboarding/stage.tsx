@@ -14,15 +14,82 @@ import {
   useState,
 } from "react";
 
-/**
- * The full screen every onboarding step sits on: one column in the middle, `max-w-lg` (32rem) on
- * every step, as in the prototype. A step taller than the screen scrolls from the top.
- */
-export function Stage({ children }: { children: ReactNode }) {
+import { useSetup } from "./setup-context";
+import { WorkspacePreview } from "./workspace-preview";
+
+/** The centered onboarding form, with room for a second column on wide windows. */
+export function Stage({
+  children,
+  panel,
+  panelKind = "preview",
+}: {
+  children: ReactNode;
+  panel?: ReactNode;
+  panelKind?: "preview" | "booking";
+}) {
+  const setup = useSetup();
+  const progress = setup?.progress;
+  const right =
+    panel === undefined && setup ? (
+      <WorkspacePreview identity={setup.identity} rows={setup.rows} />
+    ) : (
+      panel
+    );
+  const booking = panelKind === "booking";
   return (
-    <div className="grid min-h-dvh w-full overflow-y-auto px-4 py-10 sm:px-6">
+    <div
+      className={
+        right ? "grid min-h-dvh w-full lg:grid-cols-2" : "grid min-h-dvh w-full"
+      }
+    >
       <DesktopDragStrip />
-      <div className="mx-auto my-auto w-full max-w-lg">{children}</div>
+      <div
+        className={
+          booking ? "hidden px-6 py-16 lg:grid" : "grid px-4 py-16 sm:px-6"
+        }
+      >
+        <div className="mx-auto my-auto w-full max-w-lg">
+          {progress && (
+            <div
+              aria-label="Setup progress"
+              aria-valuemax={progress.total}
+              aria-valuemin={1}
+              aria-valuenow={progress.position}
+              className="mb-6 flex gap-1"
+              role="progressbar"
+            >
+              {Array.from({ length: progress.total }, (_, i) => i + 1).map(
+                (position) => (
+                  <span
+                    aria-hidden
+                    className={
+                      position <= progress.position
+                        ? "h-1 w-6 rounded-full bg-foreground"
+                        : "h-1 w-6 rounded-full bg-muted"
+                    }
+                    key={position}
+                  />
+                ),
+              )}
+            </div>
+          )}
+          {children}
+        </div>
+      </div>
+      {right &&
+        (booking ? (
+          <div className="grid min-w-0 items-center bg-background px-4 py-16 sm:px-6 lg:bg-muted">
+            {right}
+          </div>
+        ) : (
+          <div
+            aria-hidden
+            className="relative hidden min-w-0 overflow-hidden lg:block"
+            inert
+          >
+            {right}
+          </div>
+        ))}
     </div>
   );
 }

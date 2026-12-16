@@ -1,3 +1,4 @@
+import type { AiConnectionEntry } from "@/lib/api/generated/model";
 import {
   ME_PATH,
   meResponse,
@@ -83,6 +84,8 @@ export type OnboardingState = {
   };
   capabilities: Record<string, boolean>;
   apps: AppsFixture;
+  /** Scoped multi-provider support. Undefined simulates an older server. */
+  personalConnections?: AiConnectionEntry[];
   /** The ids of the apps this person has connected. */
   connected: string[];
   bots: unknown[];
@@ -102,7 +105,14 @@ export type OnboardingServer = {
   /** While set, the Bots list is not answered until it settles: a slow server. */
   botsHeld: Promise<void> | null;
   /** Make a read or a write fail with a 503 until set back. */
-  failing: Set<"deployment" | "complete" | "apps" | "personal-ai" | "sign-out">;
+  failing: Set<
+    | "deployment"
+    | "complete"
+    | "apps"
+    | "personal-ai"
+    | "personal-ai-write"
+    | "sign-out"
+  >;
   /** Every request, as `METHOD path`. */
   requests: string[];
   /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
@@ -226,7 +236,7 @@ type Overrides = Partial<Omit<OnboardingState, "user">> & {
 
 function aiConnectionBody(ai: OnboardingState["organizationAi"]) {
   return {
-    provider: ai.ready ? { id: "openai", name: "OpenAI" } : null,
+    provider: ai.ready ? "openai" : null,
     login: ai.ready ? "api-key" : null,
     model: null,
     endpointHost: null,
@@ -357,16 +367,54 @@ export function serveOnboarding(
         return myCapabilitiesResponse({ capabilities: state.capabilities });
       if (path === CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: [] });
-      if (path === PERSONAL_AI_PATH && method === "GET") {
+      if (path === PERSONAL_AI_PATH || path === `${PERSONAL_AI_PATH}s`) {
         if (server.failing.has("personal-ai")) return unavailable();
         if (!state.personalAi)
           return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        const entries = state.personalConnections;
+        if (path !== PERSONAL_AI_PATH && !entries)
+          return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        if (entries && (method === "POST" || method === "PUT")) {
+          const input = body();
+          if (server.failing.has("personal-ai-write")) return unavailable();
+          const provider = String(
+            input.provider,
+          ) as AiConnectionEntry["provider"];
+          const old = entries.find((entry) => entry.provider === provider);
+          const entry: AiConnectionEntry = {
+            id: provider,
+            provider,
+            login: "api-key",
+            ready: true,
+            isDefault: old?.isDefault ?? entries.length === 0,
+            problem: null,
+            model: null,
+            endpointHost: null,
+            connectedAt: "2026-12-16T00:00:00Z",
+          };
+          if (old) entries.splice(entries.indexOf(old), 1, entry);
+          else entries.push(entry);
+          state.personalAi.uses = "personal";
+          if (method === "POST")
+            return NativeResponse.json(entry, { status: 201 });
+        }
+        if (path !== PERSONAL_AI_PATH)
+          return NativeResponse.json({
+            connections: entries,
+            signIns: [],
+            nextCursor: null,
+          });
+        const defaultEntry = entries?.find((entry) => entry.isDefault);
+        const connection = aiConnectionBody({
+          ready: state.personalAi.uses === "personal",
+          editable: true,
+          source: "stored",
+        });
         return NativeResponse.json({
-          connection: aiConnectionBody({
-            ready: state.personalAi.uses === "personal",
-            editable: true,
-            source: "stored",
-          }),
+          connection: {
+            ...connection,
+            provider: defaultEntry?.provider ?? connection.provider,
+          },
           organization: { ready: state.organizationAi.ready, provider: null },
           uses: state.personalAi.uses,
           required: state.personalAi.required,

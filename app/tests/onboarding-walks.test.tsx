@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { queryClient } from "@/query-client";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
 import { type OnboardingView, openOnboarding } from "./onboarding-open";
@@ -91,7 +92,7 @@ async function walk(
     );
     switch (step) {
       case "welcome":
-        await press(view, "Continue");
+        await press(view, "Get started");
         seen.said.welcome = body?.textContent ?? "";
         break;
       case "about":
@@ -101,32 +102,65 @@ async function walk(
         await press(view, "Continue");
         break;
       case "ai": {
-        // On OpenBot Cloud the step waits for an AI: one is connected, as if in the chooser.
-        const own = server.state.personalAi;
-        if (own?.required) {
-          server.state.personalAi = { ...own, uses: "personal" };
-          await queryClient.invalidateQueries();
+        // The Cloud owner adds two verified providers through the real chooser.
+        if (server.state.personalConnections) {
+          const connect = async (provider: string, keyLabel: string) => {
+            await press(view, provider);
+            const field = await view.findByLabelText(keyLabel);
+            await userEvent
+              .setup({ document: field.ownerDocument })
+              .type(field, "test-key");
+            await press(view, "Connect");
+          };
+          await connect("ChatGPT", "OpenAI API key");
+          await press(view, "Add more");
+          await connect("Claude", "Anthropic API key");
+          await view.findByText(/Uses your Anthropic API key/);
           await press(view, "Continue");
         } else await press(view, "Skip for now");
         break;
       }
       case "apps":
+        if (server.state.personalConnections) {
+          // The authorization return is covered separately. Supply its server confirmation here.
+          server.state.connected.push("composio-gmail");
+          await queryClient.invalidateQueries();
+        }
         await waitFor(
           () =>
             expect(view.container.querySelector("[data-apps]")).not.toBeNull(),
           { timeout: 3_000 },
         );
         seen.said.apps =
-          view.container.querySelector("h1")?.getAttribute("aria-label") ?? "";
+          body?.querySelector("[data-apps-description] .sr-only")
+            ?.textContent ?? "";
         await press(view, "Continue");
         break;
       case "preferences":
+        if (server.state.personalConnections) {
+          fireEvent.click(
+            await view.findByRole("switch", { name: "Extra vigilant" }),
+          );
+          await waitFor(() => expect(server.state.askFirst).toBe(true));
+        }
         await press(view, "Continue");
         break;
       case "business":
         await press(view, "Maybe later");
         break;
       case "task": {
+        if (server.state.personalConnections) {
+          const recap = await waitFor(() => {
+            const text =
+              view.container.querySelector("[data-setup-recap]")?.textContent;
+            if (!text?.includes("Gmail connected"))
+              throw new Error("Gmail missing from recap");
+            return text;
+          });
+          expect(recap).toContain("OpenAI API key");
+          expect(recap).toContain("Anthropic API key");
+          expect(recap).toContain("Extra vigilant is on");
+        }
         seen.said.task = body?.textContent ?? "";
         // The decision card's first row is picked; Continue sends it.
         const picked = await waitFor(
@@ -168,8 +202,8 @@ async function walk(
   throw new Error("the walk never reached a first task");
 }
 
-test("OpenBot Cloud, an owner: About you, Your AI for everyone, apps, preferences, OpenBot for Business, the task", async () => {
-  const server = serveOnboarding("cloud-owner");
+test("OpenBot Cloud, an owner: About you, Your AI, apps, preferences, OpenBot for Business, the task", async () => {
+  const server = serveOnboarding("cloud-owner", { personalConnections: [] });
   const seen = await walk(openOnboarding("/onboarding"), server);
   expect(seen.steps).toEqual([
     "about",

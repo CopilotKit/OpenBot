@@ -16,6 +16,7 @@ import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { PreviewBar } from "@/components/onboarding/preview-bar";
+import { SetupContext } from "@/components/onboarding/setup-context";
 import {
   FollowSystemMotion,
   SETTLE_EASE,
@@ -27,6 +28,7 @@ import {
   Stage,
 } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
+import { useSetupActivity } from "@/components/onboarding/use-setup-activity";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +62,7 @@ import {
   STEP_ORDER,
   type StepId,
   selfHosted,
+  setupProgress,
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
@@ -237,6 +240,9 @@ function OnboardingSteps({
   const search = Route.useSearch();
   const me = useQuery(currentUserQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
+  const [notificationsConfirmed, setNotificationsConfirmed] =
+    React.useState(false);
+  const activity = useSetupActivity(facts, notificationsConfirmed, !preview);
   const advance = useMutation(advanceOnboardingMutationOptions(queryClient));
   const complete = useMutation(completeOnboardingMutationOptions(queryClient));
 
@@ -318,7 +324,7 @@ function OnboardingSteps({
   const { mutate: save } = advance;
   React.useEffect(() => {
     // Somebody who finished onboarding has no place in it to keep.
-    if (finished) return;
+    if (finished || preview) return;
     if (savedStep === undefined || savedStep === STEP_NUMBER[current]) return;
     /*
      * A save that fails is tried again on the next move, since the saved step still differs. It is
@@ -329,7 +335,7 @@ function OnboardingSteps({
       onError: (error) =>
         console.warn("Your place in onboarding was not saved.", error),
     });
-  }, [current, savedStep, save, finished]);
+  }, [current, savedStep, save, finished, preview]);
 
   /*
    * CONTINUE PUSHES, AND BACK RETURNS THROUGH HISTORY WHEN IT CAN. Continue adds an entry carrying
@@ -366,6 +372,7 @@ function OnboardingSteps({
     then: () => void,
     { fade = true }: { fade?: boolean } = {},
   ) => {
+    if (preview) return;
     if (!finished) await complete.mutateAsync(undefined);
     if (fade) {
       setLeaving(true);
@@ -455,27 +462,45 @@ function OnboardingSteps({
          * The first step comes in too. Not `initial={false}`: that would stop every animation
          * inside the first step as well, and its heading would be drawn whole, not word by word.
          */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            animate={{
-              ...STEP_HERE,
-              transition: reduced
-                ? { duration: 0 }
-                : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
-            }}
-            data-onboarding-step={current}
-            exit={{
-              ...STEP_LEAVING,
-              transition: reduced
-                ? { duration: 0 }
-                : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
-            }}
-            initial={STEP_COMING}
-            key={current}
-          >
-            {screen}
-          </motion.div>
-        </AnimatePresence>
+        <SetupContext.Provider
+          value={{
+            step: current,
+            ...activity,
+            previewOnly: preview !== null,
+            progress: onboarded
+              ? undefined
+              : setupProgress(ids, current, facts.terms),
+            confirmNotifications: () => setNotificationsConfirmed(true),
+          }}
+        >
+          {preview && (
+            <p className="px-4 pt-14 text-center text-sm text-muted-foreground">
+              Preview only. Use the preview bar to change steps.
+            </p>
+          )}
+          <AnimatePresence mode="wait">
+            <motion.div
+              animate={{
+                ...STEP_HERE,
+                transition: reduced
+                  ? { duration: 0 }
+                  : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
+              }}
+              data-onboarding-step={current}
+              exit={{
+                ...STEP_LEAVING,
+                transition: reduced
+                  ? { duration: 0 }
+                  : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
+              }}
+              inert={preview !== null || leaving}
+              initial={STEP_COMING}
+              key={current}
+            >
+              {screen}
+            </motion.div>
+          </AnimatePresence>
+        </SetupContext.Provider>
         {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
         <PageSignOut className={preview ? "top-12" : undefined} />
       </motion.div>

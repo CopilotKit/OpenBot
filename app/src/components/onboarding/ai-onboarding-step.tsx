@@ -1,53 +1,56 @@
 import { useQuery } from "@tanstack/react-query";
-import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
+import { IconPlus } from "@/components/icons";
 import {
   ChooseConnection,
   ChooserCard,
+  type ChooserMode,
   ConnectedRow,
 } from "@/components/settings/ai-connection-chooser";
 import { Button } from "@/components/ui/button";
-import type { DescribedConnection } from "@/lib/ai-connection/describe";
 import { isSignIn } from "@/lib/ai-connection/providers";
 import {
+  type AiConnections,
   aiConnectionQueryOptions,
+  aiConnectionsQueryOptions,
+  type ConnectionScope,
   desktopAiSupportQueryOptions,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import type {
+  AiConnection,
+  AiConnectionEntry,
   AiConnectionLogin,
   AiConnectionProvider,
 } from "@/lib/api/generated/model";
+import { loadFailure } from "@/lib/load-failure";
 import type { AiStepKind } from "@/lib/onboarding/steps";
 import { reportAiStep } from "@/lib/onboarding/telemetry";
 import { AiWayOut } from "./ai-way-out";
-import { SETTLE_EASE, Stage } from "./stage";
+import { useSetup } from "./setup-context";
+import { Stage } from "./stage";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
 
-/** How long the providers wait after the sentence ends, so it is read first. */
-const PROVIDERS_AFTER_MS = 2000;
-/** How long the providers' room takes to open. */
-const OPEN_S = 0.7;
 const PREVIEW_SIGN_INS: AiConnectionProvider[] = ["openai", "anthropic", "xai"];
 
-/**
- * Your AI. One sentence, at the pace of every step, then, two seconds after it ends, the
- * providers: the rows of Settings' chooser, connecting in place.
- *
- * What it connects comes from `kind` (lib/onboarding/steps.ts):
- *
- * - `organization`: an owner or admin sets the organization's AI, for everyone. "Only for me"
- *   switches to their own, where they may have one.
- * - `personal`: the person's own AI.
- * - `desktop`: OpenBot Desktop on this computer, through the Desktop window, with no "Only for me".
- *
- * `holdsBack` (OpenBot Cloud, nothing connected): Continue appears once a provider connects.
- * On deployments that allow skipping, "Skip for now" is offered on the provider list.
- * Another organization with an AI for everyone is the way out.
- */
+type ScopedConnection = {
+  scope: ConnectionScope;
+  entry: AiConnection | AiConnectionEntry;
+};
+
+function connectedIn(
+  scope: ConnectionScope,
+  list: AiConnections | null | undefined,
+  single: AiConnection | null | undefined,
+): ScopedConnection[] {
+  return (list?.connections ?? (single ? [single] : []))
+    .filter((entry) => entry.provider !== null)
+    .map((entry) => ({ scope, entry }));
+}
+
 export function AiOnboardingStep({
   next,
+  back,
   kind,
   holdsBack,
   previewSignIn = false,
@@ -56,8 +59,9 @@ export function AiOnboardingStep({
   holdsBack: boolean;
   previewSignIn?: boolean;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const personal = useQuery(personalAiConnectionQueryOptions());
+  const setup = useSetup();
+  const previewOnly = setup?.previewOnly === true || previewSignIn;
+  const own = useQuery(personalAiConnectionQueryOptions()).data;
   const organization = useQuery({
     ...aiConnectionQueryOptions(),
     enabled: kind !== "personal",
@@ -66,63 +70,59 @@ export function AiOnboardingStep({
     ...desktopAiSupportQueryOptions(),
     enabled: kind === "desktop",
   });
-
-  const [said, setSaid] = React.useState(false);
-  const [open, setOpen] = React.useState(false);
-  // Once open: drawn without clipping, so a focus ring or a menu at its edge shows whole.
-  const [opened, setOpened] = React.useState(false);
-  // The funnel's first step: the providers shown, once per visit to the step (a ref, so React's
-  // development double effects don't count it twice). Never in the dev preview.
-  const viewed = React.useRef(false);
-  React.useEffect(() => {
-    if (!open || previewSignIn || viewed.current) return;
-    viewed.current = true;
-    void reportAiStep({ action: "viewed", connects: kind });
-  }, [open, previewSignIn, kind]);
-  React.useEffect(() => {
-    if (!said) return;
-    if (reduce) {
-      setOpen(true);
-      return;
-    }
-    const timer = setTimeout(() => setOpen(true), PROVIDERS_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [said, reduce]);
-
-  const [scope, setScope] = React.useState<"organization" | "personal">(
-    kind === "personal" ? "personal" : "organization",
-  );
-  // The funnel's second step: a provider chosen, with whose AI it connects as the list stands.
-  const providerChosen = (chosen: {
-    provider: AiConnectionProvider;
-    login: AiConnectionLogin | null;
-  }) =>
-    void reportAiStep({
-      action: "provider_clicked",
-      connects: kind === "desktop" ? "desktop" : scope,
-      ...chosen,
-    });
-  const [connected, setConnected] = React.useState<DescribedConnection | null>(
-    null,
-  );
-  const [hasSelection, setHasSelection] = React.useState(false);
-  const own = personal.data ?? null;
-  const has = connected !== null || (own !== null && own.uses !== "none");
-  const addingProvider = hasSelection && !connected;
-  const showNext = !addingProvider && (has || !holdsBack);
-  const canSwitchScope =
-    kind === "organization" &&
-    own?.available === true &&
-    !connected &&
-    !addingProvider;
-
   const inDesktop = kind === "desktop" && support.data === "in-place";
-  // On OpenBot Cloud the organization's AI sits beside each person's own, and an admin may share
-  // their own sign-in as it, as in Settings.
-  const organizationWide = own?.available === true;
+  const canShare = kind === "organization" && own?.available === true;
+  const [selectedScope, setScope] = React.useState<ConnectionScope>();
+  const scope =
+    selectedScope ??
+    (kind === "personal" || canShare ? "personal" : "organization");
+  const organizationName = setup?.identity.organization;
+  const sharedLabel = organizationName
+    ? `Everyone at ${organizationName}`
+    : "Everyone in the organization";
+  const connects = kind === "desktop" ? "desktop" : scope;
+
+  const mine = useQuery({
+    ...aiConnectionsQueryOptions("personal"),
+    enabled: !previewOnly && (kind === "personal" || canShare),
+  });
+  const shared = useQuery({
+    ...aiConnectionsQueryOptions("organization"),
+    enabled: !previewOnly && kind !== "personal",
+  });
+  const [adding, setAdding] = React.useState(false);
+  const [selected, setSelected] = React.useState(false);
+  const currentList = scope === "personal" ? mine : shared;
+  const personalRows =
+    kind === "personal" || canShare
+      ? connectedIn("personal", mine.data, own?.connection)
+      : [];
+  const organizationRows =
+    kind !== "personal"
+      ? connectedIn("organization", shared.data, organization.data)
+      : [];
+  const rows = [...personalRows, ...organizationRows];
+  const usable =
+    !holdsBack &&
+    (own?.uses === "personal" ||
+      own?.uses === "organization" ||
+      rows.some(({ entry }) => entry.ready));
+  const summary = usable && !adding;
+  const availableScopes: ConnectionScope[] = canShare
+    ? ["personal", "organization"]
+    : [scope];
+  const canAdd = availableScopes.some(
+    (candidate) => (candidate === "personal" ? mine : shared).data != null,
+  );
+  const listFailed =
+    !previewOnly &&
+    availableScopes.some(
+      (candidate) => (candidate === "personal" ? mine : shared).isError,
+    );
+
   const share = previewSignIn
     ? { signIns: PREVIEW_SIGN_INS, mine: null }
-    : organizationWide && !inDesktop && own
+    : canShare && own
       ? {
           signIns: own.signIns,
           mine:
@@ -131,134 +131,185 @@ export function AiOnboardingStep({
               : null,
         }
       : undefined;
+  let mode: ChooserMode;
+  if (adding && currentList.data) {
+    mode = {
+      kind: "adding",
+      scope,
+      connected: currentList.data.connections,
+      signIns: currentList.data.signIns,
+      inDesktop,
+    };
+  } else if (scope === "personal") {
+    mode = {
+      kind: "personal",
+      signIns: previewSignIn ? PREVIEW_SIGN_INS : (own?.signIns ?? []),
+    };
+  } else {
+    mode = {
+      kind: "organization",
+      inDesktop,
+      organizationWide: canShare,
+      share,
+    };
+  }
+  const showChooser = !summary && (!adding || currentList.data != null);
+  const viewed = React.useRef(false);
+  React.useEffect(() => {
+    if (!showChooser || previewOnly || viewed.current) return;
+    viewed.current = true;
+    void reportAiStep({ action: "viewed", connects });
+  }, [showChooser, previewOnly, connects]);
 
-  const chooser =
-    scope === "personal" ? (
-      own || previewSignIn ? (
-        <ChooseConnection
-          connection={own?.connection}
-          key="personal"
-          list="scroll"
-          mode={{
-            kind: "personal",
-            signIns: previewSignIn ? PREVIEW_SIGN_INS : (own?.signIns ?? []),
-          }}
-          onConnected={(result) => setConnected(result.connection)}
-          onProviderChosen={providerChosen}
-          onProviderSelectionChange={setHasSelection}
-          previewOnly={previewSignIn}
-        />
-      ) : null
-    ) : organization.data || previewSignIn ? (
-      <ChooseConnection
-        connection={organization.data ?? undefined}
-        key="organization"
-        list="scroll"
-        mode={{
-          kind: "organization",
-          inDesktop: inDesktop && !previewSignIn,
-          organizationWide,
-          share,
-        }}
-        onConnected={(result) => setConnected(result.connection)}
-        onProviderChosen={providerChosen}
-        onProviderSelectionChange={setHasSelection}
-        previewOnly={previewSignIn}
-      />
-    ) : null;
+  function providerChosen(chosen: {
+    provider: AiConnectionProvider;
+    login: AiConnectionLogin | null;
+  }) {
+    if (!previewOnly)
+      void reportAiStep({ action: "provider_clicked", connects, ...chosen });
+  }
+
+  function closeChooser() {
+    setSelected(false);
+    setAdding(false);
+  }
+
+  function addMore() {
+    if (currentList.data == null && canShare) {
+      setScope(scope === "personal" ? "organization" : "personal");
+    }
+    setAdding(true);
+  }
 
   return (
     <Stage>
-      <div className="flex flex-col gap-8">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          delay={0.1}
-          onDone={() => setSaid(true)}
-          text="Bring your own AI, we won't restrict your usage."
-        />
-        {/*
-         * The providers open as the prototype's do: the room for them grows smoothly, so the
-         * sentence above moves up with it instead of jumping, and they fade in as it grows.
-         */}
-        <motion.div
-          animate={
-            open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }
-          }
-          className={opened ? undefined : "overflow-hidden"}
-          data-ai-providers-open={opened ? "" : undefined}
-          initial={false}
-          onAnimationComplete={() => {
-            if (open) setOpened(true);
-          }}
-          transition={
-            reduce
-              ? { duration: 0 }
-              : {
-                  height: { duration: OPEN_S, ease: SETTLE_EASE },
-                  opacity: { duration: 0.5, ease: "easeOut", delay: 0.15 },
-                }
-          }
-        >
-          {open ? (
-            <div className="flex flex-col gap-4">
-              <div data-ai-scope={scope}>
-                <ChooserCard>
-                  {connected ? (
-                    <div className="flex flex-col gap-4">
-                      <ConnectedRow
-                        connection={connected}
-                        owner={
-                          scope === "organization" ? "organization" : "you"
-                        }
-                      />
-                      <div className="flex justify-end">
-                        <Button
-                          onClick={() => {
-                            setConnected(null);
-                            setHasSelection(false);
-                          }}
-                          variant="ghost"
-                        >
-                          Change
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    chooser
-                  )}
-                </ChooserCard>
-              </div>
-              {canSwitchScope || showNext ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {canSwitchScope ? (
-                    <Button
-                      onClick={() => {
-                        setHasSelection(false);
-                        setScope(
-                          scope === "organization"
-                            ? "personal"
-                            : "organization",
-                        );
-                      }}
-                      variant="ghost"
-                    >
-                      {scope === "organization"
-                        ? "Only for me"
-                        : "For everyone"}
-                    </Button>
-                  ) : null}
-                  {showNext ? (
-                    <Button onClick={next}>
-                      {has ? "Continue" : "Skip for now"}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-              <AiWayOut />
+      <div className="flex flex-col gap-5">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold">
+            {summary ? "Your AI is connected" : "Which AI do you already use?"}
+          </h1>
+          {!summary && (
+            <p className="text-muted-foreground">
+              Bots need an AI to run tasks. Start with the one you use most. You
+              can connect others later.
+            </p>
+          )}
+        </div>
+        {canShare && !summary && !selected && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">
+              Who can use this connection?
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                aria-pressed={scope === "personal"}
+                onClick={() => setScope("personal")}
+                variant={scope === "personal" ? "secondary" : "outline"}
+              >
+                Just me
+              </Button>
+              <Button
+                aria-pressed={scope === "organization"}
+                onClick={() => setScope("organization")}
+                variant={scope === "organization" ? "secondary" : "outline"}
+              >
+                {sharedLabel}
+              </Button>
             </div>
-          ) : null}
-        </motion.div>
+            <p className="text-sm text-muted-foreground">
+              {scope === "personal"
+                ? "Only your Bots use this connection."
+                : "People without their own AI can use this connection for their Bots."}
+            </p>
+          </fieldset>
+        )}
+        {summary ? (
+          <div className="flex flex-col gap-2">
+            {rows.map(({ entry, scope: owner }) => (
+              <div key={`${owner}:${entry.provider}`}>
+                <ConnectedRow
+                  connection={entry}
+                  ready={entry.ready}
+                  owner={owner === "personal" ? "you" : "organization"}
+                />
+                <p className="px-3 py-1 text-sm text-muted-foreground">
+                  {owner === "personal" ? "Just you" : sharedLabel}
+                  {"isDefault" in entry &&
+                  entry.isDefault &&
+                  rows.filter((row) => row.scope === owner).length > 1
+                    ? " · Default"
+                    : ""}
+                  {!entry.ready ? " · Needs attention" : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : showChooser ? (
+          <div data-ai-scope={scope} data-ai-providers-open="">
+            <ChooserCard>
+              <ChooseConnection
+                connection={
+                  adding
+                    ? undefined
+                    : scope === "personal"
+                      ? own?.connection
+                      : (organization.data ?? undefined)
+                }
+                key={scope}
+                list="scroll"
+                mode={mode}
+                onConnected={closeChooser}
+                onProviderChosen={providerChosen}
+                onProviderSelectionChange={setSelected}
+                onSelectConnected={adding ? closeChooser : undefined}
+                previewOnly={previewOnly}
+              />
+            </ChooserCard>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Adding more providers is unavailable for this connection.
+          </p>
+        )}
+        {listFailed && (
+          <div className="flex items-center gap-2" role="alert">
+            <p className="text-sm text-destructive">
+              {loadFailure(
+                currentList.error ?? mine.error ?? shared.error,
+                "Couldn't load your AI connections.",
+              )}
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                if (mine.isError) void mine.refetch();
+                if (shared.isError) void shared.refetch();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {!selected && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {!summary && (adding || back) && (
+              <Button onClick={adding ? closeChooser : back} variant="ghost">
+                Back
+              </Button>
+            )}
+            {summary && canAdd && (
+              <Button onClick={addMore} variant="outline">
+                <IconPlus aria-hidden />
+                Add more
+              </Button>
+            )}
+            <Button disabled={holdsBack} onClick={next}>
+              {usable || holdsBack ? "Continue" : "Skip for now"}
+            </Button>
+          </div>
+        )}
+        {!previewOnly && !usable && <AiWayOut />}
       </div>
     </Stage>
   );

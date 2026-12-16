@@ -52,9 +52,9 @@ const organizationField = (view: OnboardingView) =>
 const card = (view: OnboardingView) =>
   waitFor(() => {
     const found = view.container.querySelector<HTMLElement>(
-      "[data-business-card]",
+      "[data-workspace-preview]",
     );
-    if (!found) throw new Error("no business card");
+    if (!found) throw new Error("no workspace preview");
     return found;
   });
 /** Typed as a person types: the box is a Base UI input, which reads keystrokes, not `change`. */
@@ -77,7 +77,7 @@ test("the heading, and the name filled in from the person", async () => {
     name: "Tell us about yourself",
   });
   // The prototype's size for every step's heading: a line of text, not a page title.
-  expect(title.className).toContain("text-xl");
+  expect(title.className).toContain("text-2xl");
   expect(title.className).not.toMatch(/text-[34]xl/);
   expect((await nameField(view)).value).toBe("Maya Lopez");
 });
@@ -97,7 +97,7 @@ test("a name still to be given, or one that is the email, starts empty", async (
   expect((await nameField(again)).value).toBe("");
 });
 
-test("what is typed shows on the card at once", async () => {
+test("what is typed shows in the preview at once", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=about");
   await typeInto(await nameField(view), "Maya L. Lopez");
@@ -105,7 +105,7 @@ test("what is typed shows on the card at once", async () => {
   const shown = await card(view);
   expect(shown.textContent).toContain("Maya L. Lopez");
   expect(shown.textContent).toContain("Acme Labs");
-  expect(shown.textContent).toContain("maya@example.com");
+  expect(shown.textContent).not.toContain("maya@example.com");
 });
 
 test("an owner's organization can be renamed, and Continue saves it once", async () => {
@@ -155,27 +155,18 @@ test("the personal edition has no organization", async () => {
   const view = openOnboarding("/onboarding?step=about");
   await nameField(view);
   expect(view.queryByRole("textbox", { name: "Organization" })).toBeNull();
-  expect((await card(view)).textContent).toContain("maya@example.com");
+  expect((await card(view)).textContent).toContain("Maya Lopez");
 });
 
-test("an empty card says what goes where, as the prototype's does", async () => {
-  serveOnboarding("cloud-owner", {
-    user: { name: "maya@example.com", needsName: true },
-  });
+test("unsaved identity does not change the saved activity", async () => {
+  serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=about");
   const field = await organizationField(view);
-  // Cleared once the organization's own name is in, as a person would.
-  await waitFor(() => expect(field.value).not.toBe(""));
-  await typeInto(field, "  ");
+  await waitFor(() => expect(field.value).toBe("Acme"));
+  await typeInto(field, "Acme Labs");
   const shown = await card(view);
-  expect(shown.textContent).toContain("Your name");
-  expect(shown.textContent).toContain("Your organization");
-  // The organization's tile waits, outlined, for a name to take its letter from.
-  expect(shown.querySelector("[data-card-logo][data-empty]")).not.toBeNull();
-  await typeInto(await organizationField(view), "Acme Labs");
-  expect(shown.textContent).not.toContain("Your organization");
-  expect(shown.querySelector("[data-card-logo]")?.textContent).toBe("A");
-  expect(shown.querySelector("[data-card-logo][data-empty]")).toBeNull();
+  expect(shown.querySelector("ul")?.textContent).toContain("Acme");
+  expect(shown.querySelector("ul")?.textContent).not.toContain("Acme Labs");
 });
 
 test("Continue waits for a name", async () => {

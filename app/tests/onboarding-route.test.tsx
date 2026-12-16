@@ -166,6 +166,17 @@ test("where there are no terms, Welcome comes first and is saved as 10", async (
   await waitFor(() => expect(server.saves).toEqual([10]));
 });
 
+test("Cloud progress counts the welcome and keeps the workspace preview passive", async () => {
+  server = serveOnboarding("cloud-owner");
+  const view = open("/onboarding?step=about");
+  const progress = await view.findByRole("progressbar", {
+    name: "Setup progress",
+  });
+  expect(progress.getAttribute("aria-valuenow")).toBe("2");
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  expect(preview?.closest("[inert]")).not.toBeNull();
+});
+
 test("Continue adds the next step to the address and to history, and saves it", async () => {
   server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=about");
@@ -223,7 +234,10 @@ test("on OpenBot Cloud, no step after Your AI is reachable until an AI is connec
   server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=apps");
   await onStep(view, "ai");
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  expect(
+    (view.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
 });
 
 test("until the deployment answers nothing is drawn; a failure says so and Try again goes on", async () => {

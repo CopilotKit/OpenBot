@@ -536,6 +536,7 @@ export function ChooseConnection({
   onConnected,
   onProviderChosen,
   onProviderSelectionChange,
+  onSelectConnected,
   previewOnly = false,
 }: {
   /**
@@ -567,6 +568,8 @@ export function ChooseConnection({
     login: AiConnectionLogin | null;
   }) => void;
   onProviderSelectionChange?: (selected: boolean) => void;
+  /** Onboarding returns to the summary when a working provider is selected. */
+  onSelectConnected?: () => void;
   /** The dev onboarding preview may offer methods the server does not support. */
   previewOnly?: boolean;
 }) {
@@ -730,6 +733,17 @@ export function ChooseConnection({
   }, []);
 
   function choose(next: AiProvider | null, byPerson = true) {
+    if (
+      byPerson &&
+      next &&
+      onSelectConnected &&
+      adding?.connected.some(
+        (entry) => entry.provider === next.id && entry.ready,
+      )
+    ) {
+      onSelectConnected();
+      return;
+    }
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
@@ -1216,12 +1230,22 @@ export function ChooseConnection({
 
   /** One provider's row: in the list, or alone once it is chosen. */
   function renderRow(row: AiProvider) {
+    const name = onboarding
+      ? ((
+          {
+            openai: "ChatGPT",
+            anthropic: "Claude",
+            xai: "Grok",
+            google: "Gemini",
+          } as Record<string, string>
+        )[row.id] ?? row.name)
+      : row.name;
     if (onboarding && provider) {
       return (
         <Item className="p-0" key={row.id} size="sm">
           <ProviderTile header plain provider={row} />
           <ItemContent>
-            <h2 className="font-medium text-base">{row.name}</h2>
+            <h2 className="font-medium text-base">{name}</h2>
           </ItemContent>
         </Item>
       );
@@ -1260,7 +1284,7 @@ export function ChooseConnection({
         <ProviderTile plain={onboarding} provider={row} />
         <ItemContent>
           <ItemTitle>
-            {row.name}
+            {name}
             {entry?.isDefault && adding && adding.connected.length > 1 ? (
               <span className="font-normal text-muted-foreground text-xs">
                 Default
@@ -1402,10 +1426,10 @@ export function ChooseConnection({
                     <ItemTitle>{loginLabel(option)}</ItemTitle>
                     <ItemDescription id={`ai-method-description-${option}`}>
                       {option === "plan"
-                        ? `Use your ${signInWords(provider.id, option)}.`
+                        ? `Use your ${signInWords(provider.id, option)}. Approve access so your Bots can run with this plan, subject to its usage limits.`
                         : option === "oauth"
-                          ? `Use your ${provider.name} account.`
-                          : "Use a key from your developer account."}
+                          ? `Approve access with your ${provider.name} account so your Bots can run tasks.`
+                          : "Use a key from your developer account. Usage follows the provider’s API billing."}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -2201,9 +2225,11 @@ function ShareMine({
 export function ConnectedRow({
   connection,
   owner = "you",
+  ready = true,
 }: {
   connection: DescribedConnection;
   owner?: AiConnectionOwner;
+  ready?: boolean;
 }) {
   // Who is reading, only to say "your" of a sign-in they shared themselves.
   const viewer = useQuery({
@@ -2219,11 +2245,19 @@ export function ConnectedRow({
         <ItemDescription>{described?.summary}</ItemDescription>
       </ItemContent>
       <ItemActions>
-        <IconCircleCheckFilled
-          aria-label="Connected"
-          className="size-5 text-success"
-          role="img"
-        />
+        {ready ? (
+          <IconCircleCheckFilled
+            aria-label="Connected"
+            className="size-5 text-success"
+            role="img"
+          />
+        ) : (
+          <IconAlertTriangleFilled
+            aria-label="Needs attention"
+            className="size-5 text-destructive"
+            role="img"
+          />
+        )}
       </ItemActions>
     </Item>
   );

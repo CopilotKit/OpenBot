@@ -75,10 +75,10 @@ const card = (view: OnboardingView, title: string) =>
 test("the lines say what Bots do here, then the apps in two columns", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=apps");
-  await view.findByLabelText(
+  await view.findByText(
     "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
   );
-  await view.findByLabelText("Bots work better with your apps");
+  await view.findByRole("heading", { name: "Connect your apps" });
   const apps = await grid(view);
   expect(apps.className).toContain("sm:grid-cols-2");
   expect(
@@ -95,9 +95,10 @@ test("as in the prototype: as wide as every other step, its icons, and Connect a
   expect(column?.className).toContain("max-w-lg");
   expect(column?.className).not.toContain("max-w-3xl");
   // Routines repeat, learning looks back, proactive work is a bolt.
-  const line = await view.findByLabelText(
+  const sentence = await view.findByText(
     "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
   );
+  const line = sentence.closest("[data-apps-description]")!;
   expect(
     [...line.querySelectorAll("svg")].map((icon) =>
       (icon.getAttribute("class") ?? "")
@@ -115,7 +116,7 @@ test("as in the prototype: as wide as every other step, its icons, and Connect a
 test("without memory the line leaves out learning", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=apps");
-  await view.findByLabelText(
+  await view.findByText(
     "OpenBot's Bots can create routines and do proactive work on your behalf.",
   );
 });
@@ -137,6 +138,9 @@ test("a press opens the sign-in in a new tab, and the card says Connected once i
     expect((await card(view, "Gmail")).textContent).toContain("Connected"),
   );
   expect((await card(view, "Slack")).textContent).not.toContain("Connected");
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  expect(preview?.textContent).toContain("Gmail connected");
+  expect(preview?.textContent).not.toContain("Slack connected");
 });
 
 test("a blocked tab offers the sign-in as a link, whose page notes the way back to this step", async () => {
