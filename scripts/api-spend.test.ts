@@ -226,6 +226,12 @@ describe("every caller declares its cost", () => {
         rest: 0,
         why: "on main's push only",
       },
+      "watched: Every watched workflow passed on this commit": {
+        rest: rest(
+          "watched-on-pull per pull request run, no watched workflow ran on its head",
+        ),
+        why: `one listing of Desktop's runs on the head; on a pull request Desktop runs on, ${rest("watched-on-pull per minute it waits for a watched workflow's run")} a minute while it does, and one more for its jobs when it failed (watched-on-pull.test.ts)`,
+      },
       "verify: Require every check": {
         rest: 0,
         why: "reads the run's jobs only on a red run",
