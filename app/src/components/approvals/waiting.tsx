@@ -62,6 +62,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalQueueData,
@@ -254,7 +255,10 @@ function RequestRow({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
-  const words = approvalWords(request.action);
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, undefined, lookup),
+  );
+  const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
   return (
@@ -265,7 +269,9 @@ function RequestRow({
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none">
           {botName} wants to{" "}
-          {share ? approvalPhrase(request.action) : words.action}
+          {share
+            ? approvalPhrase(request.action, undefined, titleOf)
+            : words.action}
         </ItemTitle>
         {share ? null : (
           <ItemDescription className="line-clamp-none break-all">
@@ -554,7 +560,10 @@ function RequestAnswers({
   more?: ReactNode;
 }) {
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
-  const words = approvalWords(request.action);
+  const words = approvalWords(
+    request.action,
+    useAppTitleOf((lookup) => approvalWords(request.action, lookup)),
+  );
   const handOff = request.action.policy?.behaviour === "hand_off";
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
@@ -641,13 +650,18 @@ function requestReason(request: WaitingRequest): ReactNode {
  * allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const words = approvalWords(request.action);
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, undefined, lookup),
+  );
+  const words = approvalWords(request.action, titleOf);
   /*
    * A share is titled as its card is, who it goes to included: "Hand this to Ledger Bot". Split as
    * an action and its place, it read "Hand this to" over "Ledger Bot".
    */
   const share = shareOf(request.action) !== null;
-  const said = share ? approvalPhrase(request.action) : words.action;
+  const said = share
+    ? approvalPhrase(request.action, undefined, titleOf)
+    : words.action;
   const action = said.charAt(0).toUpperCase() + said.slice(1);
   return (
     <BoardRow
