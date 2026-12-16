@@ -99,7 +99,7 @@ export const ALREADY_WAITING =
  * ONE VOICE FOR EVERY STEP THAT DID NOT RUN: what happened, then the same two ways on.
  *
  * Three of these used to point three ways: "Do not assume it succeeded", "Run it again if it is
- * still needed" and "Carry on without it". A Bot told only not to assume did nothing with the gap,
+ * still needed" and "Continue without it". A Bot told only not to assume did nothing with the gap,
  * and one told to carry on left it out of its answer without a word. Every "not run" answer now says
  * what happened and then the same thing: run it again if it is still needed, or say in the answer
  * that it could not be had. `why` is one sentence, with its full stop.

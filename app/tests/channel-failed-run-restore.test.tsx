@@ -821,14 +821,14 @@ test.each(["a reload", "coming back from another conversation"])(
  * Found with the server killed and started again in the middle of a long turn: the backend ends that
  * run "Runner connection dropped", and the conversation opened again said only that.
  */
-test("a conversation whose server dropped its run says the Bot was interrupted, live and after a reload, with Carry on", async () => {
+test("a conversation whose server dropped its run says the Bot was interrupted, live and after a reload, with Continue", async () => {
   plans = [{ kind: "fails", message: "Runner connection dropped" }];
   const live = open();
   await send(live, "Write the plan as six files");
   const shown = await live.findByTestId("transcript-stopped");
   // FOUND ON OPENBOT CLOUD, 2026-12-01: said to be the backend that stopped answering.
   expect(within(shown).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
-  within(shown).getByRole("button", { name: "Carry on" });
+  within(shown).getByRole("button", { name: "Continue" });
   live.unmount();
   const back = open();
   await settled(back, "Write the plan as six files");
@@ -836,15 +836,15 @@ test("a conversation whose server dropped its run says the Bot was interrupted, 
   expect(within(restored).getByRole("alert").textContent).toBe(
     TURN_INTERRUPTED,
   );
-  within(restored).getByRole("button", { name: "Carry on" });
+  within(restored).getByRole("button", { name: "Continue" });
 });
 
 /*
  * FOUND ON OPENBOT CLOUD, 2026-12-01: a person whose turn was interrupted halfway through a week of
- * meetings pressed Carry on and asked whether it would pick up in the right place, with what it had
+ * meetings pressed Continue and asked whether it would pick up in the right place, with what it had
  * already read. It does: the next run is sent the work the interrupted one saved.
  */
-test("Carry on after an interrupted turn sends the Bot what the turn already did, and the turn finishes", async () => {
+test("Continue after an interrupted turn sends the Bot what the turn already did, and the turn finishes", async () => {
   plans = [
     {
       kind: "worksThenFails",
@@ -861,7 +861,7 @@ test("Carry on after an interrupted turn sends the Bot what the turn already did
   await live.findAllByText("Reading the first meeting.");
 
   const user = userEvent.setup({ document: live.container.ownerDocument });
-  await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
+  await user.click(within(stopped).getByRole("button", { name: "Continue" }));
   await live.findByText("All five meetings are summarised.");
   expect(live.queryByTestId("transcript-stopped")).toBeNull();
 
@@ -898,7 +898,7 @@ test.each(["Dismiss", "Escape"])(
     if (how === "Dismiss")
       await user.click(within(shown).getByRole("button", { name: "Dismiss" }));
     else {
-      within(shown).getByRole("button", { name: "Carry on" }).focus();
+      within(shown).getByRole("button", { name: "Continue" }).focus();
       await user.keyboard("{Escape}");
     }
     await waitFor(() =>
@@ -921,7 +921,7 @@ test.each(["Dismiss", "Escape"])(
     await send(back, "Please carry on");
     const next = await back.findByTestId("transcript-stopped");
     expect(within(next).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
-    within(next).getByRole("button", { name: "Carry on" });
+    within(next).getByRole("button", { name: "Continue" });
     expect(JSON.stringify(runInputs.at(-1)?.messages ?? [])).toContain(
       "Reading the first meeting.",
     );
@@ -931,22 +931,22 @@ test.each(["Dismiss", "Escape"])(
 /*
  * A Bot on a Claude plan whose engine went away part way through a reply: the server ends the turn
  * "The connection to Claude dropped. Ask the Bot to carry on." It asks for the Bot to carry on, so
- * the turn offers Carry on, live and in a conversation opened again, as a turn cut off here does.
+ * the turn offers Continue, live and in a conversation opened again, as a turn cut off here does.
  */
-test("a turn the server says to carry on offers Carry on, live and after a reload", async () => {
+test("a turn the server says to carry on offers Continue, live and after a reload", async () => {
   const DROPPED = "The connection to Claude dropped. Ask the Bot to carry on.";
   plans = [{ kind: "fails", message: DROPPED }];
   const live = open();
   await send(live, "Write the tide note for the harbour board");
   const shown = await live.findByTestId("transcript-stopped");
   expect(within(shown).getByRole("alert").textContent).toBe(DROPPED);
-  within(shown).getByRole("button", { name: "Carry on" });
+  within(shown).getByRole("button", { name: "Continue" });
   live.unmount();
   const back = open();
   await settled(back, "Write the tide note for the harbour board");
   const restored = await back.findByTestId("transcript-stopped");
   expect(within(restored).getByRole("alert").textContent).toBe(DROPPED);
-  within(restored).getByRole("button", { name: "Carry on" });
+  within(restored).getByRole("button", { name: "Continue" });
 });
 
 /*
@@ -955,7 +955,7 @@ test("a turn the server says to carry on offers Carry on, live and after a reloa
  * conversation showed word for word. The words are for whoever debugs it; the person is told what
  * happened and how to go on.
  */
-test("a run a connected Bot broke with a malformed stream says so plainly, live and after a reload, with Carry on", async () => {
+test("a run a connected Bot broke with a malformed stream says so plainly, live and after a reload, with Continue", async () => {
   const RAW =
     "Cannot send 'TOOL_CALL_START' event: A tool call with ID 'call_0f3' is already in progress. Complete it with 'TOOL_CALL_END' first.";
   const warned: unknown[][] = [];
@@ -969,7 +969,7 @@ test("a run a connected Bot broke with a malformed stream says so plainly, live 
     await send(live, "Chart our quarterly revenue");
     const shown = await live.findByTestId("transcript-stopped");
     expect(within(shown).getByRole("alert").textContent).toBe(UNREADABLE_REPLY);
-    within(shown).getByRole("button", { name: "Carry on" });
+    within(shown).getByRole("button", { name: "Continue" });
     expect(live.queryByText(/already in progress/)).toBeNull();
     // Kept for whoever debugs it.
     expect(warned.some((said) => said.includes(RAW))).toBe(true);
@@ -1156,7 +1156,7 @@ test("a turn that failed after it had done some work keeps its message sent, and
   const stopped = await live.findByTestId("transcript-stopped");
   expect(within(stopped).getByRole("alert").textContent).toBe(FAILED);
   // It asks for the Bot to carry on, so the turn offers that with one press.
-  within(stopped).getByRole("button", { name: "Carry on" });
+  within(stopped).getByRole("button", { name: "Continue" });
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
@@ -1170,13 +1170,13 @@ test("a turn that failed after it had done some work keeps its message sent, and
 /*
  * FOUND ON A CLOUD 1.2.0-rc.1 DOGFOOD. A Bot's connection to its model was cut part way, and the run
  * ended with the fetch's own words, which the conversation showed in red: no sentence saying the
- * turn ended, no Carry on. Sent again, the next turn was cut before it did anything, and the words
+ * turn ended, no Continue. Sent again, the next turn was cut before it did anything, and the words
  * were put back in the box as if the message had never gone.
  */
 const SOCKET_CLOSED =
   "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
 
-test("a turn whose connection is cut never shows the raw words: it says the Bot stopped, keeps the message sent, and Carry on finishes it", async () => {
+test("a turn whose connection is cut never shows the raw words: it says the Bot stopped, keeps the message sent, and Continue finishes it", async () => {
   plans = [
     { kind: "fails", message: SOCKET_CLOSED },
     { kind: "answers", text: "Both pages say the app is free." },
@@ -1199,7 +1199,7 @@ test("a turn whose connection is cut never shows the raw words: it says the Bot 
   ).toHaveLength(1);
 
   const user = userEvent.setup({ document: live.container.ownerDocument });
-  await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
+  await user.click(within(stopped).getByRole("button", { name: "Continue" }));
   await live.findByText("Both pages say the app is free.");
   expect(live.queryByTestId("transcript-stopped")).toBeNull();
 });
@@ -1211,7 +1211,7 @@ test("a turn the server says to carry on keeps its message sent, even before it 
   await send(live, "Compare the home page and the pricing page");
   const stopped = await live.findByTestId("transcript-stopped");
   expect(within(stopped).getByRole("alert").textContent).toBe(DROPPED);
-  within(stopped).getByRole("button", { name: "Carry on" });
+  within(stopped).getByRole("button", { name: "Continue" });
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
@@ -1463,7 +1463,7 @@ test("a turn whose backend stops answering after a browser step says so, and off
   // The message went and the Bot worked on it, so it is not handed back to send again.
   expect(typed(live)).toBe("");
   const user = userEvent.setup({ document: live.container.ownerDocument });
-  await user.click(within(shown).getByRole("button", { name: "Carry on" }));
+  await user.click(within(shown).getByRole("button", { name: "Continue" }));
   await live.findByText("Picking up where I stopped.");
   await waitFor(() =>
     expect(live.queryByTestId("transcript-stopped")).toBeNull(),
@@ -1491,7 +1491,7 @@ test("a run started after a browser step that never answers ends the turn once t
     expect(within(shown).getByRole("alert").textContent).toBe(
       RUN_ENDED_UNHEARD,
     );
-    within(shown).getByRole("button", { name: "Carry on" });
+    within(shown).getByRole("button", { name: "Continue" });
     await waitFor(() =>
       expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     );
@@ -1504,7 +1504,7 @@ test("a run started after a browser step that never answers ends the turn once t
  * FOUND ON OPENBOT CLOUD, in a phone's web view, at the highest reasoning level. A long answer
  * finished on the server, and its last events never reached the phone, which slept through them.
  * Awake again, the server said the conversation had no run going, and the turn ended "The Bot
- * stopped before it finished" with Carry on, under the whole answer read back from the thread. The
+ * stopped before it finished" with Continue, under the whole answer read back from the thread. The
  * server keeps how each run ended, and is asked: a run that finished is shown finished.
  */
 test("a run that finished on the server while this browser heard only its start ends with the whole reply and no notice", async () => {
@@ -1524,7 +1524,7 @@ test("a run that finished on the server while this browser heard only its start 
     );
     expect(live.queryByTestId("transcript-stopped")).toBeNull();
     expect(live.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-    expect(live.queryByRole("button", { name: "Carry on" })).toBeNull();
+    expect(live.queryByRole("button", { name: "Continue" })).toBeNull();
     // The message was answered, so it is not handed back to send again.
     expect(typed(live)).toBe("");
   } finally {
@@ -1536,7 +1536,7 @@ test("a run that finished on the server while this browser heard only its start 
  * FOUND ON OPENBOT CLOUD, in a phone's web view, on a long task at the highest reasoning level. The
  * Bot said it would finish the report and asked for a command on its computer, and its run finished
  * on the server, handing this browser the command. The phone was not listening, so the command never
- * ran, and the turn ended "The Bot stopped before it finished". Carry on brought a run that ended on
+ * ran, and the turn ended "The Bot stopped before it finished". Continue brought a run that ended on
  * the next command the same way, three times in one conversation.
  */
 test("a run that finished on a step this browser never heard carries on, and the step is taken", async () => {
@@ -1559,10 +1559,10 @@ test("a run that finished on a step this browser never heard carries on, and the
         expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
       { timeout: 15_000 },
     );
-    // The turn went on by itself: no notice, no Carry on, and the step was taken here once.
+    // The turn went on by itself: no notice, no Continue, and the step was taken here once.
     expect(live.queryByTestId("transcript-stopped")).toBeNull();
     expect(live.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-    expect(live.queryByRole("button", { name: "Carry on" })).toBeNull();
+    expect(live.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(stepsRun).toBe(1);
     expect(runInputs).toHaveLength(3);
     // The Bot was told the step it asked for was never taken, beside the step, and asked again.
@@ -1586,7 +1586,7 @@ test("a run that finished on a step this browser never heard carries on, and the
   }
 }, 30_000);
 
-test("a second step a turn never heard keeps the notice and its Carry on, rather than carrying on again", async () => {
+test("a second step a turn never heard keeps the notice and its Continue, rather than carrying on again", async () => {
   const period = quietRunPeriod.ms;
   quietRunPeriod.ms = 200;
   try {
@@ -1608,7 +1608,7 @@ test("a second step a turn never heard keeps the notice and its Carry on, rather
     expect(within(shown).getByRole("alert").textContent).toBe(
       RUN_ENDED_UNHEARD,
     );
-    within(shown).getByRole("button", { name: "Carry on" });
+    within(shown).getByRole("button", { name: "Continue" });
     expect(runInputs).toHaveLength(2);
     expect(stepsRun).toBe(0);
   } finally {
@@ -1621,7 +1621,7 @@ test("a second step a turn never heard keeps the notice and its Carry on, rather
  * Read back, the turn says why in the run's own words, as it would have had it heard them, not "The
  * Bot stopped before it finished" (found through a wedged port forward: a reload showed the model
  * provider's refusal while the live turn said only that the Bot had stopped). And like a failure it
- * heard, it offers no Carry on: that is for a turn cut off part way, not one the Bot said failed.
+ * heard, it offers no Continue: that is for a turn cut off part way, not one the Bot said failed.
  */
 test("a run that failed on the server while this browser heard only its start says why in its own words, as a failure it heard would", async () => {
   const period = quietRunPeriod.ms;
@@ -1645,7 +1645,7 @@ test("a run that failed on the server while this browser heard only its start sa
       "Model connection dropped.",
     );
     expect(
-      within(shown).queryByRole("button", { name: "Carry on" }),
+      within(shown).queryByRole("button", { name: "Continue" }),
     ).toBeNull();
     await waitFor(() =>
       expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),

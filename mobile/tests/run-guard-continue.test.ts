@@ -134,7 +134,7 @@ test("the note as the run writes it live keeps its id, and offers Continue once 
 test("the phone marks the note and sends Continue's reply as the web app does", () => {
   expect(RUN_GUARD_ID_PREFIX).toBe(web.RUN_GUARD_ID_PREFIX);
   expect(isRunGuardNotice(noteId)).toBe(web.isRunGuardNotice(noteId));
-  // The web app's Continue sends `CARRY_ON` (channel-chat.tsx), its Carry on's words: the phone sends the same.
+  // The web app's Continue sends `CARRY_ON` (channel-chat.tsx), the words a stopped turn's Continue sends: the phone sends the same.
   const source = readFileSync(
     join(import.meta.dir, "../../app/src/components/channels/channel-chat.tsx"),
     "utf8",
