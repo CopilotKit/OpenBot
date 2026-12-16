@@ -13,6 +13,7 @@ import { personBody } from "./accounts-api";
 import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -478,8 +479,8 @@ async function shoot(page: Page, step: string, engine: string) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  // clock: past the colours' transition from the browser's own, which a stylesheet added late starts.
-  await page.waitForTimeout(400);
+  // Past the colours' transition a stylesheet added late starts; a read may be held on purpose.
+  await still(page, { heldReads: true });
   await page.screenshot({
     path: join(shots, `conversation-kept-device-${step}-${engine}.png`),
   });
@@ -536,11 +537,32 @@ function keptOnDevice(page: Page): Promise<Record<string, string>> {
 
 /** Once this browser's copy of a conversation holds `text`. */
 async function keptHolds(page: Page, key: string, text: string) {
-  for (;;) {
-    if ((await keptOnDevice(page))[key]?.includes(text)) return;
-    // clock: looked at again a moment later; a copy never written meets the test's own timeout.
-    await page.waitForTimeout(200);
-  }
+  // Looked at in the page until it does; a copy never written meets the test's own timeout.
+  await page.waitForFunction(
+    async ([name, key, text]) => {
+      const database = await new Promise<IDBDatabase | null>((resolve) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      });
+      if (!database?.objectStoreNames.contains("reads")) {
+        database?.close();
+        return false;
+      }
+      const value = await new Promise<unknown>((resolve) => {
+        const request = database
+          .transaction("reads")
+          .objectStore("reads")
+          .get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(undefined);
+      });
+      database.close();
+      return typeof value === "string" && value.includes(text);
+    },
+    [DATABASE, key, text] as const,
+    { polling: 250, timeout: 0 },
+  );
 }
 
 /** Make a kept conversation's record say it was opened and saved `days` ago. */
