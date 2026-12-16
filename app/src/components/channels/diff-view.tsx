@@ -6,6 +6,7 @@ import {
   IconGitCompare,
 } from "@/components/icons";
 import { byPosition } from "@/components/gallery/positions";
+import { saveFile } from "@/lib/downloads";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import {
@@ -158,16 +159,9 @@ function DownloadDiffButton({ text, name }: { text: string; name: string }) {
     <Button
       aria-label={`Download ${name}`}
       className="text-muted-foreground hover:text-foreground"
-      onClick={() => {
-        const url = URL.createObjectURL(
-          new Blob([text], { type: "text/x-diff" }),
-        );
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-      }}
+      onClick={() =>
+        saveFile({ name, blob: new Blob([text], { type: "text/x-diff" }) })
+      }
       size="icon-xs"
       variant="ghost"
     >

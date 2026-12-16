@@ -131,6 +131,9 @@ fn main() {
                     // A file the page downloaded, shown in Finder or File Explorer: only one this
                     // window saved, by its number. See `src/downloads.rs`.
                     "show_download",
+                    // A file the page read itself, saved in Downloads by this app. See
+                    // `src/downloads.rs`.
+                    "save_download",
                     // Settings' Coding agents: Claude Code, Codex and Cursor kept in step on a
                     // schedule. See `src/desktop_agent_sync.rs`.
                     "agent_sync",
