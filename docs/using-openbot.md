@@ -466,6 +466,18 @@ every time. A Bot never signs out on its own in a routine, a goal or a hand-off.
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
 
+## When a Bot needs you in its browser, on your phone
+
+When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
+a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
+**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
+**Cancel request** if you don't want to, and the Bot is told nobody took over.
+
+The card stays until you answer it, also after you leave the conversation and come back. You can
+answer it on your computer instead: answering in one place clears it everywhere. Once it's
+answered, one line under the step says what came of it.
+
 ## Restore a Bot's computer from a saved copy
 
 Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
