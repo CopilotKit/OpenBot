@@ -287,13 +287,13 @@ const { sharedFailureSaid } = await import(
   "../../src/shared-conversation/words"
 );
 
-/** Wait for `check` to hold, the phone's cache and the stand-in each answering on their own time. */
+/**
+ * Wait for `check` to hold, the phone's cache and the stand-in each answering on their own time. No clock of its own:
+ * the test's own limit ends a wait that never holds (scripts/real-clock-bounds.ts), and `what` names it there.
+ */
 async function until(check: () => boolean, what: string) {
-  const end = Date.now() + 3_000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`Never: ${what}`);
-    await Bun.sleep(10);
-  }
+  while (!check()) await Bun.sleep(10);
+  return what;
 }
 const asked = (method: string, path: string) =>
   seen.filter((each) => each.method === method && each.path === path);

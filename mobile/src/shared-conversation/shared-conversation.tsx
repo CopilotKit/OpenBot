@@ -34,7 +34,6 @@ import { ApiError, ORGANIZATION_ID } from "../api";
 import {
   decideConversationApproval,
   listConversationMessages,
-  markConversationRead,
   respondToConversationQuestion,
   sendConversationMessage,
   stopConversationTurn,
@@ -45,6 +44,7 @@ import type {
   ConversationWait,
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
+import { readConversation } from "../conversation-read";
 import { approvalCard, approvalTitle } from "../approval-words";
 import {
   AccessLost,
@@ -291,7 +291,8 @@ export function SharedConversation({
   const newestId = read[0]?.id;
   useEffect(() => {
     if (inFront && newestId && !gone)
-      void markConversationRead(ORGANIZATION_ID, channelId).catch(() => {});
+      // Read in every list at once, then told to the server, as a chat is (../conversation-read.ts).
+      void readConversation(channelId).catch(() => {});
   }, [inFront, channelId, newestId, gone]);
 
   // The message being sent is drawn at once, under the id the server keeps it by.

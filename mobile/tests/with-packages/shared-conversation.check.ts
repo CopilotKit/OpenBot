@@ -147,9 +147,8 @@ mock.module("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 mock.module("expo-constants", () => ({ default: { expoConfig: appConfig } }));
 
 const { setSignedInPerson, ORGANIZATION_ID } = await import("../../src/api");
-const { getConversation, createConversationJoinToken } = await import(
-  "../../src/api/generated/conversations/conversations"
-);
+const { getConversation, createConversationJoinToken, listConversationWaits } =
+  await import("../../src/api/generated/conversations/conversations");
 const { queries } = await import("../../src/queries");
 const { queryClient } = await import("../../src/query-client");
 const { heardShared } = await import("../../src/conversation-activity");
@@ -203,12 +202,15 @@ test("a Bot's turn on the socket reads the conversation's lines and what it wait
   });
   const waits = new QueryObserver(queryClient, {
     queryKey: ["conversations", "c_shared", "waits"],
-    queryFn: async () => [],
+    queryFn: async () =>
+      (await listConversationWaits(ORGANIZATION_ID, "c_shared", { limit: 100 }))
+        .waits,
   });
   const stopLines = lines.subscribe(() => {});
   const stopWaits = waits.subscribe(() => {});
-  await lines.refetch();
-  const before = reads("/conversations/c_shared/messages").length;
+  await Promise.all([lines.refetch(), waits.refetch()]);
+  const linesBefore = reads("/conversations/c_shared/messages").length;
+  const waitsBefore = reads("/conversations/c_shared/waits").length;
   heardShared({
     kind: "turn",
     conversationId: "c_shared",
@@ -217,8 +219,16 @@ test("a Bot's turn on the socket reads the conversation's lines and what it wait
     status: "completed",
     runId: "run_3",
   });
-  await Bun.sleep(400);
-  expect(reads("/conversations/c_shared/messages").length).toBe(before + 1);
+  // Read again on the cache's own time; the test's limit ends a read that never comes.
+  while (
+    reads("/conversations/c_shared/messages").length === linesBefore ||
+    reads("/conversations/c_shared/waits").length === waitsBefore
+  )
+    await Bun.sleep(10);
+  expect(reads("/conversations/c_shared/messages").length).toBe(
+    linesBefore + 1,
+  );
+  expect(reads("/conversations/c_shared/waits").length).toBe(waitsBefore + 1);
   stopLines();
   stopWaits();
 });
@@ -286,7 +296,8 @@ test("a running turn is followed for that one run, with a token for its Bot, and
       server: `http://127.0.0.1:${server.port}`,
     },
   );
-  await Bun.sleep(10);
+  // The socket opens once the access token is read; the test's limit ends a socket that never opens.
+  while (!socket) await Bun.sleep(5);
   if (!socket) throw new Error("No socket opened.");
   const opened: Fake = socket;
   expect(opened.url).toBe(
