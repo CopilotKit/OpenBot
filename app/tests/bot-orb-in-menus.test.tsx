@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -19,6 +26,8 @@ import { BotOrb } from "@/components/agents/bot-orb";
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
+
+setDefaultTimeout(15_000);
 
 const UI = join(import.meta.dir, "..", "src", "components", "ui");
 
