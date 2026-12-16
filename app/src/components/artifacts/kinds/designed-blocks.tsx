@@ -26,7 +26,8 @@ type DiagramBlock = Extract<SlideBlock, { type: "diagram" }>;
 type Ground = NonNullable<Slide["background"]>;
 
 /** The fill a slide is drawn on, for a block that must stand out from it. */
-export const SlideGroundContext = createContext<Ground>("default");
+const PLAIN_GROUND: Ground = "default";
+export const SlideGroundContext = createContext<Ground>(PLAIN_GROUND);
 
 /** Whether a block sits in one column of a slide (two-column, beside an image) or across it. */
 export const SlideColumnContext = createContext(false);
