@@ -16,6 +16,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
+import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
@@ -418,6 +419,8 @@ export function deleteChannelMutationOptions(
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
+      // Nothing of it is drawn again from what was kept, here or on this device.
+      forgetKeptConversation(channelId);
       inBackground(
         refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
