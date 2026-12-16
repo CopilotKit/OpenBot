@@ -133,6 +133,8 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "agent.subagent_failed",
   /** A computer had more to report than it could keep, so some of its record never reached the trail. */
   "computer.reports_dropped",
+  /** A Windows VM whose computer is gone that the cloud would not delete: it is still there. */
+  "computer.windows_left_behind",
   /** An export for a move that stopped before it was ready: nothing left this OpenBot. */
   "move.export_failed",
   /** An import that stopped partway. Applying it again goes on from where it stopped. */

@@ -146,8 +146,11 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_removed": "Remove a Windows computer",
   "computer.windows_slept": "Put a Windows computer to sleep",
   "computer.windows_woken": "Wake a Windows computer",
+  // Written when a removal fails (the VM is still in the cloud). Worded as the attempt, since the
+  // Decision beside it says it did not happen; the same words as the removal that worked would make
+  // the two indistinguishable in the type filter.
   "computer.windows_left_behind":
-    "Remove a leftover Windows computer from the cloud",
+    "Try to remove a leftover Windows computer from the cloud",
   "computer.windows_left_behind_removed":
     "Remove a leftover Windows computer from the cloud",
   "computer.secret_requested": "Ask a person to fill in a field",

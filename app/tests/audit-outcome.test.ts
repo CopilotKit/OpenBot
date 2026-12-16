@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { auditEventWords } from "../../shared/audit-words";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   eventTypeFilter,
@@ -76,6 +77,20 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("component.function_failed")).toBe("did-not-happen");
     // The surface that already got this right, kept here so the three cannot drift apart again.
     expect(outcomeOf("computer.action_failed")).toBe("did-not-happen");
+  });
+
+  test("a Windows VM left behind in the cloud reads as a removal that failed", () => {
+    // Written only when the cloud would not delete the VM; the removal that later worked is its own type.
+    const failed = {
+      eventType: "computer.windows_left_behind",
+      payload: { vm: "vm-1", error: "the cloud refused" },
+    };
+    expect(outcomeOf(failed)).toBe("did-not-happen");
+    expect(outcomeOf("computer.windows_left_behind_removed")).toBe("allowed");
+    // The type filter lists one option per set of words: the two must not share them.
+    expect(auditEventWords("computer.windows_left_behind")).not.toBe(
+      auditEventWords("computer.windows_left_behind_removed"),
+    );
   });
 
   test("a failed call is not filed as something this deployment refused", () => {
