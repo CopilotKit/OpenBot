@@ -905,3 +905,12 @@ mod tests {
         assert_eq!(names.len(), SetupCause::ALL.len());
     }
 }
+
+// Scratch: red on Windows on purpose, to prove a red Desktop job holds the pull request.
+#[cfg(all(test, windows))]
+mod scratch_red_on_windows {
+    #[test]
+    fn red_on_purpose() {
+        assert_eq!(1 + 1, 3, "scratch: red on purpose");
+    }
+}
