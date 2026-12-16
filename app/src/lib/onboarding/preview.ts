@@ -1,5 +1,5 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
-import type { OnboardingFacts } from "./steps";
+import { type OnboardingFacts, type StepId, stepsFor } from "./steps";
 
 /**
  * THE DEV SERVER'S PREVIEW OF ONBOARDING. The bar at the top of `/onboarding` shows the steps as
@@ -162,6 +162,12 @@ export function previewFacts(
       organizationEditable: admin,
     },
   };
+}
+
+/** The debugger shows Cloud's Welcome alongside the steps after the real terms route. */
+export function previewStepsFor(facts: OnboardingFacts): StepId[] {
+  const steps = stepsFor(facts);
+  return facts.terms ? ["welcome", ...steps] : steps;
 }
 
 const KEY = "openbot:onboarding-preview";

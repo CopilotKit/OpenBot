@@ -53,6 +53,7 @@ import {
   type Preview,
   previewAvailable,
   previewFacts,
+  previewStepsFor,
   readPreview,
   writePreview,
 } from "@/lib/onboarding/preview";
@@ -271,10 +272,10 @@ function OnboardingSteps({
   // Previewing, somebody who finished walks every step again, and nothing of it is saved.
   const onboarded = finished && !preview;
   const [ids] = React.useState<StepId[]>(() => {
+    if (preview) return previewStepsFor(facts);
     if (onboarded) return ["ai"];
     const list = stepsFor(facts);
     if (
-      !preview &&
       !switched &&
       search.step === "ai" &&
       !list.includes("ai") &&
@@ -412,7 +413,13 @@ function OnboardingSteps({
   const screen = (() => {
     switch (current) {
       case "welcome":
-        return <WelcomeStep {...props} company={selfHosted(facts)} />;
+        return (
+          <WelcomeStep
+            {...props}
+            cloud={facts.terms}
+            company={selfHosted(facts)}
+          />
+        );
       case "about":
         return <AboutStep {...props} />;
       case "ai":

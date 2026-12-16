@@ -3,12 +3,14 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   PREVIEW_EDITIONS,
   previewFacts,
+  previewStepsFor,
   readPreview,
   writePreview,
 } from "@/lib/onboarding/preview";
 import {
   aiStepFor,
   type OnboardingFacts,
+  setupProgress,
   stepsFor,
 } from "@/lib/onboarding/steps";
 
@@ -60,6 +62,19 @@ test("OpenBot Cloud starts at the terms, and a member with no AI connects their 
     "task",
   ]);
   expect(aiStepFor(facts)).toBe("personal");
+});
+
+test("Cloud Welcome is available in the debugger and counts once", () => {
+  for (const edition of ["cloud-admin", "cloud-member"] as const) {
+    const facts = previewFacts(fromServer, { edition, ai: false });
+    const steps = previewStepsFor(facts);
+    expect(steps).toEqual(["welcome", ...stepsFor(facts)]);
+    expect(setupProgress(steps, "welcome", facts.terms)).toEqual({
+      position: 1,
+      total: steps.length,
+    });
+  }
+  expect(previewStepsFor(fromServer)).toEqual(stepsFor(fromServer));
 });
 
 test("a Cloud owner with no AI connects it for everyone", () => {
