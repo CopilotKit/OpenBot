@@ -15,6 +15,7 @@ import {
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
 import {
+  AccessLost,
   BotOrb,
   BotTile,
   Card,
@@ -836,6 +837,10 @@ export default function Gallery() {
 
         <Part only={params.only} title="Deleted conversation">
           <ConversationGone onBack={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Shared conversation, access lost">
+          <AccessLost onBack={() => {}} />
         </Part>
       </ScrollScreen>
       <SearchBar
