@@ -11,8 +11,14 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
 2. **Rules.** Yours, the admin's in the team edition, and what you allowed for this conversation.
    The strictest one that matches wins, so a team rule that asks beats anything you allowed.
 3. **Auto-review**, when you or the admin turn it on.
-4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
-   it on, in both editions.
+4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
+   **Every change**, in both editions. Onboarding offers the same setting as the **Extra vigilant**
+   switch, where on is Every change.
+
+When a Bot turns down one of your safety settings for you (Ask before to Risky changes,
+Auto-review off, Commands on your computer to Always allow, Approval mode to Auto), it asks you on
+a card every time, showing before and after, and it never does so in a routine. Turning a setting
+up follows your settings like any other change.
 
 A task started from something proactivity found asks before every change, whatever the above says.
 

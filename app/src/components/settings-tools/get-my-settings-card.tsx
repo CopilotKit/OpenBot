@@ -1,10 +1,13 @@
-import { IconUserCircle } from "@/components/icons";
 import {
-  ASK_FIRST_TITLE,
+  ASK_BEFORE_TITLE,
+  AUTO_REVIEW_TITLE,
+  askBeforeLabel,
+  HOST_COMMANDS_LABELS as HOST_LABELS,
+  HOST_COMMANDS_TITLE,
   MODE_LABELS,
   MODE_TITLE,
-} from "@/components/approvals/ask-first-copy";
-import { HOST_LABELS } from "@/components/approvals/rules";
+} from "@openbot/shared/approval-settings-words";
+import { IconUserCircle } from "@/components/icons";
 import { Badge } from "@/components/gallery/frame";
 import {
   keyInWords,
@@ -152,14 +155,14 @@ export function GetMySettingsCard({
               {settings.approvals.modeIsOrganizationDefault ? " (default)" : ""}
             </SettingsRow>
           ) : null}
-          <SettingsRow label={ASK_FIRST_TITLE}>
-            {onOff(settings.approvals.askBeforeChanges)}
+          <SettingsRow label={ASK_BEFORE_TITLE}>
+            {askBeforeLabel(settings.approvals.askBeforeChanges === true)}
           </SettingsRow>
-          <SettingsRow label="Auto-review">
+          <SettingsRow label={AUTO_REVIEW_TITLE}>
             {onOff(settings.approvals.autoReview)}
           </SettingsRow>
           {settings.approvals.hostCommands ? (
-            <SettingsRow label="Commands on your computer">
+            <SettingsRow label={HOST_COMMANDS_TITLE}>
               {HOST_LABELS[
                 settings.approvals.hostCommands as keyof typeof HOST_LABELS
               ] ?? settings.approvals.hostCommands}

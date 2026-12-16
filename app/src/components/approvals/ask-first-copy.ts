@@ -39,7 +39,12 @@ export const ASK_FIRST_DESCRIPTION =
  * Here it is a select beside the other "when does a Bot ask" rows, and "Extra vigilant: Risky
  * changes" read as a contradiction.
  */
-export const ASK_BEFORE_TITLE = "Ask before";
+export {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+  MODE_LABELS,
+  MODE_TITLE,
+} from "@openbot/shared/approval-settings-words";
 
 export const ASK_BEFORE_DESCRIPTION =
   "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.";
@@ -50,19 +55,7 @@ export const ASK_BEFORE_DESCRIPTION =
  * (approvals/auto-mode.ts `liftable`): sending and posting, and the ordinary changes Ask before or
  * Auto-review would ask about. Deleting, sharing, paying and sign-in details ask in every mode.
  */
-export const MODE_TITLE = "Approval mode";
-
 export const MODE_DESCRIPTION =
   "In Auto, OpenBot's safety check approves safe steps for you, such as sending and posting. Bots still ask before deleting, sharing, paying, or changing sign-in details.";
 
-export const MODE_LABELS = {
-  manual: "Manual",
-  auto: "Auto",
-} as const;
-
 export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
-
-export const ASK_BEFORE_LABELS = {
-  risky: "Risky changes",
-  every: "Every change",
-} as const;
