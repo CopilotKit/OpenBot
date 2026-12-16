@@ -130,18 +130,24 @@ function Card({
   ground,
   number,
   raised = false,
+  compact = false,
 }: {
   item: CardsBlock["items"][number];
   tags: string[];
   ground: Ground;
   number?: number;
   raised?: boolean;
+  /** One card under another in one column of a slide: the icon beside the words, to save height. */
+  compact?: boolean;
 }) {
   const isFilled = !!item.highlight;
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 flex-col gap-3 rounded-2xl px-5 py-5",
+        "flex h-full min-w-0 rounded-2xl",
+        compact
+          ? "flex-row items-start gap-3.5 px-4 py-3.5"
+          : "flex-col gap-3 p-5",
         !isFilled && CARD_SURFACE,
         raised && "shadow-xl",
       )}
@@ -150,26 +156,35 @@ function Card({
       style={isFilled ? filled(ground) : undefined}
     >
       <CardIcon item={item} number={number} onFill={isFilled} />
-      <div className="min-w-0">
-        <p
-          className="text-xl leading-snug font-semibold text-balance"
-          style={HEADING_FONT}
-        >
-          {item.title}
-        </p>
-        {item.text ? (
+      <div className={cn("min-w-0", compact && "flex flex-1 flex-col gap-2")}>
+        <div className="min-w-0">
           <p
-            className={cn(
-              "mt-1.5 text-base leading-snug text-pretty",
-              isFilled && "opacity-80",
-            )}
-            style={isFilled ? undefined : MUTED_TEXT}
+            className="text-xl leading-snug font-semibold text-balance"
+            style={HEADING_FONT}
           >
-            {item.text}
+            {item.title}
           </p>
+          {item.text ? (
+            <p
+              className={cn(
+                "mt-1.5 text-base leading-snug text-pretty",
+                isFilled && "opacity-80",
+              )}
+              style={isFilled ? undefined : MUTED_TEXT}
+            >
+              {item.text}
+            </p>
+          ) : null}
+        </div>
+        {compact && item.tag ? (
+          <Tag
+            index={tags.indexOf(item.tag)}
+            onFill={isFilled}
+            text={item.tag}
+          />
         ) : null}
       </div>
-      {item.tag ? (
+      {!compact && item.tag ? (
         <div className="mt-auto pt-1">
           <Tag
             index={tags.indexOf(item.tag)}
@@ -243,6 +258,7 @@ export function CardsView({ block }: { block: CardsBlock }) {
                 item={item}
                 number={index + 1}
                 tags={tags}
+                compact={inColumn}
               />
             </div>
           </li>
@@ -277,6 +293,7 @@ export function CardsView({ block }: { block: CardsBlock }) {
               item={item}
               raised={item.highlight}
               tags={tags}
+              compact={inColumn}
             />
           </li>
         ))}
