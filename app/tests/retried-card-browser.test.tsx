@@ -232,7 +232,9 @@ describe.skipIf(!asked)(
                 await page.getByText(CARD_TITLE).first().waitFor();
                 await shoot(page, `retried-${failure}-${name}`);
                 await expectSettled(() => cardStates(page)).toEqual(["done"]);
-                expect(await page.getByRole("alert").count()).toBe(0);
+                await expectSettled(() => page.getByRole("alert").count()).toBe(
+                  0,
+                );
                 expect(await overflows(page)).toBe(false);
                 // Opened, the miss is a row of its own, inside the column.
                 await page
