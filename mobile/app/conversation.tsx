@@ -69,6 +69,7 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -2217,34 +2218,7 @@ const ApprovalHere = memo(function ApprovalHere({
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      {card.stacked ? (
-        // A routine's Run now, as the web card and Needs you show it: what happens, then what the
-        // run does and where it posts, each label over its value.
-        <View className="gap-2">
-          {card.lead ? (
-            <Text className="text-sm leading-5">{card.lead}</Text>
-          ) : null}
-          {card.lines.map((line) => (
-            <View key={line.label} className="gap-0.5">
-              <Text variant="caption" tone="muted">
-                {line.label}
-              </Text>
-              <Text className="text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : card.lines.length ? (
-        <View className="gap-1">
-          {card.lines.map((line) => (
-            <View key={line.label} className="flex-row gap-3">
-              <Text tone="muted" className="w-20 text-sm leading-5">
-                {line.label}
-              </Text>
-              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      <ApprovalLines card={card} />
     </DecisionCard>
   );
 });

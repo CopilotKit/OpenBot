@@ -44,7 +44,8 @@ import type {
   ConversationMessage,
   ConversationWait,
 } from "../api/generated/model";
-import { approvalAsk } from "../approval-words";
+import { ApprovalLines } from "../approval-lines";
+import { approvalCard, approvalTitle } from "../approval-words";
 import {
   AccessLost,
   BotOrb,
@@ -904,11 +905,12 @@ export function Waits({
       {mine.map((wait) => {
         const approval = wait.approval;
         if (!approval) return null;
-        const ask = approvalAsk(approval.action);
+        // Headed as a chat's approval is, the Bot first ("Planner wants to run a command on its computer"), so
+        // "its" is the Bot's; with what it would do under it, as the web card shows the command.
         return (
           <DecisionCard
             key={approval.id}
-            title={ask.charAt(0).toUpperCase() + ask.slice(1)}
+            title={approvalTitle(approval.action, botName(wait.botId))}
             caption={`${botName(wait.botId)} asks before it does this. A shared conversation offers no standing answer.`}
             options={[
               { value: "allow", label: "Allow once" },
@@ -917,7 +919,9 @@ export function Waits({
             onSubmit={(value) =>
               onDecide(approval.id, value === "allow" ? "allow" : "deny")
             }
-          />
+          >
+            <ApprovalLines card={approvalCard(approval.action)} />
+          </DecisionCard>
         );
       })}
       {myQuestions.map((wait) => (
