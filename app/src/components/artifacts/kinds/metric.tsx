@@ -42,6 +42,8 @@ const SIZES = {
   default: { value: "text-2xl", label: "text-xs", change: "text-xs" },
   large: { value: "text-4xl", label: "text-lg", change: "text-base" },
   hero: { value: "text-7xl", label: "text-xl", change: "text-lg" },
+  /** A slide's stat callout: the figure large, its label under it, as a slide states a number. */
+  stat: { value: "text-6xl", label: "text-xl", change: "text-lg" },
 } as const;
 
 /**
@@ -52,10 +54,13 @@ export function MetricFigure({
   metric,
   size = "default",
   className,
+  valueColor,
 }: {
   metric: MetricInput;
   size?: keyof typeof SIZES;
   className?: string;
+  /** A stat's figure in a colour of its own, such as the deck's lead colour. */
+  valueColor?: string;
 }) {
   const text = SIZES[size];
   const change = metric.change;
@@ -69,19 +74,31 @@ export function MetricFigure({
       : change > 0
         ? IconArrowUpRight
         : IconArrowDownRight;
+  const label = (
+    <p
+      className={cn(
+        "text-muted-foreground",
+        size === "stat" ? "mt-2 text-pretty" : "truncate",
+        text.label,
+      )}
+    >
+      {metric.label}
+    </p>
+  );
   return (
     <div className={cn("min-w-0", className)} data-slot="artifact-metric">
-      <p className={cn("truncate text-muted-foreground", text.label)}>
-        {metric.label}
-      </p>
+      {size === "stat" ? null : label}
       <p
         className={cn(
-          "mt-1 font-semibold tracking-tight tabular-nums",
+          "font-semibold tracking-tight tabular-nums",
+          size === "stat" ? "leading-none" : "mt-1",
           text.value,
         )}
+        style={valueColor ? { color: valueColor } : undefined}
       >
         {metricText(metric)}
       </p>
+      {size === "stat" ? label : null}
       {typeof change === "number" && tone ? (
         <p
           className={cn(
