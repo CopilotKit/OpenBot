@@ -19,6 +19,7 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ApprovalSettings } from "@/components/approvals/settings";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -28,6 +29,7 @@ import { ME_PATH, meResponse } from "./accounts-api";
 import {
   approvalInboxResponse,
   approvalWriteResponse,
+  TEAM_TOOL_PERMISSIONS_PATH,
   type TestInbox,
   TOOL_PERMISSIONS_PATH,
 } from "./approvals-api";
@@ -125,6 +127,21 @@ beforeEach(() => {
                 (one) => one.toolRef !== answer.toolRef,
               ),
               ...(answer.level === "needs_approval" ? [] : [answer]),
+            ],
+          };
+        }
+        if (written.ok && path.startsWith(`${TEAM_TOOL_PERMISSIONS_PATH}/`)) {
+          const answer = (await written.clone().json()) as {
+            toolRef: string;
+            level: string;
+          };
+          inbox = {
+            ...inbox,
+            teamToolPermissions: [
+              ...(inbox.teamToolPermissions ?? []).filter(
+                (one) => one.toolRef !== answer.toolRef,
+              ),
+              ...(answer.level === "members_choose" ? [] : [answer]),
             ],
           };
         }
@@ -263,41 +280,104 @@ describe("each action's level in an app's Tools", () => {
   const send = toolName(APP, "crm_send_digest");
   const list = toolName(APP, "crm_list_deals");
 
-  test("reads what the person set, writes a new level for that one action, and the row still opens its page", async () => {
+  test("a member reads and sets their own level; an action an admin set for everybody is the admin's, locked", async () => {
     inbox = {
       preferences: { mode: null },
       toolPermissions: [
+        // Their own Always allow, kept underneath, while the admin's Blocked holds.
+        { toolRef: `${APP}/crm_send_digest`, level: "always_allow" },
+      ],
+      teamToolPermissions: [
+        { toolRef: `${APP}/crm_send_digest`, level: "blocked" },
+      ],
+    };
+    // The list a member's own page for the app draws.
+    const view = draw(() => (
+      <AppToolRows appId={APP} levelsFor="me" listed={[]} personal={false} />
+    ));
+    const user = userEvent.setup({ document });
+    const sendLevel = await view.findByRole("combobox", {
+      name: `${send}: permission`,
+    });
+    await waitFor(() => expect(sendLevel.textContent).toContain("Blocked"));
+    expect(sendLevel.hasAttribute("disabled")).toBe(true);
+    expect(view.getByText("Set by your admin")).toBeTruthy();
+    const listLevel = view.getByRole("combobox", {
+      name: `${list}: permission`,
+    });
+    expect(listLevel.textContent).toContain("Needs approval");
+    expect(listLevel.hasAttribute("disabled")).toBe(false);
+    // A member's list opens no admin page.
+    expect(view.queryByRole("link", { name: list })).toBeNull();
+
+    await user.click(listLevel);
+    await user.click(await view.findByRole("option", { name: "Always ask" }));
+    await waitFor(() =>
+      expect(
+        writes(`/people/me/tool-permissions/${APP}/crm_list_deals`).map(
+          (one) => ({ method: one.method, body: one.body }),
+        ),
+      ).toEqual([{ method: "PUT", body: { level: "always_ask" } }]),
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("combobox", { name: `${list}: permission` }).textContent,
+      ).toContain("Always ask"),
+    );
+    // Nothing written for everybody from a member's list.
+    expect(
+      sent.filter(
+        (request) =>
+          request.method !== "GET" &&
+          request.path.startsWith(TEAM_TOOL_PERMISSIONS_PATH),
+      ),
+    ).toEqual([]);
+  });
+
+  test("an admin's Tools list sets each action for everybody, and the row still opens its page", async () => {
+    inbox = {
+      preferences: { mode: null },
+      teamToolPermissions: [
         { toolRef: `${APP}/crm_send_digest`, level: "always_ask" },
       ],
     };
     const view = draw(() => <PluginPage pluginKey={APP} />);
     const user = userEvent.setup({ document });
     const sendLevel = await view.findByRole("combobox", {
-      name: `${send}: permission`,
+      name: `${send}: permission for everybody`,
     });
     expect(sendLevel.textContent).toContain("Always ask");
     const listLevel = view.getByRole("combobox", {
-      name: `${list}: permission`,
+      name: `${list}: permission for everybody`,
     });
-    expect(listLevel.textContent).toContain("Needs approval");
+    expect(listLevel.textContent).toContain("Members choose");
 
     await user.click(listLevel);
     await user.click(await view.findByRole("option", { name: "Blocked" }));
     await waitFor(() =>
       expect(
-        writes(`/tool-permissions/${APP}/crm_list_deals`).map((one) => ({
-          method: one.method,
-          body: one.body,
-        })),
+        writes(
+          `/organizations/default/tool-permissions/${APP}/crm_list_deals`,
+        ).map((one) => ({ method: one.method, body: one.body })),
       ).toEqual([{ method: "PUT", body: { level: "blocked" } }]),
     );
     await waitFor(() =>
       expect(
-        view.getByRole("combobox", { name: `${list}: permission` }).textContent,
+        view.getByRole("combobox", {
+          name: `${list}: permission for everybody`,
+        }).textContent,
       ).toContain("Blocked"),
     );
-    // The other action is untouched, and every row still opens the action's own page.
+    // The other action is untouched, nobody's own level is written, and every row still opens the
+    // action's own page.
     expect(writes(`/tool-permissions/${APP}/crm_send_digest`)).toEqual([]);
+    expect(
+      sent.some(
+        (request) =>
+          request.method !== "GET" &&
+          request.path.startsWith(TOOL_PERMISSIONS_PATH),
+      ),
+    ).toBe(false);
     const link = view.getByRole("link", { name: list });
     expect(link.getAttribute("href")).toContain(`${APP}`);
     expect(within(link).queryByRole("combobox")).toBeNull();
@@ -309,10 +389,16 @@ describe("each action's level in an app's Tools", () => {
     await view.findByRole("link", { name: send });
     await settleReactWork();
     expect(
-      view.queryByRole("combobox", { name: `${send}: permission` }),
+      view.queryByRole("combobox", {
+        name: `${send}: permission for everybody`,
+      }),
     ).toBeNull();
     expect(
-      sent.some((request) => request.path.startsWith(TOOL_PERMISSIONS_PATH)),
+      sent.some(
+        (request) =>
+          request.path.startsWith(TOOL_PERMISSIONS_PATH) ||
+          request.path.startsWith(TEAM_TOOL_PERMISSIONS_PATH),
+      ),
     ).toBe(false);
   });
 });

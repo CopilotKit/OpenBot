@@ -10,6 +10,8 @@ import {
   deleteApprovalRule as deleteOrganizationRule,
   getApprovalSettings,
   listApprovalRules,
+  listOrganizationToolPermissions,
+  setOrganizationToolPermission,
   updateApprovalSettings,
   updateApprovalRule as updateOrganizationRule,
 } from "@/lib/api/generated/approval-rules/approval-rules";
@@ -34,6 +36,8 @@ import {
 } from "@/lib/api/generated/approvals/approvals";
 import type {
   ApprovalModeChoice,
+  OrganizationToolPermission,
+  OrganizationToolPermissionLevel,
   ToolPermission,
   ToolPermissionLevel,
 } from "@/lib/api/generated/model";
@@ -162,6 +166,8 @@ export type ApprovalQueueData = {
         kind?: ActionKind;
         /** The admin set this kind to ask every time: Allow once and Deny only. */
         closed?: boolean;
+        /** A link the Bot found: the website "Allow all for this website" allows in this conversation. */
+        site?: string;
       };
     };
   }[];
@@ -1226,6 +1232,95 @@ export const setToolPermissionMutationOptions = (queryClient: QueryClient) =>
       mutationKey: [...toolPermissionKeys.all, "write"],
       queryKey: toolPermissionKeys.all,
       apply: withLevel,
+    }),
+  });
+
+/**
+ * What an admin set one app action to for everybody. `members_choose` (the default, never stored)
+ * leaves each person's own level to decide; Always ask and Blocked hold whatever a person set, unless
+ * their own is stricter. As Claude's connectors on Team and Enterprise plans, where an Owner limits
+ * the choices and can set Always ask or Blocked for the whole organization.
+ */
+export type TeamToolLevel = OrganizationToolPermissionLevel;
+export type TeamToolLevels = Readonly<Record<string, TeamToolLevel>>;
+const TEAM_TOOL_LEVELS: readonly TeamToolLevel[] = [
+  "members_choose",
+  "always_ask",
+  "blocked",
+];
+/** A level as the server answers it: one this app doesn't know is `members_choose`, as the spec says. */
+export const teamToolLevelOf = (level: string | undefined): TeamToolLevel =>
+  TEAM_TOOL_LEVELS.find((known) => known === level) ?? "members_choose";
+
+export const teamToolPermissionKeys = {
+  all: ["organization-tool-permissions"] as const,
+};
+
+/** Every app action an admin set for everybody, by its ref. Few, so every page is read. */
+export const teamToolPermissionsQueryOptions = () =>
+  queryOptions({
+    queryKey: teamToolPermissionKeys.all,
+    queryFn: async ({ signal }): Promise<TeamToolLevels> => {
+      const permissions = await everyPage<OrganizationToolPermission>(
+        async (cursor) => {
+          const answer = await listOrganizationToolPermissions(
+            organizationId(),
+            page(cursor),
+            {
+              signal,
+              fallback:
+                "What your admin set for app actions could not be loaded.",
+            },
+          );
+          return {
+            items: answer.toolPermissions,
+            nextCursor: answer.nextCursor,
+          };
+        },
+      );
+      return Object.fromEntries(
+        permissions.map((permission) => [
+          permission.toolRef,
+          teamToolLevelOf(permission.level),
+        ]),
+      );
+    },
+    staleTime: 60_000,
+  });
+
+export type TeamToolLevelChange = {
+  appId: string;
+  toolName: string;
+  level: TeamToolLevel;
+};
+const withTeamLevel = (
+  levels: TeamToolLevels,
+  change: TeamToolLevelChange,
+): TeamToolLevels => {
+  const { [refOf(change)]: _was, ...rest } = levels;
+  return change.level === "members_choose"
+    ? rest
+    : { ...rest, [refOf(change)]: change.level };
+};
+
+/** An admin sets one app action for everybody. Shown at once; back with the server's reason if refused. */
+export const setTeamToolPermissionMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: (change: TeamToolLevelChange) =>
+      setOrganizationToolPermission(
+        organizationId(),
+        change.appId,
+        change.toolName,
+        { level: change.level },
+        once(),
+        { fallback: "Couldn't change what this action does. Try again." },
+      ),
+    ...optimistically<TeamToolLevelChange, TeamToolLevels>(queryClient, {
+      mutationKey: [...teamToolPermissionKeys.all, "write"],
+      queryKey: teamToolPermissionKeys.all,
+      apply: withTeamLevel,
     }),
   });
 
