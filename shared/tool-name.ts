@@ -353,9 +353,19 @@ export function approvalPhrase(
     /** What it would send, which names who a share goes to. */
     args?: unknown;
   },
+  /**
+   * The Bot by name, for a phrase with no subject (a card's heading), so a command on its computer
+   * reads "run a command on Scout's computer". Without it, "its computer", for a line that names the
+   * Bot first.
+   */
+  whose?: string,
   titleOf?: AppTitleOf,
 ): string {
-  const { action: words, place, joiner } = approvalParts(action, titleOf);
+  const {
+    action: words,
+    place,
+    joiner,
+  } = approvalParts(action, titleOf, whose);
   if (joiner === null) return words;
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
@@ -955,6 +965,8 @@ function approvalParts(
     args?: unknown;
   },
   titleOf?: AppTitleOf,
+  /** Whose computer a Bot's own computer is, by name, for words with no subject: "Scout". */
+  whose?: string,
 ): {
   action: string;
   place: string;
@@ -1090,9 +1102,18 @@ function approvalParts(
    * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
    * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
    * person took it for a folder on their own computer, which no Bot there can reach.
+   *
+   * By the Bot's name where the words have no subject to say whose. FOUND IN DOGFOODING (16 Dec
+   * 2026): the card's heading read "Run a command on its computer", and the person couldn't tell
+   * whether "its" was the Bot, their own computer or some other one. A line that names the Bot
+   * first ("Scout wants to run a command on its computer") keeps "its".
    */
   if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
-    return { action: words, place: "its computer", joiner: "on" };
+    return {
+      action: words,
+      place: whose ? `${whose}'s computer` : "its computer",
+      joiner: "on",
+    };
   return { action: words, place: action.scope, joiner: "on" };
 }
 

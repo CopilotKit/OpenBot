@@ -33,7 +33,7 @@ const KIND_WORDS: Record<ActionKind, string> = {
 function allowedWords(grant: ConversationGrant, titleOf: AppTitleOf): string {
   if (grant.toolRef.startsWith("computer_") && grant.kind)
     return `${KIND_WORDS[grant.kind]} on ${grant.scope}`;
-  const phrase = approvalPhrase(grant, titleOf);
+  const phrase = approvalPhrase(grant, undefined, titleOf);
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
 

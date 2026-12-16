@@ -24,6 +24,7 @@ import {
 } from "./a2ui-breakdown";
 import { A2UIChart, CHART_DESCRIPTION, STANDARD_CHART } from "./a2ui-chart";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
+import { overridesWithoutOutsideLoads, withoutOutsideCss } from "./a2ui-media";
 import { A2UITable, A2UITableCell } from "./a2ui-table";
 import { A2UITextField } from "./a2ui-text-field";
 
@@ -101,34 +102,43 @@ const STANDARD_CARD = (() => {
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
   extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS, "Card", "Chart"])],
-  overrides: {
-    Code: { component: A2UICode },
-    Markdown: { component: A2UIMarkdown },
-    Table: { component: A2UITable },
-    TableCell: { component: A2UITableCell },
-    TextField: { component: A2UITextField },
-  },
+  // Every component, so that nothing a Bot writes loads from another host before the person asks
+  // (a picture, a video, a colour that is a `url()`); see a2ui-media.tsx.
+  overrides: overridesWithoutOutsideLoads(
+    [...OMITTED_STANDARD_COMPONENTS, "Card", "Chart"],
+    {
+      Code: A2UICode,
+      Markdown: A2UIMarkdown,
+      Table: A2UITable,
+      TableCell: A2UITableCell,
+      TextField: A2UITextField,
+    },
+  ),
   components: {
-    Card: { ...STANDARD_CARD, description: CARD_DESCRIPTION },
+    Card: {
+      ...STANDARD_CARD,
+      component: withoutOutsideCss(STANDARD_CARD.component),
+      description: CARD_DESCRIPTION,
+    },
     Chart: {
       ...STANDARD_CHART,
-      component: A2UIChart,
+      component: withoutOutsideCss(A2UIChart),
       description: CHART_DESCRIPTION,
     },
     Breakdown: {
       description: BREAKDOWN_DESCRIPTION,
-      component: A2UIBreakdown,
+      component: withoutOutsideCss(A2UIBreakdown),
       props: breakdownProps,
       writable: ["items"],
     },
     KpiCard: {
       description: KPI_CARD_DESCRIPTION,
-      component: A2UIKpiCard,
+      component: withoutOutsideCss(A2UIKpiCard),
       props: kpiCardProps,
     },
     FilterBar: {
       description: FILTER_BAR_DESCRIPTION,
-      component: A2UIFilterBar,
+      component: withoutOutsideCss(A2UIFilterBar),
       props: filterBarProps,
       events: {
         onChange: {
@@ -145,7 +155,7 @@ export const OPENBOT_UI = createGenerativeUI({
     },
     SourceNote: {
       description: SOURCE_NOTE_DESCRIPTION,
-      component: A2UISourceNote,
+      component: withoutOutsideCss(A2UISourceNote),
       props: sourceNoteProps,
     },
   },

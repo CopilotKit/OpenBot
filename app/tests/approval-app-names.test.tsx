@@ -101,7 +101,7 @@ test("a rule on an app added by its address names the app as it was named", asyn
 test("a card and its waiting line name the app by the name the apps list gives", () => {
   const action = { toolRef: `${KEY}/run_command`, scope: KEY };
   const titleOf = (key: string) => (key === KEY ? TITLE : undefined);
-  expect(approvalPhrase(action, titleOf)).toBe(`run command on ${TITLE}`);
+  expect(approvalPhrase(action, undefined, titleOf)).toBe(`run command on ${TITLE}`);
   // Until the list arrives, or for an app not on it, the app is named from its key as before.
   expect(approvalPhrase(action)).toBe("run command on claude on ben s mac");
 });

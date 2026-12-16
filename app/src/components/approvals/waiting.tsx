@@ -256,7 +256,7 @@ function RequestRow({
     decision.mutate({ id: request.id, choice }),
   );
   const titleOf = useAppTitleOf((lookup) =>
-    approvalPhrase(request.action, lookup),
+    approvalPhrase(request.action, undefined, lookup),
   );
   const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
@@ -269,7 +269,7 @@ function RequestRow({
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none">
           {botName} wants to{" "}
-          {share ? approvalPhrase(request.action, titleOf) : words.action}
+          {share ? approvalPhrase(request.action, undefined, titleOf) : words.action}
         </ItemTitle>
         {share ? null : (
           <ItemDescription className="line-clamp-none break-all">
@@ -649,7 +649,7 @@ function requestReason(request: WaitingRequest): ReactNode {
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
   const titleOf = useAppTitleOf((lookup) =>
-    approvalPhrase(request.action, lookup),
+    approvalPhrase(request.action, undefined, lookup),
   );
   const words = approvalWords(request.action, titleOf);
   /*
@@ -657,7 +657,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
    * an action and its place, it read "Hand this to" over "Ledger Bot".
    */
   const share = shareOf(request.action) !== null;
-  const said = share ? approvalPhrase(request.action, titleOf) : words.action;
+  const said = share ? approvalPhrase(request.action, undefined, titleOf) : words.action;
   const action = said.charAt(0).toUpperCase() + said.slice(1);
   return (
     <BoardRow
