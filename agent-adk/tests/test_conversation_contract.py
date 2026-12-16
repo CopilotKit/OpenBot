@@ -580,16 +580,20 @@ def _replica(monkeypatch, base):
     return main.app, main.agent
 
 
+@pytest.mark.parametrize("trailing", ["nothing", "an app note"])
 @pytest.mark.parametrize("other", ["fresh", "warm", "restarted"])
-def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other):
+def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other, trailing):
     """The server runs a call and sends its result back in a new request, which may reach another replica.
 
     That replica never saw the call. It must continue from the result the thread already records,
     not answer the person's message again: answering again calls the tool again, and the server
     runs whatever the Bot calls, so the side effect happened twice. `fresh` never served the thread,
     `warm` answered its earlier turn, `restarted` is the replica that made the call, after a restart.
+
+    The server may add a note of its own after the result (a reminder to say a line,
+    shared/app_note.py). It is no new work from the person: the run still continues from the result.
     """
-    thread = f"replica-continuation-{other}"
+    thread = f"replica-continuation-{other}-{trailing.replace(' ', '-')}"
     with _tool_provider() as (base, bodies):
         app_a, _ = _replica(monkeypatch, base)
         app_b, _ = _replica(monkeypatch, base)
@@ -629,6 +633,14 @@ def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, othe
                     },
                     {"id": "tool-result", "role": "tool", "toolCallId": call["toolCallId"], "content": '{"value": 7}'},
                 ]
+                if trailing == "an app note":
+                    messages.append(
+                        {
+                            "id": "openbot-send-back:progress:t1",
+                            "role": "user",
+                            "content": "<system-reminder>\nSay a line about where you are.\n</system-reminder>",
+                        }
+                    )
                 if other == "restarted":
                     fresh_app, _ = _replica(monkeypatch, base)
                     target = httpx.AsyncClient(transport=transport(fresh_app), base_url="http://a2")

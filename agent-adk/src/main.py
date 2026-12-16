@@ -21,6 +21,7 @@ from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 from context_room import room_rule_for
 from context_window import context_window_for, litellm_price_cliff, litellm_route
+from app_note import app_note_metadata, is_app_note, is_person_message
 import gemini_signatures
 import reasoning_wire
 
@@ -125,7 +126,12 @@ def _is_server_instruction(message) -> bool:
 
 
 def _with_entries(message: UserMessage, rows) -> UserMessage:
-    """`message`, led by `rows` labelled as conversation entries, each with its id and role."""
+    """`message`, led by `rows` labelled as conversation entries, each with its id and role.
+
+    The newest user message may be a note OpenBot added in the person's role (`shared/app_note.py`):
+    it is labelled as OpenBot's, never as the person's, and keeps its mark in its metadata, since
+    the entries in front of it hide the tags its words were marked with."""
+    note = is_app_note(message)
     entries = "\n".join(
         [
             CONVERSATION_ENTRIES,
@@ -134,10 +140,12 @@ def _with_entries(message: UserMessage, rows) -> UserMessage:
                 for r in rows
             ),
             "",
-            "The person's message:",
+            "OpenBot's note:" if note else "The person's message:",
         ]
     )
     data = message.model_dump(by_alias=True, exclude_none=True)
+    if note and not is_app_note({"role": "user", "metadata": data.get("metadata")}):
+        data["metadata"] = {**(data.get("metadata") or {}), **app_note_metadata("note")}
     content = data.get("content", "")
     if isinstance(content, str):
         data["content"] = f"{entries}\n{content}"
@@ -216,8 +224,12 @@ def _missed_a_turn(messages, seen, pending) -> bool:
     still waits on: another replica took that result and replied. An assistant message that carries
     only calls the session waits on is not an answer but its own turn: the thread may record calls
     the model made together one message each, between their results.
+
+    A user message is the person's here, never a note OpenBot added in their role
+    (`shared/app_note.py`): a reminder after the result is no turn the session missed, and the
+    result before it is still the one it waits on.
     """
-    users = [i for i, m in enumerate(messages) if m.role == "user" and m.id]
+    users = [i for i, m in enumerate(messages) if is_person_message(m) and m.id]
     latest = users[-1] if users else -1
     results = [i for i, m in enumerate(messages) if m.role == "tool" and m.tool_call_id in pending]
     if any(_answer_from_elsewhere(m, pending) for i in results for m in messages[i + 1:]):
@@ -245,7 +257,9 @@ class WholeThreadADKAgent(ADKAgent):
             return
         messages = input.messages
         unseen = any(
-            m.role in ("user", "tool") and m.id not in seen and m.id != messages[-1].id
+            (m.role == "tool" or is_person_message(m))
+            and m.id not in seen
+            and m.id != messages[-1].id
             for m in messages
         )
         if not unseen:
@@ -270,8 +284,15 @@ class WholeThreadADKAgent(ADKAgent):
         pending, and the library applies the result through its own resume path, as it would there.
         """
         messages = input.messages
-        results = []
+        # Past any note OpenBot added after the results (a reminder to say a line): it is no new
+        # work from the person, and the results before it are still this run's.
+        notes = 0
         for message in reversed(messages):
+            if not is_app_note(message):
+                break
+            notes += 1
+        results = []
+        for message in reversed(messages[: len(messages) - notes]):
             if not isinstance(message, ToolMessage):
                 break
             results.insert(0, message)
@@ -304,7 +325,7 @@ class WholeThreadADKAgent(ADKAgent):
         # that a message whose id is one of the calls stays unseen: `@ag-ui/client` names an
         # assistant message after its first call when the harness sends no parent id, and the
         # library takes a result whose call id it has seen as already taken.
-        paused = messages[: len(messages) - len(results)]
+        paused = messages[: len(messages) - notes - len(results)]
         for event in self._history_seed_events(input.thread_id, self._adk_agent.name, paused):
             await manager._session_service.append_event(session, event)
         manager.invalidate_session(session_id, app_name, user_id)

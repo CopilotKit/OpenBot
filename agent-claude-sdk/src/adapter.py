@@ -77,7 +77,40 @@ from .replay import (
 from .run_model_proxy import query_environment, refresh
 from .session import NOT_CARRIED_EVENT, Sessions, StepContent, thinking_family
 
+# shared/, on the path `.replay` puts it on.
+from app_note import (  # noqa: E402
+    SYSTEM_REMINDER_CLOSE,
+    SYSTEM_REMINDER_OPEN,
+    is_app_note,
+    is_app_note_text,
+    is_person_message,
+)
+
 logger = logging.getLogger(__name__)
+
+
+def _trailing_user_messages(messages):
+    """The user messages a run ends on, after its last step or result: what came since."""
+    trailing = []
+    for message in reversed(messages):
+        if getattr(message, "role", None) != "user":
+            break
+        trailing.append(message)
+    return trailing[::-1]
+
+
+def _app_note_words(message):
+    """An app note's words, without its `<system-reminder>` tags: Claude Code wraps the context a
+    hook adds in its own, and escapes any tag it finds in it."""
+    content = message.content
+    text = (
+        content
+        if isinstance(content, str)
+        else "".join(getattr(part, "text", None) or "" for part in content or [])
+    )
+    if is_app_note_text(text):
+        text = text.strip().removeprefix(SYSTEM_REMINDER_OPEN).removesuffix(SYSTEM_REMINDER_CLOSE)
+    return text.strip()
 
 # The efforts `ClaudeAgentOptions.effort` takes (the CLI's `--effort`), read from the SDK itself.
 SDK_EFFORTS = frozenset(get_args(EffortLevel))
@@ -547,6 +580,9 @@ class _Turn:
     session_id: str | None = None
     # The query's session store: the session the thread carried, and what the turn adds to it.
     transcript: object = None
+    # Notes OpenBot added after the results a run brought (a reminder, a nudge to carry on), not
+    # yet handed to the query. The next result goes back with them beside it (`client_result`).
+    app_notes: list[str] = field(default_factory=list)
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -1044,14 +1080,20 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             content = await turn.result(tool_use_id)
             if self._model_only:
                 content = fitted_result(content)
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PostToolUse",
-                    # At PostToolUse the CLI has removed the MCP response
-                    # envelope. Replacement is tool_result.content itself.
-                    "updatedMCPToolOutput": [{"type": "text", "text": content}],
-                }
+            output = {
+                "hookEventName": "PostToolUse",
+                # At PostToolUse the CLI has removed the MCP response
+                # envelope. Replacement is tool_result.content itself.
+                "updatedMCPToolOutput": [{"type": "text", "text": content}],
             }
+            # OpenBot's notes since the last step go beside the result, never inside it: Claude
+            # Code wraps a hook's `additionalContext` in a system reminder "next to the tool
+            # result" (https://code.claude.com/docs/en/hooks). The result's bytes stay the
+            # browser's.
+            notes, turn.app_notes = turn.app_notes, []
+            if notes:
+                output["additionalContext"] = "\n\n".join(notes)
+            return {"hookSpecificOutput": output}
 
         options.hooks = {
             **(options.hooks or {}),
@@ -1645,14 +1687,21 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # waiting query took only that result, so the Bot carried on as if nothing had been
         # said, and the turn's snapshot then dropped the person's words from the thread. A
         # continuation that carries only tool results resumes.
-        person_spoke = (
-            turn is not None
-            and bool(input_data.messages)
-            and input_data.messages[-1].role == "user"
+        # A note OpenBot added after the results (a reminder to say a line, a nudge to carry on) is
+        # not the person speaking: the query resumes, and the note goes back beside the next
+        # result, as Claude Code puts its own reminders beside a tool's result. Read as the person,
+        # every reminder stopped the query and replayed the whole thread.
+        trailing = _trailing_user_messages(input_data.messages or [])
+        person_spoke = turn is not None and any(
+            is_person_message(message) for message in trailing
         )
         if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
             await self.interrupt(thread_id)
             turn = None
+        if turn is not None:
+            turn.app_notes.extend(
+                _app_note_words(message) for message in trailing if is_app_note(message)
+            )
         if answer_only and turn is None:
             input_data = input_data.model_copy(update={"tools": []})
 
