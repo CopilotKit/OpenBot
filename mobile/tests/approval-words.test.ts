@@ -106,6 +106,16 @@ const organizationChange: ApprovalActionWords = {
   },
 };
 
+test("a command on the Bot's own computer says whose computer, never 'on workspace'", () => {
+  const asked = approvalAsk({
+    botId: "scout",
+    toolRef: "computer_run_command",
+    scope: "workspace",
+  });
+  expect(asked).toEndWith("on its computer");
+  expect(asked).not.toContain("workspace");
+});
+
 test("an organization change reads as the web card says it, with the Bot by name", () => {
   expect(approvalTitle(organizationChange, "General Assistant")).toBe(
     "General Assistant wants to change your organization's settings",

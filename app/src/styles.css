@@ -5,6 +5,7 @@
 @import "prompt-area/tailwind.css";
 @import "@fontsource-variable/inter";
 @import "./theme.css";
+@import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*
  * shadcn/typeset, for a Bot's words in a conversation and in a document: shadcn's file as published

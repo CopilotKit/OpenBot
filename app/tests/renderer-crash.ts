@@ -1,5 +1,7 @@
 import { test as bunTest } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import { atTestEnd } from "../../tests/support/wait-until";
 
 /*
  * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE, AND SO DOES ONE WHERE
@@ -33,8 +35,39 @@ let renderersCrashed = 0;
 /** Who is waiting for the next crash: each is told the moment Playwright reports one. */
 const waitingForCrash = new Set<() => void>();
 
+/*
+ * WHAT ONE GO OF A TEST OPENED IS CLOSED WHEN THAT GO IS OVER, AND NOTHING IT LEFT RUNNING CAN FAIL
+ * ANOTHER TEST.
+ *
+ * bun cannot stop a test's function once its limit is up: the function carries on after the test is
+ * over (bun 1.4, tests/support/wait-until.ts says more). On CI (main run 49897857435, 16 Dec 2026)
+ * new-version-banner.test.tsx's "a release finds a tab left in view" ran past its 30 s while a
+ * `page.waitForFunction` of Playwright's own 30 s was still out. bun failed the test for its time and
+ * ran it again (it passed), and a moment later the abandoned wait timed out: "Unhandled error between
+ * tests", which failed the whole file for a test that had passed. A go this harness gave up on after
+ * a crash leaves the same behind: its other pages, and whatever was still waiting on them.
+ *
+ * So each go runs in a scope of its own (`goOf`), every browser context opened in it is counted to
+ * it, and when the go is over without having finished (its test's limit is up, or it is run again
+ * after a crash) those contexts are closed, so every wait on their pages ends at once rather than
+ * later, on another test's time. And once its test is over, a go's failure is only reported, never
+ * thrown: nothing it says can be about that test any more. That is what Playwright's own runner does
+ * when a test runs out of time: it tears down the test's pages and contexts, and what was still
+ * waiting on them fails with the test, not after it (https://playwright.dev/docs/test-timeouts).
+ */
+export type Go = { contexts: Set<BrowserContext> };
+const goOf = new AsyncLocalStorage<Go>();
+
+/** Close every context `go` opened. A context already closed, or a browser gone, is no failure. */
+async function closeGo(go: Go) {
+  const contexts = [...go.contexts];
+  go.contexts.clear();
+  await Promise.all(contexts.map((context) => context.close().catch(() => {})));
+}
+
 /** Count every crash of a page made in `context`, and tell whoever is waiting for one. */
-function watchContext(context: BrowserContext) {
+function watchContext(context: BrowserContext, go: Go | undefined) {
+  go?.contexts.add(context);
   context.on("page", (page: Page) => {
     page.on("crash", () => {
       renderersCrashed += 1;
@@ -63,9 +96,10 @@ export function onEveryContext(
 function watchBrowser(browser: Browser) {
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (...args: Parameters<Browser["newContext"]>) => {
+    const go = goOf.getStore();
     const context = await newContext(...args);
     for (const prepare of preparing) await prepare(context);
-    return watchContext(context);
+    return watchContext(context, go);
   };
   return browser;
 }
@@ -153,9 +187,10 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     type.launchPersistentContext = async (
       ...args: Parameters<typeof type.launchPersistentContext>
     ) => {
+      const go = goOf.getStore();
       const context = await persistent(...args);
       for (const prepare of preparing) await prepare(context);
-      return watchContext(context);
+      return watchContext(context, go);
     };
   }
 }
@@ -220,55 +255,167 @@ async function crashedSince(before: number, error: unknown): Promise<boolean> {
 
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
- * times. Any other failure, and a crash on the last go, is the test's.
+ * times. Any other failure, and a crash on the last go, is the test's. A go given up on has the
+ * contexts it opened closed before the next go starts. `started` is told of each go, so whoever ends
+ * the test early can close what the go opened; `over` says the test has ended, and then no go starts.
  */
 export async function survivingRendererCrash(
   body: () => unknown | Promise<unknown>,
+  started: (go: Go) => void = () => {},
+  over: () => boolean = () => false,
 ): Promise<void> {
-  for (let go = 0; ; go += 1) {
+  for (let tries = 0; ; tries += 1) {
     const before = renderersCrashed;
+    const go: Go = { contexts: new Set() };
+    started(go);
     try {
-      await body();
+      await goOf.run(go, body);
       return;
     } catch (error) {
       const crashed = await crashedSince(before, error);
       const failedInside = !crashed && webKitFailedInside(error);
-      if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
+      if ((!crashed && !failedInside) || tries === CRASH_RETRIES || over())
+        throw error;
       console.warn(
         crashed
-          ? `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
-          : `WebKit failed a navigation inside itself during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+          ? `The browser's renderer crashed during this test, so it runs again (${tries + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
+          : `WebKit failed a navigation inside itself during this test, so it runs again (${tries + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
       );
+      // What the go given up on opened is closed first, so nothing it left waiting fails later.
+      await closeGo(go);
     }
   }
 }
 
-type Body = Parameters<typeof bunTest>[1];
+/** Kept before any test can fake the timers: a test's limit is on the real ones. */
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
 
-/** A test body that survives one renderer crash. One that takes bun's `done` is left as it is. */
-function surviving(body: Body): Body {
-  if (typeof body !== "function" || body.length > 0) return body;
-  return () => survivingRendererCrash(body as () => unknown);
+/**
+ * How much longer bun is given than the test's own limit, which this harness keeps itself (below):
+ * so bun's clock never ends a test first, while its go is still out.
+ */
+const BUN_GRACE_MS = 5_000;
+
+/**
+ * The test's own limit, the one it was given. A test given none has bun's (`--timeout`, or the
+ * file's `setDefaultTimeout`), which a test file cannot read: then bun's clock ends the test, and
+ * `atTestEnd` tells the harness so.
+ */
+function limitOf(options: Options): number | undefined {
+  return typeof options === "number" ? options : options?.timeout;
 }
 
+/** The options bun is given: the test's own, with bun's limit `BUN_GRACE_MS` past the harness's. */
+function bunsOptions(options: Options): Options {
+  const limit = limitOf(options);
+  if (limit === undefined) return options;
+  return typeof options === "object" && options !== null
+    ? { ...options, timeout: limit + BUN_GRACE_MS }
+    : limit + BUN_GRACE_MS;
+}
+
+/** The test failed for its time, as bun says it, with what the harness did about it. */
+class RanOutOfTime extends Error {
+  override name = "RanOutOfTime";
+}
+
+/**
+ * Run a test's goes (`survivingRendererCrash`) so that none of it outlives the test. When the test's
+ * limit is up while a go is still out, the test fails for its time, the go's contexts are closed, and
+ * whatever the go does after that is reported on stderr, never thrown. The limit is the harness's own
+ * where it is known (`limitOf`); where it is not, bun's, which `atTestEnd` reports (a serial test's at
+ * once; a concurrent test's when its block is over, if the block calls `endWaitsAfterAll`).
+ */
+function endingWithTest(body: () => unknown, options: Options): Promise<void> {
+  const limit = limitOf(options);
+  const goes: Go[] = [];
+  let over = false;
+  let timer: ReturnType<typeof realSetTimeout> | undefined;
+  return new Promise<void>((resolve, reject) => {
+    const end = () => {
+      if (over) return;
+      over = true;
+      realClearTimeout(timer);
+      for (const go of goes) void closeGo(go);
+    };
+    try {
+      atTestEnd(end);
+    } catch {
+      // A concurrent test in a block without endWaitsAfterAll(): its limit below ends it.
+    }
+    if (limit !== undefined)
+      // Clock-bound on purpose: the test's own limit, kept here so bun's never ends the test first.
+      timer = realSetTimeout(() => {
+        if (over) return;
+        reject(
+          new RanOutOfTime(
+            `this test timed out after ${limit}ms, so the pages it had open were closed.`,
+          ),
+        );
+        end();
+      }, limit);
+    survivingRendererCrash(
+      body,
+      (go) => goes.push(go),
+      () => over,
+    ).then(
+      () => {
+        if (over) return;
+        over = true;
+        realClearTimeout(timer);
+        resolve();
+      },
+      (error) => {
+        if (over) {
+          process.stderr.write(
+            `A test's go failed after its test was over, so it fails no test: ${String(error)}\n`,
+          );
+          return;
+        }
+        over = true;
+        realClearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+type Body = Parameters<typeof bunTest>[1];
 type Options = Parameters<typeof bunTest>[2];
 
 /**
- * A `test.each` body that survives a renderer crash. It is handed each row's values, so it keeps
- * the body's own `length`, which is what bun reads to tell whether it takes `done`.
+ * A test body that survives a renderer crash and ends with its test, and the options bun is given for
+ * it. One that takes bun's `done` is left as it is, with its own options.
  */
-function survivingEach(body: (...row: unknown[]) => unknown) {
-  if (typeof body !== "function") return body;
-  const wrapped = (...row: unknown[]) =>
-    survivingRendererCrash(() => body(...row));
-  Object.defineProperty(wrapped, "length", { value: body.length });
-  return wrapped;
+function surviving(body: Body, options: Options): [Body, Options] {
+  if (typeof body !== "function" || body.length > 0) return [body, options];
+  return [
+    () => endingWithTest(body as () => unknown, options),
+    bunsOptions(options),
+  ];
 }
 
 /**
- * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
- * through `test.skipIf`, `test.if`, `test.each`, `test.serial` and `test.concurrent`. Everything
- * else on it is bun's own.
+ * A `test.each` body that survives a renderer crash and ends with its test. It is handed each row's
+ * values, so it keeps the body's own `length`, which is what bun reads to tell whether it takes
+ * `done`.
+ */
+function survivingEach(
+  body: (...row: unknown[]) => unknown,
+  options: Options,
+): [Body, Options] {
+  if (typeof body !== "function") return [body as Body, options];
+  const wrapped = (...row: unknown[]) =>
+    endingWithTest(() => body(...row), options);
+  Object.defineProperty(wrapped, "length", { value: body.length });
+  return [wrapped as Body, bunsOptions(options)];
+}
+
+/**
+ * bun's `test`, where a test the browser's renderer crashed in runs again, and where nothing a test
+ * left running outlives it (`endingWithTest`): called directly, or through `test.skipIf`, `test.if`,
+ * `test.each`, `test.serial` and `test.concurrent`. Everything else on it is bun's own.
  *
  * A long file whose tests each open their own page, context or server runs them side by side by
  * marking its groups `describe.concurrent` (bun's, as Vitest's `describe.concurrent` and
@@ -277,15 +424,15 @@ function survivingEach(body: (...row: unknown[]) => unknown) {
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
   apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
-    target(name, surviving(body), options),
+    target(name, ...surviving(body, options)),
   get: (target, key) =>
     key === "serial" || key === "concurrent"
       ? (name: string, body: Body, options?: Options) =>
-          target[key](name, surviving(body), options)
+          target[key](name, ...surviving(body, options))
       : key === "skipIf" || key === "if"
         ? (condition: boolean) =>
             (name: string, body: Body, options?: Options) =>
-              target[key](condition)(name, surviving(body), options)
+              target[key](condition)(name, ...surviving(body, options))
         : key === "each"
           ? (table: unknown[]) =>
               (
@@ -295,8 +442,7 @@ export const test: typeof bunTest = new Proxy(bunTest, {
               ) =>
                 (target.each as (rows: unknown[]) => typeof target)(table)(
                   name,
-                  survivingEach(body) as Body,
-                  options,
+                  ...survivingEach(body, options),
                 )
           : bunsOwn(target, key),
 });

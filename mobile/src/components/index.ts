@@ -62,6 +62,8 @@ export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
 export { UndoBar } from "./undo-bar";
 export {
+  ComputerWaitCard,
+  ComputerWaitEnded,
   DecisionCard,
   RefusalNotice,
   RunGuardNotice,

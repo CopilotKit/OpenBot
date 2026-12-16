@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.23",
+  "version": "v1.2.24",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0289_artifacts_source_conversation_index",
         "0285_brokered_connect_starts",
         "0277_shared_tool_catalog",
         "0275_work_items_announce_pending",
@@ -38,13 +39,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0289_artifacts_source_conversation_index",
+      "to": "0290_shared_conversations",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.23",
       "v1.2.22",
       "v1.2.21",
       "v1.2.20",

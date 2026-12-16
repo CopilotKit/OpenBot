@@ -14,6 +14,7 @@ import {
   themeVariables,
 } from "@/components/artifacts/kinds";
 import { artifactTheme } from "@/components/artifacts/kinds/designs";
+import { themeFontStack } from "@/components/artifacts/kinds/theme";
 import { UnboxedFrames } from "@/components/gallery/frame";
 import {
   type ArtifactPrintJob,
@@ -96,7 +97,8 @@ export function mountPrint(
   for (const [name, value] of Object.entries(style)) {
     html.style.setProperty(name, value);
   }
-  if (theme?.fontFamily) html.style.fontFamily = theme.fontFamily;
+  if (theme?.fontFamily)
+    html.style.fontFamily = themeFontStack(theme.fontFamily);
   root.render(
     <ReadinessContext.Provider value={readiness}>
       <PrintPage job={checked} readiness={readiness} />
