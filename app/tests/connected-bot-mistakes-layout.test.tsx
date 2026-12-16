@@ -23,7 +23,7 @@ import { browserBuild } from "./browser-bundle";
  *   an empty chart, "There is no data to chart.", and the Bot was told the chart was on screen. Now
  *   the Bot is told which fields were wrong, and the person sees the chart couldn't be shown.
  * - Its adapter streamed a tool call's start twice, and the run ended in the AG-UI client's own
- *   words, which the conversation showed word for word. Now it says what happened, with Carry on.
+ *   words, which the conversation showed word for word. Now it says what happened, with Continue.
  *
  * The real conversation is drawn in the app's frame with the gallery the app registers, bundled from
  * the fixture beside this file, with the app's stylesheet, against a real HTTP server on this machine
@@ -403,7 +403,7 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
           }
         }, 90_000);
 
-        test(`a run broken by a malformed stream says so plainly, with Carry on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`a run broken by a malformed stream says so plainly, with Continue, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = { kind: "fails", runs: [] };
           const page = await sent(engine, theme, window);
           try {
@@ -420,7 +420,9 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page.getByText(/already in progress/).count(),
             ).toBe(0);
             await expectSettled(() =>
-              stopped.getByRole("button", { name: "Carry on" }).count(),
+              stopped
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(1);
             await noSidewaysScroll(page);
           } finally {

@@ -121,8 +121,8 @@ built in or connected.
 - If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
   steps, and OpenBot adds a note under it saying why it stopped.
 
-To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
-reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
+To go on, press **Continue** on the note (in the web app and OpenBot Desktop), or reply in the
+conversation to say what to try differently. Either starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
 
 ## When a Bot checks what it's about to send
@@ -555,10 +555,12 @@ phone's model and system, ready to paste into a report.
 ### When a new version is out
 
 When your OpenBot is updated while you have it open, in a browser or in OpenBot Desktop, a bar at
-the top says "A new version of OpenBot is available." Press **Reload** to load it. OpenBot never
+the top says "OpenBot has been updated." Press **Reload** to load the new version. OpenBot never
 reloads by itself, so you can finish what you're doing first, and a message you haven't sent is
-kept. Close the bar with its **×** and it stays closed until the next new version. OpenBot checks
-when you come back to the window, and every few minutes while it's in view.
+kept. A Bot's task keeps running through a reload, and you see it again when the page is back.
+Close the bar with its **×** and it stays closed until the next update. OpenBot checks when you
+come back to the window, and every few minutes while it's in view. While an update is still rolling
+out, the bar waits until it's done.
 
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.

@@ -36,8 +36,10 @@ use openbot_desktop_lib::{
     preparation,
     problem::{LeftoverReset, Problem},
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
-    security_floor, stack, superseded_images, telemetry, tray, troubleshooting, uninstall,
-    update_ready, upgrade, windows as win,
+    security_floor,
+    setup_cause::SetupCause,
+    stack, superseded_images, telemetry, tray, troubleshooting, uninstall, update_ready, upgrade,
+    windows as win,
 };
 
 const QUIT_CLEANUP_NOTICE_FILE: &str = ".openbot-quit-cleanup-notice";
@@ -492,9 +494,7 @@ async fn wake_installation_engine<R: tauri::Runtime>(
                             true,
                             "Docker Desktop is running.",
                         ),
-                        Err(problem) => {
-                            report_plain(&progress_app, "engine", false, problem.said.clone())
-                        }
+                        Err(problem) => report_problem(&progress_app, "engine", problem),
                     }
                 }
                 started
@@ -510,12 +510,7 @@ async fn wake_installation_engine<R: tauri::Runtime>(
                         .load(std::sync::atomic::Ordering::SeqCst)
                         != ticket
                 })?;
-                report(
-                    &progress_app,
-                    "start-machine",
-                    started.ok,
-                    started.said.clone(),
-                );
+                report_outcome(&progress_app, "start-machine", &started);
                 if started.ok {
                     Ok(())
                 } else {
@@ -664,7 +659,7 @@ async fn machine_before_back_end<R: tauri::Runtime>(
 fn reconnected<R: tauri::Runtime, T>(app: &tauri::AppHandle<R>, checked: &Result<T, Problem>) {
     match checked {
         Ok(_) => report_plain(app, "start-machine", true, engine::engine_ready_line().said),
-        Err(problem) => report_plain(app, "start-machine", false, problem.said.clone()),
+        Err(problem) => report_problem(app, "start-machine", problem),
     }
 }
 
@@ -837,9 +832,7 @@ async fn heal_installation_engine<R: tauri::Runtime>(
                     true,
                     engine::engine_ready_line().said,
                 ),
-                Err(problem) => {
-                    report_plain(&progress_app, "start-machine", false, problem.said.clone())
-                }
+                Err(problem) => report_problem(&progress_app, "start-machine", problem),
             }
         }
         healed.map(|_| ())
@@ -987,12 +980,46 @@ fn report<R: tauri::Runtime>(
     );
 }
 
+/// A machine step's outcome (`acquire::StepOutcome`): the window's plain line, its sentence and the
+/// command's own words in the log, and a failure's cause as the outcome read it, the cause that
+/// chose its sentence.
+fn report_outcome<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: &str,
+    outcome: &acquire::StepOutcome,
+) {
+    report_row(
+        app,
+        step,
+        outcome.ok,
+        unregistered_line(step, outcome.ok, false, outcome.logged()),
+        outcome.cause(),
+    );
+}
+
 /// A finished step's line, said plainly in the window, with its technical detail in the log only.
+/// A failure's cause is read from that detail, the real error, and from the window's words only
+/// when there is none (`SetupFailure::of_error`).
 fn report_line<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     step: &str,
     ok: bool,
     line: engine::StepLine,
+) {
+    let cause = line
+        .detail
+        .as_deref()
+        .and_then(SetupCause::of)
+        .or_else(|| SetupCause::of(&line.said));
+    report_row(app, step, ok, line, cause);
+}
+
+fn report_row<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: &str,
+    ok: bool,
+    line: engine::StepLine,
+    cause: Option<SetupCause>,
 ) {
     let entry = line.log_entry();
     let detail = line.said;
@@ -1005,15 +1032,12 @@ fn report_line<R: tauri::Runtime>(
     forget_running_logged();
     desktop_stall::row_done(app, step);
     if !ok {
-        // The row's step, and a class from the step or, where the step says nothing, its words.
-        // Only the two enums are recorded, never the words.
-        let failing = telemetry::FailingStep::from_row(step);
+        // The row's step, the cause its real error names, and a class from the step or the cause.
+        // Only those names are recorded, never the words. The window's own line for a failed row
+        // is a fixed sentence ("This part stopped."), so the cause is never read from it.
         desktop_telemetry::setup_failed(
             app,
-            desktop_telemetry::SetupFailure::new(
-                failing,
-                desktop_telemetry::class_of_row(failing, &detail),
-            ),
+            desktop_telemetry::SetupFailure::caused(telemetry::FailingStep::from_row(step), cause),
         );
     }
     emit_progress(
@@ -1196,6 +1220,21 @@ fn report_plain<R: tauri::Runtime>(
     said: impl Into<String>,
 ) {
     report_line(app, step, ok, engine::StepLine::here(said));
+}
+
+/// A row that failed with `problem`: its headline in the window, as `report_plain` says it, and its
+/// detail, the real error, in the log, where the failure's cause is read from.
+fn report_problem<R: tauri::Runtime>(app: &tauri::AppHandle<R>, step: &str, problem: &Problem) {
+    let line = engine::StepLine::here(problem.said.clone());
+    report_line(
+        app,
+        step,
+        false,
+        match &problem.detail {
+            Some(detail) => line.logged(detail.clone()),
+            None => line,
+        },
+    );
 }
 
 /// A running row's own plain line, said as it is.
@@ -1627,7 +1666,7 @@ fn start_own_machine<R: tauri::Runtime>(
                 cancelled,
             );
             if let Err(problem) = &given {
-                report_plain(app, own_machine::PAUSE_STEP, false, problem.said.clone());
+                report_problem(app, own_machine::PAUSE_STEP, problem);
             }
             given
         },
@@ -1644,9 +1683,7 @@ fn start_own_machine<R: tauri::Runtime>(
         Ok(_) if paused.get() => {
             report_plain(app, own_machine::PAUSE_STEP, true, own_machine::PAUSED)
         }
-        Err(problem) if paused.get() => {
-            report_plain(app, own_machine::PAUSE_STEP, false, problem.said.clone())
-        }
+        Err(problem) if paused.get() => report_problem(app, own_machine::PAUSE_STEP, problem),
         _ => {}
     }
     started
@@ -3203,7 +3240,7 @@ One try at getting this app's own release ready for the installation in the sele
 is behind the app (`update_ready::behind`): OpenBot's images for it, into the engine the
 installation was set up on, once that engine answers, so the Start that moves it finds them there.
 Never started by itself: an engine that does not answer is left alone. The download keeps the back
-end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
+end's 15 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
 when `pacer` says a try is due; when the release is due and not ready yet, how soon the next try
 comes.
 */
@@ -3286,7 +3323,7 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
             },
             computer_free: &|| update_ready::computer_free(&address),
             limits: openbot_desktop_lib::local_images::Limits::standard(),
-            keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+            keep_free: local_eval::STACK_DISK_BYTES,
         };
         let stop = || own_release_paused(app);
         let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
@@ -4784,7 +4821,7 @@ async fn engine_new_enough<R: tauri::Runtime>(
             Ok(true)
         }
         Err(problem) => {
-            report_plain(app, "engine", false, problem.said.clone());
+            report_problem(app, "engine", &problem);
             Err(problem)
         }
     }
@@ -4844,7 +4881,7 @@ async fn engine_answering(
         }
         Ok(None) => {}
         Err(problem) => {
-            report_plain(app, "install-engine", false, problem.said.clone());
+            report_problem(app, "install-engine", &problem);
             return Err(problem);
         }
     }
@@ -4916,7 +4953,7 @@ async fn engine_answering(
             chosen.engine
         }
         Err(problem) => {
-            report_plain(app, "install-engine", false, problem.said.clone());
+            report_problem(app, "install-engine", &problem);
             return Err(problem);
         }
     };
@@ -4989,7 +5026,7 @@ async fn engine_answering(
             true,
             engine::StepLine::here(line).logged(created.said.clone()),
         ),
-        None => report(app, "create-machine", created.ok, created.said.clone()),
+        None => report_outcome(app, "create-machine", &created),
     }
     if !created.ok {
         return Err(created.problem());
@@ -5019,14 +5056,14 @@ async fn engine_answering(
             format!("the machine start did not run: {error}"),
         )
     })??;
-    report(app, "start-machine", started.ok, started.said.clone());
+    report_outcome(app, "start-machine", &started);
     if !started.ok {
         return Err(started.problem());
     }
 
     report_running_line(app, "health-gate", engine::checking_engine_line(), None);
     let gate = acquire::health_gate(&acquire::address());
-    report(app, "health-gate", gate.ok, gate.said.clone());
+    report_outcome(app, "health-gate", &gate);
     if !gate.ok {
         return Err(gate.problem());
     }
@@ -6330,12 +6367,15 @@ async fn start_stack_inner<R: tauri::Runtime>(
             }
             Err(error) => {
                 log::warn!("[start] could not carry Bots' files and sign-ins over: {error}");
-                report_plain(
+                report_line(
                     &app,
                     "carry-over",
                     false,
-                    "Your Bots' files and sign-ins from before are not in place yet. OpenBot tries \
-                     again the next time it starts.",
+                    engine::StepLine::here(
+                        "Your Bots' files and sign-ins from before are not in place yet. OpenBot \
+                         tries again the next time it starts.",
+                    )
+                    .logged(error.to_string()),
                 );
             }
         }
@@ -6401,7 +6441,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
                 stack::startup_problem(Problem::with(error, detail), &secrets)
             }
         };
-        report_plain(&app, "answering", false, problem.said.clone());
+        report_problem(&app, "answering", &problem);
         return Err(problem);
     }
     // Stop must not finish between accepting readiness and reporting a successful Start.
@@ -6511,9 +6551,11 @@ fn learning_failure(
             step,
             SetupErrorClass::InvalidConfiguration,
         )),
-        Given::Failed(said) => Some(desktop_telemetry::SetupFailure::new(
+        // What failed, in the CLI's or OpenBot's own words, never a sentence for the window.
+        Given::Failed(error) => Some(desktop_telemetry::SetupFailure::of_error(
             step,
-            desktop_telemetry::class_of_row(step, said),
+            Some(error),
+            "",
         )),
     }
 }
@@ -12691,9 +12733,10 @@ async fn run_local_eval<R: tauri::Runtime>(
         local_eval::Action::Update => Some(telemetry::FailingStep::LocalUpdate),
         local_eval::Action::Status | local_eval::Action::Stop => None,
     };
+    let failed_step = local_eval::take_failed_step(&attempt);
     if let Some(failure) = failing.and_then(|step| desktop_telemetry::report_failure(step, &report))
     {
-        desktop_telemetry::setup_failed(&app, failure);
+        desktop_telemetry::setup_failed(&app, failure.with_cli_step(failed_step));
     }
     if action == local_eval::Action::Status {
         for line in
@@ -13193,7 +13236,7 @@ fn own_machine_on_its_way_with(
 The agreement the window shows: on a renewal, the CLI's own answer; on first setup, the account
 step's check (`account_terms`) with the engine's size checked first.
 
-The size check is first setup's: room for a backend not installed yet (40 GiB free disk). A renewal
+The size check is first setup's: room for a backend not installed yet (15 GiB free disk). A renewal
 is for a backend already installed, whose images already take that room. Found on two Macs on 1.2.22,
 14 Dec: the licence ended, renewal asked for the agreement, and the card read 27 GB and 19.5 GB free
 as too small, said "The license agreement could not be shown" without asking the CLI, and Try again
@@ -13287,6 +13330,7 @@ async fn set_up_local_eval<R: tauri::Runtime>(
         .map(local_eval::EulaVersion::parse)
         .transpose()
         .map_err(SetupError::Failure)?;
+    let asked = attempt.clone();
     let report = tauri::async_runtime::spawn_blocking(move || {
         // A local first run starts setup while OpenBot is still installing into this folder, which
         // may not exist yet; the CLI runs in it.
@@ -13302,16 +13346,21 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     .and_then(|set_up| set_up);
     // A failed `local setup` is a setup failure, sent from here: the window hands it on only.
     let failing = telemetry::FailingStep::LocalSetup;
+    // The step the CLI's log says failed during this setup, taken whether or not it failed, so a
+    // later failure under the same attempt never carries this one's.
+    let failed_step = local_eval::take_failed_step(&asked);
     let failure = match &report {
         Ok(report) => desktop_telemetry::report_failure(failing, &Ok(report.clone())),
         Err(SetupError::Failure(failure)) => {
             desktop_telemetry::report_failure(failing, &Err(*failure))
         }
-        Err(SetupError::Unrecorded(problem)) => Some(desktop_telemetry::SetupFailure::new(
+        Err(SetupError::Unrecorded(problem)) => Some(desktop_telemetry::SetupFailure::of_error(
             failing,
-            desktop_telemetry::class_of_row(failing, &problem.said),
+            problem.detail.as_deref(),
+            &problem.said,
         )),
-    };
+    }
+    .map(|failure| failure.with_cli_step(failed_step));
     if let Some(failure) = failure {
         desktop_telemetry::setup_failed(&app, failure);
     }
@@ -13625,6 +13674,7 @@ async fn connect_local_eval<R: tauri::Runtime>(
     root: String,
 ) -> Result<local_eval::Connection, ConnectError> {
     let root = stack::root_from(&root);
+    let asked = attempt.clone();
     let connection = tauri::async_runtime::spawn_blocking(move || {
         connect_local_eval_at(
             &root,
@@ -13637,16 +13687,19 @@ async fn connect_local_eval<R: tauri::Runtime>(
     .map_err(|_| ConnectError::Failure(local_eval::Failure::Spawn))
     .and_then(|connected| connected);
     let failing = telemetry::FailingStep::LocalConnect;
+    let failed_step = local_eval::take_failed_step(&asked);
     let failure = match &connection {
         Ok(connection) => desktop_telemetry::connection_failure(&Ok(connection.clone())),
         Err(ConnectError::Failure(failure)) => {
             desktop_telemetry::connection_failure(&Err(*failure))
         }
-        Err(ConnectError::Unconnected(problem)) => Some(desktop_telemetry::SetupFailure::new(
+        Err(ConnectError::Unconnected(problem)) => Some(desktop_telemetry::SetupFailure::of_error(
             failing,
-            desktop_telemetry::class_of_row(failing, &problem.said),
+            problem.detail.as_deref(),
+            &problem.said,
         )),
-    };
+    }
+    .map(|failure| failure.with_cli_step(failed_step));
     if let Some(failure) = failure {
         desktop_telemetry::setup_failed(&app, failure);
     }
@@ -15500,7 +15553,7 @@ fn stop_then_show_setup<R: tauri::Runtime>(
             Ok(()) => report_plain(&app, "stopped", true, "OpenBot has stopped."),
             // Said rather than swallowed. A menu item that fails silently is worse than one
             // that is not there: the person believes the stack is down and it is not.
-            Err(problem) => report_plain(&app, "stopped", false, problem.said),
+            Err(problem) => report_problem(&app, "stopped", &problem),
         }
         let _ = show_setup(app.clone());
     });
@@ -22123,6 +22176,7 @@ mod tests {
             update_to: None,
             checks_passed: readiness == local_eval::Readiness::Ready,
             shortfall: None,
+            cause: None,
         }
     }
 
@@ -22255,6 +22309,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         };
         let asked = StackId::parse("local-1915a7aafba78d6207a561b0").unwrap();
         let recorded = |ownership| local_eval_state::State {
@@ -22810,6 +22865,7 @@ mod tests {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 
@@ -24473,7 +24529,7 @@ mod tests {
     /// for any engine coming up, and the CLI is not asked. Once an engine is known, or on an
     /// installation that is on Docker, the CLI is asked as before.
     /// Two Macs on 1.2.22, 14 Dec: the licence ended, renewal asked for the agreement, and the card
-    /// measured 27 GB free against first setup's 40 GiB and said the agreement could not be shown,
+    /// measured 27 GB free against first setup's 40 GiB then and said the agreement could not be shown,
     /// with the CLI never asked. A renewal asks the CLI, whatever the engine measures; first setup
     /// still says an engine too small before it asks.
     #[test]
@@ -24494,9 +24550,10 @@ mod tests {
                 disk: true,
                 wsl: false,
                 drive: None,
-                disk_gb: Some("26.4".into()),
+                disk_gb: Some("10.4".into()),
                 free_on_drive: false,
                 mac: true,
+                needed_gb: Some("19".into()),
                 measured: local_eval::EngineMeasure::default(),
             })
         };
@@ -28628,6 +28685,113 @@ fn main() {
             .collect()
     }
 
+    /// A failed row's window says a fixed sentence ("This part stopped."), and the real error goes
+    /// to the log. The label was read from the sentence, so every machine step went out as
+    /// `engine_unavailable` with no cause, whatever Podman or WSL said, and every other row as
+    /// `unknown`. The label now comes from the real error, through each way a row says it failed:
+    /// a machine step's outcome, a `Problem`, and a row given the engine's words.
+    #[test]
+    fn a_failed_rows_real_error_names_its_cause() {
+        if crate::test_support::isolated_process("tests::a_failed_rows_real_error_names_its_cause")
+        {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                temp_root("openbot-row-cause-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let handle = app.handle();
+        let machine = |step, detail: &str| acquire::StepOutcome {
+            step,
+            ok: false,
+            said: "OpenBot couldn't prepare this computer to run it. Try again.".into(),
+            detail: Some(detail.into()),
+        };
+        // `podman machine init` on Windows with WSL's feature not yet on, as Podman prints it.
+        report_outcome(
+            handle,
+            "create-machine",
+            &machine(
+                acquire::Step::CreateMachine,
+                "Error: command C:\\Windows\\system32\\wsl.exe [--import podman-net-usermode ...] \
+                 failed: exit status 0xffffffff (The Windows Subsystem for Linux optional \
+                 component is not enabled. Please enable it and try again.\r\nError code: \
+                 Wsl/Service/RegisterDistro/CreateVm/HCS/WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED)",
+            ),
+        );
+        // A machine whose disk filled, under a step that says only that the engine is down.
+        report_outcome(
+            handle,
+            "start-machine",
+            &machine(
+                acquire::Step::StartMachine,
+                "Error: writing ignition file: write /var/folders/xx/podman/openbot.ign: no space \
+                 left on device",
+            ),
+        );
+        // An engine install refused behind a proxy, as a `Problem` with the installer's words.
+        report_problem(
+            handle,
+            "install-engine",
+            &Problem::with(
+                "OpenBot couldn't install the software it runs on.",
+                "proxyconnect tcp: dial tcp 10.0.0.1:3128: connect: connection refused",
+            ),
+        );
+        // An image pull refused for a missing tag, the engine's words given to the row.
+        report(
+            handle,
+            "images",
+            false,
+            "Error response from daemon: manifest for ghcr.io/copilotkit/openbot-server:9.9.9 \
+             not found: manifest unknown: manifest unknown",
+        );
+        let sent: Vec<_> = setup_failures(&app)
+            .into_iter()
+            .map(|event| match event {
+                telemetry::EventData::SetupFailed {
+                    failing_step,
+                    error_class,
+                    cause,
+                    ..
+                } => (failing_step, error_class, cause),
+                other => unreachable!("{other:?}"),
+            })
+            .collect();
+        use telemetry::{FailingStep as S, SetupErrorClass as C};
+        assert_eq!(
+            sent,
+            vec![
+                (
+                    Some(S::CreateMachine),
+                    C::EngineUnavailable,
+                    Some(SetupCause::WslFeatureRestartNeeded)
+                ),
+                (
+                    Some(S::StartMachine),
+                    C::InsufficientResources,
+                    Some(SetupCause::DiskFull)
+                ),
+                (
+                    Some(S::InstallEngine),
+                    C::EngineInstallFailed,
+                    Some(SetupCause::ProxyFailed)
+                ),
+                (
+                    Some(S::Images),
+                    C::ImagePullFailed,
+                    Some(SetupCause::ImageUnavailable)
+                ),
+            ]
+        );
+    }
+
     /// A failed `compose up` returned from Start with no row saying it failed, and no event: of
     /// the installs that never ran, most sent no error at all. Every failed Start now sends one
     /// `setup_failed`, at the step it was in, classed by what the engine said, and one only: a
@@ -28640,16 +28804,18 @@ fn main() {
         }
         std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
         std::env::remove_var("DO_NOT_TRACK");
-        for (scenario, error_class, said) in [
+        for (scenario, error_class, cause, said) in [
             (
                 "up-fails",
                 telemetry::SetupErrorClass::PermissionDenied,
+                Some(SetupCause::PermissionDenied),
                 // The sentence is the engine's to choose (`problem::said_about`).
                 "",
             ),
             (
                 "dead-service",
                 telemetry::SetupErrorClass::Unknown,
+                None,
                 "Part of OpenBot stopped during startup.",
             ),
         ] {
@@ -28679,6 +28845,9 @@ fn main() {
                     service: None,
                     service_state: None,
                     exit_code: None,
+                    cause,
+                    cli_step: None,
+                    cli_step_reason: None,
                 }],
                 "{scenario}: {problem:?}"
             );
@@ -28747,6 +28916,145 @@ fn main() {
     }
 
     const SETUP_REFUSED_FOR_DISK: &str = r#"{"version":1,"command":"local setup","status":"failed","error":{"code":"LOCAL_DOCKER_RESOURCES_SHORT","message":"Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 40). Stop other container workloads or increase Docker resources, then retry local setup."},"nextAction":{"reason":"local_command_failed","summary":"The local command did not finish.","instructions":[],"resumeCommand":"npx --yes copilotkit local setup --json","url":null,"linkLabel":null,"linkFile":null,"caveats":[],"requiredEnvVars":[],"artifacts":[]},"diagnostics":[]}"#;
+
+    /// A `local setup` the CLI ended with `local_command_failed` was sent as `unknown`: the CLI's
+    /// answer says only that a step failed. Its log, `~/.copilotkit/cli.log`, says which, in the two
+    /// shapes the CLI writes (a step's command that exited; an install step's error). The event now
+    /// carries that step's name from the closed list, how it ended, the cause its error names, and a
+    /// class from those. Never the step's error or anything else from the log.
+    #[test]
+    fn a_failed_local_setup_sends_the_step_the_cli_failed_at() {
+        if crate::test_support::isolated_process(
+            "tests::a_failed_local_setup_sends_the_step_the_cli_failed_at",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        no_engine_answers("openbot-local-setup-step");
+        let home = temp_root("openbot-local-setup-step-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        let cli =
+            desktop_telemetry::fake_cli::FakeCli::pinned("openbot-local-setup-step-cli", false);
+        // As the CLI answers a step that failed: `local_command_failed`, naming the step in words.
+        cli.answer(
+            r#"{"version":1,"command":"local setup","status":"failed","error":{"code":"LOCAL_COMMAND_FAILED","message":"Local image-download failed (exit 1). Run `copilotkit local status` and retry the failed step."},"nextAction":{"reason":"local_command_failed","summary":"The local command did not finish. Check local status for the recorded failed step, then resume the command. No automatic rollback was requested.","instructions":[],"resumeCommand":"copilotkit local setup --json","url":null,"linkLabel":null,"linkFile":null,"caveats":[],"requiredEnvVars":[],"artifacts":[]},"diagnostics":[]}"#,
+            1,
+        );
+        let sent = |label: &str, lines: &str| {
+            cli.log_to("setup", lines);
+            let app = tauri::test::mock_builder()
+                .manage(Shell::default())
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                    temp_root(&format!("{label}-telemetry")),
+                    true,
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            let report = tauri::async_runtime::block_on(set_up_local_eval(
+                app.handle().clone(),
+                format!("{label}-attempt"),
+                temp_root(label).display().to_string(),
+                None,
+            ))
+            .expect("the CLI answered");
+            assert_eq!(report.outcome, local_eval::Outcome::Failed);
+            setup_failures(&app)
+        };
+        let failed = |error_class, cause, cli_step: &str, reason| {
+            vec![telemetry::EventData::SetupFailed {
+                step: telemetry::Step::Install,
+                error_class,
+                failing_step: Some(telemetry::FailingStep::LocalSetup),
+                cli_reason: Some(telemetry::CliReason::LocalCommandFailed),
+                cli_failure: None,
+                resources: None,
+                service: None,
+                service_state: None,
+                exit_code: None,
+                cause,
+                cli_step: Some(telemetry::CliStep::named(cli_step)),
+                cli_step_reason: Some(reason),
+            }]
+        };
+        // A step's command that exited, as `local-process.ts` logs it.
+        assert_eq!(
+            sent(
+                "openbot-local-setup-step-exit",
+                "{\"level\":30,\"event\":\"local.step\",\"step\":\"cluster-create\",\"outcome\":\"succeeded\",\"exitCode\":0}\n\
+                 {\"level\":50,\"event\":\"local.step\",\"step\":\"image-download\",\"outcome\":\"failed\",\"exitCode\":1}\n",
+            ),
+            failed(
+                telemetry::SetupErrorClass::ImagePullFailed,
+                None,
+                "image-download",
+                telemetry::CliStepReason::Exit,
+            )
+        );
+        // An install step's error, as `local-install.ts` logs it: its cause is named, never sent.
+        let events = sent(
+            "openbot-local-setup-step-proxy",
+            "{\"level\":50,\"event\":\"local.step\",\"step\":\"release-download\",\"outcome\":\"failed\",\"code\":\"LOCAL_COMMAND_FAILED\",\"message\":\"proxyconnect tcp: dial tcp 10.0.0.1:3128: connect: connection refused\"}\n",
+        );
+        assert_eq!(
+            events,
+            failed(
+                telemetry::SetupErrorClass::NetworkUnavailable,
+                Some(SetupCause::ProxyFailed),
+                "release-download",
+                telemetry::CliStepReason::Other,
+            )
+        );
+        let wire = serde_json::to_string(&events[0]).unwrap();
+        assert!(wire.contains(r#""cli_step":"release_download""#), "{wire}");
+        for private in ["proxyconnect", "10.0.0.1", "dial tcp"] {
+            assert!(!wire.contains(private), "{private} in {wire}");
+        }
+        // The storage check's container that the engine would not run (#2461): exit 125 and no
+        // words. A check that could not run is the engine's, never a shortage.
+        assert_eq!(
+            sent(
+                "openbot-local-setup-step-storage",
+                "{\"level\":50,\"event\":\"local.step\",\"step\":\"engine-storage-check\",\"outcome\":\"failed\",\"exitCode\":125}\n",
+            ),
+            failed(
+                telemetry::SetupErrorClass::EngineUnavailable,
+                None,
+                "engine-storage-check",
+                telemetry::CliStepReason::Exit,
+            )
+        );
+        // When the CLI writes the step's own error beside it, the cause is read from that.
+        assert_eq!(
+            sent(
+                "openbot-local-setup-step-storage-said",
+                "{\"level\":50,\"event\":\"local.step\",\"step\":\"engine-storage-check\",\"outcome\":\"failed\",\"exitCode\":125,\"message\":\"docker: Error response from daemon: failed to create task for container: write /var/lib/docker/overlay2/l/x: no space left on device.\"}\n",
+            ),
+            failed(
+                telemetry::SetupErrorClass::InsufficientResources,
+                Some(SetupCause::DiskFull),
+                "engine-storage-check",
+                telemetry::CliStepReason::Exit,
+            )
+        );
+        // A step not on the list goes as `other`.
+        assert_eq!(
+            sent(
+                "openbot-local-setup-step-new",
+                "{\"level\":50,\"event\":\"local.step\",\"step\":\"a-step-from-a-later-cli\",\"outcome\":\"failed\",\"reason\":\"timeout\"}\n",
+            ),
+            failed(
+                telemetry::SetupErrorClass::Unknown,
+                None,
+                "other",
+                telemetry::CliStepReason::Timeout,
+            )
+        );
+        let _ = std::fs::remove_dir_all(&cli.dir);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     /// A failed `local setup` was handed back to the window and recorded nowhere. It is sent now,
     /// by the desktop, as one `setup_failed` at `local_setup` with the CLI's reason and what the
@@ -29134,6 +29442,9 @@ fn main() {
                     service: None,
                     service_state: None,
                     exit_code: None,
+                    cause: None,
+                    cli_step: None,
+                    cli_step_reason: None,
                 }],
                 "{status}"
             );

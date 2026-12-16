@@ -2,7 +2,8 @@ name: Main is green
 
 # The check "main is green" on every pull request into main (scripts/main-is-green.ts): it fails
 # while main is red, unless the pull request is labelled `fixes-main-red` (the fix), and passes
-# otherwise. Red: a watched workflow's (CI, Desktop) newest finished push run on main failed.
+# otherwise. Red: a watched workflow's (CI, Desktop) newest finished push run on main failed, or the
+# newest decided `journeys on main` status on main's commits (the server's end-to-end journeys) is red.
 # Required by a ruleset on main with nobody on its bypass list, so not even an admin merge gets past
 # it. Main is green sweep (main-is-green-sweep.yml) runs it again on each open pull request when
 # main changes colour.
@@ -38,6 +39,8 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
+      # To read the watched statuses on main's commits (WATCHED_STATUSES).
+      statuses: read
     steps:
       # The rule as it is on main now, never as the pull request's branch has it: a fix on main
       # reaches every open pull request at its next run, a re-run included. Nothing of the pull

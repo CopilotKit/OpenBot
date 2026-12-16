@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -173,6 +180,29 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const newest = messages.at(-1);
   const newestIsMine = newest !== undefined && newest.ownerUserId === me?.id;
   const lastKey = `${messages.length}:${newest?.status ?? ""}`;
+  /*
+   * AND A READER AT THE END STAYS AT THE END WHILE THE LINES GROW. Landed once and then moved only for
+   * a new line, the view kept its place from the top while whatever came in late grew the lines above
+   * the end (the stylesheet or a font, a name read in after the lines, a card drawn): the end went
+   * out of view, and the newest line sat under the box, one row short in the shared conversations
+   * end-to-end run. So, as chat lists that stick to the bottom do (`use-stick-to-bottom`, and the
+   * message scroller a conversation with one Bot follows in), the lines are watched for a change of
+   * height, and a reader still at the end is put back there before the frame is painted. A reader who
+   * has scrolled back, or a group opened on its first unread line, is left where they are.
+   */
+  const stayAtEnd = useRef<(() => void) | null>(null);
+  const linesRef = useCallback((lines: HTMLDivElement | null) => {
+    stayAtEnd.current?.();
+    stayAtEnd.current = null;
+    if (lines === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const view = viewportRef.current;
+      if (view === null || !landed.current || !atBottom.current) return;
+      view.scrollTop = view.scrollHeight;
+    });
+    observer.observe(lines);
+    stayAtEnd.current = () => observer.disconnect();
+  }, []);
   /*
    * OLDER LINES AS THE PERSON SCROLLS BACK. A group opens with its newest page (`GROUP_PAGE`); near
    * the top, the page before is read and put in above. Also when the first page doesn't fill the
@@ -374,6 +404,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
                 transcriptColumn,
               )}
               data-transcript-column
+              ref={linesRef}
             >
               {messages.length === 0 && olderCursor === null ? (
                 <p className="text-sm text-muted-foreground">
@@ -527,6 +558,29 @@ export function groupQuestion(
   return inbox?.questions.find((question) => question.channelId === channelId);
 }
 
+/**
+ * THE NAME OVER A BOT'S LINE, STARTING WHERE ITS WORDS START. A message's header is inset to line up
+ * with a person's bubble, and drops the inset only beside a Bot's answer, which has no bubble. A Bot's
+ * line still thinking, waiting, asking or failed has no bubble either, only words, so its name sat
+ * 12px to the right of them and of every other Bot's name (seen on a line waiting for an approval in
+ * the shared conversations end-to-end run). A Bot's line has no bubble in any state, so its name is
+ * never inset: one header for every Bot's line, whatever it shows below.
+ */
+function BotLineHeader({
+  className,
+  ...props
+}: ComponentProps<typeof MessageHeader>) {
+  return (
+    <MessageHeader
+      className={cn(
+        "px-0 text-xs font-medium text-muted-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** One attributed line: a person's bubble, and a Bot's named reply on the left. */
 function GroupLine({
   message,
@@ -562,10 +616,10 @@ function GroupLine({
         <ChannelAvatar participantIds={[message.agentId]} size={24} />
       </div>
       <MessageContent>
-        <MessageHeader className="text-xs font-medium text-muted-foreground">
+        <BotLineHeader>
           {name}
           {answeredBy ? ` · answer from ${answeredBy}` : null}
-        </MessageHeader>
+        </BotLineHeader>
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
           <p

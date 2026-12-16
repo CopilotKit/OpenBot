@@ -313,7 +313,7 @@ test("a wait whose time is over can be let go, so the conversation goes on", asy
   interrupts = [{ ...fromTheBot, expiresAt: "2020-01-01T00:00:00.000Z" }];
   const view = mounting();
 
-  await press(view, "Carry on without it");
+  await press(view, "Continue without it");
 
   await waitFor(() => expect(runRequests).toHaveLength(1));
   expect(runRequests[0]?.resume).toEqual([

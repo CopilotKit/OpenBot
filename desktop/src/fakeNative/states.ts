@@ -187,6 +187,15 @@ function createStates(where: Where): States {
   // `-short-disk`: on a Mac with less free disk than first setup needs (27 GB against 40 GiB), as
   // two Macs on 1.2.22 had. The shell checks that room only for first setup (`window_terms`).
   const licenceShortDisk = where.hash === "#licence-ended-short-disk";
+  // `?short-disk` and `?short-memory`: the Account step's check finds Docker Desktop too small, with
+  // the figures a Mac reports with Docker's 64 GB disk 12 GB free (the CLI asks 15 GB and 5% of the
+  // disk), or with Docker's memory limit at 4 GB, which leaves its containers 3.6 GB.
+  const accountShort =
+    where.search === "?short-disk"
+      ? "disk"
+      : where.search === "?short-memory"
+        ? "memory"
+        : null;
   const licenceEnded = where.hash === "#licence-ended" || licenceShortDisk;
   let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
@@ -739,6 +748,17 @@ function createStates(where: Where): States {
         return true;
       case "local_eval_terms":
         if (pausing) return { status: "engine-not-ready" };
+        if (accountShort)
+          return {
+            status: "engine-too-small",
+            podman: false,
+            cpu: false,
+            memory: accountShort === "memory",
+            disk: accountShort === "disk",
+            ...(accountShort === "disk"
+              ? { diskGb: "12", neededGb: "19" }
+              : {}),
+          };
         if (licenceShortDisk && args?.renewal !== true)
           return {
             status: "engine-too-small",

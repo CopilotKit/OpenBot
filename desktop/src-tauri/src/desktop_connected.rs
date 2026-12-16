@@ -320,21 +320,92 @@ pub fn watch_relay_load<R: tauri::Runtime>(
     finished: bool,
 ) {
     if finished && on_the_relays_refusal(app, url) {
-        enter_relay_again(app, url.path(), "the window's page load");
+        enter_relay_again(
+            app,
+            &relay::page_of(url.path(), url.query()),
+            "the window's page load",
+        );
+    }
+}
+
+/// How long the window has to show the run's cookie at the relay's check (`still_holds_its_cookie`)
+/// before it is taken to have lost it. A page that has the cookie answers in a few milliseconds.
+const COOKIE_CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What the window's page is asked to do to show it still holds the run's cookie: one request of
+/// the relay's own check, with the page's cookies, as every other request of the page goes. Its
+/// answer is the relay's to hear (`relay::Relay::window_proved_since`), not the page's to read.
+fn cookie_check_script() -> String {
+    format!(
+        "fetch({:?}, {{ credentials: \"same-origin\", cache: \"no-store\" }}).catch(function () {{}});",
+        relay::WINDOW_CHECK_PATH
+    )
+}
+
+/**
+Whether the window, asked now, shows the relay that it still holds the run's cookie, within
+`COOKIE_CHECK_WAIT`. False when it can't be asked.
+
+WHY. A request of the page without the cookie is not proof the window lost it: the web app asks
+the OpenBot's `deployment` without cookies on purpose where a browser would ask as nobody. Taken for
+a lost cookie, the window was loaded again through the entry, in the middle of a Bot's task, and
+landed on the app's home (OpenBot Desktop 1.2.22 on OpenBot Cloud, while Cloud was being updated).
+A window that still holds the cookie is left exactly where it is.
+*/
+fn still_holds_its_cookie<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+) -> bool {
+    let asked = std::time::Instant::now();
+    if window.eval(cookie_check_script()).is_err() {
+        return false;
+    }
+    let deadline = asked + COOKIE_CHECK_WAIT;
+    loop {
+        let proved = state(app)
+            .connected
+            .live
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|live| live.relay.window_proved_since(asked));
+        if proved {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        // exact-wait: waits for the window's own request to reach the relay on this computer.
+        std::thread::sleep(std::time::Duration::from_millis(25));
     }
 }
 
 /// The relay heard the window's page ask without the run's cookie (`Ended::WindowLostItsCookie`):
-/// while the window shows a page on the relay's origin, it enters again at that page.
+/// while the window shows a page on the relay's origin and can't show the cookie when asked
+/// (`still_holds_its_cookie`), it enters again at that page, query and all.
 fn window_lost_its_cookie<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let Some(at) = app
-        .get_webview_window("main")
-        .and_then(|window| window.url().ok())
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Some(at) = window
+        .url()
+        .ok()
         .filter(|url| relay_origin(app).as_deref() == Some(&*url.origin().ascii_serialization()))
     else {
         return;
     };
-    enter_relay_again(app, at.path(), "a request of the window's page");
+    if still_holds_its_cookie(app, &window) {
+        log::info!(
+            "[connect] a request of the window's page came without the relay's cookie, and the \
+             window still holds it; the window stays where it is"
+        );
+        return;
+    }
+    enter_relay_again(
+        app,
+        &relay::page_of(at.path(), at.query()),
+        "a request of the window's page",
+    );
 }
 
 /// The address of the OpenBot the window shows, through the relay or at its own origin, while it
@@ -2040,7 +2111,10 @@ pub fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .map(|live| live.relay.entry_to(refused.path()))
+                .map(|live| {
+                    live.relay
+                        .entry_to(&relay::page_of(refused.path(), refused.query()))
+                })
                 .and_then(|entry| entry.parse::<tauri::Url>().ok());
             if let Some(entry) = entry {
                 let _ = window.navigate(entry);
