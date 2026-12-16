@@ -14,13 +14,17 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { readableTurns } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { followUpTurn, outreachTurn } from "./recovered-step-issues.data";
+import {
+  followUpTurn,
+  missingFileTurn,
+  outreachTurn,
+} from "./recovered-step-issues.data";
 
 /**
  * The staging turns that found it, for recovered-step-issues-browser.test.tsx to bundle and load in
  * a real browser, read the way a reload reads them. `?turn=email` is the Gmail lookup the Bot got
  * past, `?turn=stopped` the same lookup with the Bot stopping there, `?turn=drafts` the read made
- * good by the Google Doc.
+ * good by the Google Doc, `?turn=missing` the file read before it was saved.
  */
 setCurrentOrganization("default");
 
@@ -28,7 +32,9 @@ const turn = new URLSearchParams(location.search).get("turn");
 const { messages } = readableTurns(
   turn === "drafts"
     ? outreachTurn()
-    : followUpTurn({ gotPast: turn !== "stopped" }),
+    : turn === "missing"
+      ? missingFileTurn()
+      : followUpTurn({ gotPast: turn !== "stopped" }),
 );
 
 const rootRoute = createRootRoute({

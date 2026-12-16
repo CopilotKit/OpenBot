@@ -472,6 +472,12 @@ export type StepDetails = {
    * completed, as a step with no answer reads once its turn is over. Only a command says so.
    */
   stopped?: boolean;
+  /**
+   * It didn't happen, and it is not one of the line's issues: held for the check against what the
+   * Bot read, waiting for its computer to start, or a subtask OpenBot didn't start or that was
+   * stopped. Its row says which. The line's count leaves it out (`countedSteps`).
+   */
+  undone?: boolean;
   reason?: string;
   /** Pages a browser step opened, or a fetch read; zero for anything else. */
   pages: number;
@@ -728,6 +734,7 @@ function readDetails(
     return {
       ...details,
       pending: false,
+      undone: true,
       pages: 0,
       inputs: [],
       output: HELD_FOR_CHECK_SENTENCE,
@@ -874,6 +881,7 @@ function readDetails(
         : desktop === "starting"
           ? { detail: STILL_STARTING_DETAIL }
           : {}),
+      ...(desktop === "starting" ? { undone: true } : {}),
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
@@ -1084,6 +1092,7 @@ function subtaskDetails(
     refused,
     // Cut off with the server: counted beside what the run did, as every interrupted step is.
     ...(ending?.kind === "cut-off" ? { interrupted: true } : {}),
+    ...(notStarted || ending?.kind === "stopped" ? { undone: true } : {}),
     pages: 0,
     inputs: [],
     ...(output ? { output } : {}),
@@ -1124,6 +1133,7 @@ function computerStepDetails(
       pending,
       // "Not completed" beside it, as a step with no answer reads once its turn is over.
       ...(terminal.status.state === "stopped" ? { stopped: true } : {}),
+      ...(terminal.status.state === "starting" ? { undone: true } : {}),
       pages: 0,
       inputs: [],
       terminal,
@@ -1178,6 +1188,7 @@ function computerStepDetails(
     pending,
     failed,
     refused,
+    ...(starting ? { undone: true } : {}),
     pages: 0,
     inputs: [],
   };
@@ -1331,19 +1342,80 @@ export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
 }
 
 /**
+ * The steps a line's words count: never one that didn't happen unless the line says so beside them.
+ *
+ * FOUND ON STAGING (16 Dec). A Bot read a file that wasn't there, made it and read it again, and
+ * its line said "Read 2 files and saved a file": the miss was counted as a read, and, as a miss its
+ * finished turn got past (`recoveredSteps`), it was not named beside the count either. Claude Code
+ * (2.1.348, measured on its own screen) counts every read it tried and always says beside the count
+ * how many didn't work: "Read 3 files · 1 failed", "Read 2 files · 2 failed". So a step that
+ * didn't work is counted only while the line names it as one of its issues. One cut off under way
+ * is said beside the count instead ("1 interrupted"). One that didn't happen and is not an issue
+ * (`undone`, or a command stopped under way) is not counted at all. A send is: its words are what
+ * was tried ("tried to send a file").
+ */
+export function countedSteps(
+  steps: readonly StepDetails[],
+  recovered?: ReadonlySet<string>,
+): StepDetails[] {
+  return steps.filter(
+    (step) =>
+      !step.interrupted &&
+      !step.undone &&
+      !step.stopped &&
+      (step.kind === "send" ||
+        !((step.failed || step.refused) && recovered?.has(step.id))),
+  );
+}
+
+/**
  * What a group of steps did, as one phrase: "Searched the web and read 2 pages".
  *
  * Counted by kind rather than listed, because the list is what the line opens to. Research is
  * never attributed to a provider; a connector is named, because which system was reached is the
- * person's own fact.
+ * person's own fact. Only the steps `countedSteps` keeps are counted.
  */
-export function summarise(all: readonly StepDetails[]): string {
-  // A step cut off under way is not something the run did. The line counts it beside this.
-  const steps = all.filter((step) => !step.interrupted);
-  if (steps.length === 0 && all.length > 0)
+export function summarise(
+  all: readonly StepDetails[],
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered?: ReadonlySet<string>,
+): string {
+  const steps = countedSteps(all, recovered);
+  if (steps.length > 0 || all.length === 0) return sentenceOf(phrasesOf(steps));
+  const tried = all.filter((step) => !step.interrupted);
+  if (tried.length === 0)
     return all.length === 1
       ? "1 step interrupted"
       : `${all.length} steps interrupted`;
+  // None of it happened: said as what was tried, as a send that sent nothing is ("Tried to list 2
+  // directories"). Opened, the line lists each, with how it ended.
+  return sentenceOf([
+    `tried to ${joinPhrases(onceEachVerb(phrasesOf(tried)).map(triedPhrase))}`,
+  ]);
+}
+
+/** A phrase of `phrasesOf` as what was tried: "listed 2 directories" is "list 2 directories". */
+function triedPhrase(phrase: string): string {
+  if (phrase.startsWith("tried to ")) return phrase.slice("tried to ".length);
+  const [verb = "", ...rest] = phrase.split(" ");
+  const base: Record<string, string> = {
+    browsed: "browse",
+    listed: "list",
+    ran: "run",
+    saved: "save",
+    searched: "search",
+    used: "use",
+  };
+  return [base[verb] ?? verb, ...rest].join(" ");
+}
+
+function sentenceOf(phrases: string[]): string {
+  const sentence = joinPhrases(onceEachVerb(phrases));
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/** What steps did, one phrase a kind: "searched the web", "read 2 pages". See `summarise`. */
+function phrasesOf(steps: readonly StepDetails[]): string[] {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
@@ -1403,8 +1475,7 @@ export function summarise(all: readonly StepDetails[]): string {
   const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
   if (rereads) phrases.push(rereadsPhrase(rereads, false));
-  const sentence = joinPhrases(onceEachVerb(phrases));
-  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+  return phrases;
 }
 
 /**
@@ -2241,7 +2312,7 @@ export function ToolActivity({
                 ? using
                 : running && current
                   ? `${current.label}…`
-                  : summarise(steps)
+                  : summarise(steps, recovered)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}
