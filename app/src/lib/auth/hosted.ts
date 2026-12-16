@@ -60,30 +60,35 @@ export function hostedSignOutAddress(returnTo: string): string {
 }
 
 /**
- * The ad click open.bot hands OpenBot Cloud with its link (`?utm_source=…&gclid=…&download_id=…&hutk=…`),
- * only after the visitor allowed tracking on open.bot, by these names. HubSpot's visitor cookie
- * (`hutk`) is taken off the return address but never handed on, since anybody can put one on a link.
- * The server keeps the rest through the hosted sign-in, never sends them on to it, and tells them for
- * a new account only (docs/TELEMETRY.md). The app neither keeps nor reads them: it hands them on.
+ * The ad click open.bot hands OpenBot Cloud with its link, only after the visitor allowed tracking on
+ * open.bot. Each field is named `ft_<field>` (`?ft_utm_source=…&ft_gclid=…&ft_download_id=…`): a link
+ * inside OpenBot never carries a bare `utm_` or click id, which analytics would read as a new
+ * campaign, so a bare one is not the click and stays where it is. The server keeps these through the
+ * hosted sign-in under the same names, never sends them on to it, and tells them for a new account
+ * only (docs/TELEMETRY.md). The app neither keeps nor reads them: it hands them on.
  */
 export const SIGN_UP_ATTRIBUTION_FIELDS = [
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "utm_term",
-  "utm_content",
-  "gclid",
-  "gbraid",
-  "wbraid",
-  "fbclid",
-  "li_fat_id",
-  "rdt_cid",
-  "landing_path",
-  "referrer_host",
-  "first_seen_at",
-  "download_id",
-  "hutk",
+  "ft_utm_source",
+  "ft_utm_medium",
+  "ft_utm_campaign",
+  "ft_utm_term",
+  "ft_utm_content",
+  "ft_gclid",
+  "ft_gbraid",
+  "ft_wbraid",
+  "ft_fbclid",
+  "ft_li_fat_id",
+  "ft_rdt_cid",
+  "ft_landing_path",
+  "ft_referrer_host",
+  "ft_first_seen_at",
+  "ft_download_id",
 ] as const;
+/**
+ * HubSpot's visitor cookie, if a link carries one: taken off the return address and never handed on,
+ * since anybody can put one on a link.
+ */
+const VISITOR_COOKIE_FIELD = "ft_hutk";
 /** The longest value the server keeps of each field; a longer one is left out, not sent. */
 const SIGN_UP_ATTRIBUTION_MAX: Record<
   (typeof SIGN_UP_ATTRIBUTION_FIELDS)[number],
@@ -91,7 +96,7 @@ const SIGN_UP_ATTRIBUTION_MAX: Record<
 > = Object.fromEntries(
   SIGN_UP_ATTRIBUTION_FIELDS.map((name) => [
     name,
-    name === "download_id" || name === "hutk" ? 64 : 512,
+    name === "ft_download_id" ? 64 : 512,
   ]),
 ) as Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], number>;
 export type SignUpAttribution = Partial<
@@ -121,15 +126,18 @@ export function withoutSignUpAttribution(resumeUrl: string): {
     const value = url.searchParams.get(name);
     if (value !== null) removed = true;
     // Within the server's bound for the field, or left out: never a reason for the sign-in to fail.
-    // HubSpot's visitor cookie is taken off and never handed on: anybody can put one on a link.
     if (
-      name !== "hutk" &&
       value !== null &&
       value.length > 0 &&
       value.length <= SIGN_UP_ATTRIBUTION_MAX[name]
     )
       attribution[name] = value;
     url.searchParams.delete(name);
+  }
+  // HubSpot's visitor cookie is taken off and never handed on: anybody can put one on a link.
+  if (url.searchParams.has(VISITOR_COOKIE_FIELD)) {
+    removed = true;
+    url.searchParams.delete(VISITOR_COOKIE_FIELD);
   }
   // Nothing of the click on it: the address exactly as it was.
   if (!removed) return { returnTo: resumeUrl };
