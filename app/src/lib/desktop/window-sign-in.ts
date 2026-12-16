@@ -142,3 +142,31 @@ export async function tellDesktopSignInFailed(
     return false;
   }
 }
+
+/** How long the page waits for Desktop to take `window_signed_in` before it goes on regardless. */
+export const SIGNED_IN_TELL_WAIT_MS = 3_000;
+
+/**
+ * Tell Desktop the window's sign-in finished (`window_signed_in`), before the window goes on to the
+ * app, as it is told when it didn't (`tellDesktopSignInFailed`): Desktop ends setup with the
+ * connection then, not before. Answers whether Desktop heard it; outside Desktop nobody does, and a
+ * Desktop from before the command refuses it (it counted the connection before the trade). Never
+ * waits longer than `SIGNED_IN_TELL_WAIT_MS`, so a Desktop that doesn't answer never holds the
+ * window here; Desktop then takes the window going on to the app as the same news.
+ */
+export async function tellDesktopSignedIn(): Promise<boolean> {
+  if (desktopShell() === null) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), SIGNED_IN_TELL_WAIT_MS);
+  });
+  const told = invokeDesktop("window_signed_in").then(
+    () => true,
+    () => false,
+  );
+  try {
+    return await Promise.race([told, waited]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

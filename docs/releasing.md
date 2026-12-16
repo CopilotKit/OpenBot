@@ -403,6 +403,22 @@ with no click. Signed 1.2.22 moved but never reopened. Its fix is proven only on
 (`app_location::tests::launchservices_opens_the_moved_copy_once_the_old_one_has_exited`), so this
 step is where a real signed build proves it.
 
+It also includes **The first screen's choices wait for their button, and a connection counts once
+signed in**. With usage data on, connect the build to a company's OpenBot, then change where OpenBot
+runs from Settings, so the first screen shows with that connection saved. Click each choice on the
+left, OpenBot
+(Self-Contained) first: each only picks. Nothing signs out, the choice saved stays, and no
+`openbot_connect` is sent until the choice's own button (Continue, Install, Sign in or Connect) is
+pressed. Then sign in to OpenBot Cloud from that screen, and on another go to a company's OpenBot:
+each sends `openbot_connect` `completed` and then `setup_finished` (`cloud`, then `company`) only
+once the browser sign-in is done and OpenBot shows signed in, never while the browser is still out.
+Signed 1.2.23 and earlier switched to this computer on one click of the radio, and counted a
+connection through the window's own sign-in before OpenBot's page had traded its code. Both are
+proven only through the setup window's own tests and the desktop's IPC tests
+(`connected_ipc::a_window_sign_in_ends_setup_once_the_page_says_it_traded_the_code`), so this step is
+where a real signed build proves them. Read what was sent in PostHog, by the build's
+`openbot_version` and the installation's id.
+
 The signing run that would make the release Latest reads the branch at that moment and leaves the
 release exactly as it is: a draft, published nowhere, and copied nowhere, not even to
 downloads.copilotkit.ai, whatever `RELEASE_HOLD_LATEST` says. Check it from the draft
