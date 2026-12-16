@@ -878,7 +878,9 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
   // 11 December 2026: v1.2.17 was added to RELEASE_HOLD_LATEST while its signing ran, and the
   // attach job, which sees the variable as the run was dispatched with it, made it Latest. The
   // branch release-hold-latest/<tag> is read when the release would become Latest, so a hold put
-  // in place after dispatch, with the variable still without the tag, keeps it from Latest.
+  // in place after dispatch, with the variable still without the tag, keeps it from Latest. It is
+  // a hold for a by-hand check, not a rollout: nothing is synced while it stands
+  // (scripts/release-draft.test.ts).
   const late = fakeRepo("v0.3.0");
   cleanups.push(late.cleanup);
   complete(late);
@@ -886,9 +888,8 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
   expect(promote(late, "v0.3.9").code).toBe(0);
   expect(late.latest()).toBe("v0.3.0");
   expect(late.calls().some((call) => call.includes("--latest"))).toBe(false);
-  expect(late.calls()).toContain(rollout);
-  expect(late.calls()).not.toContain(
-    "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync",
+  expect(late.calls().some((call) => call.startsWith("gh workflow run"))).toBe(
+    false,
   );
 
   // A hold branch for another release, even one whose name starts with this one's, holds nothing.

@@ -386,7 +386,32 @@ Making a release Latest also starts **Downloads sync**, so
 have `actions: write` for that.
 
 A release listed in the repository variable `RELEASE_HOLD_LATEST` is never made Latest by a
-signing run; see [Staged rollout](#staged-rollout).
+signing run: it starts a staged rollout instead; see [Staged rollout](#staged-rollout).
+
+**Hold for a check.** To keep a release from going out until something is checked by hand, such as
+the signed Mac build's proof, push the branch `release-hold-latest/<tag>`, at the cut or any time
+before its last signing run finishes:
+
+```sh
+gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>
+```
+
+The signing run that would make the release Latest reads the branch at that moment and leaves the
+release exactly as it is: a draft, published nowhere, and copied nowhere, not even to
+downloads.copilotkit.ai, whatever `RELEASE_HOLD_LATEST` says. Check it from the draft
+(`gh release download <tag>`, below). When the check passes, delete the branch and publish it as
+Latest with the same step the signing run uses, from your own shell:
+
+```sh
+gh api -X DELETE repos/CopilotKit/OpenBot/git/refs/heads/release-hold-latest/v1.1.0
+RELEASE_TAG=v1.1.0 MAKE_LATEST=true GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-make-latest.sh
+```
+
+That publishes it and makes it Latest in one edit, starts Downloads sync, lifts the release freeze,
+removes the older installers and checks the feed; or re-run the last signing run's attach job,
+which runs the same step. The branch is read when the release would become Latest, unlike the
+variable, which a run sees as it was when it was dispatched: on 11 December 2026 v1.2.17 was added
+to the variable while its signing ran, and still became Latest.
 
 If either signing run is never approved, or fails, the release stays a draft and not Latest. Sign it
 again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
@@ -979,12 +1004,22 @@ It has three parts:
   a draft until then, like any stable release, and published only now, signed and with a full feed,
   because the rollout copies it to downloads.copilotkit.ai, where its `releases/<tag>/` files are
   public anyway, with a token that cannot see a draft. Its images are still tagged `latest`. Set the
-  variable before the release PR merges: a signing run
-  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
-  whose signing has already started, push the branch `release-hold-latest/<tag>`
-  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
-  the run that would make it Latest reads it at that moment and holds the release the same way.
-  Delete the branch when the hold ends.
+  variable before the release PR merges: a signing run sees it as it was when the run was
+  dispatched, so a tag added later is not seen. A rollout is only ever started on purpose, never by
+  a hold: the branch `release-hold-latest/<tag>` holds a release for a check and starts nothing
+  ([Hold for a check](#which-release-is-latest)), and while it exists it wins over the variable.
+- **Start a rollout by hand.** For a release whose signing already started, or one held for a
+  check whose rollout is now wanted, start it from your own shell once the release carries every
+  signed installer and a full feed (and its hold branch, if any, is deleted). Publish it not Latest,
+  then copy its rollout files:
+
+  ```sh
+  gh release edit v1.1.0 -R CopilotKit/OpenBot --draft=false --latest=false
+  gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true
+  ```
+
+  The sync refuses a draft, so the publish comes first. Add the tag to `RELEASE_HOLD_LATEST` too, so
+  a signing run of it started later holds it from Latest.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
@@ -1023,7 +1058,7 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs" --if-match "$(etag)" --key
 - **Roll back:** put `rollout-percent` to `0`. Every request is on `latest/` again. Apps that
   already installed the newer release keep it.
 - **Finish at 100%:**
-  1. Remove the tag from `RELEASE_HOLD_LATEST`, and delete its `release-hold-latest/<tag>` branch.
+  1. Remove the tag from `RELEASE_HOLD_LATEST`.
   2. Carry the security floor to it, if the Latest release has one
      (`GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-security-floor.sh v1.1.0`), then publish
      the release (a no-op once its rollout started it) and mark it Latest in one edit:

@@ -194,14 +194,51 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
     });
   }
 
-  test("a release held for a staged rollout stays a draft until its rollout starts, then is published not Latest before the sync copies it", () => {
+  // 15 December 2026: the branch release-hold-latest/v1.2.23 was pushed at the cut to keep v1.2.23
+  // from Latest until the signed Mac build's proof passed. A hold for a check must keep the release
+  // out of reach until the check passes: no publish, and no copy to downloads.copilotkit.ai.
+  test("a release held by its branch for a check by hand stays a draft, published and synced nowhere, until the branch is deleted", () => {
     const fake = draftRelease("v0.2.0");
     fake.branch("release-hold-latest/v0.3.0");
     const dir = signed("0.3.0");
     expect(attach(fake, dir, "windows", "v0.3.0", "true").code).toBe(0);
+    // The variable asking for a rollout does not start one past the branch either.
+    const both = { HOLD_LATEST: "v0.3.0" };
+    expect(attach(fake, dir, "mac", "v0.3.0", "true", both).code).toBe(0);
     expect(fake.isDraft()).toBe(true);
-    const result = attach(fake, dir, "mac", "v0.3.0", "true");
-    expect(result.code).toBe(0);
+    expect(fake.latest()).toBe("v0.2.0");
+    expect(fake.calls().some(publishing)).toBe(false);
+    expect(
+      fake.calls().some((call) => call.startsWith("gh workflow run")),
+    ).toBe(false);
+
+    // The check passed: the branch goes, and the same step publishes it as Latest.
+    fake.deleteBranch("release-hold-latest/v0.3.0");
+    const promoted = runScript(
+      join(root, "scripts/release-make-latest.sh"),
+      [],
+      fake,
+      { RELEASE_TAG: "v0.3.0", MAKE_LATEST: "true", FEED_RETRY_DELAY: "0" },
+      dir,
+    );
+    expect(promoted.code).toBe(0);
+    expect(fake.isDraft()).toBe(false);
+    expect(fake.latest()).toBe("v0.3.0");
+    expect(
+      fake.calls().filter((call) => call.startsWith("gh release edit")),
+    ).toEqual([
+      "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
+    ]);
+    expect(syncsReadPublished(fake)).toBe(true);
+  });
+
+  test("a staged rollout, asked for by RELEASE_HOLD_LATEST, publishes the release not Latest before the sync copies it", () => {
+    const fake = draftRelease("v0.2.0");
+    const dir = signed("0.3.0");
+    const hold = { HOLD_LATEST: "v0.2.9, v0.3.0" };
+    expect(attach(fake, dir, "windows", "v0.3.0", "true", hold).code).toBe(0);
+    expect(fake.isDraft()).toBe(true);
+    expect(attach(fake, dir, "mac", "v0.3.0", "true", hold).code).toBe(0);
     expect(fake.isDraft()).toBe(false);
     expect(fake.latest()).toBe("v0.2.0");
     expect(
@@ -216,18 +253,6 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
         call.includes("-f tag=v0.3.0 -f rollout=true"),
     );
     expect(sync).toBeGreaterThan(calls.findIndex(publishing));
-    expect(syncsReadPublished(fake)).toBe(true);
-  });
-
-  test("the variable RELEASE_HOLD_LATEST holds a release the same way", () => {
-    const fake = draftRelease("v0.2.0");
-    const dir = signed("0.3.0");
-    const hold = { HOLD_LATEST: "v0.2.9, v0.3.0" };
-    expect(attach(fake, dir, "windows", "v0.3.0", "true", hold).code).toBe(0);
-    expect(fake.isDraft()).toBe(true);
-    expect(attach(fake, dir, "mac", "v0.3.0", "true", hold).code).toBe(0);
-    expect(fake.isDraft()).toBe(false);
-    expect(fake.latest()).toBe("v0.2.0");
     expect(syncsReadPublished(fake)).toBe(true);
   });
 

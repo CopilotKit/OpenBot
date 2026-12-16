@@ -234,6 +234,8 @@ export type FakeRepo = {
   failDeletes(): void;
   /** A branch in the repository, such as release-hold-latest/v0.4.0, that `git/matching-refs` lists. */
   branch(name: string): void;
+  /** The branch `name` deleted, as a person ends a hold. */
+  deleteBranch(name: string): void;
   /** Every `git/matching-refs` read fails, as a server error would fail it. */
   failRefs(): void;
   /** Makes the release a draft, as publish-release.yml creates a stable one. */
@@ -319,6 +321,15 @@ export function fakeRepo(latest: string): FakeRepo {
       writeFileSync(
         join(state, "refs"),
         `${readFileSync(join(state, "refs"), "utf8")}refs/heads/${name}\n`,
+      ),
+    deleteBranch: (name) =>
+      writeFileSync(
+        join(state, "refs"),
+        readFileSync(join(state, "refs"), "utf8")
+          .split("\n")
+          .filter((ref) => ref !== "" && ref !== `refs/heads/${name}`)
+          .map((ref) => `${ref}\n`)
+          .join(""),
       ),
     failRefs: () => writeFileSync(join(state, "fail-refs"), ""),
     draft: () => writeFileSync(join(state, "draft"), "true"),
