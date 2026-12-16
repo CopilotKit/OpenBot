@@ -3,8 +3,8 @@
  * `import { CONTEXT_ROOM } from "./model-call-policy"`.
  *
  * shared/model-providers.ts is the one rule every Bot in the box decides by (which provider, which
- * model, which OpenAI API), and shared/context-room.ts the one rule every engine makes room in a long
- * run by; this engine imports them rather than keeping copies that could drift. Bun and the bundlers
+ * model, which OpenAI API), and shared/context-room.ts the room the host forwards each run; this
+ * engine imports them rather than keeping copies that could drift. Bun and the bundlers
  * that load them elsewhere take a JSON import, and a relative import without its `.ts`, as they are
  * written. Node asks for an import attribute (`with { type: "json" }`) and for the file's extension,
  * and refuses the module without them. This resolve hook gives every `.json` import the attribute

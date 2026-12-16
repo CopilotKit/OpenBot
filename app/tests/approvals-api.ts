@@ -86,6 +86,17 @@ export type TestInbox = {
   teamToolPermissions?: readonly { toolRef: string; level: string }[];
 };
 
+/**
+ * The approvals a server serves today with nothing set: approval modes, no rules, no action levels.
+ * For a screen's fake that answers every read the screen makes: an app's Tools list reads these to
+ * offer each action's level, and Settings and Admin read them too.
+ */
+export const TODAY_INBOX: TestInbox = {
+  preferences: { mode: null },
+  toolPermissions: [],
+  teamToolPermissions: [],
+};
+
 /** Whether the test's server has approval modes and tool permissions. */
 const hasModes = (inbox: TestInbox) =>
   inbox.preferences !== undefined && "mode" in inbox.preferences;

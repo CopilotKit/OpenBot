@@ -2060,7 +2060,8 @@ components:
           type: string
           description: >-
             What the starter Bot is told, kept apart from its role description.
-            Only the starter Bot has instructions.
+            Only the starter Bot has instructions, even when they are empty, so
+            a client recognises the personal edition's everyday Bot by them.
         framework:
           type: string
           description: >-
@@ -2114,8 +2115,10 @@ components:
             never have. Their own acts only, from any app, the API or a chat
             platform, never what OpenBot did on their behalf (a brief, a
             check-in, a routine's run, a conversation it opened). A message
-            nobody was named for goes to the Bot with the latest. Set on
-            listBots; absent from a server older than it.
+            nobody was named for goes to the caller's own General Assistant,
+            and to the Bot with the latest of these only when they have none
+            (routeConversationMessage). Set on listBots; absent from a server
+            older than it.
         createdAt:
           type: string
           format: date-time

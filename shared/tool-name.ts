@@ -143,11 +143,35 @@ export function readToolName(given: string, running = false): ToolName {
     const tool = rest.join("__");
     const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
       ? SETTINGS_ELSEWHERE_TOOLS[tool]
-      : undefined;
+      : Object.hasOwn(SETTINGS_GUIDE_TOOLS, tool)
+        ? SETTINGS_GUIDE_TOOLS[tool]
+        : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+
+/**
+ * OpenBot settings' tools that look up how OpenBot works: the screen guide and the docs. Their names
+ * are questions in the Bot's voice, written for the model, so read as any app's tool a step said
+ * "How do I" beside "OpenBot settings", a question nobody asked. Named for what the Bot did.
+ */
+const SETTINGS_GUIDE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  how_do_i: {
+    running: "Looking up how to do it",
+    done: "Looked up how to do it",
+  },
+  where_do_i_change: {
+    running: "Looking up where to change it",
+    done: "Looked up where to change it",
+  },
+  search_openbot_docs: {
+    running: "Searching OpenBot's docs",
+    done: "Searched OpenBot's docs",
+  },
+};
 
 /**
  * OpenBot settings' tools that work on another service through the person's own connection to it,

@@ -35,14 +35,15 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
-OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
-bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
-Home greets you and holds the message box.
+To start a new conversation, press OpenBot's orb at the top of the sidebar, or press
+**New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
+too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
+**New conversation** does it from the keyboard. Home greets you and holds the message box.
 Write what you want and send it: your default Bot answers, and the line above the box names it.
-Your default Bot is the one you last talked to, or your own Bot if you haven't talked to one yet.
-Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have goes to the
-first of your Bots that has it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
+goes to the first of your Bots that has it.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl

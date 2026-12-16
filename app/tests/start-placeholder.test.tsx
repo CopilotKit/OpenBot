@@ -62,9 +62,11 @@ const knowledge: AgentProfile = {
   mine: true,
   name: "Knowledge",
   roleDescription: "Answers company questions.",
+  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
+  packageBotId: "general-assistant",
   title: "Company Knowledge",
-  visibility: "public",
+  visibility: "private",
   id: "knowledge",
 };
 

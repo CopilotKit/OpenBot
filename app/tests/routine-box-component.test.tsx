@@ -84,7 +84,12 @@ function bot(id: string, name: string): AgentProfile {
   };
 }
 
-const ATLAS = bot("bot-1", "Atlas");
+// The person's own General Assistant, as the server lists it to them: the default Bot.
+const ATLAS: AgentProfile = {
+  ...bot("bot-1", "Atlas"),
+  systemOwned: false,
+  packageBotId: "general-assistant",
+};
 const SCOUT = bot("bot-2", "Scout");
 const BOTS = [ATLAS, SCOUT];
 

@@ -65,6 +65,14 @@ clears at 150,000 input tokens on any window of 183,000 tokens or more, and earl
 one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
 long job sends the whole conversation, so this also bounds what each step costs.
 
+Where what your endpoint is sent with every request (its instructions, its tools, or one result)
+leaves no room for the conversation, making room can't help: OpenBot makes room three requests in a
+row and each is still too big, or the model gateway compacts a conversation that fills up again
+within three requests, three times in a row. OpenBot then stops the run instead of sending the next
+request, as Claude Code stops auto-compacting when it thrashes, and tells the person what is too big
+and what to do: ask for smaller pieces, turn off apps the Bot doesn't need, or choose a model with
+more room. No retry follows it.
+
 ### Tools that load by name
 
 OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,

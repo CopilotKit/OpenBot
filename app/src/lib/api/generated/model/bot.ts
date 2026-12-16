@@ -49,7 +49,7 @@ export interface Bot {
   computer?: string;
   /** Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed. */
   readonly computerAccess?: string;
-  /** What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions. */
+  /** What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them. */
   instructions?: string;
   /** What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn't know. */
   framework?: string;
@@ -69,7 +69,7 @@ export interface Bot {
    */
   lastConversationAt?: string | null;
   /**
-   * When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
+   * When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.
    * @nullable
    */
   lastTalkedToAt?: string | null;

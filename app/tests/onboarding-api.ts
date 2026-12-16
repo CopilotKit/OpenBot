@@ -110,6 +110,7 @@ export type OnboardingServer = {
   confirms: string[];
 };
 
+// The General Assistant OpenBot makes each member, as the server lists it to its owner.
 export const GENERAL_ASSISTANT = {
   id: "general",
   name: "General Assistant",
@@ -120,14 +121,20 @@ export const GENERAL_ASSISTANT = {
   endpoint: null,
   builtIn: true,
   hasAuth: false,
-  mine: false,
+  mine: true,
+  systemOwned: false,
+  packageBotId: "general-assistant",
 };
 
+// The personal edition's starter: nobody's by owner, and the one Bot with `instructions`.
 export const PERSONAL_ASSISTANT = {
   ...GENERAL_ASSISTANT,
   id: "personal",
   name: "Personal Assistant",
   avatarSeed: "personal",
+  mine: false,
+  packageBotId: "personal-assistant",
+  instructions: "Help with everyday life.",
 };
 
 const GMAIL: TodayServer = {

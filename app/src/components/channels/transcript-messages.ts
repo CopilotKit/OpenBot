@@ -50,6 +50,11 @@ export type FirstMessage = {
    * so it is sent with them as any later message would be.
    */
   attachments: readonly Attachment[];
+  /**
+   * The message's id, where its run already started with the conversation (`lib/copilot/first-run.ts`):
+   * the screen sends it as that message, so its run is the one that started.
+   */
+  id?: string;
 };
 
 const firstMessages = new Map<string, FirstMessage>();
@@ -58,8 +63,13 @@ export function stashFirstMessage(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  id?: string,
 ): void {
-  firstMessages.set(channelId, { text, attachments });
+  firstMessages.set(channelId, {
+    text,
+    attachments,
+    ...(id === undefined ? {} : { id }),
+  });
   keepFirstMessage(channelId, text, attachments);
 }
 

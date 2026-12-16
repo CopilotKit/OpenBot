@@ -947,8 +947,14 @@ export function ChannelChat({
             role: "user",
             content: toMessageContent(pending.text.trim(), attachments),
           }
-        : seedMessage(pending.text, newId());
-    return { seed, text: pending.text, attachments };
+        : seedMessage(pending.text, pending.id ?? newId());
+    // A run already started with the conversation is sent as that message (`lib/copilot/first-run.ts`).
+    return {
+      seed,
+      text: pending.text,
+      attachments,
+      started: pending.id !== undefined,
+    };
   });
   const seed = first?.seed ?? null;
 
@@ -4396,7 +4402,11 @@ export function ChannelChat({
     // away. The transcript keeps the seeded message and the notice under it says what happened.
     // A `/` skill is still at the start of its words, where the server finds it.
     void sayRef
-      .current(pending.text, pending.attachments)
+      .current(
+        pending.text,
+        pending.attachments,
+        pending.started ? pending.seed : undefined,
+      )
       .catch(() => undefined);
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.

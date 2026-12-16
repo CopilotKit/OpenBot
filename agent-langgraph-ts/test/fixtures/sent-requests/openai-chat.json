@@ -546,7 +546,6 @@
         {
           "role": "tool",
           "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
-          "name": "recall_earlier_results",
           "tool_call_id": "call-recall"
         }
       ]

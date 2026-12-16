@@ -1,3 +1,4 @@
+import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
   MutationObserver,
@@ -11,10 +12,23 @@ import {
   forgetSavedDraft,
   handDraftOn,
 } from "@/components/channels/composer/saved-draft";
-import { stashFirstMessage } from "@/components/channels/transcript-messages";
+import {
+  seedMessage,
+  stashFirstMessage,
+} from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { factsFor } from "@/lib/copilot/bot-offer";
+import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
+import {
+  type FirstRunSource,
+  useFirstRunSource,
+} from "@/lib/copilot/first-run-source";
+import { firstRunBody } from "@/lib/copilot/run-parts";
+import {
+  type DeploymentCapabilities,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
 import {
   createGroupMutationOptions,
   groupQueryOptions,
@@ -220,6 +234,25 @@ export function useStartChannel(
   const discardFailedStart = useMutation(
     deleteChannelMutationOptions(queryClient, true),
   );
+  const source = useFirstRunSource();
+
+  /** A new conversation's first run, built as its screen would send it, and the form it is sent in. */
+  const firstRunFor = async (
+    from: () => FirstRunSource,
+    botId: string,
+    message: Message,
+  ) => {
+    const run = await buildFirstRun({
+      ...from(),
+      queries: queryClient,
+      botId,
+      message,
+    });
+    const { body, carried } = await firstRunBody(run, queryClient);
+    // The server sets the thread: the conversation's, made in the same request.
+    const { threadId: _setByTheServer, ...sendable } = body;
+    return { run, body: sendable, carried };
+  };
 
   const start = (
     agentId: string,
@@ -233,15 +266,48 @@ export function useStartChannel(
   ) => {
     let attachments: readonly Attachment[] = [];
     /*
+     * THE FIRST RUN GOES WITH THE REQUEST THAT MAKES THE CONVERSATION, where the server takes it
+     * (`lib/copilot/first-run.ts`): built here, started by the server as it makes the conversation,
+     * and answered to the screen's own first run. Not with a model pick to save or files to upload
+     * first, which the run must not leave without: those start as before.
+     */
+    const withRun =
+      source !== null &&
+      queryClient.getQueryData<DeploymentCapabilities>(
+        deploymentKeys.capabilities(),
+      )?.firstRunInCreate === true &&
+      files.length === 0 &&
+      !(pick && (pick.model !== null || pick.effort !== null));
+    /** The first message's id, once its run started with the conversation. */
+    let firstId: string | undefined;
+    /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
      * the run waits for whatever of it was never read, and on a new conversation that was a round trip
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
-    void factsFor(queryClient, agentId);
+    if (!withRun) void factsFor(queryClient, agentId);
     return startWithModel({
       pick: pick ?? null,
       create: async () => {
-        const channel = await createChannel.mutateAsync([agentId]);
+        const id = newId();
+        // A run that can't be built goes as before: the screen sends its own.
+        const first =
+          withRun && source
+            ? await firstRunFor(source, agentId, seedMessage(text, id)).catch(
+                () => undefined,
+              )
+            : undefined;
+        const { firstRun, ...channel } = await createChannel.mutateAsync(
+          first ? { agentIds: [agentId], run: first.body } : [agentId],
+        );
+        if (first && firstRun) {
+          holdFirstRunAnswer(channel.threadId, {
+            ...firstRun,
+            sent: first.run,
+            carried: first.carried,
+          });
+          firstId = id;
+        }
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
@@ -259,7 +325,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments);
+        stashFirstMessage(channelId, text, attachments, firstId);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
