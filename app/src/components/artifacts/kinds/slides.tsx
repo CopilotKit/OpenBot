@@ -33,6 +33,7 @@ import {
   useInDefaultDesign,
 } from "./designs";
 import {
+  PRIMARY_INK,
   SectionMotif,
   SlideColumnContext,
   SlideGroundContext,
@@ -235,7 +236,7 @@ function SlideLayoutView({ slide }: { slide: Slide }) {
                 size={metrics.length <= 2 ? "hero" : "stat"}
                 valueColor={
                   ground === "default" || ground === "muted"
-                    ? "var(--primary)"
+                    ? PRIMARY_INK
                     : undefined
                 }
               />

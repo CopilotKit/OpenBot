@@ -544,7 +544,11 @@ export const CardsBlock = z.strictObject({
 });
 
 export const DiagramItem = z.strictObject({
-  label: z.string().min(1).max(60).describe("A word or two, drawn in the shape"),
+  label: z
+    .string()
+    .min(1)
+    .max(60)
+    .describe("A word or two, drawn in the shape"),
   text: z
     .string()
     .max(300)

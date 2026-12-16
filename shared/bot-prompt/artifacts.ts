@@ -4,6 +4,9 @@
  */
 
 import { ARTIFACT_ICONS } from "../artifacts/icons";
+
+/** The icon names a card takes, as the guide lists them. Typed as a plain string, kept out of the list's literal types. */
+const ICON_NAMES: string = (ARTIFACT_ICONS as readonly string[]).join(", ");
 import { ARTIFACT_CREATE_TOOL } from "../artifacts/tools";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "../send-file";
 import { asParagraphs, promptSection } from "./format";
@@ -237,7 +240,7 @@ export const ARTIFACT_MAKING_LINES = [
   "figures over time or side by side: a chart; one line that matters: a quote slide.",
   "Keep bullets and tables for content that truly is a list or a grid of values, on a few slides at",
   "most. Put some content slides on muted, so the deck has a rhythm. Icons on cards are named from",
-  `this list: ${ARTIFACT_ICONS.join(", ")}.`,
+  `this list: ${ICON_NAMES}.`,
   "",
   "A document, dashboard or page is designed the same way. A document uses its components where the",
   "content has their shape (metrics for figures, a callout for a key point, a chart, a table, a",

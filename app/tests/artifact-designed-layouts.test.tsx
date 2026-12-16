@@ -46,9 +46,7 @@ const DECK: SlidesContent = {
     {
       layout: "title",
       background: "inverse",
-      blocks: [
-        { type: "title", text: "OpenBot's GTM", subtitle: "The plan" },
-      ],
+      blocks: [{ type: "title", text: "OpenBot's GTM", subtitle: "The plan" }],
     },
     {
       layout: "section",
@@ -162,7 +160,9 @@ test("a deck written with every designed layout saves as the server parses it", 
 test("the title slide draws a visual of its own beside the title, hidden from screen readers", () => {
   const slide = openOn(0);
   expect(slide.getByRole("heading", { level: 2, hidden: true })).toBeTruthy();
-  const canvas = slide.getByRole("heading", { level: 2, hidden: true }).closest("[data-slot=slide]");
+  const canvas = slide
+    .getByRole("heading", { level: 2, hidden: true })
+    .closest("[data-slot=slide]");
   const visual = canvas?.querySelector("[data-slot=slide-visual]");
   expect(visual?.getAttribute("aria-hidden")).toBe("true");
 });
@@ -199,7 +199,9 @@ test("icon cards are a list, each card with its icon and tag, the highlighted on
       .series;
   expect(series(0)).toBe(series(3));
   expect(series(0)).not.toBe(series(1));
-  expect(within(chips as HTMLElement).getAllByRole("listitem", HIDDEN).length).toBe(3);
+  expect(
+    within(chips as HTMLElement).getAllByRole("listitem", HIDDEN).length,
+  ).toBe(3);
 });
 
 test("steps are an ordered list, each step after the first led by an arrow", () => {
@@ -209,18 +211,22 @@ test("steps are an ordered list, each step after the first led by an arrow", () 
   const items = within(steps).getAllByRole("listitem", HIDDEN);
   expect(items.length).toBe(4);
   // A step with no icon shows its number in the icon's place.
+  expect(items[0]?.querySelector("[data-slot=card-icon]")?.textContent).toBe(
+    "1",
+  );
   expect(
-    items[0]?.querySelector("[data-slot=card-icon]")?.textContent,
-  ).toBe("1");
-  expect(
-    items.filter((item) => item.querySelector("[data-slot=card][data-highlight]"))
-      .length,
+    items.filter((item) =>
+      item.querySelector("[data-slot=card][data-highlight]"),
+    ).length,
   ).toBe(1);
 });
 
 test("a comparison lists its options with the recommended one raised", () => {
   const slide = openOn(4);
-  const items = within(slide.getByRole("list", HIDDEN)).getAllByRole("listitem", HIDDEN);
+  const items = within(slide.getByRole("list", HIDDEN)).getAllByRole(
+    "listitem",
+    HIDDEN,
+  );
   expect(items.length).toBe(3);
   const raised = items.findIndex((item) =>
     item.querySelector("[data-slot=card][data-highlight]"),
@@ -231,6 +237,10 @@ test("a comparison lists its options with the recommended one raised", () => {
 test("rings and a funnel are figures whose every item is read out as a list", () => {
   const slide = openOn(5);
   const [rings, funnel] = slide.getAllByRole("figure", HIDDEN);
-  expect(within(rings as HTMLElement).getAllByRole("listitem", HIDDEN).length).toBe(3);
-  expect(within(funnel as HTMLElement).getAllByRole("listitem", HIDDEN).length).toBe(3);
+  expect(
+    within(rings as HTMLElement).getAllByRole("listitem", HIDDEN).length,
+  ).toBe(3);
+  expect(
+    within(funnel as HTMLElement).getAllByRole("listitem", HIDDEN).length,
+  ).toBe(3);
 });

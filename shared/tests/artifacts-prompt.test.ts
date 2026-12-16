@@ -493,9 +493,11 @@ describe("a deck designed like a leader's first shot", () => {
 
   test("an icon outside the list is refused, naming the icons it could use", () => {
     const deck = structuredClone(DESIGNED);
-    (deck.slides[2]?.blocks[1] as { items: { icon?: string }[] }).items[0] = {
-      icon: "unicorn",
-    } as { icon: string };
+    const cards = deck.slides[2]?.blocks[1] as
+      | { items: { icon?: string; title?: string }[] }
+      | undefined;
+    if (!cards) throw new Error("the deck's cards block moved");
+    cards.items[0] = { icon: "unicorn", title: "Socials" };
     const saved = parseArtifactContent("slides", deck);
     expect(saved.ok).toBe(false);
     if (saved.ok) return;

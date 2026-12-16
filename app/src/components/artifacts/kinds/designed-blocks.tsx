@@ -35,6 +35,18 @@ export const SlideColumnContext = createContext(false);
 const MUTED_TEXT: CSSProperties = { color: "var(--muted-foreground)" };
 const CARD_SURFACE = "bg-card text-card-foreground ring-1 ring-border";
 
+/**
+ * The brand colour drawn as ink (an icon, an arrow, a stat, a label) rather than as a fill: the
+ * theme's nearest shade of it that reads on the slide's surfaces (theme-colors.ts), else the brand
+ * colour itself, which OpenBot's own scheme keeps readable.
+ */
+export const PRIMARY_INK = "var(--artifact-primary-ink, var(--primary))";
+const INK_TEXT: CSSProperties = { color: PRIMARY_INK };
+const ICON_TILE: CSSProperties = {
+  backgroundColor: `color-mix(in oklab, ${PRIMARY_INK} 14%, transparent)`,
+  color: PRIMARY_INK,
+};
+
 /** A filled, emphasised card: the lead colour, or ink on a slide that is the lead colour already. */
 function filled(ground: Ground): CSSProperties {
   return ground === "primary"
@@ -98,9 +110,10 @@ function CardIcon({
       aria-hidden="true"
       className={cn(
         "grid size-11 shrink-0 place-items-center rounded-xl",
-        onFill ? "bg-current/15" : "bg-primary/12 text-primary",
+        onFill && "bg-current/15",
       )}
       data-slot="card-icon"
+      style={onFill ? undefined : ICON_TILE}
     >
       {Glyph ? (
         <Glyph className="size-6" />
@@ -128,7 +141,7 @@ function Card({
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 flex-col gap-2.5 rounded-2xl px-5 py-4",
+        "flex h-full min-w-0 flex-col gap-3 rounded-2xl px-5 py-5",
         !isFilled && CARD_SURFACE,
         raised && "shadow-xl",
       )}
@@ -203,7 +216,7 @@ export function CardsView({ block }: { block: CardsBlock }) {
     const Arrow = inColumn ? IconArrowDown : IconArrowRight;
     return (
       <ol
-        className={cn("grid min-w-0", inColumn ? "gap-1" : "gap-y-5")}
+        className={cn("my-auto grid min-w-0", inColumn ? "gap-1" : "gap-y-5")}
         data-block="cards"
         data-style="steps"
         style={{ gridTemplateColumns: `repeat(${per}, minmax(0, 1fr))` }}
@@ -219,9 +232,10 @@ export function CardsView({ block }: { block: CardsBlock }) {
             <Arrow
               aria-hidden="true"
               className={cn(
-                "size-7 shrink-0 text-primary",
+                "size-7 shrink-0",
                 index % per === 0 && (inColumn ? "hidden" : "invisible"),
               )}
+              style={INK_TEXT}
             />
             <div className="h-full min-w-0 flex-1 self-stretch">
               <Card
@@ -241,7 +255,7 @@ export function CardsView({ block }: { block: CardsBlock }) {
     return (
       <ul
         className={cn(
-          "grid min-w-0 items-stretch gap-6 py-4",
+          "my-auto grid min-w-0 items-stretch gap-6 py-4",
           inColumn && "gap-3",
         )}
         data-block="cards"
@@ -273,16 +287,13 @@ export function CardsView({ block }: { block: CardsBlock }) {
   const columns = columnsFor(items.length, inColumn);
   return (
     <ul
-      className="grid min-w-0 gap-5"
+      className="my-auto grid min-w-0 gap-5"
       data-block="cards"
       data-style="grid"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
       {items.map(({ item, key }) => (
-        <li
-          className="min-w-0"
-          key={key}
-        >
+        <li className="min-w-0" key={key}>
           <Card ground={ground} item={item} tags={tags} />
         </li>
       ))}
@@ -297,18 +308,27 @@ function stageFill(index: number, count: number): string {
 }
 
 /** Concentric rings, the first item in the middle, each named, with what each means beside them. */
-function Rings({ block, inColumn }: { block: DiagramBlock; inColumn: boolean }) {
+function Rings({
+  block,
+  inColumn,
+}: {
+  block: DiagramBlock;
+  inColumn: boolean;
+}) {
   const items = byPosition(block.items);
   const count = items.length;
   const size = inColumn ? 300 : 380;
   const inner = size * 0.3;
   const step = (size - inner) / Math.max(count - 1, 1);
-  const diameter = (index: number) => (index === 0 ? inner : inner + step * index);
+  const diameter = (index: number) =>
+    index === 0 ? inner : inner + step * index;
   return (
     <figure
       className={cn(
         "grid min-w-0 items-center gap-12",
-        inColumn ? "grid-cols-1 justify-items-center gap-6" : "grid-cols-[auto_1fr]",
+        inColumn
+          ? "grid-cols-1 justify-items-center gap-6"
+          : "grid-cols-[auto_1fr]",
       )}
       data-block="diagram"
       data-style="rings"
@@ -322,7 +342,8 @@ function Rings({ block, inColumn }: { block: DiagramBlock; inColumn: boolean }) 
           const index = count - 1 - reversed;
           const width = diameter(index);
           const outermost = index === count - 1 && count > 2;
-          const label = (diameter(index) + (index > 0 ? diameter(index - 1) : 0)) / 4;
+          const label =
+            (diameter(index) + (index > 0 ? diameter(index - 1) : 0)) / 4;
           return (
             <div
               className={cn(
@@ -371,11 +392,10 @@ function Rings({ block, inColumn }: { block: DiagramBlock; inColumn: boolean }) 
         {items.map(({ item, key }, index) => (
           <li className="min-w-0" key={key}>
             <p
-              className={cn(
-                "text-2xl font-semibold tracking-tight",
-                index === 0 && "text-primary",
-              )}
-              style={HEADING_FONT}
+              className="text-2xl font-semibold tracking-tight"
+              style={
+                index === 0 ? { ...HEADING_FONT, ...INK_TEXT } : HEADING_FONT
+              }
             >
               {item.label}
             </p>
@@ -392,7 +412,13 @@ function Rings({ block, inColumn }: { block: DiagramBlock; inColumn: boolean }) 
 }
 
 /** A funnel: stages narrowing from the first, each named in its band, what it means beside it. */
-function Funnel({ block, inColumn }: { block: DiagramBlock; inColumn: boolean }) {
+function Funnel({
+  block,
+  inColumn,
+}: {
+  block: DiagramBlock;
+  inColumn: boolean;
+}) {
   const items = byPosition(block.items);
   const count = items.length;
   const explained = !inColumn && block.items.some((item) => item.text);
@@ -400,7 +426,7 @@ function Funnel({ block, inColumn }: { block: DiagramBlock; inColumn: boolean })
     <figure className="min-w-0" data-block="diagram" data-style="funnel">
       <ol className="flex min-w-0 flex-col gap-2">
         {items.map(({ item, key }, index) => {
-          const width = 100 - (index / Math.max(count - 1, 1)) * 52;
+          const width = 100 - (index / Math.max(count - 1, 1)) * 40;
           return (
             <li
               className={cn(
@@ -411,13 +437,13 @@ function Funnel({ block, inColumn }: { block: DiagramBlock; inColumn: boolean })
             >
               <div className="flex justify-center">
                 <div
-                  className="flex h-14 items-center justify-center rounded-xl px-4 text-lg font-semibold text-primary-foreground"
+                  className="flex min-h-14 items-center justify-center rounded-xl px-4 py-2 text-center text-lg leading-tight font-semibold text-balance text-primary-foreground"
                   style={{
                     width: `${width}%`,
                     backgroundColor: stageFill(index, count),
                   }}
                 >
-                  <span className="truncate">{item.label}</span>
+                  {item.label}
                 </div>
               </div>
               {explained ? (
