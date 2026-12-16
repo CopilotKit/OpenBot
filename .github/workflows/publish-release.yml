@@ -281,8 +281,8 @@ jobs:
       # to it. A re-run of an older release likewise leaves Latest where it is.
       #
       # The `latest` image tag follows this decision when the images are pushed. The GitHub
-      # release's Latest mark follows it too, but later: the release is published not Latest, and
-      # Desktop macOS signing marks it Latest once its signed installers are attached, so
+      # release's Latest mark follows it too, but later: the release is created as a draft, and the
+      # signing run that attaches its last signed installer publishes it as Latest, so
       # `releases/latest` never serves an installer macOS refuses (scripts/release-becomes-latest.sh
       # is asked again there, so a newer release published meanwhile keeps Latest).
       - id: latest
@@ -539,8 +539,9 @@ jobs:
   # `signed installers` attaches the ones signed at the cut, or starts signing from the tag, and for
   # a candidate or beta `installers`
   # attaches the ad-hoc and unsigned ones first if they are ready first. A stable release is
-  # published not Latest, so `releases/latest` keeps serving the previous release's signed
-  # installers until this one has all of its own (scripts/release-make-latest.sh).
+  # created as a draft, not Latest, so `releases/latest` keeps serving the previous release's signed
+  # installers, and nobody outside the repository's writers can download this one, until it has all
+  # of its own and the signing run publishes it as Latest (scripts/release-make-latest.sh).
   github-release:
     name: tag and release
     needs: [metadata, verify, images, image-list]
@@ -657,12 +658,17 @@ jobs:
             edit_flags=(--prerelease --latest=false)
           else
             section="## ${VERSION#v}"
-            # Never Latest here. The release has no installers yet, so `releases/latest` keeps
-            # serving the previous release's signed installers until both signing runs have
-            # attached this one's and the second marks it Latest, following `verify`'s decision
-            # (BECOMES_LATEST). A re-run leaves Latest as it is: a signing run may already have
-            # moved it here.
-            create_flags=(--latest=false)
+            # A draft, and never Latest here. Nobody without push access sees a draft, its files or
+            # its download addresses, so nothing of it can be downloaded before it is signed. The
+            # signing run that attaches its last signed installer publishes it and marks it Latest
+            # in one edit, following `verify`'s decision (BECOMES_LATEST), or publishes it not
+            # Latest as its staged rollout starts (the make-Latest script, the one place a stable
+            # release is published; see "Which release is Latest" in docs/releasing.md, and the
+            # test there that holds every other path to a draft). Its tag exists
+            # already (`release refs`), so the source archive and the tag's commit are there for
+            # the signing runs. A re-run leaves the release as it is, draft or not: a signing run
+            # may already have published it and moved Latest here.
+            create_flags=(--draft --latest=false)
             edit_flags=()
           fi
           awk -v v="$section" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
@@ -709,6 +715,8 @@ jobs:
             echo "there, the ones Desktop macOS signing and Desktop Windows signing sign from the tag."
             if [ "$PRERELEASE" = true ]; then
               echo "The ad-hoc and unsigned installers are attached by the \`installers\` job when they are built, unless a signed one is already there."
+            else
+              echo "$VERSION is a draft until the signing run that attaches its last signed installer publishes it and makes it Latest, or publishes it not Latest as its staged rollout starts."
             fi
             if [ "$FINAL_FROM_CANDIDATE" = true ]; then
               echo "They carry the CLI the candidate pinned."
