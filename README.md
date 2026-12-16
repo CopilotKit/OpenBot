@@ -10,6 +10,8 @@
 A modular, self-hostable workspace for AI coworkers.<br>
 Choose your models. Bring your agents. Own your infrastructure.
 
+<a href="https://my.open.bot"><img src="docs/assets/readme/sign-up-openbot-cloud.svg" alt="Sign up for OpenBot Cloud" width="320"></a>
+
 Official website: [open.bot](https://open.bot) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
 
 <a href="https://trendshift.io/repositories/175080"><img src="https://trendshift.io/api/badge/repositories/175080" alt="GitHub Trending: Repository Of The Day" height="54"></a>
