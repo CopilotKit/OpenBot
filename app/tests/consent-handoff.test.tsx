@@ -22,6 +22,7 @@ import {
 } from "./connections-api";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A sign-in through Composio is introduced by OpenBot before it leaves, and the screens on either
@@ -97,7 +98,7 @@ const DEPLOYMENT: AppsFixture = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "consent-handoff.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

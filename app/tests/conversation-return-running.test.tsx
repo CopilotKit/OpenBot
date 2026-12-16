@@ -10,6 +10,7 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Back in a conversation whose Bot is still running a command, the command reads as running from
@@ -340,7 +341,7 @@ async function gateway(
 
 /** conversation-kept's fixture, bundled for the browser. `@/lib/marks` is Vite's, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "conversation-kept.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

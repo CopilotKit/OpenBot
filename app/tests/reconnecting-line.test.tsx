@@ -24,7 +24,7 @@ import { settleReactWork } from "./settle-react-work";
  * Code's does: "Retrying in 2s · attempt 1/4", then "Retrying in 1s", then "Retrying now".
  *
  * Reported in dogfooding: a Bot stopped mid-turn when its model connection dropped, and the person
- * had to press Carry on. The Bot now tries again by itself, and its run says so in plain AG-UI
+ * had to press Continue. The Bot now tries again by itself, and its run says so in plain AG-UI
  * (`CUSTOM` `openbot.reconnecting`, then `openbot.reconnected`), so any Bot can, built in or
  * connected. These feed those events through a real AG-UI agent, the same subscriber the
  * conversation screen uses, and the real transcript. A Bot that sends no usable numbers (an older

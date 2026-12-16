@@ -19,6 +19,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
@@ -287,7 +288,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "desktop-window-sign-in.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

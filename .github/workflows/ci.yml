@@ -1952,6 +1952,9 @@ jobs:
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+          # The merge and its parents: the server's check reads what this pull request adds from the
+          # merge's first parent (scripts/ci-changes.ts, ownBase).
+          fetch-depth: 2
       - name: Switched on
         id: on
         run: |
@@ -1977,11 +1980,15 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           CANDIDATE: ${{ github.sha }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          # Main as GitHub merged this pull request with it, the merge's first parent, as
+          # `tests (changed files)` reads it (scripts/ci-changes.ts, ownBase): the event's base can be
+          # an older main commit, and the diff from it holds main's own work as this pull request's.
+          BASE="$(git rev-parse --verify --quiet "$CANDIDATE^1" || echo "$EVENT_BASE")"
           run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \

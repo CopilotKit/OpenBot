@@ -15,6 +15,7 @@ import { cutRowWords } from "./row-words";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -391,7 +392,7 @@ const SCREENS: Record<string, Screen> = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "chief-of-staff-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

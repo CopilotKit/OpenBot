@@ -1,3 +1,4 @@
+import { botTemplate } from "@openbot/shared/bot-templates";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -22,7 +23,12 @@ import { queryClient } from "@/query-client";
  * bot-long-instructions-layout.test.tsx to bundle and load in a browser. `?screen=new-bot` opens
  * the New Bot sheet; anything else, the Bot's Setup page, whose fields are edited in place. The server's answers come from a fetch
  * here, as the API gives them, and a change is kept and read back.
+ *
+ * For the New Bot sheet, `&template=<id>` opens it filled in from that template, as Use template on
+ * a template's details does, and `&builtin=0` is a deployment where an admin hasn't enabled Bots that
+ * run here, so every new Bot is a custom agent (new-bot-pinned-header-layout.test.tsx).
  */
+const search = new URLSearchParams(location.search);
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({
   queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -32,7 +38,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   selfHostBanner: false,
   localEvaluation: false,
   edition: "team",
-  builtInBots: true,
+  builtInBots: search.get("builtin") !== "0",
   isolatedBots: false,
 });
 
@@ -69,7 +75,8 @@ let bot: AgentProfile = {
   mine: true,
 };
 
-const BOT_PATH = "/api/v2/organizations/default/bots/expense-review";
+const BOTS_PATH = "/api/v2/organizations/default/bots";
+const BOT_PATH = `${BOTS_PATH}/expense-review`;
 
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
@@ -79,6 +86,28 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({ bot });
   }
   if (path === BOT_PATH) return Response.json({ bot });
+  // A new Bot is made as the API makes it, under its own id.
+  if (path === BOTS_PATH && init?.method === "POST") {
+    const body = JSON.parse(String(init.body));
+    return Response.json(
+      {
+        bot: {
+          ...bot,
+          ...body,
+          id: "new-bot",
+          endpoint: body.endpoint ?? null,
+        },
+      },
+      { status: 201 },
+    );
+  }
+  // An address this deployment can't reach: a failed test is an answer, said in the server's words.
+  if (path === `${BOTS_PATH}/test-connection`)
+    return Response.json({
+      ok: false,
+      reason:
+        "Couldn't reach an agent at that address. Check that it's running and that OpenBot can reach it.",
+    });
   if (path === "/api/v2/people/me/capabilities")
     return Response.json({
       capabilities: { isolatedComputers: true },
@@ -89,7 +118,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "not served" }, { status: 404 });
 }) as typeof fetch;
 
-const newBot = new URLSearchParams(location.search).get("screen") === "new-bot";
+const newBot = search.get("screen") === "new-bot";
+const template = botTemplate(search.get("template") ?? "");
 const rootRoute = createRootRoute();
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -122,7 +152,14 @@ const fieldRoute = createRoute({
 const newBotRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+  component: () => (
+    <NewBotSheet
+      onClose={() => {}}
+      onCreated={() => {}}
+      open
+      template={template}
+    />
+  ),
 });
 const router = createRouter({
   routeTree: rootRoute.addChildren([newBotRoute, setupRoute, fieldRoute]),

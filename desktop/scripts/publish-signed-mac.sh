@@ -15,9 +15,10 @@
 # no updater, so only its .dmg files are attached: it has no updater archive and no latest.json,
 # and it never becomes Latest.
 #
-# A stable release is published not Latest. It becomes Latest once both signing runs have
-# attached their installers, here or in Desktop Windows signing, whichever finishes second
-# (scripts/release-make-latest.sh). So `releases/latest` never serves an ad-hoc build that macOS
+# A stable release is created as a draft. It is published and becomes Latest, in one edit, once
+# both signing runs have attached their installers, here or in Desktop Windows signing, whichever
+# finishes second (scripts/release-make-latest.sh). Its installers and their signatures go up
+# first, latest.json last (scripts/release-update-feed.sh refuses to name a file not yet there). So `releases/latest` never serves an ad-hoc build that macOS
 # refuses, an unsigned Windows installer, or a release with no Intel installer. Only when
 # publish-release.yml said it should, and only when no newer release has become Latest since.
 #

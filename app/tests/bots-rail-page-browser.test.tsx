@@ -13,6 +13,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Bots on the strip opens the Bots page, as every other section on the strip opens its own.
@@ -209,7 +210,7 @@ async function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bots-rail-page.fixture.tsx")],
     target: "browser",
     // New Bot's model list reaches the brand marks, read with Vite's `import.meta.glob`.

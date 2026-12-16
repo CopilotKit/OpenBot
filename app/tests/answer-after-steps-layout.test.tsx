@@ -11,6 +11,7 @@ import {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn that ends on steps after its answer, in a real browser: the answer is on screen without
@@ -48,7 +49,7 @@ const WINDOWS = [
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "answer-after-steps-layout.fixture.tsx"),
     ],

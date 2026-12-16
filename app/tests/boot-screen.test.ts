@@ -7,6 +7,7 @@ import { type Mode, scheme } from "../../tokens/src/scheme";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * THE SCREEN BEFORE THE APP: NEVER A BLANK WHITE PAGE.
@@ -178,7 +179,7 @@ let page = "";
 
 beforeAll(async () => {
   if (!asked) return;
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "boot-screen.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

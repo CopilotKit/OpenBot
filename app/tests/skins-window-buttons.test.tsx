@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { windowButtonsSpacing } from "./window-buttons-spacing";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every skin's top-left corner stays clear of the window's buttons in OpenBot Desktop on macOS.
@@ -159,7 +160,7 @@ const CASES: Case[] = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "skins-window-buttons.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

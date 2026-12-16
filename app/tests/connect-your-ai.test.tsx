@@ -42,6 +42,7 @@ import { connectionBody } from "./connections-api";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Connect your AI, on an OpenBot that provides no AI of its own (OpenBot Cloud).
@@ -852,7 +853,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "connect-your-ai.fixture.tsx")],
     target: "browser",
     define: {
@@ -3063,26 +3064,62 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const title = page.getByRole("heading", { name: YOUR_AI });
         await title.waitFor();
         await page.addStyleTag({ content: await stylesheet(classes) });
-        // Every frame's top of the sentence, until the providers have opened.
+        // Measured on a slow computer too: Chromium's CPU slowed six times drops frames as
+        // GitHub's standard runner does for a pull request from a fork, where a limit on each
+        // frame's step failed every run (OpenBot PR 4071).
+        const cdp =
+          engine === "chromium"
+            ? await page.context().newCDPSession(page)
+            : null;
+        await cdp?.send("Emulation.setCPUThrottlingRate", {
+          rate: 6,
+        });
+        // Every frame's top of the sentence and the frame's time, until the providers have opened.
         await page.evaluate(() => {
-          const tops: number[] = [];
-          (window as unknown as { tops_: number[] }).tops_ = tops;
-          const look = () => {
+          const frames: { at: number; top: number }[] = [];
+          (window as unknown as { frames_: typeof frames }).frames_ = frames;
+          const look = (at: number) => {
             const h1 = document.querySelector("h1");
-            if (h1) tops.push(h1.getBoundingClientRect().top);
+            if (h1) frames.push({ at, top: h1.getBoundingClientRect().top });
             if (!document.querySelector("[data-ai-providers-open]"))
               requestAnimationFrame(look);
           };
           requestAnimationFrame(look);
         });
         await page.locator("[data-ai-providers-open]").waitFor();
-        const tops = await page.evaluate(
-          () => (window as unknown as { tops_: number[] }).tops_,
+        const frames = await page.evaluate(
+          () =>
+            (window as unknown as { frames_: { at: number; top: number }[] })
+              .frames_,
         );
-        const steps = tops.slice(1).map((top, at) => Math.abs(top - tops[at]));
-        // It moved, and never by much in one frame.
-        expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(40);
-        expect(Math.max(...steps)).toBeLessThan(20);
+        const tops = frames.map((frame) => frame.top);
+        const [low, high] = [Math.min(...tops), Math.max(...tops)];
+        // It moved, through frames on the way rather than in one jump, and never faster than
+        // its glide does, measured by the frame's time as MDN has an animation measure it
+        // (https://developer.mozilla.org/docs/Web/API/Window/requestAnimationFrame): a slower
+        // machine drops frames, so a frame's step grows with it, but the speed doesn't. The
+        // glide's fastest is about 1.2px a millisecond, and a jump of the whole way in one frame
+        // about ten times that.
+        expect(high - low).toBeGreaterThan(40);
+        // In between: clear of where it rests at each end, and of its last few pixels of
+        // settling from the step's own entrance at the top.
+        expect(
+          tops.filter((top) => top > low + 2 && top < high - (high - low) / 10)
+            .length,
+        ).toBeGreaterThanOrEqual(5);
+        // Each frame took at least the time its step needs at 4px a millisecond. Bounded from
+        // below, as a real clock may be: load only lengthens a frame.
+        const spare = frames
+          .slice(1)
+          .map(
+            (frame, at) =>
+              frame.at -
+              frames[at].at -
+              Math.abs(frame.top - frames[at].top) / 4,
+          );
+        expect(Math.min(...spare)).toBeGreaterThanOrEqual(0);
+        await cdp?.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        await cdp?.detach();
 
         const list = page.locator("[data-ai-providers-scroll]");
         const edges = () =>

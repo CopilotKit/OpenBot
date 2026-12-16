@@ -4587,7 +4587,61 @@ fn one_at_a_time<T>(
     if timeout.is_zero() {
         return Err(Failure::Timeout);
     }
-    call(Limits { timeout, ..limits })
+    // Its turn: the CLI's log from here on is this call's, so the step it says failed is too.
+    let attempt = attempt_of(cancel);
+    let log = crate::local_update::cli_log().map(crate::local_update::FailedStepLog::at_end_of);
+    let answered = call(Limits { timeout, ..limits });
+    if let (Some(attempt), Some(log)) = (attempt, log) {
+        remember_failed_step(attempt, log.last_failed());
+    }
+    answered
+}
+
+/// The attempt a call's cancel belongs to, as `Attempt::register` listed it.
+fn attempt_of(cancel: &Cancel) -> Option<String> {
+    in_flight()
+        .iter()
+        .find(|(_, listed, _)| Arc::ptr_eq(&listed.0, &cancel.0))
+        .map(|(attempt, _, _)| attempt.clone())
+}
+
+/// The last step each recent attempt's CLI calls logged as failed (`failed_step`). A few only:
+/// the window asks for its attempt's right after the call returns.
+static FAILED_STEPS: std::sync::Mutex<Vec<(String, crate::local_update::FailedStep)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn failed_steps() -> std::sync::MutexGuard<'static, Vec<(String, crate::local_update::FailedStep)>>
+{
+    FAILED_STEPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A call under `attempt` ended: the step it logged as failed is the attempt's, and a call that
+/// logged none leaves what an earlier call under the same attempt said.
+fn remember_failed_step(attempt: String, failed: Option<crate::local_update::FailedStep>) {
+    let Some(failed) = failed else {
+        return;
+    };
+    let mut held = failed_steps();
+    held.retain(|(remembered, _)| remembered != &attempt);
+    held.push((attempt, failed));
+    let excess = held.len().saturating_sub(8);
+    held.drain(..excess);
+}
+
+/**
+The last step the CLI logged as failed during the calls made under `attempt`, taken: the window's
+failed `local setup`, `start`, `update` or `connect` sends it with its `setup_failed`
+(`desktop_telemetry::SetupFailure::with_cli_step`). The CLI's `local_command_failed` and an exit
+before it could report say nothing more; its log says which step it was on.
+*/
+pub fn take_failed_step(attempt: &str) -> Option<crate::local_update::FailedStep> {
+    let mut held = failed_steps();
+    let index = held
+        .iter()
+        .position(|(remembered, _)| remembered == attempt)?;
+    Some(held.remove(index).1)
 }
 
 /// Run against the CLI this build has installed, with the default limits for `action`.
