@@ -103,9 +103,58 @@ async function answer(route: Route) {
   });
 }
 
-onEveryContext((context: BrowserContext) =>
-  context.route(`${BUNDLE_ORIGIN}/**`, answer),
-);
+/*
+ * NO ROUTE OF A TEST'S OWN ANSWERS `BUNDLE_ORIGIN`, HOWEVER WIDE ITS PATTERN.
+ *
+ * Many tests stub every other site, with `**\/*` or a function of the URL, so nothing leaves for a
+ * vendor: import-screens-browser answers any origin but its own with an empty page. Registered after
+ * the bundle's route, and a page's routes before any context's, they won it, and in CI (16 December
+ * 2026) the page's chunks came back empty and nothing drew. So every route a test registers, on a
+ * page or a context, passes a request to `BUNDLE_ORIGIN` on (`route.fallback()`) to the one below
+ * it, down to `answer`. Patched once on the classes themselves, from the first context and the first
+ * page, so it holds for a route registered on any of them; `unroute` finds the handler it was given.
+ */
+type Routing = {
+  route(url: unknown, handler: RouteHandler, options?: unknown): Promise<void>;
+  unroute(url: unknown, handler?: RouteHandler): Promise<void>;
+};
+type RouteHandler = (route: Route, ...rest: unknown[]) => unknown;
+const shielded = new WeakSet<object>();
+const passingOn = new WeakMap<RouteHandler, RouteHandler>();
+
+function shield(target: object) {
+  const routing = Object.getPrototypeOf(target) as Routing;
+  if (shielded.has(routing)) return;
+  shielded.add(routing);
+  const { route, unroute } = routing;
+  routing.route = function (this: unknown, url, handler, options) {
+    if (handler === answer) return route.call(this, url, handler, options);
+    let passing = passingOn.get(handler);
+    if (!passing) {
+      passing = (intercepted, ...rest) =>
+        intercepted.request().url().startsWith(`${BUNDLE_ORIGIN}/`)
+          ? intercepted.fallback()
+          : handler(intercepted, ...rest);
+      passingOn.set(handler, passing);
+    }
+    return route.call(this, url, passing, options);
+  };
+  routing.unroute = function (this: unknown, url, handler) {
+    return unroute.call(
+      this,
+      url,
+      handler ? (passingOn.get(handler) ?? handler) : undefined,
+    );
+  };
+}
+
+onEveryContext(async (context: BrowserContext) => {
+  await context.route(`${BUNDLE_ORIGIN}/**`, answer);
+  shield(context);
+  // Told of a page before `newPage` hands it to the test, so before any route of the test's own.
+  for (const page of context.pages()) shield(page);
+  context.on("page", shield);
+});
 
 /**
  * Every file the page loads with the entry point, as path to text: the entry and the chunks it

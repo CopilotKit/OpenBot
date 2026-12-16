@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Page, Route } from "playwright-core";
 import { waitUntil } from "../../tests/support/wait-until";
 import { BUNDLE_ORIGIN, browserBuild } from "./browser-bundle";
 import { LAZY_WORDS } from "./browser-bundle-lazy";
@@ -60,8 +60,27 @@ afterAll(async () => {
 /** The fixture's page, and every address it has asked the bundle's origin for. */
 async function open(
   browser: Browser | BrowserContext,
+  stubElsewhere = false,
 ): Promise<{ page: Page; asked: string[] }> {
   const page = await browser.newPage();
+  if (stubElsewhere) {
+    // Every other site stubbed, as import-screens-browser and staging-icon-browser stub them: on the
+    // context by a function of the URL, on the page by `**/*`, each registered after the bundle's.
+    await page.context().route(
+      (url) => url.origin !== ORIGIN,
+      (route) => route.fulfill({ contentType: "text/html", body: "" }),
+    );
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).origin === ORIGIN
+        ? route.fallback()
+        : route.fulfill({ status: 404, body: "" }),
+    );
+    // A route taken away by the handler it was given is gone, whatever it was wrapped in.
+    const broken = (route: Route) =>
+      route.fulfill({ status: 500, body: "this route was taken away" });
+    await page.route("**/*", broken);
+    await page.unroute("**/*", broken);
+  }
   const fetched: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith(BUNDLE_ORIGIN)) fetched.push(request.url());
@@ -92,6 +111,12 @@ describe.skipIf(!asked)("a browser test's bundle", () => {
     // Bundled whole, as before, the entry point held them (red before browserBuild split it).
     expect(script).not.toContain(LAZY_WORDS);
     for (const [, browser] of engines) await pressAndDraw(browser);
+  }, 60_000);
+
+  // FOUND IN CI (16 December 2026): import-screens-browser stubs every other site, and its route,
+  // registered after the bundle's, answered the page's chunks with an empty page.
+  test("loads its chunks under a test's own routes for every other site, on the page and its context", async () => {
+    for (const [, browser] of engines) await pressAndDraw(browser, true);
   }, 60_000);
 
   // FOUND IN CI (15 December 2026): live-turn-memory's browser comes from launchServer and connect,
@@ -128,8 +153,11 @@ describe.skipIf(!asked)("a browser test's bundle", () => {
 });
 
 /** Press the fixture's button and see the lazily loaded chunk draw, fetched on the press. */
-async function pressAndDraw(browser: Browser | BrowserContext) {
-  const { page, asked: fetched } = await open(browser);
+async function pressAndDraw(
+  browser: Browser | BrowserContext,
+  stubElsewhere = false,
+) {
+  const { page, asked: fetched } = await open(browser, stubElsewhere);
   try {
     const press = page.getByRole("button", { name: "Load the rest" });
     await press.waitFor();
