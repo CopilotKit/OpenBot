@@ -831,6 +831,13 @@ pub fn compose(
              */
             "CHATGPT_AUTH_FILE",
             "CHATGPT_PLAN_HARNESS_URL",
+            /*
+             * Retired with the Claude plan's own model service
+             * (`crate::plan::RETIRED_CLAUDE_PLAN_SERVICE`): where the server and the Bots reached
+             * it, and its image.
+             */
+            "CLAUDE_PLAN_HARNESS_URL",
+            "CLAUDE_PLAN_IMAGE",
             "OPENBOT_MODEL_OAUTH_FILE",
             "BOT_PROVIDER",
             /*
@@ -3431,12 +3438,13 @@ mod model_tests {
             env["PICKED_HARNESS_CONTAINER_URL"],
             "http://agent-harness:4215"
         );
-        assert_eq!(
-            env["CLAUDE_PLAN_HARNESS_URL"],
-            "http://agent-claude-plan:4212"
-        );
-        // Retired with the ChatGPT plan's own engine, and written empty.
-        for retired in ["CHATGPT_PLAN_HARNESS_URL", "CHATGPT_AUTH_FILE"] {
+        // Retired with each plan's own engine, and written empty.
+        for retired in [
+            "CHATGPT_PLAN_HARNESS_URL",
+            "CHATGPT_AUTH_FILE",
+            "CLAUDE_PLAN_HARNESS_URL",
+            "CLAUDE_PLAN_IMAGE",
+        ] {
             assert_eq!(env[retired], "", "{retired}");
         }
 

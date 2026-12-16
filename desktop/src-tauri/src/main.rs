@@ -5168,9 +5168,8 @@ async fn deployment_ready<R: tauri::Runtime>(
 Download the images of `images` the engine at `address` does not have, showing the download on the
 `images` row exactly as Install shows it (`report_downloads`), and saying the row done after.
 
-For what Install leaves to the moment it is needed: a plan's image (`preparation::PLAN_IMAGES`),
-when a sign-in to that plan starts, or when a Start runs on a plan the installation was not on when
-it installed. Says nothing when every image is here. `keep_going` is asked before each pull.
+For what Install leaves to the moment it is needed: the picked Bot's image, when a Start runs on a
+Bot the installation did not install with. Says nothing when every image is here. `keep_going` is asked before each pull.
 */
 fn download_missing<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -5921,8 +5920,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
      * NO SIGN-IN CHOOSES THE BOT, a plan included: every Bot runs on the engine the window asked
      * for, OpenBot's own unless the person chose otherwise. A plan is a way to reach a model, as
      * OpenAI documents Sign in with ChatGPT for an agent of one's own and as the coding agents that
-     * take a plan do: the server's model gateway carries a ChatGPT plan's calls, and a Claude plan's
-     * go to the plan's model service (`stack::plan_engine`), whichever Bot runs them. What the
+     * take a plan do: the server's model gateway carries either plan's calls, whichever Bot runs
+     * them. What the
      * window asked for is what Start requires, runs and records.
      */
     let requested_harness = harness.clone();
@@ -6235,6 +6234,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // The picked harness as the server reads it per run, from what was just written.
         stack::make_sign_in_folder(&root)?;
         openbot_desktop_lib::ai_connection::write_picked_harness_file(&root, &settings)?;
+        // A Claude plan's sign-in, as the server reads it per model call, or nothing off the plan.
+        openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(&root, &credential)?;
         report_plain(&app, "env", true, "Your settings are saved.");
         let secrets = compose_environment(&app, credentials, &settings, &ports, &host_token);
 
@@ -6256,21 +6257,13 @@ async fn start_stack_inner<R: tauri::Runtime>(
             .and_then(|picked| picked.installed_port())
             .is_some();
         /*
-         * What this Start runs that Install may not have pulled: the Bot, and a Claude plan's model
-         * service's image (`preparation::PLAN_IMAGES`, `stack::plan_engine`). An installation that
-         * installed on an API key and now runs on a Claude plan downloads it here, shown as Install
-         * shows it, because `up` never pulls.
+         * What this Start runs that Install may not have pulled: the Bot. An installation whose
+         * Bot changed since Install downloads it here, shown as Install shows it, because `up`
+         * never pulls. No plan runs an image of its own.
          */
         let mut runs = Vec::new();
         if let Some(openbot_env::PickedHarness::Installed { image, .. }) = picked.as_ref() {
             runs.push(image.clone());
-        }
-        if let Some(service) = stack::plan_engine(&root) {
-            let reference =
-                deployment::reference(&root, service.published_image).map_err(Problem::from)?;
-            if !runs.contains(&reference) {
-                runs.push(reference);
-            }
         }
         download_missing(&app, &found, &runs, || attempt.require_current())?;
         attempt.require_current()?;
@@ -15264,7 +15257,7 @@ pub(crate) async fn finish_plan_sign_in_now(
         Plan::Claude => {
             let token = finish_claude_sign_in(code).await?;
             tauri::async_runtime::spawn_blocking(move || {
-                openbot_desktop_lib::vault::remember(&root, "CLAUDE_CODE_OAUTH_TOKEN", &token)
+                openbot_desktop_lib::ai_connection::signed_in_to_claude(&root, &token)
             })
             .await
             .map_err(|error| error.to_string())?
@@ -15353,11 +15346,10 @@ pub(crate) async fn settle_ai_connection_now(
         let settled = openbot_desktop_lib::ai_connection::settle(&address, &root, &change);
         match &settled {
             Ok(done) => log::info!(
-                "[ai-connection] settled on {} by {}: stopped {:?}, Bot restarted {}, Bot's own \
-                 container stopped {}",
+                "[ai-connection] settled on {} by {}: Bot restarted {}, Bot's own container \
+                 stopped {}",
                 change.provider,
                 change.login,
-                done.stopped,
                 done.restarted_harness,
                 done.stopped_harness
             ),
@@ -27668,13 +27660,8 @@ fn main() {
         }
         let root = temp_root("openbot-harness-start-ipc");
         write_installed_deployment(&root);
-        // A release's Compose file defines the Claude plan's model service, and Start raises it only
-        // where the file does (`stack::plan_engine`). It defines no ChatGPT plan engine.
-        std::fs::write(
-            root.join("docker-compose.yml"),
-            format!("{INSTALLED_COMPOSE}  agent-claude-plan: {{}}\n"),
-        )
-        .unwrap();
+        // This release's Compose file, which defines neither plan's engine.
+        std::fs::write(root.join("docker-compose.yml"), INSTALLED_COMPOSE).unwrap();
         let mut images: deployment::Images =
             serde_json::from_str(&std::fs::read_to_string(deployment::images_path(&root)).unwrap())
                 .unwrap();
@@ -27767,28 +27754,19 @@ fn main() {
                 choice = serde_json::json!({"id": harness::DEFAULT_HARNESS});
                 ("compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness", Some("agent-langgraph-ts"))
             }
-            "claude-plan" | "claude-plan-switched" => {
+            // A Claude plan, on the Bot the window asked for in its own container, and nothing of
+            // the plan's own: the server carries the plan's model calls, on the sign-in Start hands
+            // it. And an update from a release that ran the plan's own model service: its `.env`
+            // still names that service, and Start downloads nothing for it and keeps none of it.
+            "claude-plan" | "claude-plan-updated" => {
                 model = serde_json::json!({"provider":"anthropic", "login":"plan", "token":"synthetic-claude-plan"});
                 choice = serde_json::json!({"id": harness::DEFAULT_HARNESS});
-                // The Bot the window asked for, in its own container, and beside it the plan's
-                // model service, which holds the plan token and nothing else.
-                ("compose --profile harness --profile claude-plan up -d --no-build --pull never postgres agent-computer server agent-harness agent-claude-plan", Some("agent-langgraph-ts"))
+                ("compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness", Some("agent-langgraph-ts"))
             }
             _ => panic!("unknown test case"),
         };
-        /*
-         * A person who installed on an API key, whose install pulled neither plan's image, now on
-         * a plan: a saved sign-in returned to, so no sign-in pulled it first. Start downloads it,
-         * showing the download as Install does, and then starts.
-         */
-        let switched_to = match case {
-            "claude-plan-switched" => Some("localhost/agent-claude-sdk@sha256:00"),
-            _ => None,
-        };
-        if let Some(image) = switched_to {
-            std::env::set_var("OPENBOT_TEST_ENGINE_MISSING_IMAGE", image);
-        }
-        if case.ends_with("-plan") || switched_to.is_some() {
+        let on_claude_plan = case.starts_with("claude-plan");
+        if case.ends_with("-plan") {
             std::fs::write(
                 root.join(".env"),
                 "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/ag-ui\n",
@@ -27807,6 +27785,16 @@ fn main() {
             std::fs::write(
                 root.join(openbot_env::CHATGPT_STORE_FILE),
                 "{\"client_id\":\"oaiapp_synthetic\",\"access_token\":\"synthetic-access\",\"refresh_token\":\"synthetic-plan\",\"scopes\":[\"chatgpt.tokens.use.direct\"]}\n",
+            )
+            .unwrap();
+        }
+        // What the earlier release wrote for a Claude plan's own model service.
+        if case == "claude-plan-updated" {
+            std::fs::write(
+                root.join(".env"),
+                "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/ag-ui\n\
+                 CLAUDE_PLAN_HARNESS_URL=http://agent-claude-plan:4212\n\
+                 CLAUDE_PLAN_IMAGE=localhost/agent-claude-sdk@sha256:00\n",
             )
             .unwrap();
         }
@@ -27847,17 +27835,6 @@ fn main() {
             .invoke_handler(tauri::generate_handler![start_stack])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        // What the window is told while Start runs.
-        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-        {
-            use tauri::Listener;
-            let told = told.clone();
-            app.listen_any("setup:progress", move |event| {
-                told.lock()
-                    .unwrap()
-                    .push(serde_json::from_str(event.payload()).unwrap());
-            });
-        }
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -27956,40 +27933,14 @@ fn main() {
             vec![expected_up],
             "case={case}, actual Start IPC commands:\n{commands}"
         );
-        // The plan's image, missing, was downloaded before `up`, with the download shown as
-        // Install shows it; an image the engine has is never pulled.
+        // Every image is already on the engine, and no plan runs one of its own: nothing is pulled.
         let pulls: Vec<_> = commands
             .lines()
             .filter_map(|line| line.split_once('\t'))
             .map(|(_, command)| command)
             .filter(|command| command.starts_with("pull "))
             .collect();
-        match switched_to {
-            Some(image) => {
-                let pulled_at = commands
-                    .find(&format!("\tpull {image}"))
-                    .unwrap_or_else(|| panic!("case={case}: {image} was not pulled:\n{commands}"));
-                assert!(
-                    pulled_at < commands.find(" up -d ").unwrap(),
-                    "case={case}: pulled after up:\n{commands}"
-                );
-                assert_eq!(pulls, [format!("pull {image}")], "case={case}");
-                let told = told.lock().unwrap();
-                assert!(
-                    told.iter().any(|row| row["step"] == "images"
-                        && row["running"] == true
-                        && row["downloads"].is_object()),
-                    "case={case}: no download was shown: {told:?}"
-                );
-                assert!(
-                    told.iter().any(|row| row["step"] == "images"
-                        && row["running"] == false
-                        && row["ok"] == true),
-                    "case={case}: the download never finished on screen: {told:?}"
-                );
-            }
-            None => assert_eq!(pulls, [""; 0], "case={case}"),
-        }
+        assert_eq!(pulls, [""; 0], "case={case}");
         // The server applies its migrations as it starts (in a release that has a `migrate`
         // service, as the dependency `up` completes before `server`): never a `compose run migrate`.
         assert!(
@@ -28012,16 +27963,47 @@ fn main() {
         // folder of a ChatGPT plan's record beside it, as the person.
         assert!(root.join(".openbot").is_dir());
         assert!(root.join(".langchain").is_dir(), "case={case}");
-        // Nothing of a ChatGPT plan's own engine is downloaded, started or named, on any sign-in.
+        // Nothing of either plan's own engine is downloaded, started or named, on any sign-in,
+        // except to look for a container an earlier release left, to remove it.
         for line in commands.lines().filter_map(|line| line.split_once('\t')) {
             let command = line.1;
             if command.starts_with("ps ") || command.starts_with("--connection") {
                 continue;
             }
-            assert!(
-                !command.contains("openai-agents") && !command.contains("chatgpt-plan"),
-                "case={case}: {command}"
+            for retired in ["openai-agents", "chatgpt-plan", "claude-plan"] {
+                assert!(!command.contains(retired), "case={case}: {command}");
+            }
+        }
+        assert!(
+            commands.contains("label=com.docker.compose.service=agent-claude-plan"),
+            "case={case}: Start never looked for an earlier release's Claude plan service:\n{commands}"
+        );
+        // A Claude plan's sign-in is handed to the server where the connection is the plan, and
+        // nothing is, off it, readable by the person alone.
+        let handed: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(root.join(openbot_desktop_lib::ai_connection::CLAUDE_SIGN_IN_FILE))
+                .unwrap(),
+        )
+        .unwrap();
+        if on_claude_plan {
+            assert_eq!(
+                handed,
+                serde_json::json!({ "version": 1, "accessToken": "synthetic-claude-plan" }),
+                "case={case}"
             );
+        } else {
+            assert_eq!(handed, serde_json::json!({}), "case={case}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(
+                root.join(openbot_desktop_lib::ai_connection::CLAUDE_SIGN_IN_FILE),
+            )
+            .unwrap()
+            .permissions()
+            .mode();
+            assert_eq!(mode & 0o777, 0o600, "case={case}: {mode:o}");
         }
         // Each Bot's computer goes on the network the server container is on.
         assert_eq!(
@@ -28041,6 +28023,8 @@ fn main() {
                 "PICKED_HARNESS_IMAGE",
                 "LANGGRAPH_IMAGE",
                 "CLAUDE_PLAN_HARNESS_URL",
+                "CLAUDE_PLAN_IMAGE",
+                "OPENBOT_CLAUDE_SIGN_IN_FILE",
                 "OPENBOT_CHATGPT_SIGN_IN_FILE",
                 "CHATGPT_PLAN_HARNESS_URL",
                 "CHATGPT_PLAN_IMAGE",
@@ -28048,13 +28032,17 @@ fn main() {
             ],
         )
         .unwrap();
-        // Every start names where each plan is reached, so a plan chosen in the app reaches the
-        // server with no restart: the Claude plan's model service, and the ChatGPT plan's record,
-        // which the server reads. What an earlier release wrote for a ChatGPT plan's own engine is
-        // written empty.
+        // Every start names where each plan's sign-in is, for the server to read, so a plan chosen
+        // in the app reaches the server with no restart. What an earlier release wrote for either
+        // plan's own engine is written empty.
         assert_eq!(
-            settings.get("CLAUDE_PLAN_HARNESS_URL").map(String::as_str),
-            Some("http://agent-claude-plan:4212"),
+            settings
+                .get("OPENBOT_CLAUDE_SIGN_IN_FILE")
+                .map(std::path::Path::new),
+            Some(
+                root.join(openbot_desktop_lib::ai_connection::CLAUDE_SIGN_IN_FILE)
+                    .as_path()
+            ),
             "case={case}"
         );
         assert_eq!(
@@ -28068,6 +28056,8 @@ fn main() {
             "CHATGPT_PLAN_HARNESS_URL",
             "CHATGPT_PLAN_IMAGE",
             "CHATGPT_AUTH_FILE",
+            "CLAUDE_PLAN_HARNESS_URL",
+            "CLAUDE_PLAN_IMAGE",
         ] {
             assert_eq!(
                 settings.get(retired).map(String::as_str).unwrap_or(""),
@@ -28218,9 +28208,9 @@ fn main() {
     }
 
     #[test]
-    fn claude_plan_start_ipc_runs_the_default_bot_beside_the_plan_service() {
+    fn claude_plan_start_ipc_runs_the_default_bot_and_hands_the_server_the_sign_in() {
         if crate::test_support::isolated_process(
-            "tests::claude_plan_start_ipc_runs_the_default_bot_beside_the_plan_service",
+            "tests::claude_plan_start_ipc_runs_the_default_bot_and_hands_the_server_the_sign_in",
         ) {
             return;
         }
@@ -28228,13 +28218,13 @@ fn main() {
     }
 
     #[test]
-    fn a_switch_to_a_claude_plan_downloads_its_model_service_before_start() {
+    fn an_update_over_a_claude_plan_service_start_ipc_runs_the_default_bot() {
         if crate::test_support::isolated_process(
-            "tests::a_switch_to_a_claude_plan_downloads_its_model_service_before_start",
+            "tests::an_update_over_a_claude_plan_service_start_ipc_runs_the_default_bot",
         ) {
             return;
         }
-        harness_start_ipc_case("claude-plan-switched");
+        harness_start_ipc_case("claude-plan-updated");
     }
 
     #[test]
