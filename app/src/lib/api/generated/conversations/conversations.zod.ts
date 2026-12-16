@@ -337,7 +337,7 @@ export const ListConversationsResponse = zod.object({
 });
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
  * @summary Start a conversation
  */
 
@@ -387,7 +387,16 @@ export const CreateConversationBody = zod.object({
     .describe(
       "True for a group conversation: two or more Bots answering in the order given, on one transcript.",
     ),
+  run: zod
+    .record(zod.string(), zod.unknown())
+    .optional()
+    .describe(
+      "The conversation's first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime's run (`/api/copilotkit/agent/{botId}/run`) for the conversation's first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation's thread. The run goes through the runtime exactly as that request would, with the caller's own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer's `run` says how it went. Leave it out to post the first run yourself, as before.",
+    ),
 });
+
+export const createConversationResponseRunStatusMin = 100;
+export const createConversationResponseRunStatusMax = 599;
 
 export const CreateConversationResponse = zod.object({
   conversation: zod
@@ -473,6 +482,19 @@ export const CreateConversationResponse = zod.object({
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
+  run: zod
+    .object({
+      status: zod
+        .int()
+        .min(createConversationResponseRunStatusMin)
+        .max(createConversationResponseRunStatusMax)
+        .describe("The HTTP status the runtime answered the run with."),
+      body: zod.unknown().describe("The runtime's JSON answer, as it gave it."),
+    })
+    .optional()
+    .describe(
+      "How the first run sent with the conversation (`run`) started: the status and JSON body the chat runtime answered its run request with, as they are. A 200 carries what joins the run (`threadId`, `runId`, `joinToken` and `realtime`, as the runtime answers every run); any other status is the runtime's refusal, and nothing runs. Hand it to your run client as the answer to the run it would have posted, so a refusal reads exactly as it would have. The conversation is made either way.",
+    ),
 });
 
 /**
