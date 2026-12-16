@@ -13,6 +13,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every key typed in the message box lands where it was typed, and the caret stays after it.
@@ -383,7 +384,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

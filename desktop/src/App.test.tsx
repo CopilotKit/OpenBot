@@ -916,7 +916,7 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
     "A Mac or a 64-bit Windows PC",
     "16 GB of memory or more",
     "4 CPU cores or more",
-    "40 GB of free disk space",
+    "20 GB of free disk space",
   ]);
   // Connecting to a company's own OpenBot is a link under the rows, not one of them. No booking
   // link of its own: OpenBot for Business is the booking.
@@ -1971,7 +1971,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       "A Mac or a 64-bit Windows PC",
       "16 GB of memory or more",
       "4 CPU cores or more",
-      "40 GB of free disk space",
+      "20 GB of free disk space",
     ]);
     expect(
       within(page).getByText(

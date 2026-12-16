@@ -2937,6 +2937,12 @@
           "markdownDescription": "Enables the restart command without any pre-configured scope."
         },
         {
+          "description": "Enables the save_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-save-download",
+          "markdownDescription": "Enables the save_download command without any pre-configured scope."
+        },
+        {
           "description": "Enables the save_logs command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-save-logs",
@@ -3259,6 +3265,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-restart",
           "markdownDescription": "Denies the restart command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-save-download",
+          "markdownDescription": "Denies the save_download command without any pre-configured scope."
         },
         {
           "description": "Denies the save_logs command without any pre-configured scope.",

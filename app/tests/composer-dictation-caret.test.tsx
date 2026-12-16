@@ -7,6 +7,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * FOUND BY DAVID (2026-12-04). Dictated words arrived in the box, but the caret stayed at the start of
@@ -61,7 +62,7 @@ type Engine = "chromium" | "webkit";
 type Source = "web" | "desktop" | "recording";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "composer-dictation-caret.fixture.tsx"),
     ],

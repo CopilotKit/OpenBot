@@ -9,6 +9,7 @@ import { KITE_FILE } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A file a Bot tried to send that never arrived, in a real browser: folded into the one line of the
@@ -45,7 +46,7 @@ const WORK = "Read 1 file, ran 3 commands and tried to send 2 files";
 const CARD = `figure[aria-label="File from the Bot: ${KITE_FILE.name}"]`;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "failed-send-browser.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

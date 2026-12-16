@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * What a person sees when a connected Bot gets something wrong, in a real browser.
@@ -22,7 +23,7 @@ import { expectSettled } from "../../tests/support/settled-read";
  *   an empty chart, "There is no data to chart.", and the Bot was told the chart was on screen. Now
  *   the Bot is told which fields were wrong, and the person sees the chart couldn't be shown.
  * - Its adapter streamed a tool call's start twice, and the run ended in the AG-UI client's own
- *   words, which the conversation showed word for word. Now it says what happened, with Carry on.
+ *   words, which the conversation showed word for word. Now it says what happened, with Continue.
  *
  * The real conversation is drawn in the app's frame with the gallery the app registers, bundled from
  * the fixture beside this file, with the app's stylesheet, against a real HTTP server on this machine
@@ -197,7 +198,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "connected-bot-mistakes.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -402,7 +403,7 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
           }
         }, 90_000);
 
-        test(`a run broken by a malformed stream says so plainly, with Carry on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`a run broken by a malformed stream says so plainly, with Continue, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = { kind: "fails", runs: [] };
           const page = await sent(engine, theme, window);
           try {
@@ -419,7 +420,9 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page.getByText(/already in progress/).count(),
             ).toBe(0);
             await expectSettled(() =>
-              stopped.getByRole("button", { name: "Carry on" }).count(),
+              stopped
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(1);
             await noSidewaysScroll(page);
           } finally {

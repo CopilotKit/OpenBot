@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A picture over 8MB is not downloaded to draw its tile; it is fetched when somebody opens it.
@@ -76,7 +77,7 @@ function picture(): Buffer {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "large-picture-tile.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

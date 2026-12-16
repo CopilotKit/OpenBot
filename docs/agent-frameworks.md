@@ -58,6 +58,30 @@ clears at 150,000 input tokens on any window of 183,000 tokens or more, and earl
 one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
 long job sends the whole conversation, so this also bounds what each step costs.
 
+### Tools that load by name
+
+OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,
+`call_found_tool`, reading back results, the plan, subagents, the guides, the clock, the computer's
+shell and files, the browser's actions, and the cards and forms a Bot draws. It holds the rest of
+its own for your agent too (artifacts, images, memory, messaging and follow-ups, the browser's log,
+research search and fetch), and sends their names in the message about what your agent holds. When
+your Bot holds many app tools, those wait too, found with `search_tools` in a few words of what the
+agent needs. Your agent loads one or more by name with `search_tools` and the query
+`select:NAME` (several at once: `select:A,B`). The answer gives each definition, and your agent
+calls the tool with `call_found_tool`, `{"name": "<tool>", "arguments": {...}}`, in the same reply
+or a later one. The list of tools your endpoint is sent stays the same on every step, so your
+model's provider keeps reading the start of each request from its cache. A call made from a tool's
+name alone, with arguments that don't fit, is answered with what is wrong and how to load the tool.
+Your agent needs nothing to take any of this.
+
+An endpoint that can load a tool its provider's own way (OpenAI's tool search, Anthropic's
+`defer_loading` and `tool_reference`) can declare it in the same capabilities:
+`custom["openbot.deferredTools"] = { "version": 1 }`. OpenBot then also sends every tool that waits,
+whole, on every step and in the same order, and names them in one `context` entry,
+`OpenBot deferred tools`, whose value is `{"version":1,"tools":["<name>", ...]}`. Your endpoint
+keeps a tool named there out of its model's context until a search names it. OpenBot's LangGraph
+engine declares it.
+
 When a turn has to end (the person chose **Stop here**, or OpenBot stopped a run that went too long
 or round in circles), OpenBot sends your endpoint one last request for your agent's final answer.
 AG-UI has no way to say "answer, but call no tool", so that request carries no tools, and your agent
@@ -95,6 +119,16 @@ To serve the public as well, run two instances of the same app: a public one for
 restricted one with trusted ingress turned on, for OpenBot. Keep the restricted one out of every
 public proxy route, port mapping and load balancer, and keep each conversation on the instance it
 started on. A deployment that only OpenBot uses runs the restricted one alone.
+
+## Turn off your model client's own retries
+
+When your Bot calls its model through OpenBot's model gateway, set your model client's retries to 0
+(`maxRetries: 0` in the Vercel AI SDK and the OpenAI and Anthropic SDKs, `max_retries=0` in Python).
+On Mastra, set `maxRetries: 0` on the `Agent` and give it a `StreamErrorRetryProcessor` with
+`maxRetries: 0` in its `errorProcessors`, as OpenBot's own Mastra Bot does. The gateway already asks the model again as often as is worth it, so your
+client's own retries would only ask again what can't pass, and the person waits longer to hear why.
+The OpenAI and Anthropic SDKs already obey the gateway's `x-should-retry: false`. The Vercel AI SDK
+ignores it, so on that SDK this setting matters most.
 
 ## Frameworks that need nothing
 

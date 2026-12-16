@@ -12,15 +12,19 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+
+import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 import {
   errorFieldsOf,
   type ModelCallFailure,
   requestIdOf,
 } from "../../shared/model-call-log.ts";
 import { refusalInError } from "../../shared/model-call-policy.ts";
-import { quotaOf } from "../../shared/model-retry.ts";
-
-import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
+import {
+  isSetupProblem,
+  isUnreachedStatus,
+  quotaOf,
+} from "../../shared/model-retry.ts";
 
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
@@ -389,7 +393,9 @@ export function categoryFor(
     limited
       ? quotaOf(words, kind) === "spend"
       : BILLING.test(words) ||
-        /insufficient_quota|billing_error|credit/.test(kind)
+        /insufficient_quota|billing_error|credit/.test(kind) ||
+        // By its words whatever its status: a ChatGPT plan's usage limit comes as a 500.
+        quotaOf(words, kind) === "spend"
   )
     return "billing_error";
   if (OUTDATED.test(words)) return "outdated_client";
@@ -404,6 +410,13 @@ export function categoryFor(
     return "authentication_failed";
   if (status === 403 || /permission_error|permission_denied/.test(kind))
     return "authentication_failed";
+  /*
+   * A provider not set up to serve this model for this account, whatever status it said it with
+   * (OpenBot Cloud, 2026-12-15: a router's 503 "No provider key is set up for any provider that has
+   * this model"): the account can't use this model until somebody sets it up, so it reads as one, and
+   * the server shows the provider's own words. Never "the provider is overloaded".
+   */
+  if (isSetupProblem(words, kind)) return "model_not_found";
   if (status === 429 || /rate_limit|resource_exhausted/.test(kind))
     return "rate_limit";
   if (
@@ -645,6 +658,16 @@ export function runFailure(
     // An error the provider sent part way through its stream has no status of its own.
     const status = statusOf(link) ?? streamedStatus(link);
     if (status === undefined) continue;
+    /*
+     * A proxy in front of the model's address saying nothing is there (Cloudflare's 530 "Cloudflare
+     * Tunnel error" page): the address can't be reached, said as a refused connection is, never its
+     * HTML page as the provider's words.
+     */
+    if (isUnreachedStatus(status))
+      return {
+        message: unreachableMessage(shownAddress(context.baseUrl)),
+        code: MODEL_UNREACHABLE,
+      };
     const words = providerWords(link);
     const category = categoryFor(
       status,

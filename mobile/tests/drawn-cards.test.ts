@@ -1,7 +1,7 @@
 /**
  * THE PHONE SAYS WHICH CARDS IT DRAWS, AND THEY ARE THE ONES IT DRAWS.
  *
- * The phone sends its messages and Carry on through the API, so the server starts the Bot's turn, and a turn
+ * The phone sends its messages and Continue through the API, so the server starts the Bot's turn, and a turn
  * that names no cards was told no card is shown: a Bot whose app needed connecting spelled the step out beside the
  * access card the phone had drawn. The phone now names its cards on every request (src/drawn-cards.ts,
  * `OpenBot-Cards`). Held here to the header the server reads, and to the cards app/conversation.tsx draws, so a

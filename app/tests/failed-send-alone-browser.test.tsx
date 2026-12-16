@@ -8,6 +8,7 @@ import { DECK_FILE, DECK_MISSING } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A file a Bot tried to send that never arrived, with no other work beside it, in a real browser.
@@ -46,7 +47,7 @@ const NOT_SENT = "Didn't send a file";
 const TRIED = "Tried to send a file";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "failed-send-alone-browser.fixture.tsx"),
     ],

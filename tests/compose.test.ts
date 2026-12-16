@@ -2021,16 +2021,21 @@ test("the server's, computer's and supervisor's health checks fail on an error a
       ["agent-computer", 4100],
       ["supervisor", 4300],
     ] as const) {
-      const command = checks[name]?.test;
-      expect(command?.[0]).toBe("CMD-SHELL");
-      const shell = asTheContainerSeesIt(command?.[1] ?? "").replace(
-        `127.0.0.1:${port}`,
-        `127.0.0.1:${health.port}`,
-      );
-      expect(shell).toContain(`127.0.0.1:${health.port}`);
+      const command = checks[name]?.test ?? [];
+      expect(command[0]).toBe("CMD");
+      // As the engine runs `CMD`: the words as they are, the first found on PATH, no shell.
+      const argv = command
+        .slice(1)
+        .map((word) =>
+          asTheContainerSeesIt(word).replace(
+            `127.0.0.1:${port}`,
+            `127.0.0.1:${health.port}`,
+          ),
+        );
+      expect(argv.join(" ")).toContain(`127.0.0.1:${health.port}`);
       // Not spawnSync: the answering server is in this process, and must keep running.
       const run = () =>
-        Bun.spawn(["sh", "-c", shell], {
+        Bun.spawn(argv, {
           env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
         }).exited;
       status = 500;
@@ -2050,6 +2055,63 @@ test("the server's, computer's and supervisor's health checks fail on an error a
     health.stop(true);
   }
 }, 30_000);
+
+/**
+ * Every container health check runs its command directly (`CMD`), never through a shell
+ * (`CMD-SHELL`, or a Dockerfile `HEALTHCHECK CMD` with no brackets). A check that runs past its
+ * timeout is killed by the engine, and through a shell only the shell is: the command it started is
+ * left and handed to the container's PID 1. Postgres, as PID 1, takes such a child that exits with 2
+ * or more for a crashed server process and restarts every process (proven on a real container by
+ * desktop/src-tauri/src/health_check_tests.rs); a server as PID 1 never reaps it. Every Compose file
+ * and Dockerfile in the tree, but the copies of old releases' files kept as test fixtures.
+ */
+// ci-reads: **/*compose*.yml, **/*compose*.yaml, **/Dockerfile*
+test("every health check runs its command directly, never through a shell", () => {
+  const root = join(import.meta.dir, "..");
+  const tracked = execFileSync("git", ["ls-files"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((path) => !path.startsWith("desktop/src-tauri/test-fixtures/"));
+  const composeFiles = tracked.filter((path) =>
+    /(^|\/)[^/]*compose[^/]*\.ya?ml$/.test(path),
+  );
+  expect(composeFiles).toContain("docker-compose.yml");
+  const forms: { at: string; form: string }[] = [];
+  for (const path of composeFiles) {
+    const services =
+      (
+        parse(readFileSync(join(root, path), "utf8")) as {
+          services?: Record<string, { healthcheck?: HealthCheck }>;
+        } | null
+      )?.services ?? {};
+    for (const [name, service] of Object.entries(services)) {
+      const form = service?.healthcheck?.test?.[0];
+      if (form !== undefined && form !== "NONE")
+        forms.push({ at: `${path} ${name}`, form });
+    }
+  }
+  for (const path of tracked.filter((path) =>
+    /(^|\/)Dockerfile[^/]*$/.test(path),
+  )) {
+    const instructions = readFileSync(join(root, path), "utf8").replaceAll(
+      /\\\r?\n/g,
+      " ",
+    );
+    for (const [instruction] of instructions.matchAll(
+      /^\s*HEALTHCHECK\b.*$/gm,
+    )) {
+      if (/^\s*HEALTHCHECK\s+NONE\b/.test(instruction)) continue;
+      forms.push({
+        at: path,
+        form: /\sCMD\s+\[/.test(instruction) ? "CMD" : "CMD-SHELL",
+      });
+    }
+  }
+  expect(forms.length).toBeGreaterThan(0);
+  expect(forms.filter(({ form }) => form !== "CMD")).toEqual([]);
+});
 
 /**
  * docker-compose.healthchecks.yml: once a minute after a fast start, laid over this file by

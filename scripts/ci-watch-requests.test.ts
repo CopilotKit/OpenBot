@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   fold,
+  type Job,
   type Ledger,
   type Recorded,
   readLedger,
@@ -399,6 +400,57 @@ describe("the ci budget check, after a run on main", () => {
     expect(sample?.minutes).toBeCloseTo(10.7, 1);
     // The job's own minutes never had queue in them: runner minutes are the same either way.
     expect(runMinutes(ran).runner).toBeCloseTo(128.7, 1);
+  });
+
+  test("a job that only waits for main's batch is counted as a wait, in the run and on its own", () => {
+    // The same run, with main's `settle` (scripts/ci-settle.ts) between its first job and the rest,
+    // sleeping 15 minutes, and every job after it 15 minutes later: ci-budgets.json lists it under
+    // CI's `waits`.
+    const queued = withQueue.find((r) => r.run.id === 48589392177) as Recorded;
+    const attempt = queued.jobs.filter((j) => j.run_attempt === 1);
+    const firstDone = Math.min(
+      ...attempt
+        .filter((j) => j.completed_at)
+        .map((j) => Date.parse(j.completed_at as string)),
+    );
+    const wait = 15 * 60_000;
+    const at = (ms: number) => new Date(ms).toISOString();
+    const later = <T extends string | null | undefined>(iso: T): T =>
+      (iso ? at(Date.parse(iso) + wait) : iso) as T;
+    const settle = {
+      ...(attempt[0] as (typeof attempt)[number]),
+      id: 1,
+      name: "settle",
+      conclusion: "success",
+      created_at: at(firstDone),
+      started_at: at(firstDone + 5_000),
+      completed_at: at(firstDone + wait),
+    };
+    const jobs: Job[] = [
+      ...queued.jobs.map((j) =>
+        Date.parse(j.created_at ?? j.started_at ?? "") >= firstDone
+          ? {
+              ...j,
+              created_at: later(j.created_at),
+              started_at: later(j.started_at),
+              completed_at: later(j.completed_at),
+            }
+          : j,
+      ),
+      settle,
+    ];
+    expect(current.file?.workflows.CI?.waits?.jobs).toContain("settle");
+    const ran = jobs.filter(
+      (j) => j.run_attempt === 1 && j.conclusion !== "skipped",
+    );
+    expect(runMinutes(ran).busy).toBeGreaterThan(20);
+    expect(runMinutes(ran, new Set(["settle"])).busy).toBeCloseTo(10.7, 1);
+    const ledger = fold({ jobs: {} }, queued.run, jobs, current);
+    expect(ledger.jobs["(whole run on main)"]?.[0]?.minutes).toBeCloseTo(
+      10.7,
+      1,
+    );
+    expect(ledger.jobs.settle).toBeUndefined();
   });
 });
 

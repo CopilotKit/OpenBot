@@ -47,6 +47,7 @@ work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/update-feed.XXXXXX")"
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
 
 ours='{}'
+listed=()
 for entry in "$@"; do
   platform="${entry%%=*}"
   file="${entry#*=}"
@@ -68,11 +69,22 @@ for entry in "$@"; do
     --arg signature "$(cat "$file.sig")" \
     --arg url "$base/$(basename "$file")" \
     '$ours + { ($platform): { signature: $signature, url: $url } }')"
+  listed+=("$(basename "$file")" "$(basename "$file").sig")
 done
 
 # What the other signing run wrote, when it has run. Assigned first: a failure inside a command's
 # argument would not stop the script.
 assets="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+
+# The feed goes up last, after every file it names: a reader never finds it naming a download that
+# is not there yet. So each file this run lists, and its signature, must already be on the release
+# (the callers upload them first; scripts/release-draft.test.ts holds them to that order).
+for name in "${listed[@]}"; do
+  if ! grep -qxF "$name" <<<"$assets"; then
+    echo "::error::$name is not on $RELEASE_TAG yet, so latest.json, which would name it, was not written. Attach it first."
+    exit 1
+  fi
+done
 theirs='{}'
 if grep -qxF latest.json <<<"$assets"; then
   bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
@@ -82,6 +94,13 @@ if grep -qxF latest.json <<<"$assets"; then
   fi
   if [ "$(jq -r '.version' "$work/latest.json")" = "$VERSION" ]; then
     theirs="$(jq '.platforms // {}' "$work/latest.json")"
+    # The other run's downloads on this release must still be there too.
+    while IFS= read -r url; do
+      if [[ "$url" == "$base/"* ]] && ! grep -qxF "${url#"$base/"}" <<<"$assets"; then
+        echo "::error::latest.json on $RELEASE_TAG names ${url#"$base/"}, which is not on the release. Sign that platform again."
+        exit 1
+      fi
+    done < <(jq -r '.[] | .url // empty' <<<"$theirs")
   else
     echo "The latest.json on $RELEASE_TAG describes version $(jq -r '.version' "$work/latest.json"), not $VERSION, so none of its platforms are kept."
   fi

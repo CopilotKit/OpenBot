@@ -8,6 +8,7 @@ import { PICTURES, SIZES } from "./generated-image-browser.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The picture card a Bot's `generate_image` call draws, in a real browser, beside the card a file the
@@ -41,7 +42,7 @@ type Theme = (typeof THEMES)[number];
 const FILE_READ = /^\/api\/v2\/organizations\/[^/]+\/attachments\/([^/]+)$/;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "generated-image-browser.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

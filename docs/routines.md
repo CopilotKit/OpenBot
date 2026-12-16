@@ -79,6 +79,17 @@ at `/admin/proactive`).
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
 
+## See how a routine went
+
+Open **Routines** in the main menu and choose the routine. Its row already says how the last run
+went. On its page, **Runs** lists every run, newest first: how it ended, what started it and when,
+with **Open conversation** beside it for the conversation it ran in. A goal's page has its own
+**Runs**. Or ask any of your Bots "how did
+my morning routine go?"; it reads the same runs with `list_routines`.
+
+Routine runs are not on your Chief of Staff's page: its **Made** tab lists the artifacts your Bots
+made for you, and **Done** under **Tasks** is what on that list was finished today. Both link here.
+
 ## Creating one
 
 Three ways, and either of the first two writes a routine or a goal with the same store calls.
@@ -331,6 +342,12 @@ loses at most the one occurrence that was in flight when it stopped; the next on
 because the clock had already moved on before that firing was attempted. A server that stays down
 loses more than that: every occurrence whose stamp ages past the grace window while nothing can
 carry it out is skipped, not just the one that was in flight.
+
+OpenBot Desktop is different, because its server runs only while the computer is awake and the app
+is open. There, a routine whose time passed while the computer slept or the app was closed runs once
+as soon as it is back, for the most recent time it missed, as Claude Code Desktop's scheduled tasks and
+the Mac's own do. Its next run is counted from then, so a week away is one run, not one per missed
+time. A time missed by more than seven days is skipped.
 
 ## What fires them
 

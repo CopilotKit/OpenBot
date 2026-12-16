@@ -14,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation with two Bots keeps the same side margin as a conversation with one.
@@ -239,7 +240,7 @@ function answer(path: string): Response {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -525,6 +526,53 @@ describe.skipIf(!asked)(
             } finally {
               await page.close();
             }
+          }
+        }, 120_000);
+  },
+);
+
+/*
+ * A BOT'S NAME STARTS WHERE WHAT IT SAYS STARTS, whatever state its line is in. A Bot's answer is
+ * drawn without a bubble, and the name above it lines up with it; but a line still thinking, waiting
+ * or failed is plain words with no bubble at all, and its name kept the 12px a person's bubble is
+ * inset by, so it sat to the right of the words under it and of every other Bot's name. Found in the
+ * shared conversations end-to-end run, on a Bot's line waiting for its approval.
+ */
+describe.skipIf(!asked)(
+  "a Bot's name in a group lines up with its words",
+  () => {
+    for (const engine of engines)
+      for (const width of [390, 1440])
+        test(`answered and thinking alike, at ${width} wide, in ${engine}`, async () => {
+          const page = await open(engine, `/group/${ANSWERED}`, width, "light");
+          try {
+            await page.getByText("Thinking").first().waitFor();
+            const rows = await page.evaluate(() =>
+              [...document.querySelectorAll("[data-speaker]")].map((row) => {
+                const header = row.querySelector(
+                  '[data-slot="message-header"]',
+                );
+                const name = header?.firstChild;
+                const body = header?.nextElementSibling;
+                const range = document.createRange();
+                if (name) range.selectNodeContents(name);
+                const words = body?.querySelector("p") ?? body;
+                return {
+                  bot: row.getAttribute("data-speaker"),
+                  name: Math.round(range.getBoundingClientRect().left),
+                  words: Math.round(words?.getBoundingClientRect().left ?? -1),
+                };
+              }),
+            );
+            expect(rows.map((row) => row.bot).sort()).toEqual(
+              [BOT.id, OTHER_BOT.id].sort(),
+            );
+            // Within a pixel or two: an answer's words are laid out by its markdown, a pixel in.
+            expect(
+              rows.filter((row) => Math.abs(row.name - row.words) > 2),
+            ).toEqual([]);
+          } finally {
+            await page.close();
           }
         }, 120_000);
   },

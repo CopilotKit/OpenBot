@@ -14,6 +14,7 @@ import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { windowButtonsSpacing } from "./window-buttons-spacing";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -284,7 +285,7 @@ function answer(path: string, banners = false): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-window-buttons.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

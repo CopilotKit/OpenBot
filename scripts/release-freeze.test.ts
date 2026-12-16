@@ -917,7 +917,7 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       "utf8",
     );
     const edit = script.indexOf(
-      'gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest',
+      'gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest\n',
     );
     const sync = script.indexOf(
       'gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync',

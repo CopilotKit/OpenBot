@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "../src/auth";
+import { orderBots } from "../src/bot-order";
 import {
   BotOrb,
   EmptyState,
@@ -36,7 +37,8 @@ export default function NewConversation() {
   const [error, setError] = useState("");
   const [grouping, setGrouping] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
-  const listed = (bots.data ?? []).filter((bot) => !bot.hidden);
+  // In the Bots tab's order, so a Bot just made is the first offered.
+  const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
   function start(botIds: string[]) {
     setBusy(true);
     setError("");

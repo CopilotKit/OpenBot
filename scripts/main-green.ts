@@ -12,6 +12,17 @@
  * A matching run still in progress is waited for, up to the deadline. Anything else fails, naming
  * what it found.
  *
+ * A commit whose run stood down for a batch (cancelled, with the mark scripts/main-batch.ts reads:
+ * scripts/ci-settle.ts, mainBatch) is never green on its own. The batch's run, which the mark names
+ * by its ID, tested its change only together with the later commits, and a later commit can hide a
+ * break in this one (a fix, a revert). So it names the batch's commit to ship instead. A release cut
+ * still goes from it while the batch's run has not failed (cutVerdict), as the release PR runs CI on
+ * its tree. A cancelled run without the mark (a time limit, a person) is no batch's, and red as
+ * before; so is a mark naming a run that is not a later push run of main's CI. The run a mark
+ * names is read as it stands now, its latest attempt: if it was run again and that attempt stood
+ * down or was cancelled, the batch did not pass, and a cut stops. Marks are not followed further:
+ * a person ships the later commit that passed, which needs no mark.
+ *
  *   bun scripts/main-green.ts <sha>
  *
  * GITHUB_REPOSITORY names the repository; MAIN_GREEN_WAIT_MINUTES (default 60) and
@@ -20,6 +31,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { GH } from "./gh";
+import { batchRun, type JobWithSteps } from "./main-batch";
 
 export type Run = {
   id: number;
@@ -30,13 +42,24 @@ export type Run = {
   status: string;
   conclusion: string | null;
   html_url: string;
+  created_at?: string;
 };
-export type Job = { name: string; status: string; conclusion: string | null };
+export type Job = {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  steps?: JobWithSteps["steps"];
+};
 
 export type Verdict =
   | { state: "green"; why: string }
   | { state: "pending"; why: string }
-  | { state: "red"; why: string };
+  | {
+      state: "red";
+      why: string;
+      /** Its run stood down for a batch, and how the batch run that covers it stands. */
+      batch?: "passed" | "running" | "failed";
+    };
 
 const CI = ".github/workflows/ci.yml";
 const PUBLISH = ".github/workflows/publish-release.yml";
@@ -46,11 +69,15 @@ const PUBLISH = ".github/workflows/publish-release.yml";
  */
 const RELEASE_PASSED = ["checks / verify", "tag and release"];
 
-/** The verdict for <sha> from its runs, and the jobs of each Publish release run among them. */
+/**
+ * The verdict for <sha> from its runs, and the jobs of each Publish release run among them.
+ * `runOf` reads one run by its ID: only the batch's run a stood-down run names.
+ */
 export function verdict(
   sha: string,
   runs: Run[],
   jobsOf: (run: Run) => Job[],
+  runOf: (id: number) => Run | undefined = () => undefined,
 ): Verdict {
   const atSha = runs.filter((run) => run.head_sha === sha);
   const mainCi = atSha.filter(
@@ -78,6 +105,42 @@ export function verdict(
       why: `main's CI is still running: ${running.html_url}`,
     };
   const done = mainCi.find((run) => run.status === "completed");
+  const batchId =
+    done?.conclusion === "cancelled" ? batchRun(jobsOf(done)) : undefined;
+  if (done && batchId !== undefined) {
+    const named = runOf(batchId);
+    const batch =
+      named &&
+      named.path === CI &&
+      named.event === "push" &&
+      named.head_branch === "main" &&
+      named.id > done.id
+        ? named
+        : undefined;
+    const alone = `main's CI at ${sha} stood down for a batch, so this commit was never tested on its own: a later commit in the batch can hide a break in it.`;
+    if (!batch)
+      return {
+        state: "red",
+        why: `main's CI at ${sha} marked itself as standing down for run ${batchId}, which is not a later push run of main's CI that could be read: ${done.html_url}. Fix main forward, then ship from a green commit.`,
+      };
+    if (batch.status !== "completed")
+      return {
+        state: "red",
+        batch: "running",
+        why: `${alone} The batch run is still going: ${batch.html_url}. Ship the batch's commit once it is green.`,
+      };
+    if (batch.conclusion === "success")
+      return {
+        state: "red",
+        batch: "passed",
+        why: `${alone} The batch run at ${batch.head_sha} passed: ship ${batch.head_sha}, or a later green commit. ${batch.html_url}`,
+      };
+    return {
+      state: "red",
+      batch: "failed",
+      why: `main's CI at ${sha} stood down for a batch, and the batch run that tested it at ${batch.head_sha} concluded ${batch.conclusion}: ${batch.html_url}. Fix main forward, then ship from a green commit.`,
+    };
+  }
   if (done)
     return {
       state: "red",
@@ -100,8 +163,9 @@ export function cutVerdict(
   sha: string,
   runs: Run[],
   jobsOf: (run: Run) => Job[],
+  runOf: (id: number) => Run | undefined = () => undefined,
 ): { go: boolean; why: string } {
-  const result = verdict(sha, runs, jobsOf);
+  const result = verdict(sha, runs, jobsOf, runOf);
   if (result.state === "green") return { go: true, why: result.why };
   const failed = runs.find(
     (run) =>
@@ -111,7 +175,19 @@ export function cutVerdict(
       run.head_branch === "main" &&
       run.status === "completed",
   );
-  if (failed) return { go: false, why: result.why };
+  // A run that stood down for a batch is completed but no verdict: only a failed batch stops the cut.
+  if (
+    failed &&
+    result.state === "red" &&
+    result.batch !== "passed" &&
+    result.batch !== "running"
+  )
+    return { go: false, why: result.why };
+  if (result.state === "red" && result.batch)
+    return {
+      go: true,
+      why: `${result.why} The release PR's own checks run CI on its tree, and Publish release ships it only on green CI there.`,
+    };
   return {
     go: true,
     why: `main's CI has not finished at ${sha}; the release PR's own checks run CI on its tree, and Publish release ships it only on green CI there. ${result.why}`,
@@ -146,11 +222,19 @@ if (import.meta.main) {
       api<{ jobs: Job[] }>(
         `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
       ).jobs;
-    return { runs, jobsOf };
+    // Only the batch's run a stood-down run names: one more request.
+    const runOf = (id: number) => {
+      try {
+        return api<Run>(`repos/${repository}/actions/runs/${id}`);
+      } catch {
+        return undefined;
+      }
+    };
+    return { runs, jobsOf, runOf };
   };
   if (process.env.MAIN_GREEN_MODE === "cut") {
-    const { runs, jobsOf } = read();
-    const result = cutVerdict(sha, runs, jobsOf);
+    const { runs, jobsOf, runOf } = read();
+    const result = cutVerdict(sha, runs, jobsOf, runOf);
     console.log(result.why);
     if (result.go) process.exit(0);
     console.log(`::error title=Main is red at this commit::${result.why}`);
@@ -160,8 +244,8 @@ if (import.meta.main) {
     Date.now() + Number(process.env.MAIN_GREEN_WAIT_MINUTES ?? "60") * 60_000;
   const poll = Number(process.env.MAIN_GREEN_POLL_SECONDS ?? "60") * 1000;
   for (;;) {
-    const { runs, jobsOf } = read();
-    const result = verdict(sha, runs, jobsOf);
+    const { runs, jobsOf, runOf } = read();
+    const result = verdict(sha, runs, jobsOf, runOf);
     console.log(result.why);
     if (result.state === "green") process.exit(0);
     if (result.state === "red" || Date.now() >= deadline) {

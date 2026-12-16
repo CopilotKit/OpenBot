@@ -272,6 +272,11 @@ pub struct Report {
     /// runs but does not answer (`checked_when_unhealthy`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortfall: Option<Shortfall>,
+    /// What the CLI's own error names (`SetupCause::of` on `error.message`), on a report that
+    /// didn't complete. Kept on this computer: the window reads `reason`, and only the cause's name
+    /// is ever sent (desktop/TELEMETRY.md).
+    #[serde(skip)]
+    pub cause: Option<crate::setup_cause::SetupCause>,
 }
 
 impl Report {
@@ -288,6 +293,7 @@ impl Report {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 }
@@ -337,10 +343,12 @@ pub struct Shortfall {
     /// That drive is this Mac's own disk (`windows::mac_drive`): "This Mac has 7.5 GB of free space".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mac: bool,
-    /// What is short is room for an update (`update_room`), not for a first setup: `needed_gb` is
-    /// what the update needs free where `disk_gb` was measured.
+    /// What is short is room for an update (`update_room`), not for a first setup.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub updating: bool,
+    /// With disk short: what is needed free where `disk_gb` was measured, in GiB, as the check
+    /// that found it short judged it: an update's room, setup's (`EngineCheck::disk_room`), or the
+    /// CLI's own "(requires N)".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needed_gb: Option<String>,
 }
@@ -897,6 +905,10 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
                 measured_shortfall(said)
             }
         });
+    let cause = (outcome != Outcome::Completed)
+        .then(|| wire.get("error")?.get("message")?.as_str())
+        .flatten()
+        .and_then(crate::setup_cause::SetupCause::of);
     Ok(Report {
         outcome,
         stack: reported_stack(outcome, wire)?,
@@ -907,6 +919,7 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
         update_to: None,
         checks_passed,
         shortfall,
+        cause,
     })
 }
 
@@ -1124,6 +1137,10 @@ pub enum Terms {
         /// The drive is this Mac's own disk (`Shortfall::mac`).
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         mac: bool,
+        /// With disk short: what setup needs free where `disk_gb` was measured, in whole GiB
+        /// (`disk_room`), so the window says the figure that was judged.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        needed_gb: Option<String>,
         /// What was measured, for the desktop's usage data only. Never sent to the window.
         #[serde(skip)]
         measured: EngineMeasure,
@@ -1137,6 +1154,8 @@ pub struct EngineMeasure {
     pub cpus: u64,
     pub memory_bytes: u64,
     pub free_disk_bytes: Option<u64>,
+    /// What setup needs free where `free_disk_bytes` was measured (`disk_room`).
+    pub needed_disk_bytes: Option<u64>,
 }
 
 /// `onboard local-terms --json`: one object, exit 0. The address must be https; the organization
@@ -1590,6 +1609,8 @@ fn shortfall_of(wire: &Map<String, Value>, podman: bool) -> Option<Shortfall> {
         shortfall.cpus = number(1).map(shown);
         shortfall.memory_gb = number(3).map(shown);
         shortfall.disk_gb = number(5).map(shown);
+        // What the CLI required free, which since its 15 GiB depends on the engine's disk.
+        shortfall.needed_gb = number(6).filter(|_| shortfall.disk).map(shown);
     }
     Some(shortfall)
 }
@@ -1614,37 +1635,75 @@ pub fn engine_machine() -> Option<String> {
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /**
-The smallest engine OpenBot lets through before local setup: 4 CPUs, 4 GiB of memory and 40 GiB of
-free disk.
+The smallest engine OpenBot lets through before local setup: 4 CPUs and 4 GiB of memory, and the
+free disk the CLI asks for (`disk_room`).
 
 The CLI's own check wants 4 CPUs in the engine's total, whatever already runs on it, and 4 GiB of
 free memory inside a container, so an engine below those totals can never pass it. Anything larger
 is left to the CLI at Start: OpenBot's own Podman machine is 4 CPUs and 6 GiB and passes there, so
-a stricter total here would stop every Podman install. Free disk is the CLI's own 40 GiB, measured
-as it measures it, inside a container.
+a stricter total here would stop every Podman install.
 */
 pub const MIN_ENGINE_CPUS: u64 = 4;
 pub const MIN_ENGINE_MEMORY_BYTES: u64 = 4 * GIB;
-pub const MIN_ENGINE_FREE_DISK_BYTES: u64 = 40 * GIB;
 
-/// What an engine of this size is short of for local setup. Free disk that could not be measured
-/// is not judged.
-pub fn engine_shortfall(cpus: u64, memory_bytes: u64, free_disk_bytes: Option<u64>) -> Shortfall {
+/**
+What a new back end takes on disk: the CLI's own figure (`REQUIRED_DISK_GIB` in its
+`local-resources.ts`, since 19 November 2026), its images, data, an update beside it and its logs.
+It is what the computer's drive under the engine's disk must have free, since that is where the
+engine's sparse disk grows.
+
+Inside the engine the CLI also keeps free the 5% of its disk k3s evicts below
+(`needed_in_engine`). Until 1.2.24 OpenBot asked for the CLI's old 40 GiB everywhere, and stopped
+about 280 people in a month at the account step with 18 to 40 GiB free, whom the CLI it runs would
+have let through.
+*/
+pub const STACK_DISK_BYTES: u64 = 15 * GIB;
+
+/// The free disk a new back end needs inside an engine whose disk is `size` bytes, as the CLI
+/// judges it: `STACK_DISK_BYTES`, and the 5% of the disk that k3s keeps free
+/// (`nodefs.available<5%`).
+pub fn needed_in_engine(size: u64) -> u64 {
+    STACK_DISK_BYTES.saturating_add(size / 20)
+}
+
+/// What an engine with these CPUs and memory is short of for local setup. Disk is judged apart, by
+/// where it was measured (`EngineCheck::disk_room`).
+pub fn engine_shortfall(cpus: u64, memory_bytes: u64) -> Shortfall {
     Shortfall {
         cpu: cpus < MIN_ENGINE_CPUS,
         memory: memory_bytes < MIN_ENGINE_MEMORY_BYTES,
-        disk: free_disk_bytes.is_some_and(|free| free < MIN_ENGINE_FREE_DISK_BYTES),
         ..Shortfall::default()
     }
 }
 
-/// The engine's CPUs and memory as its `info` reports them: `NCPU MemTotal` on Docker,
-/// `Host.CPUs Host.MemTotal` on Podman. Anything else is no answer.
+/// Free disk beside what setup needs there, and whether it was measured on the computer's drive
+/// under the engine's disk rather than inside the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    pub free: u64,
+    pub needed: u64,
+    pub on_drive: bool,
+}
+
+impl Room {
+    pub fn short(&self) -> bool {
+        self.free < self.needed
+    }
+}
+
+/**
+The engine's CPUs and memory as its `info` reports them: `NCPU MemTotal` on Docker,
+`Host.CPUs Host.MemTotal` on Podman. Anything else is no answer.
+
+So is a zero: an engine has at least one CPU and some memory. Engines have answered `info` with a
+`MemTotal` of 0, some with 0 CPUs too, and those were judged and sent as too small, about 25 people
+in a month (December 2026). Not measured is not judged.
+*/
 pub fn parse_engine_size(output: &str) -> Option<(u64, u64)> {
     let mut fields = output.split_whitespace();
-    let cpus = fields.next()?.parse().ok()?;
-    let memory = fields.next()?.parse().ok()?;
-    fields.next().is_none().then_some((cpus, memory))
+    let cpus: u64 = fields.next()?.parse().ok()?;
+    let memory: u64 = fields.next()?.parse().ok()?;
+    (fields.next().is_none() && cpus > 0 && memory > 0).then_some((cpus, memory))
 }
 
 /// A filesystem as `df -Pk` reports it, in bytes.
@@ -1884,7 +1943,7 @@ impl EngineCheck {
     }
 
     /**
-    The back end's own disk is nearly full, by k3s's lines rather than the CLI's 40 GiB: its node
+    The back end's own disk is nearly full, by k3s's lines rather than the CLI's figure: its node
     says `DiskPressure`, which k3s raises below 5% free (`evictionHard`), or less than 15% is free,
     where the kubelet starts removing the images it is not running (`imageGCHighThresholdPercent`
     85). A relaunched back end runs none yet, so that is when it loses them.
@@ -1899,11 +1958,36 @@ impl EngineCheck {
             .is_some_and(|disk| u128::from(disk.free) * 100 < u128::from(disk.size) * 15)
     }
 
-    /// Below the CLI's 40 GiB, or below the kubelet's image line.
+    /// Below what setup needs (`disk_room`), or below the kubelet's image line.
     fn low_on_disk(&self) -> bool {
-        self.free_disk()
-            .is_some_and(|free| free < MIN_ENGINE_FREE_DISK_BYTES)
-            || self.below_image_line()
+        self.disk_room().is_some_and(|room| room.short()) || self.below_image_line()
+    }
+
+    /**
+    The free disk that counts for a new back end, beside what it needs there, as the CLI judges
+    it: inside the engine, `needed_in_engine` of its disk; on the computer's drive under the
+    engine's sparse disk, `STACK_DISK_BYTES`, which is what the disk grows by there. Of the two,
+    the one short, the drive first, since that is what the person frees; else the one with less to
+    spare. Nothing when neither was measured.
+    */
+    fn disk_room(&self) -> Option<Room> {
+        let in_engine = self.disk.map(|disk| Room {
+            free: disk.free,
+            needed: needed_in_engine(disk.size),
+            on_drive: false,
+        });
+        let on_drive = self.drive.as_ref().map(|drive| Room {
+            free: drive.free,
+            needed: STACK_DISK_BYTES,
+            on_drive: true,
+        });
+        if let Some(room) = on_drive.filter(Room::short) {
+            return Some(room);
+        }
+        [in_engine, on_drive]
+            .into_iter()
+            .flatten()
+            .min_by_key(|room| room.free.saturating_sub(room.needed))
     }
 
     /**
@@ -1918,9 +2002,7 @@ impl EngineCheck {
     /// The free disk that counts is the drive's, under the machine's disk: what ran short is on
     /// this computer's drive, not inside the machine.
     fn free_on_drive(&self) -> bool {
-        self.drive
-            .as_ref()
-            .is_some_and(|drive| Some(drive.free) == self.free_disk())
+        self.disk_room().is_some_and(|room| room.on_drive)
     }
 
     /// Podman on Windows, whose machine runs in WSL.
@@ -1931,14 +2013,22 @@ impl EngineCheck {
     /// What is short, with the numbers. Anything not measured is not judged.
     fn shortfall(&self) -> Shortfall {
         let (cpus, memory) = self.size.unwrap_or((u64::MAX, u64::MAX));
-        let free = self.free_disk();
-        let mut short = engine_shortfall(cpus, memory, free);
+        let room = self.disk_room();
+        let free = room.map(|room| room.free);
+        let mut short = engine_shortfall(cpus, memory);
+        short.disk = room.is_some_and(|room| room.short());
         short.podman = self.podman;
         short.wsl = self.wsl();
         short.recovering = self.recovering();
         short.nearly_full = self.nearly_full();
         short.disk |= short.nearly_full;
         if short.disk {
+            // k3s's own line is inside the engine: what is free there, beside what setup needs there.
+            let (free, needed) = match self.disk.filter(|_| short.nearly_full) {
+                Some(disk) => (Some(disk.free), Some(needed_in_engine(disk.size))),
+                None => (free, room.map(|room| room.needed)),
+            };
+            short.needed_gb = needed.map(whole_gib);
             short.disk_gb = free.map(gib);
             short.disk_size_gb = self
                 .disk
@@ -1990,18 +2080,27 @@ impl EngineCheck {
             None => {}
         }
         let short = self.shortfall();
-        let mut verdict: Vec<&str> = Vec::new();
+        let mut verdict: Vec<String> = Vec::new();
         if short.cpu {
-            verdict.push("CPUs");
+            verdict.push("CPUs".to_owned());
         }
         if short.memory {
-            verdict.push("memory");
+            verdict.push("memory".to_owned());
         }
         if short.disk {
             verdict.push(if short.nearly_full {
-                "disk (nearly full)"
+                "disk (nearly full)".to_owned()
             } else {
-                "disk (OpenBot needs 40 GiB free)"
+                let room = self.disk_room();
+                format!(
+                    "disk (OpenBot needs {} GiB free {})",
+                    short.needed_gb.as_deref().unwrap_or("?"),
+                    if room.is_some_and(|room| room.on_drive) {
+                        "on the drive"
+                    } else {
+                        "in the engine"
+                    }
+                )
             });
         }
         let verdict = if short.recovering && verdict.is_empty() {
@@ -2045,7 +2144,7 @@ fn log_check(when: &str, check: &EngineCheck) {
 /**
 The onboarding check of the engine, before the account screen asks about the agreement:
 `Some(Terms::EngineTooSmall)` for an engine below `MIN_ENGINE_CPUS`, `MIN_ENGINE_MEMORY_BYTES` or
-`MIN_ENGINE_FREE_DISK_BYTES` free. An engine that is not known yet or does not answer is not judged
+what the CLI asks free (`EngineCheck::disk_room`). An engine that is not known yet or does not answer is not judged
 here; the CLI's own check still runs at Start.
 */
 pub fn engine_size_terms() -> Option<Terms> {
@@ -2058,13 +2157,18 @@ pub fn engine_size_terms_measured() -> Option<(EngineMeasure, Option<Terms>)> {
     let address = cli_engine()?;
     let check = EngineCheck::of(&address);
     let (cpus, memory) = check.size?;
-    let free = check.free_disk();
+    let room = check.disk_room();
+    let free = room.map(|room| room.free);
     let measured = EngineMeasure {
         cpus,
         memory_bytes: memory,
         free_disk_bytes: free,
+        needed_disk_bytes: room.map(|room| room.needed),
     };
-    let short = engine_shortfall(cpus, memory, free);
+    let short = Shortfall {
+        disk: room.is_some_and(|room| room.short()),
+        ..engine_shortfall(cpus, memory)
+    };
     // While the person is asked to free space, the downloads behind the step hold, so they do not
     // fill the disk meanwhile: on Windows F free space went from 15.0 to 11.0 GB on this step.
     if short.disk {
@@ -2087,6 +2191,9 @@ pub fn engine_size_terms_measured() -> Option<(EngineMeasure, Option<Terms>)> {
         mac: short.disk
             && check.drive_named()
             && check.drive.as_ref().is_some_and(|drive| drive.mac),
+        needed_gb: room
+            .filter(|_| short.disk)
+            .map(|room| whole_gib(room.needed)),
         measured,
         drive: check.drive.and_then(|drive| drive.drive),
     };
@@ -2100,10 +2207,17 @@ pub fn engine_free_disk() -> Option<u64> {
     EngineCheck::of(&cli_engine()?).free_disk()
 }
 
+/// The free disk the account step's check judges, beside what setup needs there
+/// (`EngineCheck::disk_room`), on the engine the back end runs on: what held downloads wait for.
+/// Nothing when no engine is known or its disk is not measured.
+pub fn engine_disk_room() -> Option<Room> {
+    EngineCheck::of(&cli_engine()?).disk_room()
+}
+
 /**
 A shortfall whose CLI error did not say which resource, measured here instead: CPUs and memory from
 the engine's `info` against the CLI's 4 and 4 GiB, and free disk inside a container, and on the drive
-under a Podman machine's disk, against its 40 GiB.
+under a Podman machine's disk, against the CLI's 15 GiB.
 */
 fn measured_shortfall(shortfall: Shortfall) -> Shortfall {
     let Some(address) = cli_engine() else {
@@ -2120,17 +2234,18 @@ fn measured_shortfall(shortfall: Shortfall) -> Shortfall {
 The engine checked around a call that starts the back end, `local start`, `local update` or `local
 setup`.
 
-Before it, the check is only logged: an existing back end can run on less than the CLI's 40 GiB, and
+Before it, the check is only logged: an existing back end can run on less than the CLI asks free, and
 the CLI enforces that only at a first setup. After a call that failed, it is checked again, with the
 back end's node asked whether it is short of disk, and anything short becomes the report's reason
 with its numbers, so the card names it and says where to raise or free it. A failure the CLI already
-named, or one OpenBot stopped, keeps its own words.
+named, one whose error names a cause other than disk or memory, or one OpenBot stopped, keeps its own
+words.
 
 On OpenBot's own machine on Windows, its dead port rules are cleared before the call, so the back end
 it starts is not reached through rules for its containers' addresses from before
 (`acquire::readied_for_backend`).
 
-Except a setup on a drive that is short: the CLI measures its 40 GiB inside a container, where the
+Except a setup on a drive that is short: the CLI measures its free disk inside a container, where the
 sparse disk of Docker Desktop or a Podman machine on Windows shows about a terabyte free whatever the
 drive under it has. Windows G had 938.3 GiB in a container and 15 GB on C:, and the setup took C:
 down to 11.8 GB. That setup is not started: the report says the drive is short, with its numbers,
@@ -2169,11 +2284,20 @@ fn checked_call(
     }
     let result = crate::acquire::readied_for_backend(Some(&address), call);
     let unexplained = match &result {
+        // A plain failure whose error names nothing, or names the disk or memory running out. One
+        // that names another cause is that cause, whatever is short beside it: a Mac's `local
+        // start` on 1.2.23 failed on "CLI sign-in service startup timed out.", and its card said
+        // the disk was short, from this check.
         Ok(report) => {
+            use crate::setup_cause::SetupCause;
             report.outcome == Outcome::Failed
                 && matches!(
                     report.reason,
                     None | Some(Reason::LocalCommandFailed | Reason::Unrecognized)
+                )
+                && matches!(
+                    report.cause,
+                    None | Some(SetupCause::DiskFull | SetupCause::OutOfMemory)
                 )
         }
         // The back end ran and stopped without a report OpenBot can use. One OpenBot stopped, or
@@ -2226,7 +2350,7 @@ pub fn drive_short() -> Option<Shortfall> {
 ROOM FOR AN UPDATE, checked before an update does anything: before the back end's `local update`
 (`checked_call`) and before OpenBot's own update stops, backs up or downloads (`upgrade::run`).
 
-The first setup's 40 GiB is what the back end needs free before it is installed. An installation
+What the first setup asks free is what the back end needs before it is installed. An installation
 already uses part of that, so an update is held to what the update itself writes, beside what is
 there, until it removes what it replaced:
 
@@ -2275,7 +2399,7 @@ fn whole_gib(bytes: u64) -> String {
 /// frees, and what runs out first.
 fn update_shortfall(check: &EngineCheck, needs: u64) -> Shortfall {
     let (cpus, memory) = check.size.unwrap_or((u64::MAX, u64::MAX));
-    let mut short = engine_shortfall(cpus, memory, None);
+    let mut short = engine_shortfall(cpus, memory);
     short.podman = check.podman;
     short.wsl = check.wsl();
     short.updating = true;
@@ -2344,6 +2468,7 @@ fn short_of_drive(shortfall: Shortfall) -> Report {
         update_to: None,
         checks_passed: false,
         shortfall: Some(shortfall),
+        cause: None,
     }
 }
 
@@ -4587,7 +4712,61 @@ fn one_at_a_time<T>(
     if timeout.is_zero() {
         return Err(Failure::Timeout);
     }
-    call(Limits { timeout, ..limits })
+    // Its turn: the CLI's log from here on is this call's, so the step it says failed is too.
+    let attempt = attempt_of(cancel);
+    let log = crate::local_update::cli_log().map(crate::local_update::FailedStepLog::at_end_of);
+    let answered = call(Limits { timeout, ..limits });
+    if let (Some(attempt), Some(log)) = (attempt, log) {
+        remember_failed_step(attempt, log.last_failed());
+    }
+    answered
+}
+
+/// The attempt a call's cancel belongs to, as `Attempt::register` listed it.
+fn attempt_of(cancel: &Cancel) -> Option<String> {
+    in_flight()
+        .iter()
+        .find(|(_, listed, _)| Arc::ptr_eq(&listed.0, &cancel.0))
+        .map(|(attempt, _, _)| attempt.clone())
+}
+
+/// The last step each recent attempt's CLI calls logged as failed (`failed_step`). A few only:
+/// the window asks for its attempt's right after the call returns.
+static FAILED_STEPS: std::sync::Mutex<Vec<(String, crate::local_update::FailedStep)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn failed_steps() -> std::sync::MutexGuard<'static, Vec<(String, crate::local_update::FailedStep)>>
+{
+    FAILED_STEPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A call under `attempt` ended: the step it logged as failed is the attempt's, and a call that
+/// logged none leaves what an earlier call under the same attempt said.
+fn remember_failed_step(attempt: String, failed: Option<crate::local_update::FailedStep>) {
+    let Some(failed) = failed else {
+        return;
+    };
+    let mut held = failed_steps();
+    held.retain(|(remembered, _)| remembered != &attempt);
+    held.push((attempt, failed));
+    let excess = held.len().saturating_sub(8);
+    held.drain(..excess);
+}
+
+/**
+The last step the CLI logged as failed during the calls made under `attempt`, taken: the window's
+failed `local setup`, `start`, `update` or `connect` sends it with its `setup_failed`
+(`desktop_telemetry::SetupFailure::with_cli_step`). The CLI's `local_command_failed` and an exit
+before it could report say nothing more; its log says which step it was on.
+*/
+pub fn take_failed_step(attempt: &str) -> Option<crate::local_update::FailedStep> {
+    let mut held = failed_steps();
+    let index = held
+        .iter()
+        .position(|(remembered, _)| remembered == attempt)?;
+    Some(held.remove(index).1)
 }
 
 /// Run against the CLI this build has installed, with the default limits for `action`.
@@ -11479,7 +11658,8 @@ fn main() {
     }
 
     /// A fresh Mac failed at Start with "stopped with an error partway through": Docker had 10
-    /// CPUs and 20.5 GiB, but its virtual disk was full, against the CLI's 40 GiB free. The CLI's
+    /// CPUs and 20.5 GiB, but its virtual disk was full. The CLI asks 15 GiB and 5% of the engine's
+    /// disk, and says that figure as "(requires N)", which is kept to say beside it. The CLI's
     /// `nextAction.reason` is only `local_command_failed`; its `error` says which resource is short,
     /// and the window is told that one.
     #[test]
@@ -11494,8 +11674,8 @@ fn main() {
         for (code, message, short) in [
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 40). Stop other container workloads or increase Docker resources, then retry local setup.",
-                Shortfall { disk: true, ..numbers("9.8", "18.9", "0") },
+                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 18.2). Stop other container workloads or increase Docker resources, then retry local setup.",
+                Shortfall { disk: true, needed_gb: Some("18.2".into()), ..numbers("9.8", "18.9", "0") },
             ),
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
@@ -11504,8 +11684,8 @@ fn main() {
             ),
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 3.5 CPUs (requires 4), 2.9 GiB RAM available (requires 4), 12 GiB free storage (requires 40). Docker memory: 3.8 GiB total, 2.9 GiB available to new containers (requires 4 GiB available). Docker keeps part of its memory limit for itself, so raise Docker's memory limit by at least 3 GiB (Docker Desktop: Settings > Resources > Memory), or stop other containers, raise the CPUs or storage named above, then retry local setup.",
-                Shortfall { cpu: true, memory: true, disk: true, ..numbers("3.5", "2.9", "12") },
+                "Docker available resources: 3.5 CPUs (requires 4), 2.9 GiB RAM available (requires 4), 12 GiB free storage (requires 18.2). Docker memory: 3.8 GiB total, 2.9 GiB available to new containers (requires 4 GiB available). Docker keeps part of its memory limit for itself, so raise Docker's memory limit by at least 3 GiB (Docker Desktop: Settings > Resources > Memory), or stop other containers, raise the CPUs or storage named above, then retry local setup.",
+                Shortfall { cpu: true, memory: true, disk: true, needed_gb: Some("18.2".into()), ..numbers("3.5", "2.9", "12") },
             ),
             (
                 "LOCAL_DOCKER_MEMORY_SHORT",
@@ -11522,7 +11702,7 @@ fn main() {
             1,
             &refused_for_resources(
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 40). Stop other container workloads or increase Docker resources, then retry local setup.",
+                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 18.2). Stop other container workloads or increase Docker resources, then retry local setup.",
             ),
         )
         .unwrap();
@@ -11532,7 +11712,7 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": false, "cpu": false, "memory": false, "disk": true,
-                "cpus": "9.8", "memoryGb": "18.9", "diskGb": "0"
+                "cpus": "9.8", "memoryGb": "18.9", "diskGb": "0", "neededGb": "18.2"
             })
         );
         // A probe that measured nothing is not a shortfall the person can fix in Settings.
@@ -11553,110 +11733,81 @@ fn main() {
     }
 
     /// The onboarding check stops only an engine that can never pass the CLI's check at Start:
-    /// fewer than 4 CPUs, under 4 GiB of memory, or under 40 GiB of free disk. OpenBot's own
-    /// 4 CPU, 6 GiB Podman machine passes. Free disk is measured as the CLI measures it, with
-    /// `df -Pk /` in a container.
+    /// fewer than 4 CPUs, under 4 GiB of memory, or less free disk than the CLI asks (15 GiB and 5%
+    /// of the engine's disk inside it, 15 GiB on the drive under it). OpenBot's own 4 CPU, 6 GiB
+    /// Podman machine passes. Free disk is measured as the CLI measures it, with `df -Pk /` in a
+    /// container.
     #[test]
     fn a_small_or_full_engine_is_caught_before_local_setup() {
         const GB: u64 = 1_000_000_000;
-        let roomy = Some(100 * GB);
         // `docker info --format '{{.NCPU}} {{.MemTotal}}'` on Docker Desktop.
-        for (said, free, cpu, memory, disk) in [
+        for (said, cpu, memory) in [
             // OpenBot's own Podman machine: 4 CPUs and 6144 MiB, as `podman info` reports it. The
             // CLI's check passes on it, so this check must too.
-            (
-                "4 6262661120
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
+            ("4 6262661120\n", false, false),
             // 4 CPUs and 8 GB, as Docker Desktop reports an 8 GB limit.
-            (
-                "4 8217473024
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
+            ("4 8217473024\n", false, false),
             // Fewer than 4 CPUs can never meet the CLI's 4.
-            (
-                "3 8217473024
-",
-                roomy,
-                true,
-                false,
-                false,
-            ),
-            (
-                "6 4113829888
-",
-                roomy,
-                false,
-                true,
-                false,
-            ),
-            // 10 CPUs and 20.5 GiB with a full disk: the case that happened.
-            (
-                "10 22011707392
-",
-                Some(0),
-                false,
-                false,
-                true,
-            ),
-            (
-                "10 22011707392
-",
-                Some(39 * GIB),
-                false,
-                false,
-                true,
-            ),
-            // 6 CPUs, 8 GB and 40 GiB free, and a larger one, are enough.
-            (
-                "6 8217473024
-",
-                Some(40 * GIB),
-                false,
-                false,
-                false,
-            ),
-            (
-                "18 16745730048
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
-            // Free disk that could not be measured is not judged.
-            (
-                "18 16745730048
-",
-                None,
-                false,
-                false,
-                false,
-            ),
+            ("3 8217473024\n", true, false),
+            ("6 4113829888\n", false, true),
+            ("18 16745730048\n", false, false),
         ] {
             let (cpus, bytes) = parse_engine_size(said).unwrap();
-            let short = engine_shortfall(cpus, bytes, free);
-            assert_eq!(
-                (short.cpu, short.memory, short.disk),
-                (cpu, memory, disk),
-                "{said} {free:?}"
-            );
+            let short = engine_shortfall(cpus, bytes);
+            assert_eq!((short.cpu, short.memory), (cpu, memory), "{said}");
         }
-        assert!(!engine_shortfall(MIN_ENGINE_CPUS, 8 * GB, roomy).named());
+        assert!(!engine_shortfall(MIN_ENGINE_CPUS, 8 * GB).named());
+        // Free disk, judged as the CLI judges it (`local-resources.ts` since 19 November 2026).
+        let room = |size_gib: u64, free: u64, drive: Option<u64>| {
+            EngineCheck {
+                size: Some((10, 22_011_707_392)),
+                disk: Some(Disk {
+                    size: size_gib * GIB,
+                    free,
+                }),
+                drive: drive.map(|free| crate::windows::MachineDrive {
+                    free,
+                    drive: Some("C:".into()),
+                    mac: false,
+                }),
+                ..EngineCheck::default()
+            }
+            .shortfall()
+        };
+        // 10 CPUs and 20.5 GiB with Docker Desktop's 64 GiB disk full: the case that happened.
+        let full = room(64, 0, None);
+        assert!(full.disk);
+        assert_eq!(full.needed_gb.as_deref(), Some("19"));
+        // 30 GiB free of 64 GiB is enough: the CLI asks 15 GiB and 3.2 GiB. OpenBot asked 40 GiB
+        // until 1.2.24 and turned such a Mac away at the account step.
+        assert!(!room(64, 30 * GIB, None).disk);
+        assert!(!room(64, 19 * GIB, None).disk);
+        // 18 GiB of 64 is below the CLI's 18.2.
+        assert!(room(64, 18 * GIB, None).disk);
+        // A roomy engine on a C: with 13.2 GiB free: the drive is short, and named.
+        let drive = room(1006, 941 * GIB, Some(13 * GIB + GIB / 5));
+        assert!(drive.disk && drive.free_on_drive);
+        assert_eq!(drive.needed_gb.as_deref(), Some("15"));
+        // 30 GiB on C: is enough now.
+        assert!(!room(1006, 941 * GIB, Some(30 * GIB)).disk);
+        // Free disk that could not be measured is not judged.
+        let unmeasured = EngineCheck {
+            size: Some((18, 16_745_730_048)),
+            ..EngineCheck::default()
+        }
+        .shortfall();
+        assert!(!unmeasured.named());
+        // An engine whose `info` answered no memory, or no CPUs: not measured, so not judged
+        // (about 25 people in a month were told their engine was too small this way).
         for unread in [
             "",
             "4",
             "four 8217473024",
             "4 8217473024 extra",
             "-1 8217473024",
+            "0 0",
+            "2 0",
+            "0 8217473024",
         ] {
             assert_eq!(parse_engine_size(unread), None, "{unread:?}");
         }
@@ -11695,14 +11846,16 @@ overlay 164506208 20481024 135620148 14% /
                 disk_gb: Some("1".into()),
                 free_on_drive: false,
                 mac: false,
+                needed_gb: Some("19".into()),
                 measured: EngineMeasure {
                     cpus: 8,
                     memory_bytes: 8 * GIB,
                     free_disk_bytes: Some(GIB),
+                    needed_disk_bytes: Some(needed_in_engine(64 * GIB)),
                 },
             })
             .unwrap(),
-            json!({ "status": "engine-too-small", "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "1" })
+            json!({ "status": "engine-too-small", "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "1", "neededGb": "19" })
         );
         assert_eq!(
             serde_json::to_value(Terms::EngineTooSmall {
@@ -11715,6 +11868,7 @@ overlay 164506208 20481024 135620148 14% /
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure::default(),
             })
             .unwrap(),
@@ -12351,10 +12505,12 @@ fn main() {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure {
                     cpus: 2,
                     memory_bytes: 22011707392,
                     free_disk_bytes: None,
+                    needed_disk_bytes: None,
                 },
             })
         );
@@ -12373,10 +12529,12 @@ fn main() {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure {
                     cpus: 2,
                     memory_bytes: 22011707392,
                     free_disk_bytes: drive(1200).map(|drive| drive.free),
+                    needed_disk_bytes: Some(STACK_DISK_BYTES),
                 },
             })
         );
@@ -12475,7 +12633,7 @@ fn main() {
     /**
     1.0.0 on Windows, a used install on OpenBot's own Podman machine with 30.5 GiB free inside it:
     Quit, then a relaunch. The CLI checks resources only at a first setup, and an existing back end
-    can run on less than its 40 GiB, so a start that finishes is let through. The log warns, with the
+    can run on less than the CLI asks free, so a start that finishes is let through. The log warns, with the
     numbers, and nothing else changes.
     */
     #[test]
@@ -12508,7 +12666,7 @@ fn main() {
     The same start, failed: the card said only "The back end stopped with an error partway through"
     while k3s, short of disk, had removed 13 of the back end's 15 images. A start that fails is
     checked again with the node asked, and the report names the disk with its numbers, for Podman on
-    Windows, and for Docker short of the CLI's 40 GiB or with its node under disk pressure.
+    Windows, and for Docker short of what the CLI asks free or with its node under disk pressure.
     */
     #[test]
     fn a_start_that_fails_short_of_disk_names_the_disk_with_its_numbers() {
@@ -12535,7 +12693,7 @@ fn main() {
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
                 "diskGb": "30.5", "nearlyFull": true, "diskSizeGb": "1006.8",
-                "wsl": true, "drive": "C:"
+                "neededGb": "66", "wsl": true, "drive": "C:"
             })
         );
         assert_eq!(
@@ -12546,11 +12704,11 @@ fn main() {
             ]
         );
 
-        // Docker Desktop with 30 GiB of a 64 GiB disk free: below the CLI's 40 GiB.
+        // Docker Desktop with 18 GiB of a 64 GiB disk free: below the CLI's 15 GiB and 3.2 GiB.
         lab.engine(
             crate::engine::Engine::Docker,
             DOCKER_INFO,
-            &df(64 * KIB_PER_GIB, 30 * KIB_PER_GIB),
+            &df(64 * KIB_PER_GIB, 18 * KIB_PER_GIB),
             Some(&nodes(false)),
             None,
         );
@@ -12558,15 +12716,18 @@ fn main() {
         assert_eq!(wire["reason"], json!("resources-short"));
         assert_eq!(
             wire["shortfall"],
-            json!({ "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "30" })
+            json!({
+                "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "18",
+                "neededGb": "19"
+            })
         );
         assert_eq!(
             checks_logged().last().unwrap(),
-            "WARN [local check] after local start failed: 10 CPUs and 20.5 GiB of memory, 30 GiB free of 64 GiB in a container, no disk pressure; short of disk (OpenBot needs 40 GiB free)"
+            "WARN [local check] after local start failed: 10 CPUs and 20.5 GiB of memory, 18 GiB free of 64 GiB in a container, no disk pressure; short of disk (OpenBot needs 19 GiB free in the engine)"
         );
 
         // Docker on a 1.8 TiB disk with 160 GiB free, its node under DiskPressure: nearly full
-        // by k3s's own line, though above the CLI's 40 GiB.
+        // by k3s's own line, though above what the CLI asks free.
         lab.engine(
             crate::engine::Engine::Docker,
             DOCKER_INFO,
@@ -12580,10 +12741,72 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": false, "cpu": false, "memory": false, "disk": true,
-                "diskGb": "160", "nearlyFull": true, "diskSizeGb": "1827.9"
+                "diskGb": "160", "nearlyFull": true, "diskSizeGb": "1827.9",
+                "neededGb": "107"
             })
         );
         checks_logged();
+    }
+
+    /**
+    A signed Mac on 1.2.23: `local start` failed after 181 s on the CLI's own "CLI sign-in service
+    startup timed out.", and the card said "This Mac has 26.8 GB of free space, and OpenBot needs 40
+    GB", from the check made after the failure. A failure whose error names a cause other than disk
+    or memory keeps it, however short the engine is; one that names the disk, or nothing, is still
+    checked and named with its numbers.
+    */
+    #[test]
+    fn a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk() {
+        if crate::test_support::isolated_process(
+            "local_eval::tests::a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk",
+        ) {
+            return;
+        }
+        let lab = StartLab::new("start-fails-on-sign-in");
+        // Docker Desktop with 18 GiB of a 64 GiB disk free: short of the CLI's 15 GiB and 5%.
+        lab.engine(
+            crate::engine::Engine::Docker,
+            DOCKER_INFO,
+            &df(64 * KIB_PER_GIB, 18 * KIB_PER_GIB),
+            Some(&nodes(false)),
+            None,
+        );
+        let failed_with = |message: &str| {
+            let mut failed: Value = serde_json::from_str(&start_failed()).unwrap();
+            failed["error"]["message"] = json!(message);
+            format!("1\n{failed}")
+        };
+
+        // The 1.2.23 Mac's error, word for word.
+        let report = lab.start(&failed_with("CLI sign-in service startup timed out."));
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert_eq!(report.reason, Some(Reason::LocalCommandFailed));
+        assert_eq!(report.shortfall, None);
+        assert_eq!(
+            report.cause,
+            Some(crate::setup_cause::SetupCause::SignInTimedOut)
+        );
+        let wire = serde_json::to_value(&report).unwrap();
+        assert_eq!(wire["reason"], json!("local-command-failed"));
+        assert!(wire.get("shortfall").is_none(), "{wire}");
+        assert!(wire.get("cause").is_none(), "{wire}");
+        assert!(
+            checks_logged()
+                .iter()
+                .all(|line| !line.contains("after local start failed")),
+            "a failure with its own cause is not checked again"
+        );
+
+        // A failure that names the disk, and one that names nothing, are checked and named.
+        for message in [
+            "write /var/lib/docker/tmp/GetImageBlob123: no space left on device",
+            "Local stack-services-ready failed (exit 1). Run `copilotkit local status` and retry the failed step.",
+        ] {
+            let wire = serde_json::to_value(lab.start(&failed_with(message))).unwrap();
+            assert_eq!(wire["reason"], json!("resources-short"), "{message}");
+            assert_eq!(wire["shortfall"]["disk"], json!(true), "{message}");
+            checks_logged();
+        }
     }
 
     /**
@@ -12624,7 +12847,7 @@ fn main() {
 
     /**
     On Windows the machine's disk is a sparse virtual disk of about a terabyte, so a container sees
-    941 GiB free while the drive that holds it has 30. The drive is what runs out: it is checked,
+    941 GiB free while the drive that holds it has 13. The drive is what runs out: it is checked,
     the smaller figure counts, and the card says to free space on that drive. The account step's
     check before a first setup reads the drive too.
     */
@@ -12641,7 +12864,7 @@ fn main() {
             PODMAN_INFO,
             &df(WSL_DISK, 941 * KIB_PER_GIB),
             Some(&nodes(false)),
-            drive(300),
+            drive(130),
         );
         let wire = serde_json::to_value(lab.start(&format!("1\n{}", start_failed()))).unwrap();
         assert_eq!(wire["reason"], json!("resources-short"));
@@ -12649,23 +12872,35 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
-                "diskGb": "30", "wsl": true, "drive": "C:", "freeOnDrive": true
+                "diskGb": "13", "neededGb": "15", "wsl": true, "drive": "C:", "freeOnDrive": true
             })
         );
         assert_eq!(
             checks_logged(),
             [
-                "WARN [local check] before local start: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 30 GiB free on C:; short of disk (OpenBot needs 40 GiB free)",
-                "WARN [local check] after local start failed: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 30 GiB free on C:, no disk pressure; short of disk (OpenBot needs 40 GiB free)",
+                "WARN [local check] before local start: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 13 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)",
+                "WARN [local check] after local start failed: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 13 GiB free on C:, no disk pressure; short of disk (OpenBot needs 15 GiB free on the drive)",
             ]
         );
         assert_eq!(
             serde_json::to_value(engine_size_terms()).unwrap(),
             json!({
                 "status": "engine-too-small", "podman": true, "cpu": false, "memory": false,
-                "disk": true, "wsl": true, "drive": "C:", "diskGb": "30", "freeOnDrive": true
+                "disk": true, "wsl": true, "drive": "C:", "diskGb": "13", "neededGb": "15",
+                "freeOnDrive": true
             })
         );
+        // 30 GiB on C: is enough: the CLI asks 15 GiB there. OpenBot asked 40 GiB until 1.2.24
+        // and stopped such a PC at the account step.
+        lab.engine(
+            crate::engine::Engine::Podman,
+            PODMAN_INFO,
+            &df(WSL_DISK, 941 * KIB_PER_GIB),
+            Some(&nodes(false)),
+            drive(300),
+        );
+        assert_eq!(engine_size_terms(), None);
+        checks_logged();
     }
 
     /// F's 16 CPUs and 30.8 GiB, a container whose `df` OpenBot can't read, and `tenths` of a GiB
@@ -12703,7 +12938,7 @@ fn main() {
         assert_eq!(serde_json::to_value(engine_size_terms()).unwrap(), window);
         assert_eq!(
             checks_logged(),
-            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, free disk not measured, 13.2 GiB free on C:; short of disk (OpenBot needs 40 GiB free)"]
+            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, free disk not measured, 13.2 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)"]
         );
         // A machine whose own disk is what ran short, with room on C:, is never said as C:'s.
         lab.engine(
@@ -12734,7 +12969,7 @@ fn main() {
         windows_f(&lab, 132);
         assert!(engine_size_terms().is_some());
         assert!(crate::early_downloads::held_for_room());
-        // What the held downloads look at: the same free disk, below the same 40 GiB.
+        // What the held downloads look at: the same free disk, below the same 15 GiB.
         assert_eq!(engine_free_disk(), Some(132 * GIB / 10 + GIB / 100));
         windows_f(&lab, 970);
         assert_eq!(engine_size_terms(), None);
@@ -12914,15 +13149,16 @@ fn main() {
             serde_json::to_value(engine_size_terms()).unwrap(),
             json!({
                 "status": "engine-too-small", "podman": false, "cpu": false, "memory": false,
-                "disk": true, "drive": "C:", "diskGb": "13.9", "freeOnDrive": true
+                "disk": true, "drive": "C:", "diskGb": "13.9", "neededGb": "15",
+                "freeOnDrive": true
             })
         );
         assert_eq!(
             checks_logged(),
-            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, 938.3 GiB free of 1006.8 GiB in a container, 13.9 GiB free on C:; short of disk (OpenBot needs 40 GiB free)"]
+            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, 938.3 GiB free of 1006.8 GiB in a container, 13.9 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)"]
         );
         assert!(crate::early_downloads::held_for_room());
-        // What the held downloads look at is C:, below the same 40 GiB.
+        // What the held downloads look at is C:, below the same 15 GiB.
         assert_eq!(engine_free_disk(), Some(14_999_998_464));
         // "filler deleted at 04:46:16; C: free 97796845568 bytes (97.8 GB)"
         windows_g(&lab, 97_796_845_568);
@@ -12933,7 +13169,7 @@ fn main() {
     /**
     Windows G again: C: was filled after the account step had passed, while the license agreement
     was on screen. Then the back end's setup, "Preparing a place on this computer" and "Setting up
-    your data", took C: from 14.5 to 11.8 GB in 90 seconds: the CLI checks its 40 GiB inside the
+    your data", took C: from 14.5 to 11.8 GB in 90 seconds: the CLI checks its free disk inside the
     container, which showed 938.3 GiB. A setup on a drive that short is not started. It says what
     is free on C:, the downloads hold, and once there is room the setup runs.
     */
@@ -12959,7 +13195,7 @@ fn main() {
                 "updateTo": null, "checksPassed": false,
                 "shortfall": {
                     "podman": false, "cpu": false, "memory": false, "disk": true,
-                    "diskGb": "13.9", "drive": "C:", "freeOnDrive": true
+                    "diskGb": "13.9", "neededGb": "15", "drive": "C:", "freeOnDrive": true
                 }
             })
         );
@@ -13083,7 +13319,7 @@ fn main() {
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
                 "diskGb": "30.5", "nearlyFull": true, "diskSizeGb": "1006.8",
-                "wsl": true, "drive": "C:"
+                "neededGb": "66", "wsl": true, "drive": "C:"
             })
         );
 

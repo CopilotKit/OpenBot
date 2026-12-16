@@ -124,8 +124,14 @@ Its page has three tabs:
   Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
   saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
   task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
-  working on, with what each is waiting on, then what is done, folded under **Show**.
-- **Made**: what it and its Bots finished for you, newest first. Each opens where it lives.
+  working on, with what each is waiting on, then what on the list was done today, folded under
+  **Show**.
+- **Made**: the artifacts (documents, decks and the like) it and the Bots it covers made for you,
+  newest first. Each opens where it lives.
+
+Neither tab lists routine runs. A routine's runs are on its page: open **Routines** in the main menu
+and choose the routine (see [See how a routine went](routines.md#see-how-a-routine-went)). Made and
+Done each link there.
 
 At the top, **Last looked** and **Next at** say when it looks, and **Look now** has it look at once.
 
@@ -285,6 +291,13 @@ once. It rebuilds your Tasks list and posts one brief in its conversation, with 
 read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
 first step for you to review, such as a reply. Nothing is sent until you say so. Open the
 conversation later and the brief shows what has been done since.
+
+**On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
+only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
+your brief comes once as soon as it is back, whatever the time, like Claude's and the Mac's own
+scheduled tasks. A few missed days bring one brief, not one for each day. On OpenBot Cloud and a
+server your organization runs, a brief more than an hour late is skipped, and the next workday's comes
+at its time.
 
 "Your time" is your time zone, which OpenBot takes from the first device you use it on (the web
 app, OpenBot Desktop or the phone app) or from your Slack or Teams profile. Until it knows your

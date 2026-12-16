@@ -575,6 +575,156 @@ fn window_e2e_through_the_relay_the_page_keeps_its_storage_through_a_quit_and_a_
     );
 }
 
+/**
+The real app shown through the relay, with a Bot's task running in its window while the OpenBot is
+updated under it: the task's answer streams in, the OpenBot's release moves on, and its read of the
+person's organization is answered "not found", as a server mid-roll answered. The web app of OpenBot
+Desktop 1.2.22 then read the OpenBot's `deployment` without its cookies; the relay refused it and
+took it for the window having lost its cookie, and the desktop app loaded the window again. The
+person was dropped out of the task, on a page without the pane they had open, and had to click back
+into it (OpenBot Desktop 1.2.22 on OpenBot Cloud, while Cloud was updated to 1.2.23).
+
+Now the window is asked first, shows it still holds the cookie, and is left where it is: one load
+of the page from start to end, the whole answer streamed in, the pane still open, and nothing loaded
+again after it.
+
+The last launch signs out from the page, so the sign-in this test made is gone from the system's
+credential store.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_through_the_relay_a_task_keeps_running_while_the_openbot_is_updated() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Current);
+    openbot.run_at_home(true);
+    let home = std::env::temp_dir().join(format!("openbot-run-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("run-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: false,
+    };
+    let identifier = format!("{}.{}", super::credentials::SERVICE, launch.project);
+    let folders: Vec<PathBuf> = [
+        dirs::config_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::home_dir().map(|home| home.join("Library").join("Logs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&identifier))
+    .collect();
+
+    // Signed in through the browser, the relay started, and the task runs in the window.
+    let run_log = logs.join("run-e2e-task.log");
+    let mut running = launch.start(&run_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || running.try_wait().unwrap().is_some() {
+            let _ = running.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&run_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut running, &run_log, "the task's launch");
+    let ran = openbot.ran();
+    let said = std::fs::read_to_string(&run_log).unwrap_or_default();
+
+    // Signed out from the page before anything is checked, so the credential store keeps nothing
+    // of this test's whatever the checks find.
+    openbot.run_at_home(false);
+    openbot.keep_at_home(true);
+    openbot.sign_out_at_home(true);
+    let sign_out_log = logs.join("run-e2e-sign-out.log");
+    let mut signing_out = launch.start(&sign_out_log);
+    let deadline = Instant::now() + LAUNCH;
+    while openbot.revoke_requests().is_empty() {
+        if Instant::now() >= deadline || signing_out.try_wait().unwrap().is_some() {
+            let _ = signing_out.kill();
+            panic!(
+                "the page never signed out\n{}",
+                std::fs::read_to_string(&sign_out_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    stop(&mut signing_out);
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    eprintln!("the page reported {ran:?}");
+    let loads: Vec<&serde_json::Value> = ran
+        .iter()
+        .filter(|report| report["said"] == "started")
+        .map(|report| &report["load"])
+        .collect();
+    assert_eq!(
+        loads.len(),
+        1,
+        "the window was loaded again mid-task: {ran:?}\n{said}"
+    );
+    let load = loads[0];
+    let of_this_load = |what: &str| {
+        ran.iter()
+            .find(|report| report["load"] == *load && report["said"] == what)
+            .cloned()
+            .unwrap_or_else(|| panic!("the page never said {what}: {ran:?}\n{said}"))
+    };
+    let streamed = of_this_load("streamed");
+    assert_eq!(
+        streamed["events"],
+        u64::from(super::fake_openbot::RUN_EVENTS)
+    );
+    // The OpenBot was updated while the answer streamed in, and the page met it.
+    let releases = streamed["releases"].as_array().cloned().unwrap_or_default();
+    assert!(
+        releases.contains(&serde_json::json!(super::fake_openbot::RELEASE_BEFORE))
+            && releases.contains(&serde_json::json!("not found")),
+        "{streamed}"
+    );
+    assert!(
+        streamed["askedWithoutCookies"].as_u64().unwrap_or(0) >= 1,
+        "{streamed}"
+    );
+    let still = of_this_load("still here");
+    for report in [&streamed, &still] {
+        assert_eq!(
+            report["at"], "/channel/channel_1ed78a89?watch=browser",
+            "the pane closed: {report}"
+        );
+    }
+    assert!(
+        !said.contains("the window enters it again"),
+        "the window was sent back through the relay's entry\n{said}"
+    );
+    assert!(
+        said.contains("the window stays where it is"),
+        "the window was never asked to show its cookie\n{said}"
+    );
+}
+
 /// Stop the app as the system stops it: asked to end (SIGTERM on a Mac), then ended.
 fn stop(child: &mut Child) {
     #[cfg(unix)]
