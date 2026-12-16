@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's reads of its browser's log, opened, in a real browser: the console's card, the requests' card and one
@@ -38,7 +39,7 @@ type Theme = (typeof THEMES)[number];
 const CARDS = ["The page's console", "The page's requests", "One request"];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "browser-log-step-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

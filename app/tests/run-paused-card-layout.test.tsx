@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A paused run's card, laid out in a conversation's column beside the app's approval card: waiting for
@@ -27,7 +28,7 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [340, 640] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-paused-card-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

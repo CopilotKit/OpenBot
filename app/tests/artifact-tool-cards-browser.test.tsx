@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { apiTask } from "./task-report-chip.data";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every card a Bot's artifact calls draw, in a real browser, from the real transcript, the app's
@@ -42,7 +43,7 @@ const ARTIFACT_READ =
   /^\/api\/v2\/organizations\/[^/]+\/artifacts\/([^/]+)(?:\/versions\/(\d+))?$/;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "artifact-tool-cards.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

@@ -27,6 +27,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -447,7 +448,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "new-conversation-picked-model.fixture.tsx"),
     ],

@@ -14,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A message written on several lines keeps its line breaks, as it was written, in the message box,
@@ -325,7 +326,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

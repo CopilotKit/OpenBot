@@ -42,6 +42,7 @@ import { connectionBody } from "./connections-api";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Connect your AI, on an OpenBot that provides no AI of its own (OpenBot Cloud).
@@ -852,7 +853,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "connect-your-ai.fixture.tsx")],
     target: "browser",
     define: {

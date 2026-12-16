@@ -8,6 +8,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An approval card says what the action does and where it goes, and only a click or a key picks an
@@ -40,7 +41,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The transcript the app draws, from the conversation the test serves.
     entrypoints: [
       join(import.meta.dir, "approval-answered-layout.fixture.tsx"),

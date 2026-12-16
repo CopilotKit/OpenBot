@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { buttonVariants } from "@/components/ui/button";
+import { ADD_MODEL_KEY_PATH } from "@/lib/ai-connection/paths";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -34,7 +35,7 @@ export function connectYourAiHref(from: string): string {
 }
 
 /** Where an admin adds the key: a new credential in Admin, under Vault. */
-export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
+export { ADD_MODEL_KEY_PATH };
 
 /**
  * What the server says on OpenBot Cloud to an admin of an organization whose access was removed

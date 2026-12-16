@@ -7,6 +7,7 @@ import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A page left open across a release says a new version of OpenBot is out, with Reload, and a page
@@ -45,7 +46,7 @@ const CHECK_MS = 5 * 60_000;
 const NEW_VERSION = { name: "New version of OpenBot" } as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "new-version-banner.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
