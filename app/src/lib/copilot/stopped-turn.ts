@@ -625,7 +625,32 @@ export const BOT_ENGINE_UNAVAILABLE = "BOT_ENGINE_UNAVAILABLE";
  * the RUN_ERROR that ended it carried, where one says what the person can do about it
  * (`BOT_KEY_REFUSED`: the Bot's agent refused its key, and the way on is the Bot's Key setting).
  */
-export type RunFailure = Failure & { readonly code?: string };
+export type RunFailure = Failure & {
+  readonly code?: string;
+  /**
+   * What the Bot itself said when it failed, drawn under the sentence behind a collapsed "Details"
+   * (`runErrorDetails`). The sentence is OpenBot's, naming the Bot; these are the Bot's own words.
+   */
+  readonly details?: string;
+};
+
+/**
+ * The Bot's own words a RUN_ERROR carries under OpenBot's sentence, if any: `metadata.botSaid`,
+ * which the server puts there when a connected Bot fails on its own side
+ * (server/src/agents/fresh-after-failure.ts). A Bot's message may be the Bot talking to the person,
+ * so it is kept, collapsed, rather than dropped.
+ */
+export function runErrorDetails(event: unknown): string | undefined {
+  const metadata =
+    event && typeof event === "object"
+      ? (event as { metadata?: unknown }).metadata
+      : undefined;
+  const said =
+    metadata && typeof metadata === "object"
+      ? (metadata as { botSaid?: unknown }).botSaid
+      : undefined;
+  return typeof said === "string" && said.trim() ? said.trim() : undefined;
+}
 
 /** The code a RUN_ERROR carries, if it carries one. */
 export function runErrorCode(event: unknown): string | undefined {
@@ -704,6 +729,8 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
 } {
   let failure: string | null = null;
   let code: string | undefined;
+  // The Bot's own words under the sentence (`RunFailure.details`).
+  let details: string | undefined;
   let kind: EndingKind | null = null;
   // When the turn goes on by itself, as the RUN_ERROR said (`TurnEnding.resumesAt`).
   let resumes: number | undefined;
@@ -738,6 +765,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       broken = false;
       failure = null;
       code = undefined;
+      details = undefined;
       kind = null;
       resumes = undefined;
       said = null;
@@ -747,6 +775,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     onRunStartedEvent: ({ event }) => {
       failure = null;
       code = undefined;
+      details = undefined;
       kind = null;
       resumes = undefined;
       said = null;
@@ -756,6 +785,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
       code = undefined;
+      details = undefined;
       resumes = undefined;
       said = null;
       // Stopped on the server, by the person or by anybody else: the runtime ends it so.
@@ -768,6 +798,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       const refused = refusedRun(event);
       failure = refused ? null : stoppedReason(event?.message);
       code = refused ? undefined : runErrorCode(event);
+      details = refused ? undefined : runErrorDetails(event);
       kind = refused ? null : runErrorEnding(event);
       resumes = refused ? undefined : resumesAtOf(event, Date.now());
       said = typeof event?.message === "string" ? event.message : "";
@@ -797,6 +828,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       message: failure,
       ending: kind,
       ...(code ? { code } : {}),
+      ...(details ? { details } : {}),
       ...(resumes !== undefined ? { resumesAt: resumes } : {}),
     };
   };

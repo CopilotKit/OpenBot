@@ -857,6 +857,26 @@ function Stopped({
             ? continuesAtLine(resumesAt, now)
             : failureSaid(reason)}
         </ItemDescription>
+        {/*
+         * WHAT THE BOT ITSELF SAID, collapsed under OpenBot's sentence (`RunFailure.details`). The
+         * sentence names the Bot and says what happened; a Bot's own message may be the Bot talking
+         * to the person, so it is kept, behind "Details", as the transcript keeps a goal's whole
+         * message.
+         */}
+        {(reason as TurnEnding).details ? (
+          <details className="group" data-testid="transcript-stopped-details">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              Details
+              <IconChevronDown
+                aria-hidden
+                className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              />
+            </summary>
+            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground text-xs">
+              {(reason as TurnEnding).details}
+            </p>
+          </details>
+        ) : null}
       </ItemContent>
       {/*
        * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
