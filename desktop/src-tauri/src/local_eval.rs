@@ -272,6 +272,11 @@ pub struct Report {
     /// runs but does not answer (`checked_when_unhealthy`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortfall: Option<Shortfall>,
+    /// What the CLI's own error names (`SetupCause::of` on `error.message`), on a report that
+    /// didn't complete. Kept on this computer: the window reads `reason`, and only the cause's name
+    /// is ever sent (desktop/TELEMETRY.md).
+    #[serde(skip)]
+    pub cause: Option<crate::setup_cause::SetupCause>,
 }
 
 impl Report {
@@ -288,6 +293,7 @@ impl Report {
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 }
@@ -899,6 +905,10 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
                 measured_shortfall(said)
             }
         });
+    let cause = (outcome != Outcome::Completed)
+        .then(|| wire.get("error")?.get("message")?.as_str())
+        .flatten()
+        .and_then(crate::setup_cause::SetupCause::of);
     Ok(Report {
         outcome,
         stack: reported_stack(outcome, wire)?,
@@ -909,6 +919,7 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
         update_to: None,
         checks_passed,
         shortfall,
+        cause,
     })
 }
 
@@ -2227,7 +2238,8 @@ Before it, the check is only logged: an existing back end can run on less than t
 the CLI enforces that only at a first setup. After a call that failed, it is checked again, with the
 back end's node asked whether it is short of disk, and anything short becomes the report's reason
 with its numbers, so the card names it and says where to raise or free it. A failure the CLI already
-named, or one OpenBot stopped, keeps its own words.
+named, one whose error names a cause other than disk or memory, or one OpenBot stopped, keeps its own
+words.
 
 On OpenBot's own machine on Windows, its dead port rules are cleared before the call, so the back end
 it starts is not reached through rules for its containers' addresses from before
@@ -2272,11 +2284,20 @@ fn checked_call(
     }
     let result = crate::acquire::readied_for_backend(Some(&address), call);
     let unexplained = match &result {
+        // A plain failure whose error names nothing, or names the disk or memory running out. One
+        // that names another cause is that cause, whatever is short beside it: a Mac's `local
+        // start` on 1.2.23 failed on "CLI sign-in service startup timed out.", and its card said
+        // the disk was short, from this check.
         Ok(report) => {
+            use crate::setup_cause::SetupCause;
             report.outcome == Outcome::Failed
                 && matches!(
                     report.reason,
                     None | Some(Reason::LocalCommandFailed | Reason::Unrecognized)
+                )
+                && matches!(
+                    report.cause,
+                    None | Some(SetupCause::DiskFull | SetupCause::OutOfMemory)
                 )
         }
         // The back end ran and stopped without a report OpenBot can use. One OpenBot stopped, or
@@ -2447,6 +2468,7 @@ fn short_of_drive(shortfall: Shortfall) -> Report {
         update_to: None,
         checks_passed: false,
         shortfall: Some(shortfall),
+        cause: None,
     }
 }
 
@@ -12724,6 +12746,67 @@ fn main() {
             })
         );
         checks_logged();
+    }
+
+    /**
+    A signed Mac on 1.2.23: `local start` failed after 181 s on the CLI's own "CLI sign-in service
+    startup timed out.", and the card said "This Mac has 26.8 GB of free space, and OpenBot needs 40
+    GB", from the check made after the failure. A failure whose error names a cause other than disk
+    or memory keeps it, however short the engine is; one that names the disk, or nothing, is still
+    checked and named with its numbers.
+    */
+    #[test]
+    fn a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk() {
+        if crate::test_support::isolated_process(
+            "local_eval::tests::a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk",
+        ) {
+            return;
+        }
+        let lab = StartLab::new("start-fails-on-sign-in");
+        // Docker Desktop with 18 GiB of a 64 GiB disk free: short of the CLI's 15 GiB and 5%.
+        lab.engine(
+            crate::engine::Engine::Docker,
+            DOCKER_INFO,
+            &df(64 * KIB_PER_GIB, 18 * KIB_PER_GIB),
+            Some(&nodes(false)),
+            None,
+        );
+        let failed_with = |message: &str| {
+            let mut failed: Value = serde_json::from_str(&start_failed()).unwrap();
+            failed["error"]["message"] = json!(message);
+            format!("1\n{failed}")
+        };
+
+        // The 1.2.23 Mac's error, word for word.
+        let report = lab.start(&failed_with("CLI sign-in service startup timed out."));
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert_eq!(report.reason, Some(Reason::LocalCommandFailed));
+        assert_eq!(report.shortfall, None);
+        assert_eq!(
+            report.cause,
+            Some(crate::setup_cause::SetupCause::SignInTimedOut)
+        );
+        let wire = serde_json::to_value(&report).unwrap();
+        assert_eq!(wire["reason"], json!("local-command-failed"));
+        assert!(wire.get("shortfall").is_none(), "{wire}");
+        assert!(wire.get("cause").is_none(), "{wire}");
+        assert!(
+            checks_logged()
+                .iter()
+                .all(|line| !line.contains("after local start failed")),
+            "a failure with its own cause is not checked again"
+        );
+
+        // A failure that names the disk, and one that names nothing, are checked and named.
+        for message in [
+            "write /var/lib/docker/tmp/GetImageBlob123: no space left on device",
+            "Local stack-services-ready failed (exit 1). Run `copilotkit local status` and retry the failed step.",
+        ] {
+            let wire = serde_json::to_value(lab.start(&failed_with(message))).unwrap();
+            assert_eq!(wire["reason"], json!("resources-short"), "{message}");
+            assert_eq!(wire["shortfall"]["disk"], json!(true), "{message}");
+            checks_logged();
+        }
     }
 
     /**

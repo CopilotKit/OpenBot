@@ -1156,12 +1156,29 @@ pub fn report_failure(
     result: &Result<local_eval::Report, local_eval::Failure>,
 ) -> Option<SetupFailure> {
     match result {
+        // With the cause the CLI's own error names, ahead of its log's (`with_cli_step`).
         Ok(report) => reported_failure(
             failing_step,
             report.outcome,
             report.reason,
             report.shortfall.as_ref(),
-        ),
+        )
+        .map(|failure| match report.cause {
+            Some(cause) if failure.resources.is_none() => {
+                let class = match failure.error_class {
+                    telemetry::SetupErrorClass::Unknown => {
+                        cause.class().unwrap_or(failure.error_class)
+                    }
+                    class => class,
+                };
+                SetupFailure {
+                    cause: Some(cause),
+                    error_class: class,
+                    ..failure
+                }
+            }
+            _ => failure,
+        }),
         Err(failure) => call_failure(failing_step, *failure),
     }
 }
@@ -2444,6 +2461,38 @@ mod tests {
         assert_eq!(class_of_row(S::Images, "something"), C::ImagePullFailed);
     }
 
+    /// A signed Mac's `local start` on 1.2.23, as the CLI answered it: sent with the cause its own
+    /// error names, never as a resource the engine was short of.
+    #[test]
+    fn a_cli_failure_is_sent_with_the_cause_its_own_error_names() {
+        let answered = serde_json::json!({
+            "version": 1,
+            "command": "local start",
+            "status": "failed",
+            "error": {
+                "code": "LOCAL_COMMAND_FAILED",
+                "message": "CLI sign-in service startup timed out."
+            },
+            "nextAction": {
+                "reason": "local_command_failed",
+                "summary": "The local command did not finish.",
+                "instructions": [], "resumeCommand": null, "url": null, "linkLabel": null,
+                "linkFile": null, "caveats": [], "requiredEnvVars": [], "artifacts": []
+            },
+            "diagnostics": []
+        })
+        .to_string();
+        let report =
+            local_eval::normalize(local_eval::Action::Start, 1, answered.as_bytes()).unwrap();
+        let failed = report_failure(telemetry::FailingStep::LocalStart, &Ok(report)).unwrap();
+        assert_eq!(failed.cause, Some(SetupCause::SignInTimedOut));
+        assert_eq!(failed.resources, None);
+        assert_ne!(
+            failed.error_class,
+            telemetry::SetupErrorClass::InsufficientResources
+        );
+    }
+
     /// What the CLI answers maps to a failure only when it stops setup: the agreement, a sign-in
     /// and a cancel are the person's next step or choice. A resource the CLI found short carries
     /// what it measured against what setup needs.
@@ -2461,6 +2510,7 @@ mod tests {
                 update_to: None,
                 checks_passed: false,
                 shortfall,
+                cause: None,
             })
         };
         for normal in [

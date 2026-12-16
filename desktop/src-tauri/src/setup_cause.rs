@@ -78,6 +78,10 @@ pub enum SetupCause {
     EngineNotAnswering,
     /// Permission to something was refused.
     PermissionDenied,
+    /// The backend's command-line tool started its sign-in service and it never answered ("CLI
+    /// sign-in service startup timed out."). A start that failed this way is never about disk or
+    /// memory, whatever the engine has free.
+    SignInTimedOut,
     /// A step ran out of time.
     TimedOut,
 }
@@ -102,7 +106,7 @@ const DOWNLOAD_SAID: &str = "OpenBot couldn't download the software it needs. Ch
                              connection, proxy or firewall, and try again.";
 
 impl SetupCause {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::WindowsRestartNeeded,
         Self::OpenedAsAdministrator,
         Self::WslFeatureRestartNeeded,
@@ -124,6 +128,7 @@ impl SetupCause {
         Self::PortInUse,
         Self::EngineNotAnswering,
         Self::PermissionDenied,
+        Self::SignInTimedOut,
         Self::TimedOut,
     ];
 
@@ -151,6 +156,7 @@ impl SetupCause {
             Self::PortInUse => "port_in_use",
             Self::EngineNotAnswering => "engine_not_answering",
             Self::PermissionDenied => "permission_denied",
+            Self::SignInTimedOut => "sign_in_timed_out",
             Self::TimedOut => "timed_out",
         }
     }
@@ -342,6 +348,9 @@ impl SetupCause {
         ]) {
             return Some(Self::EngineNotAnswering);
         }
+        if any(&["sign-in service"]) && any(&["timeout", "timed out"]) {
+            return Some(Self::SignInTimedOut);
+        }
         if any(&["timeout", "timed out", "deadline exceeded"]) {
             return Some(Self::TimedOut);
         }
@@ -436,6 +445,9 @@ impl SetupCause {
                 "OpenBot was refused permission for something it needed. The details below say \
                  what, and are worth sending to whoever set this up."
             }
+            Self::SignInTimedOut => {
+                "OpenBot's sign-in didn't start in time, so OpenBot couldn't start. Try again."
+            }
             Self::TimedOut => {
                 "That took too long and stopped. It is usually a slow or interrupted connection, \
                  so trying again often works."
@@ -482,7 +494,7 @@ impl SetupCause {
                 C::NetworkUnavailable
             }
             Self::PortInUse => C::InvalidConfiguration,
-            Self::TimedOut => return None,
+            Self::SignInTimedOut | Self::TimedOut => return None,
         })
     }
 }
@@ -743,6 +755,12 @@ mod tests {
             "Error: machine did not transition into running state: ssh error: context deadline \
              exceeded",
             Some(SetupCause::TimedOut),
+        ),
+        // A signed Mac's `local start` on 1.2.23, after 181 s: the CLI's own error. Its window
+        // said the disk was short, from a check made after the failure.
+        (
+            "CLI sign-in service startup timed out.",
+            Some(SetupCause::SignInTimedOut),
         ),
         // What no cause names stays without one. The general sentence, and no label but the
         // step's: being vague is fixable, being confidently wrong about somebody's computer is
