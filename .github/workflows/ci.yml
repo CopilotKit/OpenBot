@@ -57,9 +57,11 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
+  # Only a newer push ends a pull request's run in progress, or a person's `full-ci` or
+  # `release-blocker` label, which asks for a whole new run at once. Marking ready, any other label,
+  # a reopen or a re-run on the same commit waits for the run in progress, and skips what it passed
+  # (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker'))) }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
