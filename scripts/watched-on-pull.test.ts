@@ -118,6 +118,44 @@ describe("a watched workflow's run on the pull request's head", () => {
     );
   });
 
+  test("its requests stay within .github/api-budgets.json: one when nothing ran, one a minute while waiting", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    let asked = 0;
+    await judge(REPO, HEAD, {
+      get: <T>() => {
+        asked++;
+        return { workflow_runs: [] } as T;
+      },
+      say: () => {},
+    });
+    expect(asked).toBeLessThanOrEqual(
+      budgets[
+        "watched-on-pull per pull request run, no watched workflow ran on its head"
+      ]?.rest ?? 0,
+    );
+    let looks = 0;
+    let clock = 0;
+    await judge(REPO, HEAD, {
+      minutes: 10,
+      get: <T>() => {
+        looks++;
+        return { workflow_runs: runs4112.map(running) } as T;
+      },
+      now: () => clock,
+      sleep: async (s) => {
+        clock += s * 1000;
+      },
+      say: () => {},
+    });
+    const perMinute =
+      budgets[
+        "watched-on-pull per minute it waits for a watched workflow's run"
+      ]?.rest ?? 0;
+    expect(looks).toBeLessThanOrEqual(10 * perMinute + 1);
+  });
+
   test("judge fails a run that has not finished by its deadline", async () => {
     let clock = 0;
     const verdicts = await judge(REPO, HEAD, {
