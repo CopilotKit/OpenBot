@@ -12,15 +12,19 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+
+import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 import {
   errorFieldsOf,
   type ModelCallFailure,
   requestIdOf,
 } from "../../shared/model-call-log.ts";
 import { refusalInError } from "../../shared/model-call-policy.ts";
-import { isUnreachedStatus, quotaOf } from "../../shared/model-retry.ts";
-
-import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
+import {
+  isSetupProblem,
+  isUnreachedStatus,
+  quotaOf,
+} from "../../shared/model-retry.ts";
 
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
@@ -406,6 +410,13 @@ export function categoryFor(
     return "authentication_failed";
   if (status === 403 || /permission_error|permission_denied/.test(kind))
     return "authentication_failed";
+  /*
+   * A provider not set up to serve this model for this account, whatever status it said it with
+   * (OpenBot Cloud, 2026-12-15: a router's 503 "No provider key is set up for any provider that has
+   * this model"): the account can't use this model until somebody sets it up, so it reads as one, and
+   * the server shows the provider's own words. Never "the provider is overloaded".
+   */
+  if (isSetupProblem(words, kind)) return "model_not_found";
   if (status === 429 || /rate_limit|resource_exhausted/.test(kind))
     return "rate_limit";
   if (
