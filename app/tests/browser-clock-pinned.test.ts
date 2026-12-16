@@ -26,9 +26,15 @@ setDefaultTimeout(15_000);
  */
 const TESTS = import.meta.dir;
 
-/** A time made off the real clock: `Date.now()` or `new Date()`, written out as a time with `toISOString`. */
+/**
+ * A time made off the real clock: `Date.now()` or `new Date()`, written out as a time with
+ * `toISOString`, or a moment counted from now (`Date.now() + 165 * 60_000`). The second is how
+ * reconnecting-line-layout.fixture.tsx made a usage limit's reset, which the screen says as a time of
+ * day ("continuing at 2:03 AM", or "Wed 2:03 AM" past midnight); its test went red on CI at 23:18 UTC
+ * on 15 Dec 2026, when the reset fell tomorrow, and the rule's first shape didn't see it.
+ */
 const REAL_CLOCK = /\bDate\.now\(\)|\bnew Date\(\)/;
-const MAKES_A_TIME = /\.toISOString\(\)/;
+const MAKES_A_TIME = /\.toISOString\(\)|\bDate\.now\(\)\s*[+-]/;
 /** The page's clock pinned to a moment the test states. */
 const PINNED =
   /\.clock\.setFixedTime\(|\.clock\.install\(\s*\{[^}]*\btime\b|\.clock\.setSystemTime\(/;
@@ -53,10 +59,15 @@ const ALLOWED = new Set([
   "workspace-snapshots-layout.test.tsx",
 ]);
 
-/** The source without its comments, so a comment that names the clock is not counted. */
+/**
+ * The source without its comments, so a comment that names the clock is not counted. A block
+ * comment is one that opens a line: a route's glob in a string (`${ORIGIN}/**`) also reads `/*`,
+ * and taken for a comment it hid the clock pinned after it (reconnecting-line-layout.test.tsx,
+ * 15 Dec 2026).
+ */
 function code(text: string): string {
   return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
@@ -102,4 +113,21 @@ test("the rule finds a page on the real clock, and not one pinned", () => {
   );
   expect(PINNED.test(code(pinned))).toBe(true);
   expect(PINNED.test(code(pinned.replaceAll("setFixedTime", "x")))).toBe(false);
+});
+
+test("a glob in a string is not a comment: the clock pinned after it is seen", () => {
+  const routed = [
+    "/** The page. */",
+    "async function open() {",
+    '  await page.route("http://openbot.test/**", (route) => route.fulfill({}));',
+    "  await page.clock.setFixedTime(at);",
+    "}",
+    // A later comment's close, which the glob's `/*` used to run to.
+    "/** The next. */",
+  ].join("\n");
+  expect(PINNED.test(code(routed))).toBe(true);
+  // A comment that only names the pin still doesn't count.
+  expect(
+    PINNED.test(code("  /*\n   * page.clock.setFixedTime(at)\n   */\n")),
+  ).toBe(false);
 });
