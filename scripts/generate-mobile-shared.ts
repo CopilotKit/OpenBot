@@ -26,7 +26,10 @@
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
  *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
  *   and `desktopStepEnding` (shared/desktop-step.ts) with `ownToolAttempt` and `ownToolFailedLabel`, so a step on a
- *   Windows computer that didn't happen reads "Didn't open program" on the phone as on the web, never "Opened program".
+ *   Windows computer that didn't happen reads "Didn't open program" on the phone as on the web, never "Opened program";
+ *   and `settingsAsk` and `routinesAsk`, what an approval of a settings tool or a Routines screen's tool asks to do,
+ *   so the phone's approval card says "add someone to a shared conversation" as the web's does. The phone kept its
+ *   own list of these, which had no words for a tool added after it was written.
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -109,7 +112,7 @@ async function writeToolName() {
     entry,
     [
       'export { researchRoleOfToolName } from "../../../shared/research";',
-      'export { ownToolAttempt, ownToolFailedLabel, readToolName } from "../../../shared/tool-name";',
+      'export { ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk } from "../../../shared/tool-name";',
       'export { desktopStepEnding } from "../../../shared/desktop-step";',
       'export { appName } from "../../../shared/app-name";',
       'export { eventName, eventWords } from "../../../shared/event-name";',
