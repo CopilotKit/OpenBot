@@ -9,8 +9,11 @@ on:
   # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
+  # And harness-cc, the long-lived integration branch: every push there runs everything too, so each
+  # pull request into it has its base's own run to be compared with, and a red that lands there shows
+  # the same day. FOUND 15 Dec 2026: harness-cc ran CI only by hand, so its reds landed unseen.
   push:
-    branches: [main]
+    branches: [main, harness-cc]
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
@@ -56,8 +59,9 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
   # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts). A newer
+  # push to harness-cc replaces the run in progress there: its newest commit is the baseline.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
