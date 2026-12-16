@@ -1553,7 +1553,11 @@ catalogues today with your keys instead; it refuses to run in CI.
 
 It fails when a shipped ID is retired, closed to new users or missing from its provider's
 catalogue, when a default has a shutdown date, or when a deprecations page or recorded catalogue
-couldn't be read or no longer parses. A model only the lock offers with a future shutdown date is
+couldn't be read or no longer parses. Each page is read by its structure, not its layout: any table,
+in Markdown, HTML or Markdoc, whose header cells name a model, a shutdown or retirement date and a
+replacement, under any heading and with its columns in any order. A page that gives no rows, or
+far fewer than it should (`MIN_SCHEDULE_ROWS` in the script, about half of what each gave on
+2026-12-16), fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
 #staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.
