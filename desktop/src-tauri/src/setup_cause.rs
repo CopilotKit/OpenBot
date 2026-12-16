@@ -36,6 +36,18 @@ pub enum SetupCause {
     WslFeatureRestartNeeded,
     /// A Windows service WSL needs is turned off (`Wsl/0x80070422`, the same in every language).
     WslServiceDisabled,
+    /// WSL can't start a virtual machine because virtualization is off in the firmware, or the
+    /// Virtual Machine Platform feature is off (`HCS_E_HYPERV_NOT_INSTALLED`, `0x80370102`).
+    VirtualizationOff,
+    /// Podman was told to use Hyper-V on a Windows that has none ("HyperV namespace not found",
+    /// #1860). OpenBot names WSL for every Podman command, so this names a regression.
+    HypervUnavailable,
+    /// WSL's kernel needs an update (`Wsl/0x800701bc`, "WSL 2 requires an update to its kernel
+    /// component").
+    WslUpdateNeeded,
+    /// A proxy on 127.0.0.1 makes WSL print a warning that Podman 6.2.0 read as the machine's
+    /// state, so the machine never counted as started (#1861).
+    LocalhostProxy,
     /// The engine's machine has to restart to take up user-mode networking, and can't while it
     /// runs.
     MachineRestartNeeded,
@@ -89,11 +101,15 @@ const DOWNLOAD_SAID: &str = "OpenBot couldn't download the software it needs. Ch
                              connection, proxy or firewall, and try again.";
 
 impl SetupCause {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 22] = [
         Self::WindowsRestartNeeded,
         Self::OpenedAsAdministrator,
         Self::WslFeatureRestartNeeded,
         Self::WslServiceDisabled,
+        Self::VirtualizationOff,
+        Self::HypervUnavailable,
+        Self::WslUpdateNeeded,
+        Self::LocalhostProxy,
         Self::MachineRestartNeeded,
         Self::MachineKeyShared,
         Self::DiskFull,
@@ -117,6 +133,10 @@ impl SetupCause {
             Self::OpenedAsAdministrator => "opened_as_administrator",
             Self::WslFeatureRestartNeeded => "wsl_feature_restart_needed",
             Self::WslServiceDisabled => "wsl_service_disabled",
+            Self::VirtualizationOff => "virtualization_off",
+            Self::HypervUnavailable => "hyperv_unavailable",
+            Self::WslUpdateNeeded => "wsl_update_needed",
+            Self::LocalhostProxy => "localhost_proxy",
             Self::MachineRestartNeeded => "machine_restart_needed",
             Self::MachineKeyShared => "machine_key_shared",
             Self::DiskFull => "disk_full",
@@ -160,6 +180,29 @@ impl SetupCause {
         // does not identify the disabled service, so no service is guessed.
         if any(&["wsl/0x80070422"]) {
             return Some(Self::WslServiceDisabled);
+        }
+        // WSL's own code, said the same in every language, and the number behind it.
+        if any(&["hcs_e_hyperv_not_installed", "0x80370102"]) {
+            return Some(Self::VirtualizationOff);
+        }
+        if any(&["hyperv namespace not found"]) {
+            return Some(Self::HypervUnavailable);
+        }
+        if any(&["0x800701bc", "requires an update to its kernel component"]) {
+            return Some(Self::WslUpdateNeeded);
+        }
+        // Podman 6.2.0 read WSL's warning about a localhost proxy as the machine's state. The
+        // warning is in the person's language, but every translation keeps "wsl:" and
+        // "localhost"; it is printed on every start, so it names the cause only when the machine
+        // never counted as running.
+        let localhost_proxy_warning = lower.split("wsl:").skip(1).any(|after| {
+            after
+                .lines()
+                .next()
+                .is_some_and(|line| line.contains("localhost"))
+        });
+        if localhost_proxy_warning && any(&["not in running state"]) {
+            return Some(Self::LocalhostProxy);
         }
         if any(&["without podman user-mode networking"]) {
             return Some(Self::MachineRestartNeeded);
@@ -317,6 +360,24 @@ impl SetupCause {
                 "Windows couldn't start a service OpenBot needs. Ask your Windows admin to check \
                  that the services for Windows Subsystem for Linux are turned on, then try again."
             }
+            Self::VirtualizationOff => {
+                "Virtualization is turned off on this computer, and OpenBot needs it. Turn it on \
+                 in your computer's firmware settings (often called BIOS), then restart and open \
+                 OpenBot again."
+            }
+            Self::HypervUnavailable => {
+                "OpenBot tried to use Hyper-V, which this edition of Windows doesn't have. Check \
+                 for an OpenBot update, then try again."
+            }
+            Self::WslUpdateNeeded => {
+                "Windows Subsystem for Linux needs an update before OpenBot can run. Open \
+                 PowerShell, run `wsl --update`, then open OpenBot again."
+            }
+            Self::LocalhostProxy => {
+                "A proxy running on this computer stops OpenBot from starting. Add \
+                 `autoProxy=false` under `[wsl2]` in the `.wslconfig` file in your user folder, \
+                 then restart Windows."
+            }
             Self::MachineRestartNeeded => {
                 "OpenBot needs to restart the software it runs on, and can't while it runs. Quit \
                  OpenBot, restart your computer, then open OpenBot again."
@@ -384,6 +445,10 @@ impl SetupCause {
             Self::WindowsRestartNeeded
             | Self::WslFeatureRestartNeeded
             | Self::WslServiceDisabled
+            | Self::VirtualizationOff
+            | Self::HypervUnavailable
+            | Self::WslUpdateNeeded
+            | Self::LocalhostProxy
             | Self::MachineRestartNeeded
             | Self::EngineNotAnswering => C::EngineUnavailable,
             Self::OpenedAsAdministrator | Self::MachineKeyShared | Self::PermissionDenied => {
@@ -454,6 +519,62 @@ mod tests {
              porque está desativado ou não tem dispositivos ativados associados. Código de erro: \
              Wsl/0x80070422; stderr: Error: the WSL import of guest OS failed",
             Some(SetupCause::WslServiceDisabled),
+        ),
+        // Measured on a Windows box with virtualization off, Podman 6.1.1, WSL 3.0.5.
+        (
+            "podman machine init exited with status 125; stdout: Looking up Podman Machine image \
+             at quay.io/podman/machine-os:6.1 to create VM\nImporting operating system into WSL \
+             (this may take a few minutes on a new WSL install)...\nWSL2 is unable to start since \
+             virtualization is not enabled on this machine.\nPlease ensure the \"Virtual Machine \
+             Platform\" optional component is enabled and virtualization is turned on in your \
+             computer's firmware settings.\n\nEnable \"Virtual Machine Platform\" by running: \
+             wsl.exe --install --no-distribution\n\nFor information please visit \
+             https://aka.ms/enablevirtualization\nError code: \
+             Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED; stderr: Error: \
+             the WSL import of guest OS failed: command C:\\Windows\\system32\\wsl.exe [wsl \
+             --import podman-openbot ... --version 2] failed: exit status 0xffffffff",
+            Some(SetupCause::VirtualizationOff),
+        ),
+        // Measured on a Windows box without Hyper-V, Podman 6.1.1 told to use it, as 1.2.23 ran
+        // it (#1860).
+        (
+            "podman machine init exited with status 125; stdout: Looking up Podman Machine image \
+             at quay.io/podman/machine-os:6.1 to create VM\nGetting image source signatures\n\
+             Writing manifest to image destination; stderr: Error: HyperV namespace not found, is \
+             HyperV enabled?",
+            Some(SetupCause::HypervUnavailable),
+        ),
+        // WSL's message, as Microsoft's WSL troubleshooting page gives it.
+        (
+            "WSL 2 requires an update to its kernel component. For information please visit \
+             https://aka.ms/wsl2kernel\nError code: Wsl/0x800701bc",
+            Some(SetupCause::WslUpdateNeeded),
+        ),
+        ("Wsl/0x800701bc", Some(SetupCause::WslUpdateNeeded)),
+        // Measured on a Windows box with a system proxy on 127.0.0.1 and Podman 6.2.0 (#1861).
+        (
+            "podman machine start openbot exited with status 125; stdout: Starting machine \
+             \"openbot\"\nStarting user-mode networking...\nAPI forwarding listening on: \
+             npipe:////./pipe/docker_engine; stderr: wsl: A localhost proxy configuration was \
+             detected but not mirrored into WSL. WSL in NAT mode does not support localhost \
+             proxies.\nwsl: A localhost proxy configuration was detected but not mirrored into \
+             WSL. WSL in NAT mode does not support localhost proxies.\nError: machine did not \
+             transition into running state: ssh error: machine not in running state",
+            Some(SetupCause::LocalhostProxy),
+        ),
+        // The same warning in Chinese, as #1861 reported it.
+        (
+            "stderr: wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 \
+             localhost 代理。\nError: machine did not transition into running state: ssh error: \
+             machine not in running state",
+            Some(SetupCause::LocalhostProxy),
+        ),
+        // The warning on a start that failed for another reason names nothing by itself; Podman
+        // 6.1.1 prints it on every start that works.
+        (
+            "stderr: wsl: A localhost proxy configuration was detected but not mirrored into WSL. \
+             WSL in NAT mode does not support localhost proxies.\nError: some novel failure",
+            None,
         ),
         (
             "openbot was started without Podman user-mode networking",
@@ -571,7 +692,6 @@ mod tests {
         // not.
         ("exit status 0xffffffff", None),
         ("Error 0x80070422", None),
-        ("Wsl/0x800701bc", None),
         ("some novel failure", None),
         // OpenBot's own sentences are never a cause's words.
         ("This part stopped. What happened is said below.", None),

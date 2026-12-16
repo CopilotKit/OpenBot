@@ -4645,12 +4645,14 @@ table ip nat { # handle 5
 
     #[test]
     fn other_disabled_services_do_not_get_wsl_instructions() {
-        for error in ["Error 0x80070422", "Wsl/0x800701bc", "WSL import failed"] {
+        for error in ["Error 0x80070422", "WSL import failed"] {
             assert_eq!(
                 explain_machine_error(error),
                 "OpenBot couldn't prepare this computer to run it. Try again."
             );
         }
+        // WSL's code for a kernel that needs an update has its own step to take.
+        assert!(explain_machine_error("Wsl/0x800701bc").contains("wsl --update"));
     }
 
     /// A step that stopped keeps the engine's words, and does not make them the headline. This is
