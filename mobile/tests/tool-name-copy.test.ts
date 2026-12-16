@@ -32,6 +32,9 @@ const others = [
   "mcp__github__create_issue",
   "mcp__routines__create_goal",
   "mcp__openbot-settings__update_setting",
+  // A shared conversation's and a conversation's own jobs, which the phone draws as a step line, not a card.
+  "mcp__openbot-settings__manage_shared_conversation",
+  "mcp__openbot-settings__manage_conversation",
   "listAPIs",
   "x",
   "",
