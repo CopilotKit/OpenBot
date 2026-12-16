@@ -753,38 +753,44 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
    * A dashboard's table scrolls within its own height, and its scrollbar sits on its right edge. On a
    * Mac, and wherever scrollbars overlay the page, the scrollbar is drawn over the content while the
    * rows scroll, so a last column flush to that edge had its figures covered (reported 2026-12-16).
-   * Its last column keeps room from the edge, in light and dark, wide and narrow.
+   * Its last column keeps room from the edge, in light and dark, wide and narrow, in Chromium and in
+   * Safari's engine (whose scrollbars overlay on a Mac).
    */
-  for (const theme of THEMES)
-    for (const width of WIDTHS)
-      test(`a table that scrolls keeps its last column clear of the scrollbar (${theme}, ${width})`, async () => {
-        const { page } = await open(
-          "dashboard",
-          theme,
-          width,
-          READY.dashboard as string,
-        );
-        try {
-          const table = page.locator(
-            '[data-widget-id="reps_table"] [data-slot="artifact-table"]',
+  for (const engine of ["chromium", "webkit"] as const)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a table that scrolls keeps its last column clear of the scrollbar (${engine}, ${theme}, ${width})`, async () => {
+          const { page } = await open(
+            "dashboard",
+            theme,
+            width,
+            READY.dashboard as string,
+            engine,
           );
-          await expectSettled(() =>
-            table.evaluate((element) => element.style.maxHeight),
-          ).not.toBe("");
-          const room = (cell: string) =>
-            table
-              .locator(cell)
-              .first()
-              .evaluate((element) =>
-                Number.parseFloat(getComputedStyle(element).paddingRight),
-              );
-          await expectSettled(() => room("thead th:last-child")).toBe(12);
-          await expectSettled(() => room("tbody td:last-child")).toBe(12);
-          await shoot(page, `kinds-dashboard-table-${theme}-${width}`);
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+          try {
+            const table = page.locator(
+              '[data-widget-id="reps_table"] [data-slot="artifact-table"]',
+            );
+            await expectSettled(() =>
+              table.evaluate((element) => element.style.maxHeight),
+            ).not.toBe("");
+            const room = (cell: string) =>
+              table
+                .locator(cell)
+                .first()
+                .evaluate((element) =>
+                  Number.parseFloat(getComputedStyle(element).paddingRight),
+                );
+            await expectSettled(() => room("thead th:last-child")).toBe(12);
+            await expectSettled(() => room("tbody td:last-child")).toBe(12);
+            await shoot(
+              page,
+              `kinds-dashboard-table-${engine}-${theme}-${width}`,
+            );
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
 
   test("narrow: figures two to a row, charts full width", async () => {
     const { page } = await open(
