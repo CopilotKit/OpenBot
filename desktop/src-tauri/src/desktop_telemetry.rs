@@ -205,6 +205,116 @@ fn open_then_launch<R: tauri::Runtime>(
     follow_the_engine(app);
     // The same reading of the choice that opened the state: one decision for the launch.
     first_screen(app, setup_ended);
+    open_welcome_page(app);
+}
+
+/// open.bot's welcome page for OpenBot Desktop, which a new installation opens once
+/// (`open_welcome_page`).
+pub const WELCOME_PAGE: &str = "https://open.bot/welcome/desktop";
+
+/// The repository OpenBot's own releases come from. A distributor's build names its own.
+const OPENBOT_REPOSITORY: &str = "CopilotKit/OpenBot";
+
+/**
+A brand-new installation's first launch opens open.bot's welcome page once, in the person's own
+browser, with this installation's usage-data id (`installation_id`) as `install_id` in the
+address's fragment (`welcome_page_address`). The page tells OpenBot Cloud where the person came
+from, and once this installation signs in to OpenBot Cloud it reports the same id
+(`recordDesktopInstallation`), so the two are joined there. No new id is made for it.
+
+Only when every one of these holds:
+
+- The telemetry state did not exist until this launch opened it, and setup had not already ended
+  with a connection (`telemetry::Telemetry::take_new_installation`). The next launch finds the
+  state this one wrote, so it opens nothing, and nor does a launch after an update. A launch with
+  `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK` set deletes the state, as every opt-out does,
+  so the first launch that shares again after one finds none and opens the page again.
+- The person shares usage data. With Settings' switch off, or either environment opt-out set, there
+  is no id, and nothing opens.
+- The app is OpenBot's own (`deployment_release::compiled_distribution`). A distributor's build
+  never sends its people to open.bot.
+- It is a release build. A development build (`tauri dev`) opens nothing, unless an end-to-end test
+  catches what it opens (`OPENBOT_DESKTOP_TEST_BROWSER`); a test opens it only for an app that asked
+  (`WelcomePageForTest`), so a launch in one test never reaches the browser another test holds.
+
+A browser that does not open it is logged, never shown to the person and never asked again. Neither
+log line carries the id.
+*/
+fn open_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(state) = app.try_state::<DesktopTelemetry>() else {
+        return;
+    };
+    // Taken first, whatever else holds: only this launch's first look sees a new installation.
+    let new_installation = state.emitter.take_new_installation();
+    let id = installation_id(app);
+    let Some(address) = welcome_page_to_open(
+        new_installation,
+        opens_the_welcome_page(app),
+        &openbot_desktop_lib::deployment_release::compiled_distribution().repository,
+        id.as_deref(),
+    ) else {
+        return;
+    };
+    let id = id.unwrap_or_default();
+    match crate::desktop_connected::open_in_browser(address.as_str()) {
+        Ok(()) => log::info!("[welcome] opened open.bot's welcome page in the browser"),
+        Err(error) => log::warn!(
+            "[welcome] the browser did not open open.bot's welcome page: {}",
+            error.replace(&id, "<installation id>")
+        ),
+    }
+}
+
+/// The welcome page this launch opens, if any: only for a brand-new installation (`new_installation`)
+/// whose build opens it (`opens`: a release build), from OpenBot's own repository (never a
+/// distributor's `repository`), that shares usage data (`id`, its installation id; none when it
+/// doesn't). Each condition alone keeps it shut (`open_welcome_page`).
+fn welcome_page_to_open(
+    new_installation: bool,
+    opens: bool,
+    repository: &str,
+    id: Option<&str>,
+) -> Option<reqwest::Url> {
+    if !new_installation || !opens || repository != OPENBOT_REPOSITORY {
+        return None;
+    }
+    welcome_page_address(id?)
+}
+
+/// The welcome page's address for `id`: in the fragment (`#install_id=<id>`), which the browser
+/// never sends to a server, so no server's log ever holds it. Encoded as a form is, as the window's
+/// sign-in fragment is (`connected::window::signed_in_address`): the page reads it with
+/// `URLSearchParams`.
+fn welcome_page_address(id: &str) -> Option<reqwest::Url> {
+    let mut form = reqwest::Url::parse("form:/").ok()?;
+    form.query_pairs_mut().append_pair("install_id", id);
+    let mut address = reqwest::Url::parse(WELCOME_PAGE).ok()?;
+    address.set_fragment(form.query());
+    Some(address)
+}
+
+/// Whether this build opens the welcome page at all: a release build, or a development build an
+/// end-to-end test runs (`OPENBOT_DESKTOP_TEST_BROWSER`). A test, only for an app that asked.
+fn opens_the_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    if cfg!(test) {
+        return opens_the_welcome_page_in_test(app);
+    }
+    !cfg!(debug_assertions) || std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER").is_some()
+}
+
+/// An app a test launches opens the welcome page while it holds this. The test browser is one for
+/// the whole test process, so every other launch in a test leaves it alone.
+#[cfg(test)]
+pub(crate) struct WelcomePageForTest;
+
+#[cfg(test)]
+fn opens_the_welcome_page_in_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<WelcomePageForTest>().is_some()
+}
+
+#[cfg(not(test))]
+fn opens_the_welcome_page_in_test<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> bool {
+    false
 }
 
 /// `initialize` as the app runs it, sharing, in `data_dir` and sending nowhere: for tests of a
@@ -2000,6 +2110,42 @@ pub(crate) mod sink {
 
 #[cfg(test)]
 mod tests {
+    /// Each of the welcome page's conditions alone keeps it shut: an installation that isn't new, a
+    /// build that doesn't open it, a distributor's build, and one that doesn't share usage data.
+    #[test]
+    fn the_welcome_page_opens_only_when_every_condition_holds() {
+        use super::welcome_page_to_open as to_open;
+        let id = "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88";
+        let ours = "CopilotKit/OpenBot";
+        assert_eq!(
+            to_open(true, true, ours, Some(id)).map(String::from),
+            Some(format!("https://open.bot/welcome/desktop#install_id={id}"))
+        );
+        assert_eq!(to_open(false, true, ours, Some(id)), None, "not new");
+        assert_eq!(
+            to_open(true, false, ours, Some(id)),
+            None,
+            "not a release build"
+        );
+        for distributor in [
+            "Example/OpenBot",
+            "copilotkit/openbot",
+            "CopilotKit/OpenBot-fork",
+            "",
+        ] {
+            assert_eq!(
+                to_open(true, true, distributor, Some(id)),
+                None,
+                "a distributor's build: {distributor:?}"
+            );
+        }
+        assert_eq!(
+            to_open(true, true, ours, None),
+            None,
+            "usage data not shared"
+        );
+    }
+
     use super::*;
     use crate::test_support::temp_root;
     use tauri::Manager;

@@ -719,6 +719,150 @@ mod connected_ipc {
         }
     }
 
+    /// An app launched as `launched_connected_to` launches it, after `after` when given (the next
+    /// launch on the same `connection.json`), that opens the welcome page as a release build does
+    /// (`desktop_telemetry::WelcomePageForTest`).
+    fn launched_for_the_welcome_page(
+        address: Option<&str>,
+        after: Option<&Connected>,
+        data: &std::path::Path,
+    ) -> Connected {
+        let shell = Connected::new();
+        if let Some(after) = after {
+            desktop_connected::use_for_test(
+                shell.handle(),
+                after.config.clone(),
+                after.store.clone(),
+            );
+        }
+        if let Some(address) = address {
+            shell.choose(choice::Mode::Connected, address, None);
+        }
+        shell.handle().manage(desktop_telemetry::WelcomePageForTest);
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        shell
+    }
+
+    /// The person's browser, noting every address the app opens in it.
+    fn noting_browser() -> (
+        desktop_connected::UsingBrowser,
+        Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noting = opened.clone();
+        let using = desktop_connected::use_browser_for_test(move |address: &str| {
+            noting.lock().unwrap().push(address.to_owned());
+            Ok(())
+        });
+        (using, opened)
+    }
+
+    /**
+    A brand-new installation's first launch opens open.bot's welcome page in the browser once, with
+    the installation's usage-data id in the fragment: the same id OpenBot Cloud is told after a
+    sign-in (`desktop_telemetry::installation_id`), so the two meet there. The next launch on the
+    same data opens nothing. A distributor's build never opens it, so there this launch opens
+    nothing either.
+    */
+    #[test]
+    fn a_new_installations_first_launch_opens_the_welcome_page_once_with_its_usage_data_id() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::a_new_installations_first_launch_opens_the_welcome_page_once_with_its_usage_data_id",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        openbot_desktop_lib::usage_data::set_off(false);
+        let official = openbot_desktop_lib::deployment_release::compiled_distribution().repository
+            == "CopilotKit/OpenBot";
+        let (_browser, opened) = noting_browser();
+        let data = temp_root("openbot-welcome-new");
+
+        let first = launched_for_the_welcome_page(None, None, &data);
+        let id = desktop_telemetry::installation_id(first.handle()).expect("sharing gives the id");
+        let expected = if official {
+            vec![format!("https://open.bot/welcome/desktop#install_id={id}")]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(*opened.lock().unwrap(), expected, "the first launch");
+        desktop_telemetry::launched(first.handle());
+        assert_eq!(*opened.lock().unwrap(), expected, "once in a launch");
+
+        let next = launched_for_the_welcome_page(None, Some(&first), &data);
+        assert_eq!(
+            desktop_telemetry::installation_id(next.handle()).as_deref(),
+            Some(id.as_str()),
+            "the same installation"
+        );
+        assert_eq!(*opened.lock().unwrap(), expected, "the next launch");
+        drop(next);
+        drop(first);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A new installation that doesn't share usage data opens no welcome page: not with Settings'
+    /// switch off, and not with either environment opt-out set.
+    #[test]
+    fn a_new_installation_that_does_not_share_usage_data_opens_no_welcome_page() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::a_new_installation_that_does_not_share_usage_data_opens_no_welcome_page",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let (_browser, opened) = noting_browser();
+        let data = temp_root("openbot-welcome-not-shared");
+        openbot_desktop_lib::usage_data::set_off(true);
+        drop(launched_for_the_welcome_page(None, None, &data));
+        assert!(opened.lock().unwrap().is_empty(), "Settings off");
+        openbot_desktop_lib::usage_data::set_off(false);
+        for variable in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
+            let _ = std::fs::remove_dir_all(&data);
+            std::env::set_var(variable, "1");
+            drop(launched_for_the_welcome_page(None, None, &data));
+            std::env::remove_var(variable);
+            assert!(opened.lock().unwrap().is_empty(), "{variable}");
+        }
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A launch on an installation that already has its usage data opens no welcome page: the
+    /// first launch after an update, on the state an earlier version saved. Nor does a launch whose
+    /// setup already ended with a connection, though it finds no usage data saved.
+    #[test]
+    fn an_update_or_a_finished_setup_opens_no_welcome_page() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::an_update_or_a_finished_setup_opens_no_welcome_page",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        openbot_desktop_lib::usage_data::set_off(false);
+        let (_browser, opened) = noting_browser();
+
+        // The state an earlier version (1.2.3) saved, then this version's first launch on it.
+        let updated = temp_root("openbot-welcome-updated");
+        let earlier = desktop_telemetry::DesktopTelemetry::for_tests(updated.clone(), true);
+        let shell = launched_for_the_welcome_page(None, None, &updated);
+        assert!(desktop_telemetry::installation_id(shell.handle()).is_some());
+        assert!(opened.lock().unwrap().is_empty(), "after an update");
+        drop(shell);
+        drop(earlier);
+
+        // Connected elsewhere already, with no usage data saved (it was off then).
+        let connected = temp_root("openbot-welcome-connected");
+        let shell = launched_for_the_welcome_page(Some(ADDRESS), None, &connected);
+        assert!(desktop_telemetry::installation_id(shell.handle()).is_some());
+        assert!(opened.lock().unwrap().is_empty(), "setup already ended");
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&updated);
+        let _ = std::fs::remove_dir_all(&connected);
+    }
+
     /// Move to Cloud from an OpenBot on this computer whose activation was never recorded (usage
     /// data was off when it started): the connection it keeps ends the setup session this launch
     /// opened, though the move says no `openbot_connect`, so neither the quit nor the next launch
