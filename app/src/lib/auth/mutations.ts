@@ -185,7 +185,7 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       // Forgotten before any branch, so the desktop and hosted paths forget too and the next visit shows no app frame to a visitor.
       forgetSignedIn();
       // And the lists kept in this browser for them (lib/persisted-reads.ts): nothing of theirs stays behind.
-      forgetPersistedReads();
+      await forgetPersistedReads();
       if (await connectedThroughDesktop(queryClient)) {
         await signOutThroughDesktop();
         return { leaving: true };
