@@ -79,6 +79,11 @@ export type TestInbox = {
   questions?: readonly unknown[];
   /** The app actions the person set, as the server keeps them. Only on a server with modes. */
   toolPermissions?: readonly { toolRef: string; level: string }[];
+  /**
+   * The app actions an admin set for everybody (Always ask or Blocked). Given, the server answers the
+   * organization's tool permissions; left out, as one from before them (a 404).
+   */
+  teamToolPermissions?: readonly { toolRef: string; level: string }[];
 };
 
 /** Whether the test's server has approval modes and tool permissions. */
@@ -144,7 +149,17 @@ export function approvalSettingsBody(inbox: TestInbox) {
 }
 
 export const TOOL_PERMISSIONS_PATH = `${ME}/tool-permissions`;
+/** What an admin set each app action to for everybody. */
+export const TEAM_TOOL_PERMISSIONS_PATH = `${ORGANIZATION}/tool-permissions`;
 const UPDATED_AT = "2026-12-14T09:30:00.000Z";
+
+/** One stored tool permission, in the API's shape, from its ref. */
+const permissionBody = (permission: { toolRef: string; level: string }) => ({
+  ...permission,
+  appId: permission.toolRef.slice(0, permission.toolRef.lastIndexOf("/")),
+  toolName: permission.toolRef.slice(permission.toolRef.lastIndexOf("/") + 1),
+  updatedAt: UPDATED_AT,
+});
 
 /** The path of a request, whatever it was made with: no origin and no query. */
 function pathOf(input: unknown): string {
@@ -257,14 +272,13 @@ export function approvalInboxResponse(
     return page(
       contract.ListToolPermissionsResponse,
       "toolPermissions",
-      (inbox.toolPermissions ?? []).map((permission) => ({
-        ...permission,
-        appId: permission.toolRef.slice(0, permission.toolRef.lastIndexOf("/")),
-        toolName: permission.toolRef.slice(
-          permission.toolRef.lastIndexOf("/") + 1,
-        ),
-        updatedAt: UPDATED_AT,
-      })),
+      (inbox.toolPermissions ?? []).map(permissionBody),
+    );
+  if (path === TEAM_TOOL_PERMISSIONS_PATH && inbox.teamToolPermissions)
+    return page(
+      ruleContract.ListOrganizationToolPermissionsResponse,
+      "toolPermissions",
+      inbox.teamToolPermissions.map(permissionBody),
     );
   return undefined;
 }
@@ -384,6 +398,21 @@ export function approvalWriteResponse(
     });
   }
   const tool = /\/tool-permissions\/([^/]+)\/([^/]+)$/.exec(path);
+  if (
+    path.startsWith(`${TEAM_TOOL_PERMISSIONS_PATH}/`) &&
+    tool &&
+    method === "PUT"
+  ) {
+    const appId = decodeURIComponent(tool[1] ?? "");
+    const toolName = decodeURIComponent(tool[2] ?? "");
+    return served(ruleContract.SetOrganizationToolPermissionResponse, {
+      toolRef: `${appId}/${toolName}`,
+      appId,
+      toolName,
+      level: body.level,
+      updatedAt: UPDATED_AT,
+    });
+  }
   if (
     path.startsWith(`${TOOL_PERMISSIONS_PATH}/`) &&
     tool &&
