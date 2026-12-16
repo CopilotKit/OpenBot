@@ -10,6 +10,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * New conversation opens a new conversation from every page on the strip.
@@ -35,7 +36,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "new-conversation-from-anywhere.fixture.tsx"),
     ],

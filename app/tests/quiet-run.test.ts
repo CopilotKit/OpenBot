@@ -668,7 +668,7 @@ test("how a run ended is read from the server, and only a run that finished coun
   /*
    * A run that ended to ask the person (an approval card, a question) waits on them: it never stopped.
    * FOUND IN THE SIDE BY SIDE WITH CLAUDE: read as stopped, the conversation said "The Bot stopped
-   * before it finished", with Carry on, above the card that was waiting for the person.
+   * before it finished", with Continue, above the card that was waiting for the person.
    */
   server(async () => ended("interrupted"));
   const waiting = await askRunEnding("channel_1", "run-7");

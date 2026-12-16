@@ -27,6 +27,7 @@ import catalogues from "./fixtures/composio-action-names.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Admin screens that list an app's actions for a person to choose from hold their layout, wide
@@ -299,7 +300,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "readable-actions-screens.fixture.tsx"),
     ],

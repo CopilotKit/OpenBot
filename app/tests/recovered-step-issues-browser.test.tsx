@@ -12,6 +12,7 @@ import {
 } from "./recovered-step-issues.data";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A step that didn't work and that the Bot got past in the same turn, in a real browser.
@@ -51,7 +52,7 @@ const LAST_WORDS: Record<Turn, string> = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "recovered-step-issues-browser.fixture.tsx"),
     ],

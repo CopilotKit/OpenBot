@@ -9,6 +9,7 @@ import { meBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * WHAT THE PERSON TYPED SURVIVES A HOSTED SIGN-IN RENEWAL, in a real browser. On a hosted OpenBot
@@ -211,7 +212,7 @@ class HostedOpenBot {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "renewal-keeps-typing.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

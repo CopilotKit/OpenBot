@@ -44,11 +44,29 @@ function watchContext(context: BrowserContext) {
   return context;
 }
 
+/**
+ * What every context is given before a test can use it, whoever asked for it and however it got its
+ * browser (launch, connect, connectOverCDP, launchPersistentContext): browser-bundle.ts's route for
+ * split bundles' chunks. Here because this module already patches Playwright for every context
+ * (`watchBrowser`); a second patch of the same methods would wrap this one's.
+ */
+const preparing = new Set<(context: BrowserContext) => Promise<unknown>>();
+
+/** Give every browser context made from now on `prepare`, before the test gets it. */
+export function onEveryContext(
+  prepare: (context: BrowserContext) => Promise<unknown>,
+) {
+  preparing.add(prepare);
+}
+
 /** Watch every context `browser` makes, and so every page, `newPage`'s own included. */
 function watchBrowser(browser: Browser) {
   const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
-    watchContext(await newContext(...args));
+  browser.newContext = async (...args: Parameters<Browser["newContext"]>) => {
+    const context = await newContext(...args);
+    for (const prepare of preparing) await prepare(context);
+    return watchContext(context);
+  };
   return browser;
 }
 
@@ -117,6 +135,27 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     type.launch = async (...args: Parameters<typeof type.launch>) => {
       const again = async () => watchBrowser(await launch(...args));
       return relaunching(await again(), again);
+    };
+    // Every other way a test gets a browser or a context gets the same: a browser reached through
+    // launchServer and connect (live-turn-memory, long-turn-reopen, renderer-memory) is not one
+    // `launch` made. Not relaunched: the server it was connected to is the test's own.
+    // Both are overloaded; the arguments pass through untouched, whichever overload they are.
+    type Connecting = (...args: unknown[]) => Promise<Browser>;
+    const connect = type.connect.bind(type) as Connecting;
+    type.connect = (async (...args: unknown[]) =>
+      watchBrowser(await connect(...args))) as typeof type.connect;
+    const connectOverCDP = type.connectOverCDP.bind(type) as Connecting;
+    type.connectOverCDP = (async (...args: unknown[]) =>
+      watchBrowser(
+        await connectOverCDP(...args),
+      )) as typeof type.connectOverCDP;
+    const persistent = type.launchPersistentContext.bind(type);
+    type.launchPersistentContext = async (
+      ...args: Parameters<typeof type.launchPersistentContext>
+    ) => {
+      const context = await persistent(...args);
+      for (const prepare of preparing) await prepare(context);
+      return watchContext(context);
     };
   }
 }

@@ -1,10 +1,10 @@
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
   type InfiniteData,
   infiniteQueryOptions,
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
@@ -60,6 +60,8 @@ export type AgentChannel = {
    * ChatGPT"). Absent from one started in OpenBot, and from a server that predates imports.
    */
   importedFrom?: ConversationImportedFrom;
+  /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
+  shared?: boolean;
 };
 
 /**

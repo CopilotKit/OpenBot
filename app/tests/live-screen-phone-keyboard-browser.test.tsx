@@ -16,6 +16,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -123,7 +124,7 @@ const BROWSER_STATE = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],

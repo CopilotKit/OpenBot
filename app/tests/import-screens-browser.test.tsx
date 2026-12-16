@@ -45,6 +45,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Importing a ChatGPT export, on the app's real route tree in a real browser.
@@ -720,7 +721,7 @@ class FakeServer {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "import-screens.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.

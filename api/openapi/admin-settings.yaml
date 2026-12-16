@@ -694,6 +694,112 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/shared-conversations:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getSharedConversationsSetting
+      summary: Read whether the organization allows shared conversations
+      description: >-
+        Return whether the organization's members may use shared
+        conversations, where this OpenBot offers them. On by default. Every
+        member may read it. Whether shared conversations are offered to the
+        caller is getDeployment's sharedConversations, which also holds this
+        OpenBot's configuration; this is the organization's own switch. Kept
+        apart from the organization's other settings, whose answer the apps
+        already released hold closed to new fields.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The switch.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                defaults:
+                  value:
+                    enabled: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateSharedConversationsSetting
+      summary: Turn shared conversations on or off for the organization
+      description: >-
+        Turn shared conversations on or off for the organization's members.
+        Off, getDeployment answers sharedConversations false to every member
+        and the operations that serve only shared conversations answer 403
+        SHARED_CONVERSATIONS_OFF. On, they are offered again to the people
+        this OpenBot's configuration names. The change is recorded on the
+        audit trail with what it was before. Only an administrator of the
+        organization may change it.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSharedConversationsSettingRequest'
+            examples:
+              off:
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                off:
+                  value:
+                    enabled: false
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/capabilities:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -2069,6 +2175,22 @@ components:
             and createMyWindowsComputer, and canCreate on getWindowsComputer.
             Absent or false, those operations answer 404, so an app shows no
             such switch or button and doesn't ask.
+        sharedConversations:
+          type: boolean
+          description: >-
+            Whether shared conversations are offered to the caller: several
+            people and one or more Bots that work for the conversation. It is
+            answered for the signed-in caller, so two people in one
+            organization may read different values: the server offers it to
+            the people its configuration names, in an organization whose
+            administrators haven't switched it off
+            (getSharedConversationsSetting). Read without signing in, it is
+            absent.
+            Absent or false, an app shows nothing of shared conversations, the
+            operations that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF, and the events socket sends this person
+            none of their frames. Read it again after signing in as someone
+            else.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -2211,6 +2333,19 @@ components:
             check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
             way out to the internet does. Absent from a server older than it:
             a client then asks nothing and shows nothing.
+        usagePixel:
+          type: boolean
+          description: >-
+            Whether an app counts its loads with OpenBot by CopilotKit's usage
+            pixel (Scarf): one image request per load of the app, carrying no
+            person, organization or conversation, and only where the person's
+            consent, region and usage-data choice allow it. True only on
+            OpenBot Cloud and on the personal edition that OpenBot Desktop
+            starts on the person's own computer. False on every OpenBot a
+            company runs itself, and on the personal edition run from source or
+            from a container, where an app loads nothing and sends nothing to
+            Scarf. No setting turns it on. Absent from a server older than it:
+            false.
     OpenBotUpdate:
       type: object
       description: >-
@@ -2388,6 +2523,28 @@ components:
             saved and read back, and has no effect. To limit which models
             people may pick, set modelAllowlist (or a team's models,
             replaceTeamModels) instead.
+    SharedConversationsSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            Whether the organization's members may use shared conversations,
+            where this OpenBot offers them. On by default; it never offers
+            them to anyone this OpenBot's configuration doesn't name. Off,
+            getDeployment answers sharedConversations false to every member,
+            nobody can start or join a shared conversation, and the operations
+            that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF.
+    UpdateSharedConversationsSettingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: On or off.
     AppsSetting:
       type: object
       description: >-

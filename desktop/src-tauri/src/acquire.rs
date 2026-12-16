@@ -73,6 +73,26 @@ impl StepOutcome {
         }
     }
 
+    /// What this step's failure was, as its own output names it: the same cause that chose `said`
+    /// (`explain_machine_error`), for the usage data. None for a step that worked, or one whose
+    /// output names no cause.
+    pub fn cause(&self) -> Option<crate::setup_cause::SetupCause> {
+        if self.ok {
+            return None;
+        }
+        self.detail
+            .as_deref()
+            .and_then(crate::setup_cause::SetupCause::of)
+    }
+
+    /// What the log says of this step: the sentence, and the command's own words under it.
+    pub fn logged(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{}\n{detail}", self.said),
+            None => self.said.clone(),
+        }
+    }
+
     /// This step's failure, for a caller that has to return one.
     pub fn problem(&self) -> crate::problem::Problem {
         let mut problem = crate::problem::Problem::plain(self.said.clone());
@@ -296,9 +316,8 @@ fn podman_as_is_with(
 const MACHINE_SSH_LIMIT: Duration = Duration::from_secs(60);
 
 /// Said when a `machine ssh` timed out and the machine's key can be read by other accounts.
-/// `explain_machine_error` reads it.
-const KEY_SHARED: &str =
-    "Windows' ssh will not use the machine's key, because other accounts can read it";
+/// `setup_cause::SetupCause::of` reads it.
+use crate::setup_cause::KEY_SHARED;
 
 /// `podman machine ssh`, failing at `MACHINE_SSH_LIMIT`. Only then is `shared` asked why, so a
 /// machine that answers pays nothing for the check.
@@ -680,8 +699,9 @@ const USER_MODE_DEVICE: &str = "podman-usermode";
 const HOST_GATEWAY_WAIT: Duration = Duration::from_secs(30);
 const HOST_GATEWAY_RETRY_EVERY: Duration = Duration::from_secs(1);
 /// Said in a failure when the machine's network is still down after restarting it: only a Windows
-/// restart has been seen to bring it back. `explain_machine_error` and `StepOutcome::problem` read it.
-const NETWORK_NOT_UP: &str = "user-mode networking is not working in the openbot VM";
+/// restart has been seen to bring it back. `setup_cause::SetupCause::of` and
+/// `StepOutcome::problem` read it.
+use crate::setup_cause::NETWORK_NOT_UP;
 
 /// How a wait reads the time and lets it pass: the real clock, or a test's.
 struct Clock<N, P> {
@@ -1195,7 +1215,46 @@ fn start_machine_with<H>(
     {
         return StepOutcome::stopped(Step::StartMachine, &error);
     }
+    configure_registry_mirror(&mut run);
     StepOutcome::went(Step::StartMachine, started)
+}
+
+/// Where the machine's engine reads OpenBot's mirrors, rootful and rootless alike.
+const REGISTRY_MIRROR_CONFIG: &str = "/etc/containers/registries.conf.d/90-openbot-mirror.conf";
+
+/**
+OpenBot's own machine's engine asks OpenBot's copies of Docker Hub and ghcr.io first, on every
+platform (`local_images::Mirror::registries_conf` says why). Written at every start, which costs one
+`cmp` when it is there already, and the engine's API service restarted only when it changed, as the
+host-gateway setting is. Never stops the start: without it the engine pulls from the registries
+themselves, as it did before, and the log says so.
+*/
+fn configure_registry_mirror(run: &mut impl FnMut(&[&str]) -> Result<String, String>) {
+    let script = registry_mirror_script(&crate::local_images::Mirror::standard().registries_conf());
+    if let Err(error) = run(&["machine", "ssh", MACHINE, &script]) {
+        log::warn!("[engine] could not give {MACHINE} OpenBot's image mirrors: {error}");
+    }
+}
+
+/// Through `sudo`, a no-op for root and passwordless for the machine's own user, so it holds
+/// whichever of the two `machine ssh` logs in as. Both API services are restarted on a change: a
+/// machine an older release made rootless serves its engine from the user's.
+fn registry_mirror_script(conf: &str) -> String {
+    format!(
+        "set -e; \
+         target=\"{REGISTRY_MIRROR_CONFIG}\"; \
+         tmp=\"$(mktemp)\"; \
+         cat > \"$tmp\" <<'EOF'\n{conf}EOF\n\
+         if sudo test -f \"$target\" && sudo cmp -s \"$tmp\" \"$target\"; then \
+           rm \"$tmp\"; \
+         else \
+           sudo mkdir -p \"$(dirname \"$target\")\"; \
+           sudo install -m 0644 \"$tmp\" \"$target\"; \
+           rm \"$tmp\"; \
+           sudo systemctl try-restart podman.service; \
+           systemctl --user try-restart podman.service 2>/dev/null || true; \
+         fi"
+    )
 }
 
 /**
@@ -1323,46 +1382,15 @@ pub fn hold_pipe_name(_name: &str) -> Option<()> {
 /// In the person's words, with what to do. Podman's own words stay behind the sentence, in the
 /// failure's detail and the logs; a failure nobody has explained here says so plainly rather than
 /// putting them on the screen.
+///
+/// The cause comes from `setup_cause`, the one list of causes, which also names it in the usage
+/// data (`StepOutcome::cause`): the sentence and the usage data can't say two different things.
 fn explain_machine_error(error: &str) -> String {
-    if error.contains(NETWORK_NOT_UP) {
-        return "Windows needs to restart to finish setting up the software OpenBot runs on. \
-                Restart Windows, then open OpenBot again."
-            .into();
-    }
-    if error.contains("WSL_E_LOCAL_SYSTEM_NOT_SUPPORTED") {
-        return "OpenBot was opened as an administrator, and this step can't run that way. Quit \
-                OpenBot and open it again normally."
-            .into();
-    }
-    if error.contains("WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED") {
-        return "Windows needs a restart to finish turning on a feature OpenBot needs. Restart \
-                Windows, then open OpenBot again."
-            .into();
-    }
-    // WSL keeps this code across display languages (the report in #1513 was Portuguese).
-    // It does not identify the disabled service, so do not guess one or change service settings.
-    if error.to_ascii_lowercase().contains("wsl/0x80070422") {
-        return "Windows couldn't start a service OpenBot needs. Ask your Windows admin to check \
-                that the services for Windows Subsystem for Linux are turned on, then try again."
-            .into();
-    }
-    if error.contains("without Podman user-mode networking") {
-        return "OpenBot needs to restart the software it runs on, and can't while it runs. Quit \
-                OpenBot, restart your computer, then open OpenBot again."
-            .into();
-    }
-    if error.contains(KEY_SHARED) {
-        return "Windows won't use a file OpenBot needs, because other accounts on this computer \
-                can open it. Open Technical details to see the file and the account. Remove that \
-                account's access, then Retry."
-            .into();
-    }
-    if error.contains("not enough space") || error.contains("no space left") {
-        return "There isn't enough disk space to prepare this computer for OpenBot. Free up \
-                some space, then try again."
-            .into();
-    }
-    "OpenBot couldn't prepare this computer to run it. Try again.".into()
+    crate::setup_cause::SetupCause::of(error)
+        .map_or(crate::setup_cause::MACHINE_FAILED, |cause| {
+            cause.said_on_machine()
+        })
+        .into()
 }
 
 /// How to reach the machine this app just started.
@@ -2490,13 +2518,17 @@ mod tests {
                 .any(|call| call.iter().any(|arg| arg == "--rootful")),
             "{calls:?}"
         );
-        // Its gateway goes where its rootless engine reads it.
+        // Its gateway goes where its rootless engine reads it, just before OpenBot's image mirrors.
+        assert!(calls[calls.len() - 2]
+            .last()
+            .unwrap()
+            .contains(HOST_GATEWAY_CONFIG));
         assert!(calls
             .last()
             .unwrap()
             .last()
             .unwrap()
-            .contains(HOST_GATEWAY_CONFIG));
+            .contains(REGISTRY_MIRROR_CONFIG));
     }
 
     /**
@@ -2599,7 +2631,8 @@ mod tests {
             || (),
         );
         assert!(started.ok, "{started:?}");
-        let script = calls.last().unwrap().last().unwrap().clone();
+        // The gateway is written just before OpenBot's image mirrors, the last thing a start does.
+        let script = calls[calls.len() - 2].last().unwrap().clone();
         assert_eq!(
             script,
             rootful_host_gateway_config_script("192.168.127.254".parse().unwrap())
@@ -3707,6 +3740,15 @@ table ip nat { # handle 5
                     "openbot".to_string(),
                     host_gateway_config_script("192.168.127.254".parse().unwrap()),
                 ],
+                // Then OpenBot's image mirrors, once its engine knows the gateway.
+                vec![
+                    "machine".to_string(),
+                    "ssh".to_string(),
+                    "openbot".to_string(),
+                    registry_mirror_script(
+                        &crate::local_images::Mirror::standard().registries_conf()
+                    ),
+                ],
             ]
         );
     }
@@ -4603,12 +4645,14 @@ table ip nat { # handle 5
 
     #[test]
     fn other_disabled_services_do_not_get_wsl_instructions() {
-        for error in ["Error 0x80070422", "Wsl/0x800701bc", "WSL import failed"] {
+        for error in ["Error 0x80070422", "WSL import failed"] {
             assert_eq!(
                 explain_machine_error(error),
                 "OpenBot couldn't prepare this computer to run it. Try again."
             );
         }
+        // WSL's code for a kernel that needs an update has its own step to take.
+        assert!(explain_machine_error("Wsl/0x800701bc").contains("wsl --update"));
     }
 
     /// A step that stopped keeps the engine's words, and does not make them the headline. This is
@@ -4641,5 +4685,56 @@ table ip nat { # handle 5
         );
         let stopped = StepOutcome::stopped(Step::CreateMachine, "some novel failure");
         assert_eq!(stopped.detail.as_deref(), Some("some novel failure"));
+    }
+
+    /// Issue #2461: where Docker Hub can't be reached, the CLI's engine check pulled the k3s image
+    /// from Docker Hub through the machine's engine and setup stopped at `engine-storage-check`.
+    /// Every start of OpenBot's own machine, on every platform, gives its engine OpenBot's copies
+    /// of Docker Hub and ghcr.io as mirrors, and a machine that can't take them still starts.
+    #[test]
+    fn every_start_gives_the_machines_engine_openbots_image_mirrors() {
+        for windows in [false, true] {
+            let mut ran: Vec<Vec<String>> = Vec::new();
+            let outcome = start_machine_with(
+                |args: &[&str]| {
+                    ran.push(args.iter().map(|arg| (*arg).to_string()).collect());
+                    match args {
+                        ["machine", "inspect", ..] => Ok(machine_inspect("stopped", true)),
+                        ["machine", "list", "--format", "json"] => Ok(machine_list(false)),
+                        ["machine", "ssh", _, "timeout", "3", "getent", ..] => {
+                            Ok("192.168.127.254 STREAM host.containers.internal\n".into())
+                        }
+                        ["machine", "ssh", _, script]
+                            if script.contains(REGISTRY_MIRROR_CONFIG) =>
+                        {
+                            Err("ssh refused".into())
+                        }
+                        _ => Ok(String::new()),
+                    }
+                },
+                windows,
+                || (),
+            );
+            assert!(outcome.ok, "windows={windows}: {outcome:?}");
+            let mirror = ran
+                .iter()
+                .find(|args| {
+                    args.len() == 4
+                        && args[..3] == ["machine", "ssh", MACHINE]
+                        && args[3].contains(REGISTRY_MIRROR_CONFIG)
+                })
+                .unwrap_or_else(|| panic!("windows={windows}: no mirror written in {ran:?}"));
+            let script = &mirror[3];
+            assert!(script.contains("prefix = \"docker.io\""), "{script}");
+            assert!(
+                script.contains("location = \"downloads.copilotkit.ai/docker.io\""),
+                "{script}"
+            );
+            assert!(script.contains("prefix = \"ghcr.io\""), "{script}");
+            assert!(
+                script.contains("pull-from-mirror = \"digest-only\""),
+                "{script}"
+            );
+        }
     }
 }

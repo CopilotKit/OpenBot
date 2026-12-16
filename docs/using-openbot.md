@@ -121,8 +121,8 @@ built in or connected.
 - If it goes on, OpenBot stops the turn. The Bot writes its answer from what it found, with no more
   steps, and OpenBot adds a note under it saying why it stopped.
 
-To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
-reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
+To go on, press **Continue** on the note (in the web app and OpenBot Desktop), or reply in the
+conversation to say what to try differently. Either starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
 
 ## When a Bot checks what it's about to send
@@ -241,6 +241,12 @@ these it is and what to do: **Add credit** (it opens your provider's billing pag
 **Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
 fix it, and the card says so.
 
+Where your company runs OpenBot itself, its configuration names the AI provider, and nobody connects
+one under **AI providers**. With no key for that provider yet, the card says so and gives an admin
+**Add a model key**: in Admin, under **Vault**, add a credential of type **Model** and paste the
+provider's API key. Bots use it from the next message. Settings, under **AI providers**, says the
+same until a key is added.
+
 Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
 again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
@@ -353,14 +359,21 @@ drag.
 
 ## Change how a deck, dashboard or document looks
 
-A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
-title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
-amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
-Bot's artifacts get it, the ones you connect included.
+A Bot gives each deck, dashboard, document or page it makes a look that fits what it is about, as
+Claude does: a company's own brand colours when it is about that company or yours, and otherwise
+colours that suit the topic, calm for a finance review and bright for a children's party. One colour
+leads, quieter tints support it, and text stays easy to read on every colour. A deck gets a strong
+title slide and coloured section slides. Every Bot is told to do this, the ones you connect
+included, and downloads as PowerPoint, Word or PDF keep the look.
 
-To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
-#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
-as a new version of the artifact, and from then on that look replaces the default for it, in full.
+An artifact made without a look of its own is drawn in OpenBot's default, **Ink and blue**: title
+slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then amber.
+Ask for "OpenBot's own look" to get it.
+
+To change the look, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". Your words always win over
+the Bot's own choice. To have every artifact use your brand, say so in your **Standing instructions**.
+The Bot saves the new look as a new version of the artifact.
 
 ## Ask a Bot to delete, copy or comment on an artifact
 
@@ -384,6 +397,23 @@ you ask, as you. Every Bot can, the ones you connect included.
 When OpenBot asks you first, as your approval settings say and as a delete always does, the card
 shows what will happen, a comment as it will appear included. Each change is in your activity,
 under your name and the Bot's.
+
+## When a Bot needs you in its browser
+
+Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
+passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
+**needs you**, under the step that stopped, with the Bot's screen in it:
+
+1. Press **Take control**. The Bot's browser opens, with you in control.
+2. Do what the card asks, such as passing the check.
+3. Press **Hand back**. The Bot carries on.
+
+Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+The card stays in the conversation until you answer it, on a phone too, and after you leave and come
+back. The Computer beside the conversation shows the same request: answer it in either place and
+both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
+and what came of it.
 
 ## Sign a Bot in to a site
 
@@ -549,13 +579,32 @@ phone's model and system, ready to paste into a report.
 ### When a new version is out
 
 When your OpenBot is updated while you have it open, in a browser or in OpenBot Desktop, a bar at
-the top says "A new version of OpenBot is available." Press **Reload** to load it. OpenBot never
+the top says "OpenBot has been updated." Press **Reload** to load the new version. OpenBot never
 reloads by itself, so you can finish what you're doing first, and a message you haven't sent is
-kept. Close the bar with its **×** and it stays closed until the next new version. OpenBot checks
-when you come back to the window, and every few minutes while it's in view.
+kept. A Bot's task keeps running through a reload, and you see it again when the page is back.
+Close the bar with its **×** and it stays closed until the next update. OpenBot checks when you
+come back to the window, and every few minutes while it's in view. While an update is still rolling
+out, the bar waits until it's done.
 
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
+
+## When OpenBot Desktop's license can't renew
+
+OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
+it ends, a bar at the top says when, with **Renew**. The setup window renews it too, once it has
+ended. Renewing may ask you to sign in again, or to accept the license agreement again.
+
+The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
+the sign-in to that same organization. If you've since signed in to another organization on this
+computer (in a terminal, for example), OpenBot says which organization the license belongs to and
+which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
+your browser, and OpenBot renews the license.
+
+If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
+try again, because trying again would get the same answer. In the setup window, press **Get setup
+help** and include the logs from **Copy logs**. In OpenBot's own window, use **Report a bug** in
+**Help** ([Report a bug](#report-a-bug)).
 
 ## Save code changes to GitHub
 

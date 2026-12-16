@@ -38,7 +38,7 @@ export const TIME_ZONE_HEADER = "OpenBot-Time-Zone";
 /**
  * `OpenBot-Client: mobile/<release>`, `OpenBot-Capabilities`, `OpenBot-Time-Zone` and `OpenBot-Cards`, for every
  * request this app sends to OpenBot. The cards matter only on a request that starts a Bot's turn (sending a message,
- * Carry on), and are short enough to send on every one, so no request that starts a turn can leave them out.
+ * Continue), and are short enough to send on every one, so no request that starts a turn can leave them out.
  */
 export function clientHeaders(): Record<string, string> {
   const zone = deviceTimeZone();

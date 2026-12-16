@@ -20,6 +20,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The server behind Settings → Vault and Admin → Computers, for the browser tests that press their
@@ -346,7 +347,7 @@ async function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "answers-at-once-vault-computers.fixture.tsx"),
     ],

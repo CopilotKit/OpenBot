@@ -6,7 +6,8 @@ on:
     # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
-  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
+  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
+  # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
   push:
@@ -32,7 +33,8 @@ permissions:
   contents: read
 
 # The newest run on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# for the release (a run whose browser jobs wait for a batch stands down by cancelling itself, in
+# `settle`, never by this group): publishing a release relies on main's CI having passed on a commit whose tree
 # differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
 # a push landing while another commit's run was in progress replaced the pending run of the commit
 # before it, and that commit never got a result.
@@ -124,6 +126,9 @@ jobs:
       # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
       # liveDraft): the jobs a draft leaves out read it.
       draft: ${{ steps.decide.outputs.draft }}
+      # On main, when this push's batch may start its real-browser jobs, in seconds since the epoch,
+      # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
+      settle_until: ${{ steps.decide.outputs.settle_until }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
@@ -173,6 +178,254 @@ jobs:
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): about once in 20 minutes, on
+  # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
+  # until 20 minutes after it: the end of its window. The window's newest push run tests the batch.
+  # An older run in it stands down only once that run is confirmed to have tested it: a descendant
+  # of this commit, each of whose 19 real-browser jobs passed, with its tests and WebKit checks.
+  # Then, once every other job of this run has passed too, so each commit keeps its own result for
+  # everything but the browser, it marks itself (`Stood down for main's batch: run <id>`, naming
+  # the run that tested it) and cancels itself before its browser jobs start. A push after the
+  # window never takes over, a check of this run that failed keeps the run going to its red end,
+  # and if any browser job of the newest run did not pass (a red batch included), its evidence is
+  # not clean, or nothing is confirmed in time, this run runs its own.
+  # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
+  # release-ci-gate.ts), and only a marked one with no browser job started counts as part of a
+  # batch: nothing ships from it, and what ships is the run it names, once that passed
+  # (scripts/main-green.ts).
+  #
+  # Every other check starts at once, as before. A pull request, a push with no reason to wait, the
+  # release's call and a run by hand skip this job and wait for nothing: `changes` worked out the
+  # time.
+  settle:
+    name: settle
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
+    # Depot's 2 cores: it sleeps.
+    runs-on: depot-ubuntu-24.04
+    # At most 20 minutes to the end of the window, then the handoff, which ends 15 minutes after
+    # the window whatever happens (each read is cut off at the time left), then the mark and the
+    # cancel. Callers of main-green that ship from main wait 90 minutes for this path
+    # (scripts/main-green.test.ts).
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # To read this run's jobs and the batch's, and cancel this run once the batch's tested it,
+      # and at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      # The rate-limit policy for the requests the handoff makes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - name: Wait for main's batch
+        id: wait
+        env:
+          UNTIL: ${{ needs.changes.outputs.settle_until }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          # Every real-browser job of main's push run, each of which must have run its tests in the
+          # batch's run (scripts/ci-settle.test.ts holds this list to the jobs below).
+          BROWSER_JOBS: >-
+            app (real browser);app (real browser, desktop setup window);app (real browser, memory soak);app (real browser, Chromium) (shard 1 of 8);app (real browser, Chromium) (shard 2 of 8);app (real browser, Chromium) (shard 3 of 8);app (real browser, Chromium) (shard 4 of 8);app (real browser, Chromium) (shard 5 of 8);app (real browser, Chromium) (shard 6 of 8);app (real browser, Chromium) (shard 7 of 8);app (real browser, Chromium) (shard 8 of 8);app (real browser, WebKit) (shard 1 of 8);app (real browser, WebKit) (shard 2 of 8);app (real browser, WebKit) (shard 3 of 8);app (real browser, WebKit) (shard 4 of 8);app (real browser, WebKit) (shard 5 of 8);app (real browser, WebKit) (shard 6 of 8);app (real browser, WebKit) (shard 7 of 8);app (real browser, WebKit) (shard 8 of 8)
+          # Steps beyond each job's tests that must have passed in the batch's run, as `job>step`:
+          # WebKit checks that run only on these jobs (scripts/ci-settle.test.ts holds them to the
+          # jobs below). Any other step may be skipped by its own condition.
+          REQUIRED_STEPS: >-
+            app (real browser, WebKit) (shard 1 of 8)>WebKit clipboard check;app (real browser, desktop setup window)>Desktop window in WebKit
+        run: |
+          set -euo pipefail
+          [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
+          # Never past main's 20 minutes, whatever the clock says: the window ends then too.
+          most=1200
+          now=$(date +%s)
+          if (( UNTIL - now > most )); then UNTIL=$(( now + most )); fi
+          secs=$(( UNTIL - now ))
+          if (( secs < 0 )); then secs=0; fi
+          echo "Main's browser jobs ran less than 20 minutes ago: this run waits $secs seconds, to the end of its batch's window."
+          if (( secs > 0 )); then sleep "$secs"; fi
+          # The batch: main's push runs created by the end of the window. Its newest run tests it.
+          # A late read changes nothing, as membership is by when a run was created, not by what
+          # main's tip is now. Every time below counts from the end of the window, not from when
+          # this job started: which run tests the batch must be known 3 minutes after it, and its
+          # browser jobs confirmed 15 minutes after it, or this run's browser jobs go ahead. A job
+          # that starts past that goes ahead at once. Each read is cut off at a minute and at the
+          # time left, a read that answers after the time is not trusted, and the reads are about a
+          # minute apart (scripts/api-polls.test.ts).
+          known_by=$(( UNTIL + 180 ))
+          deadline=$(( UNTIL + 900 ))
+          go() { echo "$1"; exit 0; }
+          late() { (( $(date +%s) >= deadline )); }
+          # Until which run tests the batch is known, every read, every wait and every answer is
+          # held to the 3 minutes; after, to the 15.
+          until_now() { if [ -z "$heir" ]; then echo "$known_by"; else echo "$deadline"; fi; }
+          bound() {
+            local left=$(( $(until_now) - $(date +%s) ))
+            if (( left > 60 )); then left=60; fi
+            if (( left < 1 )); then left=1; fi
+            echo "$left"
+          }
+          undiscovered() {
+            if [ -z "$heir" ] && (( $(date +%s) >= known_by )); then
+              go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."
+            fi
+          }
+          heir=""
+          if late; then go "This run reached the end of its window more than 15 minutes late: its browser jobs go ahead."; fi
+          quiet=0
+          while :; do
+            if [ -z "$heir" ]; then
+              undiscovered
+              newest="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+                --jq "[.workflow_runs[] | select(.id > $RUN_ID and (.created_at | fromdateiso8601) <= $UNTIL)] | sort_by(.created_at, .id) | last | if . == null then \"none\" else \"\(.id) \(.head_sha)\" end")" || newest=""
+              if [ "$newest" = "none" ]; then
+                go "No newer push landed in this run's window: its browser jobs go ahead, and test the batch."
+              fi
+              # An answer that comes after the 3 minutes is not trusted.
+              undiscovered
+              if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]]; then
+                # Only a commit that descends from this one carries its change.
+                candidate=${BASH_REMATCH[1]}
+                relation="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/compare/$SHA...${BASH_REMATCH[2]}" --jq .status)" || relation=""
+                undiscovered
+                if [ "$relation" = "ahead" ]; then
+                  heir=$candidate
+                  echo "Main's run $heir is the newest in this run's window, and tests this commit's change with the rest of the batch: this run waits for it."
+                elif [ -n "$relation" ]; then
+                  go "The newest run in this run's window is on a commit that does not descend from this one ($relation): its browser jobs go ahead."
+                fi
+              fi
+              undiscovered
+            fi
+            # Every job of this run that can finish before this one has, and passed or was skipped:
+            # the real-browser jobs and verify wait for this one, so they are not counted
+            # (scripts/ci-settle.test.ts holds the list to ci.yml's needs). A job that failed keeps
+            # the run going to its red end, browser jobs and all. Two reads in a row with nothing
+            # open: a job its needs just let start is listed by the second.
+            if [ -n "$heir" ] && (( quiet < 2 )); then
+              counts="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+                --jq '[.jobs[] | select(.name != "settle" and .name != "verify" and (.name | startswith("app (real browser") | not))] | "\([.[] | select(.status != "completed")] | length) \([.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")] | length)"' \
+                | awk '{ open += $1; failed += $2 } END { if (NR) print open, failed }')" || counts=""
+              if [[ "$counts" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
+                if (( BASH_REMATCH[2] > 0 )); then
+                  go "A check of this run did not pass: its browser jobs go ahead, and the run ends red as it would have."
+                fi
+                if (( BASH_REMATCH[1] == 0 )); then quiet=$(( quiet + 1 )); else quiet=0; fi
+              else
+                quiet=0
+              fi
+            fi
+            # The batch's run hands the batch over only once each job in BROWSER_JOBS is listed
+            # once, all from the same attempt (a positive number), and finished in success, with the
+            # step that lists its test files, starts the browser and runs them passed, each step in
+            # REQUIRED_STEPS for it passed, and every step of it either passed or skipped by its own
+            # condition (none failed, cancelled or without a conclusion). That step also pulls the
+            # browser image, so only a pass shows the tests ran. Anything else (a job that did not
+            # pass, a red batch included; a required step absent or skipped; a name listed twice;
+            # jobs from two attempts or with no attempt; a job never listed in a run that finished)
+            # means this run runs its own. A step allowed to fail that failed may still read as
+            # passed (the runner keeps that only as its outcome), so such steps prove nothing here.
+            if [ -n "$heir" ] && (( quiet >= 2 )); then
+              tally="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$heir/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), (.run_attempt // "" | tostring), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // ""), ([.steps[]? | select(.conclusion != "success" and .conclusion != "skipped")] | length | tostring), ([.steps[]? | "\(.name)=\(.conclusion // "")"] | join("\u001f"))] | @tsv' \
+                | awk -F '\t' -v expected="$BROWSER_JOBS" -v required="$REQUIRED_STEPS" '
+                    BEGIN {
+                      n = split(expected, names, ";"); for (i = 1; i <= n; i++) want[names[i]] = 1
+                      n = split(required, pairs, ";"); for (i = 1; i <= n; i++) { split(pairs[i], pair, ">"); needs[pair[1]] = pair[2] }
+                    }
+                    ($1 in want) {
+                      if ($1 in seen) { twice++; next }
+                      seen[$1] = 1
+                      if ($4 !~ /^[1-9][0-9]*$/) { tries += 2; next }
+                      if (!($4 in attempts)) { attempts[$4] = 1; tries++ }
+                      if ($2 != "completed") { open++; next }
+                      passed = ($3 == "success" && $5 == "success" && $6 == 0)
+                      if (passed && ($1 in needs)) {
+                        found = 0; m = split($7, steps, "\037")
+                        for (i = 1; i <= m; i++) if (steps[i] == needs[$1] "=success") found = 1
+                        passed = found
+                      }
+                      if (passed) ran++; else lost++
+                    }
+                    END {
+                      for (name in want) { all++; if (!(name in seen)) missing++ }
+                      if (twice > 0 || tries > 1) lost += 1000
+                      print all + 0, ran + 0, lost + 0, missing + 0
+                    }')" || tally=""
+              if late; then
+                go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
+              fi
+              if [[ "$tally" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]]; then
+                all=${BASH_REMATCH[1]} ran=${BASH_REMATCH[2]} lost=${BASH_REMATCH[3]} missing=${BASH_REMATCH[4]}
+                if (( lost >= 1000 )); then
+                  go "::warning::Main's run $heir, the newest in this run's window, lists a browser job twice, or from two attempts or none: this run's browser jobs go ahead."
+                fi
+                if (( lost > 0 )); then
+                  go "::warning::$lost of the $all real-browser jobs of main's run $heir, the newest in this run's window, did not pass with their tests run: this run's browser jobs go ahead."
+                fi
+                if (( all > 0 && ran == all )); then
+                  {
+                    echo "stood_down=true"
+                    echo "batch=$heir"
+                  } >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                if (( missing > 0 )); then
+                  state="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$heir" --jq .status)" || state=""
+                  if [ "$state" = "completed" ]; then
+                    go "::warning::Main's run $heir, the newest in this run's window, finished without $missing of its $all real-browser jobs: this run's browser jobs go ahead."
+                  fi
+                fi
+              fi
+            fi
+            # A minute between reads, and up to half a minute more at random, so the runs of one
+            # batch do not ask together (tests/retry-jitter-guard.test.ts). No time for another
+            # round: the browser jobs go ahead now, never after the deadline.
+            if (( $(until_now) - $(date +%s) < 91 )); then
+              undiscovered
+              if [ -z "$heir" ]; then go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."; fi
+              go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
+            fi
+            sleep 60
+            sleep "$((RANDOM % 31))"
+          done
+      # The mark the guards read (scripts/main-batch.ts): every other check of this commit passed,
+      # and the run it names, its batch's, ran its real-browser jobs. The name carries that run's
+      # ID, so the guards read it from this run's own jobs.
+      - name: "Stood down for main's batch: run ${{ steps.wait.outputs.batch }}"
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          BATCH: ${{ steps.wait.outputs.batch }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "Stood down: main's run https://github.com/$REPOSITORY/actions/runs/$BATCH, the newest of this commit's batch, ran its real-browser jobs on its change. Every other check of this commit passed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Cancel this run's real-browser jobs
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! timeout 60 bash scripts/gh.sh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" > /dev/null; then
+            echo "::warning::Could not cancel this run, so its browser jobs go ahead."
+            exit 0
+          fi
+          # The cancel ends this job; if it has not in two minutes, the run goes ahead.
+          sleep 120
+          echo "::warning::This run was still going two minutes after it cancelled itself, so its browser jobs go ahead."
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -558,8 +811,8 @@ jobs:
   # for.
   app-browser:
     name: app (real browser)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     # Depot's 8 cores, by its label (.github/runner-sizes.json): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -808,7 +1061,7 @@ jobs:
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
     name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
-    needs: changes
+    needs: [changes, settle]
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
@@ -832,7 +1085,7 @@ jobs:
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
     # engines every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -894,7 +1147,9 @@ jobs:
           if-no-files-found: ignore
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
+        name: WebKit clipboard check
         run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
@@ -942,8 +1197,8 @@ jobs:
   # files now (setupLayout.browser.harness.ts holds what they share), run side by side.
   app-browser-desktop:
     name: app (real browser, desktop setup window)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -991,7 +1246,9 @@ jobs:
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
-      - run: |
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
+      - name: Desktop window in WebKit
+        run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
@@ -1014,8 +1271,8 @@ jobs:
   # covers the file.
   app-browser-soak:
     name: app (real browser, memory soak)
-    needs: changes
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     # Depot's 4 cores: one test in one browser, 4.9 minutes there as on 16; 5.2 on 2, and this is a
     # run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
@@ -1695,6 +1952,9 @@ jobs:
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+          # The merge and its parents: the server's check reads what this pull request adds from the
+          # merge's first parent (scripts/ci-changes.ts, ownBase).
+          fetch-depth: 2
       - name: Switched on
         id: on
         run: |
@@ -1720,11 +1980,15 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           CANDIDATE: ${{ github.sha }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          # Main as GitHub merged this pull request with it, the merge's first parent, as
+          # `tests (changed files)` reads it (scripts/ci-changes.ts, ownBase): the event's base can be
+          # an older main commit, and the diff from it holds main's own work as this pull request's.
+          BASE="$(git rev-parse --verify --quiet "$CANDIDATE^1" || echo "$EVENT_BASE")"
           run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
@@ -1767,6 +2031,53 @@ jobs:
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           RUN: ${{ steps.check.outputs.run }}
         run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  # Every other workflow "main is green" watches on main (WATCHED in scripts/main-is-green.ts:
+  # Desktop), on this pull request's head: waits for its run there and fails unless it passed, so
+  # `verify` holds a pull request to every job that turns main red (scripts/watched-on-pull.ts). A
+  # workflow started by its paths cannot be required itself (a pull request that leaves its paths
+  # alone would wait for it for ever), and `needs` cannot see another workflow's jobs. Pull request
+  # 4112 merged with Desktop's Rust tests red, two minutes after `verify` passed without them.
+  # A workflow that did not run on the head holds nothing. On a pull request only: on main each
+  # watched workflow's own run is what "main is green" reads.
+  watched:
+    name: watched workflows
+    needs: changes
+    if: github.event_name == 'pull_request'
+    # Depot's 2 cores: it reads the API about once a minute while the other workflow runs.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 30 # seconds when nothing else runs; as long as Desktop's run when it does
+    permissions:
+      contents: read
+      # To read the other workflows' runs and jobs, and to cancel this run at its first failure
+      # (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/watched-on-pull.ts
+            scripts/main-is-green.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: Every watched workflow passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WATCHED_ON_PULL_MINUTES: "27"
+        run: bun scripts/watched-on-pull.ts "$HEAD_SHA"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1827,7 +2138,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs: [changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded

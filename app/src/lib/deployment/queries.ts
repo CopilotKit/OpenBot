@@ -21,8 +21,8 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
-import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
@@ -55,6 +55,13 @@ export type DeploymentCapabilities = {
    * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
    */
   openbotUpdates?: boolean;
+  /**
+   * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
+   * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
+   * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
+   * read as false: nothing is loaded and nothing is sent.
+   */
+  usagePixel?: boolean;
   /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
@@ -289,23 +296,19 @@ export type DeploymentCapabilities = {
 export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
- * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
- * install's cookie (the personal edition admits nothing without it), so nothing is asked without the page's cookies.
- * Asked of the desktop app once: it doesn't change while the page shows.
+ * Whether this page is OpenBot Desktop's window served from this computer: by the OpenBot it runs here, or through
+ * its relay to an OpenBot that runs somewhere else. Both admit a request only by the window's own cookie (the
+ * install's, or the relay's), so nothing is ever asked there without the page's cookies. Not Desktop's window
+ * signed in at an OpenBot's own address, which is a browser like any other (`inDesktopCookieMode`).
+ *
+ * THROUGH THE RELAY TOO. Asked as nobody there, the relay refused the read, took the request for the window having
+ * lost its cookie, and the desktop app loaded the window again: on every page load, whenever the person's
+ * organization wasn't known yet, and in the middle of a Bot's task when its read was answered "not found" (OpenBot
+ * Desktop 1.2.22 on OpenBot Cloud, while Cloud was being updated). There is no "nobody" through the relay anyway: it
+ * signs every request of OpenBot's API in.
  */
-const onThisComputer = new WeakMap<object, Promise<boolean>>();
-function showsOpenBotOnThisComputer(): Promise<boolean> {
-  const shell = desktopShell();
-  if (shell === null) return Promise.resolve(false);
-  let asked = onThisComputer.get(shell);
-  if (!asked) {
-    asked = invokeDesktop<{ mode?: string }>("connection").then(
-      (answer) => answer?.mode !== "connected",
-      () => true,
-    );
-    onThisComputer.set(shell, asked);
-  }
-  return asked;
+function servedFromThisComputer(): boolean {
+  return desktopShell() !== null && !inDesktopCookieMode();
 }
 
 /**
@@ -319,9 +322,10 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * member of `default` is never told "not found" on the way in. The facts are the deployment's, the
  * same asked as anybody or in any organization.
  *
- * Inside OpenBot Desktop, on the OpenBot on this computer, it is asked with the page's cookies,
- * which that OpenBot needs; the person is in `default` there. Told "not found" all the same, it is
- * asked in one of their own.
+ * Inside OpenBot Desktop's window served from this computer (`servedFromThisComputer`), on the
+ * OpenBot it runs or through its relay, it is asked with the page's cookies, which the window is
+ * admitted by; the person is in `default` on this computer's OpenBot. Told "not found", it is asked
+ * in one of their own.
  *
  * SIGNED OUT, THE TAB STILL KNOWS THE ORGANIZATION IT WORKED IN, and on a hosted OpenBot with many
  * organizations that one tells nobody it exists. Asked there after Sign out, the sign-in screen was
@@ -391,11 +395,11 @@ export async function readDeployment(options: {
       return await getDeployment(known, options);
     } catch (error) {
       if (!(error instanceof ClientError) || error.status !== 404) throw error;
-      if (await showsOpenBotOnThisComputer()) throw error;
+      if (servedFromThisComputer()) throw error;
       return asNobody(options);
     }
   }
-  if (!(await showsOpenBotOnThisComputer())) return asNobody(options);
+  if (!servedFromThisComputer()) return asNobody(options);
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
   } catch (error) {
@@ -423,6 +427,8 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  sharedConversations: (organizationId: string | undefined) =>
+    ["deployment", "shared-conversations", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -491,6 +497,42 @@ export function servedPageQueryOptions() {
     refetchIntervalInBackground: false,
     retry: false,
   });
+}
+
+/**
+ * Whether the server offers shared conversations to the person signed in (`sharedConversations` on
+ * getDeployment): several people and Bots in one conversation.
+ *
+ * NOT ON {@link deploymentCapabilitiesQueryOptions}, BECAUSE IT IS THE PERSON'S, NOT THE SERVER'S.
+ * The server offers it to named people only, and an admin can switch it off for the organization
+ * while the tab stays open; the capabilities are read once, before sign-in too. So this is its own
+ * read, keyed by the organization, stale after a minute, read again when the tab is looked at again
+ * and after the server refuses a shared conversation's operation as not offered. Absent is no: an
+ * older server, or a person not offered it, gets today's app and nothing new.
+ */
+export function sharedConversationsQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.sharedConversations(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).sharedConversations === true,
+  });
+}
+
+/**
+ * Whether to draw anything of shared conversations: true only once the server has said it offers
+ * them to this person. False while the answer is on its way, and wherever it says no.
+ */
+export function useSharedConversations(): boolean {
+  return useQuery(sharedConversationsQueryOptions()).data === true;
 }
 
 /**
@@ -658,6 +700,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        usagePixel: body.usagePixel === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,

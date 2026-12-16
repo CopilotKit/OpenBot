@@ -15,6 +15,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A COLOUR THAT CAN'T BE READ BACK OFF A CANVAS IS A COLOUR NOT HAD, NEVER A BROKEN SCREEN.
@@ -60,7 +61,7 @@ const PIXEL_READ_FAILS = `CanvasRenderingContext2D.prototype.getImageData = func
 };`;
 
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "canvas-colour-read.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },

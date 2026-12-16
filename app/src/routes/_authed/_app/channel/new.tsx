@@ -1,15 +1,14 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   canSend,
+  type PersonRecipient,
   type Recipient,
   startsGroup,
-  toFieldChange,
+  startsShared,
 } from "@/components/channels/compose-state";
 import {
   type ComposerDraft,
@@ -22,28 +21,23 @@ import {
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
-import {
-  Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxChipsInput,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
-  useComboboxAnchor,
-} from "@/components/ui/combobox";
 import {
   type AgentProfile,
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
-import { useAttachmentLimits } from "@/lib/deployment/queries";
+import { useStartedFrom } from "@/lib/channels/started-from";
+import {
+  useAttachmentLimits,
+  useSharedConversations,
+} from "@/lib/deployment/queries";
 import {
   type Failure,
   failureOf,
@@ -75,6 +69,10 @@ const SENDING_FROM = "new";
 const GROUP_TAKES_NO_FILES =
   "A conversation with more than one Bot can't take files yet. Remove them to send.";
 
+/** Said when a shared conversation's first message names no Bot and To: holds none. */
+const SHARED_NEEDS_A_BOT =
+  "Add a Bot to To:, or start your message with @ and a Bot's name.";
+
 export const Route = createFileRoute("/_authed/_app/channel/new")({
   staticData: { arrival: "conversation" },
   /*
@@ -84,8 +82,14 @@ export const Route = createFileRoute("/_authed/_app/channel/new")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { agent?: string; organization?: string } => ({
+  ): { agent?: string; organization?: string; from?: string } => ({
     ...searchTextEntry("agent", search.agent),
+    /*
+     * The group or conversation a shared conversation is started from (its People's Start a shared
+     * conversation, or a conversation's Add people): To: starts with its people and Bots, and it
+     * stays as it is.
+     */
+    ...searchTextEntry("from", search.from),
     /*
      * The organization a Bot's link names, left here by the signed-in gate only when it is not one
      * of the person's (lib/organizations/link-organization.ts), so the page can say so.
@@ -145,6 +149,17 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/** The Bots of these that the person can use, in their order: the roster is permission-filtered. */
+function usableBots(
+  ids: readonly string[],
+  profiles: readonly AgentProfile[] | undefined,
+): AgentProfile[] {
+  return ids.flatMap((id) => {
+    const profile = profiles?.find((one) => one.id === id);
+    return profile ? [profile] : [];
+  });
+}
+
 /** History state marking a navigation as this page's own. */
 function ownedBy(composition: string) {
   return { newConversation: composition };
@@ -156,7 +171,7 @@ function RouteComponent() {
 }
 
 function NewConversation({ composition }: { composition: string }) {
-  const { agent, organization: linkOrganization } = Route.useSearch();
+  const { agent, organization: linkOrganization, from } = Route.useSearch();
   const queryClient = useQueryClient();
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -169,7 +184,7 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startPicked, pending } =
+  const { startChosen, startGroup, startShared, startPicked, pending } =
     useStartChannel(draftKey);
   const {
     data: profiles,
@@ -250,12 +265,34 @@ function NewConversation({ composition }: { composition: string }) {
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
   const selected = picked ?? (chosen ? [chosen] : []);
-  const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
     name: profile.name,
   }));
   const group = startsGroup(recipients);
+  /** People picked to start with, which makes it a shared conversation where that is offered. */
+  const [people, setPeople] = useState<PersonRecipient[]>([]);
+  // Offered to named people only: everyone else gets today's To:, Bots alone.
+  const offersShared = useSharedConversations();
+  const shared = offersShared && startsShared(recipients, people);
+  /** The person themselves, whom To: never offers. */
+  const meId = useQuery(currentUserQueryOptions()).data?.id;
+  /*
+   * STARTED FROM A GROUP OR A CONVERSATION (`?from=`): To: begins with its people and the Bots of
+   * its this person can use, once, and the person adds or takes out from there. The source stays as
+   * it is and none of what was said there is copied, as ChatGPT and Microsoft Teams start a new
+   * group chat from one. A Bot this person can't use stays out, and the line under To: says so.
+   */
+  const startedFrom = useStartedFrom(from, meId, offersShared);
+  const prefilled = useRef(false);
+  const usable = usableBots(startedFrom?.botIds ?? [], profiles);
+  const leftOut = startedFrom ? startedFrom.botIds.length - usable.length : 0;
+  useEffect(() => {
+    if (!startedFrom || !profiles || prefilled.current) return;
+    prefilled.current = true;
+    setPicked(usableBots(startedFrom.botIds, profiles));
+    setPeople(startedFrom.people);
+  }, [startedFrom, profiles]);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -305,6 +342,62 @@ function NewConversation({ composition }: { composition: string }) {
   );
   const attachmentLimits = useAttachmentLimits();
 
+  /**
+   * The Bots in To: now. The first stays in the URL so a reload keeps the conversation's recipient;
+   * the rest of a group lives in the page. Not a separate navigation history entry.
+   */
+  const chooseBots = (kept: AgentProfile[]) => {
+    setPicked(kept);
+    setAskedForBot(false);
+    void navigate({
+      replace: true,
+      search: {
+        ...(kept[0] ? { agent: kept[0].id } : {}),
+        ...(from ? { from } : {}),
+      },
+      state: ownedBy(composition),
+    });
+  };
+  /**
+   * People and no Bot in To:: the shared conversation starts with the Bots the message names with
+   * `@`, all of them, since its first message goes to each one named. A Bot in a shared conversation
+   * answers only when named, as in Slack and Teams, so naming none starts nothing: the words stay in
+   * the box and the page says how to ask a Bot.
+   */
+  const submitSharedToNamed = async (draft: ComposerDraft) => {
+    if (draft.attachments.length > 0) {
+      setError({ message: GROUP_TAKES_NO_FILES });
+      throw new Error(GROUP_TAKES_NO_FILES);
+    }
+    if (!draft.text.trim()) return;
+    const botIds = draft.agentIds?.length
+      ? draft.agentIds
+      : draft.agentId
+        ? [draft.agentId]
+        : [];
+    if (botIds.length === 0) {
+      setError({ message: SHARED_NEEDS_A_BOT });
+      throw new Error(SHARED_NEEDS_A_BOT);
+    }
+    setError(null);
+    setSent(seedMessage(draft.text, newId()));
+    try {
+      await startShared(
+        botIds,
+        people.map((person) => person.email),
+        draft.text,
+        botIds,
+        from,
+      );
+    } catch (caught) {
+      setSent(null);
+      setError(
+        failureOf(caught, "Couldn't start the shared conversation. Try again."),
+      );
+      throw caught;
+    }
+  };
+
   /** Nobody in To:: OpenBot picks the Bot, or the one named with `@`, exactly as home does. */
   const submitToPicked = async (draft: ComposerDraft) => {
     if (!draft.text.trim() && draft.attachments.length === 0) return;
@@ -343,10 +436,42 @@ function NewConversation({ composition }: { composition: string }) {
   const submit = async (draft: ComposerDraft) => {
     const recipient = recipients[0];
     if (!recipient) {
-      if (fallback) await submitToPicked(draft);
+      if (shared) await submitSharedToNamed(draft);
+      else if (fallback) await submitToPicked(draft);
       return;
     }
     if (!canSend(recipients, draft.text, draft.attachments.length)) return;
+    if (shared) {
+      // A shared conversation's messages carry words only, as a group's do.
+      if (draft.attachments.length > 0) {
+        setError({ message: GROUP_TAKES_NO_FILES });
+        throw new Error(GROUP_TAKES_NO_FILES);
+      }
+      setError(null);
+      setSent(seedMessage(draft.text, newId()));
+      try {
+        // To: is who the first message is to: the Bots in it answer, or only the ones it names.
+        await startShared(
+          recipients.map((entry) => entry.id),
+          people.map((person) => person.email),
+          draft.text,
+          draft.agentIds?.length
+            ? draft.agentIds
+            : recipients.map((entry) => entry.id),
+          from,
+        );
+      } catch (caught) {
+        setSent(null);
+        setError(
+          failureOf(
+            caught,
+            "Couldn't start the shared conversation. Try again.",
+          ),
+        );
+        throw caught;
+      }
+      return;
+    }
     if (group) {
       // A group's messages carry words only, in this first message as in every later one. Files
       // held before a second Bot was added are refused out loud and stay on the strip.
@@ -407,93 +532,44 @@ function NewConversation({ composition }: { composition: string }) {
       >
         <SidebarToggle className="mr-1" />
         <span className="text-sm text-muted-foreground">To:</span>
-        <Combobox
-          // Never opens by itself: OpenBot picks unless the person opens it to choose.
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          autoHighlight
-          multiple
-          items={profiles ?? []}
-          isItemEqualToValue={(item: AgentProfile, value: AgentProfile) =>
-            item.id === value.id
-          }
-          itemToStringLabel={(item: AgentProfile) => item.name}
-          itemToStringValue={(item: AgentProfile) => item.id}
-          onValueChange={(next: AgentProfile[], details) => {
-            const kept = toFieldChange(selected, next, details.reason);
-            setPicked(kept);
-            setAskedForBot(false);
-            // The first Bot stays in the URL so a reload keeps the conversation's recipient; the
-            // rest of a group lives in the page. Not a separate navigation history entry.
-            void navigate({
-              replace: true,
-              search: kept[0] ? { agent: kept[0].id } : {},
-              state: ownedBy(composition),
-            });
+        <ToField
+          bots={selected}
+          hasFallback={Boolean(fallback)}
+          inputRef={pickerInput}
+          meId={meId}
+          onChange={(next) => {
+            chooseBots(next.bots);
+            setPeople(next.people);
           }}
-          value={selected}
-        >
-          <ComboboxChips
-            ref={anchor}
-            className="flex-1 border-none bg-transparent! focus-within:ring-0"
-          >
-            {selected.map((profile) => (
-              <ComboboxChip
-                className="gap-1.5 pl-1"
-                key={profile.id}
-                removeLabel={`Remove ${profile.name}`}
-              >
-                <ChannelAvatar participantIds={[profile.id]} size={16} />
-                {profile.name}
-              </ComboboxChip>
-            ))}
-            <ComboboxChipsInput
-              ref={pickerInput}
-              // Home's hint, said where the choice is made: nobody here means OpenBot picks.
-              placeholder={
-                selected.length
-                  ? "Add another Bot for a group…"
-                  : fallback
-                    ? "OpenBot picks the right Bot, or choose one…"
-                    : "Choose a Bot…"
-              }
-            />
-          </ComboboxChips>
-          {/* Allow max-w to constrain the popup even though its anchor is full-width. */}
-          <ComboboxContent
-            anchor={anchor}
-            className="flex min-w-0 max-w-lg flex-col"
-            sideOffset={12}
-          >
-            <div className="shrink-0 border-b p-1">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => {
-                  setPickerOpen(false);
-                  setCreatingBot(true);
-                }}
-              >
-                <AgentOrb size="24px" state="idle" />
-                <span className="font-medium">New Bot</span>
-                <span className="text-muted-foreground">Create a new Bot</span>
-              </button>
-            </div>
-            <ComboboxEmpty>No Bots found.</ComboboxEmpty>
-            <ComboboxList className="min-h-0">
-              {(item: AgentProfile) => (
-                <ComboboxItem key={item.id} value={item} className="h-10">
-                  <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
-                  <span className="truncate text-muted-foreground ml-1">
-                    {item.title}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
+          onNewBot={() => setCreatingBot(true)}
+          onOpenChange={setPickerOpen}
+          open={pickerOpen}
+          people={offersShared ? people : []}
+          peopleOffered={offersShared}
+          roster={profiles ?? []}
+        />
       </div>
+      {startedFrom ? (
+        <p
+          className="border-b border-border px-4 py-2 text-muted-foreground text-xs"
+          data-slot="started-from"
+        >
+          A new shared conversation with the people and Bots from{" "}
+          {startedFrom.name}.{" "}
+          {startedFrom.group ? "That group" : "That conversation"} stays as it
+          is, and nothing said there is copied.
+          {leftOut > 0
+            ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
+            : ""}
+        </p>
+      ) : null}
+      {shared ? (
+        <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
+          Bots here work for the conversation, so they can't use anyone's
+          personal accounts or memory. To ask one, start a message with @ and
+          its name.
+        </p>
+      ) : null}
       <NewBotSheet
         open={creatingBot}
         onClose={() => setCreatingBot(false)}
@@ -540,12 +616,18 @@ function NewConversation({ composition }: { composition: string }) {
          * for a group: its messages carry words only, so its composer offers no `+`.
          */
         holdsFilesUntilSent={!group}
+        // A shared conversation's first message may name several of its Bots, as every later one can.
+        severalAgents={shared}
         // This new conversation's unsent message, kept with it as its Bots are (`composition`).
         draftKey={draftKey}
         attachmentLimits={attachmentLimits}
         onAddressedChange={setMentioned}
+        /*
+         * None in a shared start: a shared conversation's Bots answer on their own models, and the
+         * start takes no model to give them, so a choice here would be quietly dropped.
+         */
         modelPicker={
-          openBotPicks ? (
+          shared ? undefined : openBotPicks ? (
             <ModelPicker
               // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
               catalogue={

@@ -23,6 +23,7 @@ import {
 } from "@/lib/desktop/problems";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { saveFile } from "@/lib/downloads";
 import { redact, redactKeepingIds } from "./redact";
 
 /** The sentence at the top of the file, saying what was taken out and what was kept. */
@@ -156,19 +157,10 @@ export function troubleshootingFileName(now: number): string {
 
 /** Hand `text` to the person as a download named `name`. Nothing leaves the page. */
 function download(name: string, text: string): void {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "text/plain;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.rel = "noopener";
-  link.style.display = "none";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Safari starts the download after the click returns; the address is let go once it has.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  saveFile({
+    name,
+    blob: new Blob([text], { type: "text/plain;charset=utf-8" }),
+  });
 }
 
 /** What the person is told once the logs are saved. */
