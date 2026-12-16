@@ -365,7 +365,10 @@ describe.skipIf(!asked)("an approval card", () => {
             expect(command).not.toContain("its computer");
             // And what will happen: the command itself, whole, on the card that asks about it.
             await expectSettled(() =>
-              cards(page).nth(3).getByLabel("Command", { exact: true }).textContent(),
+              cards(page)
+                .nth(3)
+                .getByLabel("Command", { exact: true })
+                .textContent(),
             ).toBe(COMMAND);
             for (const text of [post, email, update]) {
               expect(text).not.toContain('{"');
