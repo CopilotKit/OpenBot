@@ -19,6 +19,12 @@ const NativeSocket = WebSocket as unknown as new (
   options: { headers: Record<string, string> },
 ) => LiveSocket;
 
+/** Opens a socket to the thread gateway with headers on the upgrade, as a shared conversation's run follow does too. */
+export const openNativeSocket = (
+  url: string,
+  headers: Record<string, string>,
+): LiveSocket => new NativeSocket(url, null, { headers });
+
 export function watchConversationLive(
   conversationId: string,
   handlers: LiveHandlers,
