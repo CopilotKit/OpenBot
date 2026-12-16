@@ -346,6 +346,8 @@ function Setup() {
         <Welcome
           hosting="connect"
           onConnect={() => {}}
+          // This computer's radio only picks it: its Continue switches (`use_this_computer`).
+          switchesConnection
           // The saved choice goes back to this computer, then setup carries on as a first run.
           onThisComputer={async () => {
             await invoke("use_this_computer");

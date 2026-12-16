@@ -17,6 +17,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import {
   createGroupMutationOptions,
+  createSharedConversationMutationOptions,
   groupQueryOptions,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
@@ -142,6 +143,44 @@ export async function startGroupWith(input: {
  * exists only to hold that message, and that step's own error is what the caller sees, so the
  * composer keeps the draft. Pure so the order can be tested.
  */
+/**
+ * Start a shared conversation and send its first message, which names only the Bots the person
+ * named. A first message that fails takes the conversation away again, so nothing half-made is
+ * left in anybody's list; only a sent one is opened.
+ */
+export async function startSharedWith(input: {
+  agentIds: string[];
+  people: string[];
+  text: string;
+  named: string[];
+  /** The group or conversation it is started from, which stays as it is. */
+  startedFrom?: string;
+  create: (input: {
+    agentIds: string[];
+    people: string[];
+    startedFrom?: string;
+  }) => Promise<{ id: string }>;
+  send: (
+    channelId: string,
+    input: { text: string; agentIds: string[] },
+  ) => Promise<void>;
+  discard: (channelId: string) => Promise<void>;
+  open: (channelId: string) => Promise<void>;
+}): Promise<void> {
+  const made = await input.create({
+    agentIds: input.agentIds,
+    people: input.people,
+    ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
+  });
+  try {
+    await input.send(made.id, { text: input.text, agentIds: input.named });
+  } catch (error) {
+    await input.discard(made.id).catch(() => undefined);
+    throw error;
+  }
+  await input.open(made.id);
+}
+
 export async function startWithModel(input: {
   /** Null, or both halves null, when everything is the default and nothing needs saving. */
   pick: ConversationModelInput | null;
@@ -311,10 +350,57 @@ export function useStartChannel(
       },
     });
 
+  /** Bots and people: a shared conversation, whose first message names the Bots named in it. */
+  const startShared = (
+    agentIds: string[],
+    people: string[],
+    text: string,
+    named: string[],
+    startedFrom?: string,
+  ) =>
+    startSharedWith({
+      agentIds,
+      people,
+      text,
+      named,
+      ...(startedFrom ? { startedFrom } : {}),
+      create: async (input) => {
+        const channel = await new MutationObserver(
+          queryClient,
+          createSharedConversationMutationOptions(queryClient),
+        ).mutate(input);
+        queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        return channel;
+      },
+      send: (channelId, message) =>
+        new MutationObserver(
+          queryClient,
+          sendGroupMessageMutationOptions(queryClient, channelId),
+        ).mutate({
+          id: newId(),
+          text: message.text,
+          agentId: null,
+          ...(message.agentIds.length ? { agentIds: message.agentIds } : {}),
+        }),
+      discard: async (channelId) => {
+        await deleteChannel.mutateAsync(channelId);
+      },
+      open: async (channelId) => {
+        if (sentFrom) forgetSavedDraft(sentFrom);
+        await queryClient.prefetchQuery(groupQueryOptions(channelId));
+        return navigate({
+          params: { channelId },
+          replace: true,
+          to: "/group/$channelId",
+        });
+      },
+    });
+
   return {
     pending: createChannel.isPending || createGroup.isPending,
     /** Two or more Bots: a group, answering in the order given. */
     startGroup,
+    startShared,
     start,
     /** `start`, for a coworker the person chose: the choice is recorded first. */
     startChosen: (
@@ -335,6 +421,19 @@ export function useStartChannel(
      * model pick for that Bot is settled (`pickFor`, when the composer offered one), then it starts.
      * Home and a new conversation with nobody in To: both start this way.
      */
+    /**
+     * The Bot OpenBot picks for a message nobody was named for, as `startPicked` picks it, for a
+     * start that goes on differently: a shared conversation with people and no Bot chosen.
+     */
+    pickBot: (input: {
+      text: string;
+      skills: readonly string[];
+      roster: readonly AgentProfile[] | undefined;
+    }) =>
+      pickBotFor({
+        ...input,
+        route: (text, skills) => routeMessage(text, undefined, skills),
+      }),
     startPicked: async (input: {
       text: string;
       skills: readonly string[];

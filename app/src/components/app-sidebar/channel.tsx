@@ -17,6 +17,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -39,6 +40,7 @@ import { ChannelItemContent } from "./channel-item-content";
 export const Channel = memo(function Channel({
   channelId,
   participantIds,
+  shared,
   name,
   summary,
   untitled,
@@ -60,6 +62,8 @@ export const Channel = memo(function Channel({
 }: {
   channelId: string;
   participantIds: string[];
+  /** A shared conversation, which opens on the group screen whatever its number of Bots. */
+  shared?: boolean;
   name: string;
   /** What the conversation is about, once named. The channel name only says which Bot it is. */
   summary?: string;
@@ -132,9 +136,9 @@ export const Channel = memo(function Channel({
       <ContextMenu>
         <ContextMenuTrigger>
           <Link
-            // Two or more Bots is a group conversation, which has its own shared transcript.
+            // Two or more Bots, or a shared conversation, has its own shared transcript.
             to={
-              participantIds.length > 1
+              opensAsGroup({ agentIds: participantIds, shared })
                 ? "/group/$channelId"
                 : "/channel/$channelId"
             }

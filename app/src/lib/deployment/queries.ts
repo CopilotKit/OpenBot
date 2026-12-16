@@ -56,6 +56,13 @@ export type DeploymentCapabilities = {
    */
   openbotUpdates?: boolean;
   /**
+   * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
+   * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
+   * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
+   * read as false: nothing is loaded and nothing is sent.
+   */
+  usagePixel?: boolean;
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -420,6 +427,8 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  sharedConversations: (organizationId: string | undefined) =>
+    ["deployment", "shared-conversations", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -488,6 +497,42 @@ export function servedPageQueryOptions() {
     refetchIntervalInBackground: false,
     retry: false,
   });
+}
+
+/**
+ * Whether the server offers shared conversations to the person signed in (`sharedConversations` on
+ * getDeployment): several people and Bots in one conversation.
+ *
+ * NOT ON {@link deploymentCapabilitiesQueryOptions}, BECAUSE IT IS THE PERSON'S, NOT THE SERVER'S.
+ * The server offers it to named people only, and an admin can switch it off for the organization
+ * while the tab stays open; the capabilities are read once, before sign-in too. So this is its own
+ * read, keyed by the organization, stale after a minute, read again when the tab is looked at again
+ * and after the server refuses a shared conversation's operation as not offered. Absent is no: an
+ * older server, or a person not offered it, gets today's app and nothing new.
+ */
+export function sharedConversationsQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.sharedConversations(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).sharedConversations === true,
+  });
+}
+
+/**
+ * Whether to draw anything of shared conversations: true only once the server has said it offers
+ * them to this person. False while the answer is on its way, and wherever it says no.
+ */
+export function useSharedConversations(): boolean {
+  return useQuery(sharedConversationsQueryOptions()).data === true;
 }
 
 /**
@@ -655,6 +700,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        usagePixel: body.usagePixel === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,

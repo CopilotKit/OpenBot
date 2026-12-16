@@ -617,6 +617,12 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
     saved_then_sent(app, |emitter| emitter.record(event));
 }
 
+/// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
+/// `setup_finished` `this_computer` (`Telemetry::record_activated`).
+pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    saved_then_sent(app, |emitter| emitter.record_activated());
+}
+
 /// Setup ended with a connection the app now keeps (`desktop_connected::keep`): the open setup
 /// session closes without a `setup_abandoned` (`Telemetry::end_setup_session`).
 pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -1270,15 +1276,48 @@ fn engine_measured_event(
     })
 }
 
-/// A connection from the first screen worked (`desktop_connected::connect_to_openbot`): counted
-/// here, since the window has moved on to OpenBot by the time the command answers it.
-pub fn connected<R: tauri::Runtime>(
+/**
+A connection from the first screen is confirmed (`desktop_connected::connect_to_openbot` when it
+settles at once, `trade_done` once OpenBot's page traded the window's code): `openbot_connect`
+`completed`, then `setup_finished` with OpenBot Cloud or a company's OpenBot by the address it went
+to, which is never sent. Counted here, since the window has moved on to OpenBot by then.
+*/
+pub fn connection_finished<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    screen: telemetry::ConnectScreen,
-    waited_ms: Option<u64>,
-    took: std::time::Duration,
+    counted: &crate::desktop_connected::ConnectCount,
 ) {
-    record(app, connected_event(screen, waited_ms, took));
+    let how = openbot_desktop_lib::setup_finished::SetupHow::of_connection(
+        counted.screen,
+        &counted.address,
+    );
+    saved_then_sent(app, |emitter| {
+        emitter.record(connected_event(
+            counted.screen,
+            counted.waited_ms,
+            counted.asked.elapsed(),
+        ))?;
+        emitter.record_setup_finished(how)
+    });
+}
+
+/// A connection from the first screen through the window's own sign-in whose code OpenBot's page
+/// could not trade (`desktop_connected::window_sign_in_failed_now`): counted here, with why from the
+/// closed list, since the window that pressed Connect has gone to that page.
+pub fn connect_failed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    counted: &crate::desktop_connected::ConnectCount,
+    kind: openbot_desktop_lib::connected::Kind,
+) {
+    let mut event = connect_ended(
+        counted.screen,
+        telemetry::ConnectOutcome::Failed,
+        counted.waited_ms,
+        counted.asked.elapsed(),
+    );
+    if let telemetry::EventData::OpenbotConnect { reason, .. } = &mut event {
+        *reason = Some(openbot_desktop_lib::setup_finished::ConnectFailure::of_kind(Some(kind)));
+    }
+    record(app, event);
 }
 
 /// `completed`, with the time from the person's press: what the window had waited, and the sign-in.
@@ -1287,11 +1326,27 @@ fn connected_event(
     waited_ms: Option<u64>,
     took: std::time::Duration,
 ) -> telemetry::EventData {
+    connect_ended(
+        screen,
+        telemetry::ConnectOutcome::Completed,
+        waited_ms,
+        took,
+    )
+}
+
+/// How a connection from the first screen ended, with the time from the person's press.
+fn connect_ended(
+    screen: telemetry::ConnectScreen,
+    outcome: telemetry::ConnectOutcome,
+    waited_ms: Option<u64>,
+    took: std::time::Duration,
+) -> telemetry::EventData {
     let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
     telemetry::EventData::OpenbotConnect {
         screen,
-        outcome: telemetry::ConnectOutcome::Completed,
+        outcome,
         duration_ms: Some(waited_ms.unwrap_or(0).saturating_add(took)),
+        reason: None,
     }
 }
 
@@ -2960,16 +3015,19 @@ mod tests {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Started,
                     duration_ms: None,
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::ConnectOpenbot,
                     outcome: telemetry::ConnectOutcome::Failed,
                     duration_ms: Some(9000),
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Cancelled,
                     duration_ms: Some(3000),
+                    reason: None,
                 },
             ]
         );
@@ -2989,6 +3047,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(18_400),
+                reason: None,
             }
         );
         assert_eq!(
@@ -3001,6 +3060,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::ConnectOpenbot,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(5),
+                reason: None,
             }
         );
         assert_eq!(
@@ -3013,6 +3073,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(u64::MAX),
+                reason: None,
             }
         );
     }
