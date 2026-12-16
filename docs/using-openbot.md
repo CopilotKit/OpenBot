@@ -582,6 +582,23 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## When OpenBot Desktop's license can't renew
+
+OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
+it ends, a bar at the top says when, with **Renew**. The setup window renews it too, once it has
+ended. Renewing may ask you to sign in again, or to accept the license agreement again.
+
+The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
+the sign-in to that same organization. If you've since signed in to another organization on this
+computer (in a terminal, for example), OpenBot says which organization the license belongs to and
+which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
+your browser, and OpenBot renews the license.
+
+If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
+try again, because trying again would get the same answer. In the setup window, press **Get setup
+help** and include the logs from **Copy logs**. In OpenBot's own window, use **Report a bug** in
+**Help** ([Report a bug](#report-a-bug)).
+
 ## Save code changes to GitHub
 
 Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub

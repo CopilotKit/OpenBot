@@ -196,7 +196,19 @@ function createStates(where: Where): States {
       : where.search === "?short-memory"
         ? "memory"
         : null;
-  const licenceEnded = where.hash === "#licence-ended" || licenceShortDisk;
+  // `#licence-elsewhere`: the licence is Globex's, and the CopilotKit sign-in was moved to Acme in
+  // a terminal, as on a Mac on 1.2.23. The shell doesn't send a renewal that would be refused
+  // (`local_eval::renew_checked`), and says so until the person signs in to Globex.
+  // `#licence-unverified`: the licence service refuses it with the sign-in in the licence's own
+  // organization, as for a licence it withdrew.
+  const licenceElsewhere = where.hash === "#licence-elsewhere";
+  const licenceUnverified = where.hash === "#licence-unverified";
+  let signedInToLicence = false;
+  const licenceEnded =
+    where.hash === "#licence-ended" ||
+    licenceShortDisk ||
+    licenceElsewhere ||
+    licenceUnverified;
   let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
@@ -736,6 +748,8 @@ function createStates(where: Where): States {
           return new Promise((resolve) =>
             setTimeout(() => resolve({ signedIn: true }), 1500),
           );
+        // Signed in to the licence's own organization: renewing goes ahead.
+        signedInToLicence = true;
         return signingIn ? new Promise(() => {}) : { signedIn: true };
       case "copilotkit_sign_in_page":
         return signingIn
@@ -781,6 +795,30 @@ function createStates(where: Where): States {
         return setUp;
       // `local renew`: refused for the agreement until the person accepted it in the window.
       case "renew_local_eval":
+        if (licenceElsewhere && !signedInToLicence)
+          return {
+            outcome: "blocked",
+            stack: null,
+            reason: "other-organization",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Globex",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
+        if (licenceUnverified)
+          return {
+            outcome: "failed",
+            stack: null,
+            reason: "licence-unverified",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Acme",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
         if (typeof args?.acceptedEulaVersion !== "string")
           return {
             outcome: "blocked",
