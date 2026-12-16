@@ -101,7 +101,10 @@ export function AiOnboardingStep({
     enabled: !previewOnly && kind !== "personal",
   });
   const [adding, setAdding] = React.useState(false);
-  const [selected, setSelected] = React.useState(false);
+  const [selected, setSelected] = React.useState<AiConnectionProvider | null>(
+    null,
+  );
+  const scopeFocus = React.useRef(false);
   const currentList = scope === "personal" ? mine : shared;
   const personalRows =
     kind === "personal" || canShare
@@ -181,9 +184,28 @@ export function AiOnboardingStep({
       void reportAiStep({ action: "provider_clicked", connects, ...chosen });
   }
 
+  function selectProvider(provider: AiConnectionProvider | null) {
+    setSelected(provider);
+    if (!provider && !adding) setScope(undefined);
+  }
+
   function closeChooser() {
-    setSelected(false);
+    setSelected(null);
+    setScope(undefined);
     setAdding(false);
+  }
+
+  function changeScope(nextScope: ConnectionScope) {
+    if (nextScope === scope) return;
+    scopeFocus.current = true;
+    setScope(nextScope);
+  }
+
+  function focusScopeButton(button: HTMLButtonElement | null) {
+    if (button && scopeFocus.current) {
+      scopeFocus.current = false;
+      button.focus();
+    }
   }
 
   function addMore() {
@@ -207,36 +229,6 @@ export function AiOnboardingStep({
             summary ? "Your AI is connected" : "Which AI do you already use?"
           }
         />
-        {canShare && !summary && !selected && (
-          <StepReveal delay={0.1}>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">
-                Who can use this connection?
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  aria-pressed={scope === "personal"}
-                  onClick={() => setScope("personal")}
-                  variant={scope === "personal" ? "secondary" : "outline"}
-                >
-                  Just me
-                </Button>
-                <Button
-                  aria-pressed={scope === "organization"}
-                  onClick={() => setScope("organization")}
-                  variant={scope === "organization" ? "secondary" : "outline"}
-                >
-                  {sharedLabel}
-                </Button>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {scope === "personal"
-                  ? "Only your Bots use this connection."
-                  : "People without their own AI can use this connection for their Bots."}
-              </p>
-            </fieldset>
-          </StepReveal>
-        )}
         {summary ? (
           <StepReveal className="flex flex-col gap-2" delay={0.1}>
             {rows.map(({ entry, scope: owner }) => (
@@ -270,14 +262,60 @@ export function AiOnboardingStep({
                         ? own?.connection
                         : (organization.data ?? undefined)
                   }
+                  initialProvider={selected ?? undefined}
                   key={scope}
-                  list="scroll"
+                  list="onboarding"
                   mode={mode}
                   onConnected={closeChooser}
                   onProviderChosen={providerChosen}
-                  onProviderSelectionChange={setSelected}
+                  onProviderSelectionChange={selectProvider}
                   onSelectConnected={adding ? closeChooser : undefined}
                   previewOnly={previewOnly}
+                  scopeOptions={
+                    canShare ? (
+                      <>
+                        <legend className="mb-2 text-sm font-medium">
+                          Who can use this connection?
+                        </legend>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            aria-pressed={scope === "personal"}
+                            disabled={adding && mine.data == null}
+                            onClick={() => changeScope("personal")}
+                            ref={
+                              scope === "personal"
+                                ? focusScopeButton
+                                : undefined
+                            }
+                            size="sm"
+                            type="button"
+                            variant={
+                              scope === "personal" ? "secondary" : "outline"
+                            }
+                          >
+                            Just me
+                          </Button>
+                          <Button
+                            aria-pressed={scope === "organization"}
+                            disabled={adding && shared.data == null}
+                            onClick={() => changeScope("organization")}
+                            ref={
+                              scope === "organization"
+                                ? focusScopeButton
+                                : undefined
+                            }
+                            size="sm"
+                            type="button"
+                            variant={
+                              scope === "organization" ? "secondary" : "outline"
+                            }
+                          >
+                            {sharedLabel}
+                          </Button>
+                        </div>
+                      </>
+                    ) : undefined
+                  }
                 />
               </ChooserCard>
             </div>

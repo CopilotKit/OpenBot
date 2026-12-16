@@ -37,12 +37,12 @@ import {
 } from "../../shared/outside-steps";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Connect your AI, on an OpenBot that provides no AI of its own (OpenBot Cloud).
@@ -1843,8 +1843,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         const chooser = chooserOf(page);
         await chooser
-          .getByRole("button", { name: "OpenAI", exact: true })
+          .getByRole("button", { name: "ChatGPT", exact: true })
           .click();
+        await chooser.getByRole("button", { name: /^Everyone/ }).click();
         await chooser
           .getByRole("button", { name: /^Sign in with my plan/ })
           .click();
@@ -1869,7 +1870,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           WIDE,
         );
         await confirm.click();
-        await chooser.getByRole("status").waitFor();
+        await page
+          .getByRole("heading", { name: "Your AI is connected" })
+          .waitFor();
         expect(server.replaces).toEqual([
           { provider: "openai", login: "plan" },
         ]);
@@ -3022,35 +3025,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       }
     }, 90_000);
 
-  /*
-   * Your AI opens as the prototype's does: the providers' room grows, so the sentence above glides
-   * up rather than jumping. And the providers are one list that scrolls inside its card, its foot
-   * fading while there is more below and its top once it is scrolled.
-   */
   for (const engine of engines)
-    test(`Your AI opens smoothly, onto one list whose edges fade where it scrolls, in ${engine}`, async () => {
-      // The page's classes, read from the step once it is open, style the page measured below
-      // from its first frame.
-      const first = await open(
-        "/onboarding?step=ai",
-        new FakeServer("none", true),
-        engine,
-        "light",
-        WIDE,
-      );
-      let classes: string[];
-      try {
-        await first.locator("[data-ai-providers-scroll]").waitFor();
-        classes = await first.evaluate(() => [
-          ...new Set(
-            [...document.querySelectorAll("[class]")].flatMap((element) => [
-              ...element.classList,
-            ]),
-          ),
-        ]);
-      } finally {
-        await first.close();
-      }
+    test(`Your AI keeps the provider list compact and fades between panels in ${engine}`, async () => {
       const page = await open(
         "/onboarding?step=ai",
         new FakeServer("none", true),
@@ -3061,96 +3037,23 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         "no-preference",
       );
       try {
-        const title = page.getByRole("heading", { name: YOUR_AI });
-        await title.waitFor();
-        await page.addStyleTag({ content: await stylesheet(classes) });
-        // Measured on a slow computer too: Chromium's CPU slowed six times drops frames as
-        // GitHub's standard runner does for a pull request from a fork, where a limit on each
-        // frame's step failed every run (OpenBot PR 4071).
-        const cdp =
-          engine === "chromium"
-            ? await page.context().newCDPSession(page)
-            : null;
-        await cdp?.send("Emulation.setCPUThrottlingRate", {
-          rate: 6,
-        });
-        // Every frame's top of the sentence and the frame's time, until the providers have opened.
-        await page.evaluate(() => {
-          const frames: { at: number; top: number }[] = [];
-          (window as unknown as { frames_: typeof frames }).frames_ = frames;
-          const look = (at: number) => {
-            const h1 = document.querySelector("h1");
-            if (h1) frames.push({ at, top: h1.getBoundingClientRect().top });
-            if (!document.querySelector("[data-ai-providers-open]"))
-              requestAnimationFrame(look);
-          };
-          requestAnimationFrame(look);
-        });
-        await page.locator("[data-ai-providers-open]").waitFor();
-        const frames = await page.evaluate(
-          () =>
-            (window as unknown as { frames_: { at: number; top: number }[] })
-              .frames_,
-        );
-        const tops = frames.map((frame) => frame.top);
-        const [low, high] = [Math.min(...tops), Math.max(...tops)];
-        // It moved, through frames on the way rather than in one jump, and never faster than
-        // its glide does, measured by the frame's time as MDN has an animation measure it
-        // (https://developer.mozilla.org/docs/Web/API/Window/requestAnimationFrame): a slower
-        // machine drops frames, so a frame's step grows with it, but the speed doesn't. The
-        // glide's fastest is about 1.2px a millisecond, and a jump of the whole way in one frame
-        // about ten times that.
-        expect(high - low).toBeGreaterThan(40);
-        // In between: clear of where it rests at each end, and of its last few pixels of
-        // settling from the step's own entrance at the top.
-        expect(
-          tops.filter((top) => top > low + 2 && top < high - (high - low) / 10)
-            .length,
-        ).toBeGreaterThanOrEqual(5);
-        // Each frame took at least the time its step needs at 4px a millisecond. Bounded from
-        // below, as a real clock may be: load only lengthens a frame.
-        const spare = frames
-          .slice(1)
-          .map(
-            (frame, at) =>
-              frame.at -
-              frames[at].at -
-              Math.abs(frame.top - frames[at].top) / 4,
+        await page
+          .getByRole("heading", { name: "Which AI do you already use?" })
+          .waitFor();
+        await style(page);
+        const list = page.locator("[data-ai-provider-list]");
+        const scrolls = () =>
+          list.evaluate(
+            (element) => element.scrollHeight > element.clientHeight,
           );
-        expect(Math.min(...spare)).toBeGreaterThanOrEqual(0);
-        await cdp?.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-        await cdp?.detach();
-
-        const list = page.locator("[data-ai-providers-scroll]");
-        const edges = () =>
-          list.evaluate((element) => ({
-            scrolls: element.scrollHeight > element.clientHeight,
-            above: element.hasAttribute("data-more-above"),
-            below: element.hasAttribute("data-more-below"),
-            fades: /transparent|rgba\(0, 0, 0, 0\)/.test(
-              getComputedStyle(element).maskImage,
-            ),
-          }));
-        expect(await edges()).toEqual({
-          scrolls: true,
-          above: false,
-          below: true,
-          fades: true,
-        });
-        await list.evaluate((element) => {
-          element.scrollTop = element.scrollHeight;
-        });
-        await page.waitForFunction(() =>
-          document
-            .querySelector("[data-ai-providers-scroll]")
-            ?.hasAttribute("data-more-above"),
-        );
-        expect(await edges()).toEqual({
-          scrolls: true,
-          above: true,
-          below: false,
-          fades: true,
-        });
+        expect(await scrolls()).toBe(false);
+        const more = list.getByRole("button", { name: "More providers" });
+        await more.click();
+        await list
+          .getByRole("button", { name: "OpenRouter", exact: true })
+          .waitFor();
+        expect(await scrolls()).toBe(false);
+        await more.click();
 
         const fadesOnClick = (button: Locator) =>
           button.evaluate((element) => {
@@ -3174,7 +3077,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const chooser = chooserOf(page);
         expect(
           await fadesOnClick(
-            chooser.getByRole("button", { name: "OpenAI", exact: true }),
+            chooser.getByRole("button", { name: "ChatGPT", exact: true }),
           ),
         ).toBe(true);
         const back = chooser.getByRole("button", { name: "Back" });
