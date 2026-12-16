@@ -39,7 +39,7 @@ export type BotAttention = BotAttentionModel;
  * ping, across all their Bots: one ping folds every Bot's items, so the app sends one browser
  * notification each time it changes, never one per item.
  */
-type AttentionBody = { bots: BotAttention[]; lastPingId: string | null };
+export type AttentionBody = { bots: BotAttention[]; lastPingId: string | null };
 
 export type ActivityKind = BotActivityItemKind;
 export type ActivityItem = BotActivityItem;

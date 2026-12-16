@@ -711,7 +711,12 @@ test("a conversation search that failed says so with Retry, never as no conversa
   ).toBeTruthy();
 });
 
-test("a Bot with something waiting on you wears the waiting arcs, and says what to a screen reader", async () => {
+/*
+ * Bold means unread, on a Bot's row as on a conversation's. What waits on the person from a Bot is
+ * not unread, and opening a conversation does not answer it: it is the Bots page's count, at the
+ * row's end. Sam's Chief of Staff row was bold for what waited on him and never cleared.
+ */
+test("a Bot with something waiting on you shows how many at its row's end, is not bold, and says what to a screen reader", async () => {
   const { view } = renderPanel([
     {
       botId: "research",
@@ -722,17 +727,48 @@ test("a Bot with something waiting on you wears the waiting arcs, and says what 
       unread: 0,
       paused: false,
       notify: "all",
-      items: 0,
-      tasks: { needsInput: 0, ready: 0, failed: 0 },
+      items: 2,
+      tasks: { needsInput: 0, ready: 1, failed: 0 },
     },
   ]);
-  const said = await view.findByText("1 question");
+  const said = await view.findByText(
+    "1 question, 2 things need you, 1 task to review",
+  );
   expect(said.className).toContain("sr-only");
   const row = said.closest("[data-slot=bot-row]") as HTMLElement;
   expect(row.textContent).toContain("Research");
   const orb = row.querySelector(".bot-orb") as HTMLElement;
   expect(orb.getAttribute("aria-label")).toBe("Research");
-  expect(orb.dataset.state).toBe("waiting");
+  expect(orb.dataset.state).toBe("idle");
+  expect(row.hasAttribute("data-unread")).toBe(false);
+  // The Bots page's count: what it is stopped on, not what its check-ins found.
+  const count = row.querySelector("[data-slot=bot-needs-you]") as HTMLElement;
+  expect(count.textContent).toBe("2");
+  expect(count.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("a Bot with an unread conversation is bold, orb and name, with no count", async () => {
+  const { view } = renderPanel([
+    {
+      botId: "research",
+      name: "Research",
+      questions: 0,
+      approvals: 0,
+      handoffs: 0,
+      unread: 1,
+      paused: false,
+      notify: "all",
+      items: 0,
+      tasks: { needsInput: 0, ready: 0, failed: 0 },
+    },
+  ]);
+  const said = await view.findByText("1 unread");
+  const row = said.closest("[data-slot=bot-row]") as HTMLElement;
+  expect(row.hasAttribute("data-unread")).toBe(true);
+  expect((row.querySelector(".bot-orb") as HTMLElement).dataset.state).toBe(
+    "waiting",
+  );
+  expect(row.querySelector("[data-slot=bot-needs-you]")).toBeNull();
 });
 
 test("New Bot is in the panel's header", async () => {
@@ -937,11 +973,11 @@ test("no Bot's row has a + any more: a new conversation is the row under the ope
 });
 
 /*
- * A Bot's orb wears the arcs while something waits on the person from it, and the row says what in
- * words, last, where the dot that said it was. Opening the Bot answers nothing, so both stay while it
- * is open. No row has a dot any more, so each ends in its caret.
+ * A Bot's row counts what waits on the person from it, and says what in words, last, where the dot
+ * that said it was. Opening the Bot answers nothing, so both stay while it is open. No row has a
+ * dot any more, so each ends in its caret.
  */
-test("the waiting arcs stay through opening and closing the Bot; every row ends in its caret", async () => {
+test("what waits on you stays through opening and closing the Bot; every row ends in its caret", async () => {
   const { view, user } = renderPanel([
     {
       botId: "invoice",
@@ -959,12 +995,13 @@ test("the waiting arcs stay through opening and closing the Bot; every row ends 
   const row = (await view.findByText("1 question")).closest(
     "[data-slot=bot-row]",
   ) as HTMLElement;
-  const orb = () => row.querySelector(".bot-orb") as HTMLElement;
+  const count = () =>
+    row.querySelector("[data-slot=bot-needs-you]")?.textContent;
   // Last in the row, after the caret, and outside the Bot's button.
   expect(row.lastElementChild?.textContent).toBe("1 question");
   expect(row.querySelector("button [data-slot=bot-waiting]")).toBeNull();
-  expect(orb().dataset.state).toBe("waiting");
-  // A Bot with nothing waiting: no arcs, nothing said.
+  expect(count()).toBe("1");
+  // A Bot with nothing waiting: no count, nothing said.
   const other = (
     await view.findByRole("button", { name: botLink("Finance Ops") })
   ).closest("[data-slot=bot-row]") as HTMLElement;
@@ -972,10 +1009,11 @@ test("the waiting arcs stay through opening and closing the Bot; every row ends 
     "idle",
   );
   expect(other.querySelector("[data-slot=bot-waiting]")).toBeNull();
+  expect(other.querySelector("[data-slot=bot-needs-you]")).toBeNull();
 
   await openBot(view, user, "Invoice Review");
   await view.findByRole("link", { name: "Invoice Review settings" });
-  expect(orb().dataset.state).toBe("waiting");
+  expect(count()).toBe("1");
   expect(row.lastElementChild?.textContent).toBe("1 question");
 
   await openBot(view, user, "Invoice Review");
@@ -984,7 +1022,7 @@ test("the waiting arcs stay through opening and closing the Bot; every row ends 
       view.queryByRole("link", { name: "Invoice Review settings" }),
     ).toBeNull(),
   );
-  expect(orb().dataset.state).toBe("waiting");
+  expect(count()).toBe("1");
   expect(view.getByText("1 question")).toBeTruthy();
 
   // No dot, and no place kept for one: every row but the waiting Bot's ends in its caret.
