@@ -269,10 +269,10 @@ services:
       # brought runs none. No `depends_on` for the same reason: Desktop starts its services by name
       # from images it pulled, and one would start an image it never did.
       LANGGRAPH_TS_COMPOSE_AG_UI_URL: http://agent-langgraph-ts:4215/
-      # Where a ChatGPT plan's model calls go on a box configured by hand: the LangGraph harness that
-      # holds the plan's token store (`agent-langgraph-agui`, CHATGPT_AUTH_FILE), by name. Empty on
-      # every other sign-in, OpenBot Desktop's ChatGPT plan among them, which the server reads
-      # itself (OPENBOT_CHATGPT_SIGN_IN_FILE below). The token falls back to MANAGED_AGENT_TOKEN.
+      # Where a ChatGPT plan's model calls go when a LangGraph harness of your own holds the plan and
+      # this server does not. Empty wherever the server holds the plan itself: CHATGPT_AUTH_FILE
+      # (OPENBOT_CHATGPT_AUTH_DIR below) and OpenBot Desktop's sign-in (OPENBOT_CHATGPT_SIGN_IN_FILE
+      # below) are both served by its model gateway. The token falls back to MANAGED_AGENT_TOKEN.
       CHATGPT_PLAN_HARNESS_URL: ${CHATGPT_PLAN_HARNESS_URL:-}
       CHATGPT_PLAN_HARNESS_TOKEN: ${CHATGPT_PLAN_HARNESS_TOKEN:-}
       # These three have a container address only the deployment knows, so they take the shape
@@ -356,6 +356,12 @@ services:
       # `chatgpt-auth.json.lock/` directory beside it), which is why the directory is mounted, and
       # read-write, rather than the file. Empty stays empty: no sign-in, no file.
       OPENBOT_CHATGPT_SIGN_IN_FILE: ${OPENBOT_CHATGPT_SIGN_IN_FILE:+/openbot-chatgpt/chatgpt-auth.json}
+      # A ChatGPT plan set in `.env` (CHATGPT_AUTH_FILE, the token store a signed-in plan writes):
+      # CHATGPT_AUTH_FILE names it inside the LangGraph harness's container, and the server reads
+      # the file of that name in this folder, the same `.langchain` mounted below. The server calls
+      # the plan through its model gateway for every Bot and renews the token in place, holding the
+      # store's own lock file while it does.
+      OPENBOT_CHATGPT_AUTH_DIR: /openbot-chatgpt
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
       # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.
@@ -421,8 +427,9 @@ services:
         target: /openbot
         bind:
           create_host_path: false
-      # OpenBot Desktop's Sign in with ChatGPT record (OPENBOT_CHATGPT_SIGN_IN_FILE above): the
-      # directory, read-write, for the same renewal by rename. Created when missing, unlike
+      # OpenBot Desktop's Sign in with ChatGPT record (OPENBOT_CHATGPT_SIGN_IN_FILE above), or the
+      # ChatGPT plan's token store set in `.env` (OPENBOT_CHATGPT_AUTH_DIR above): the directory,
+      # read-write, for the same renewal by rename. Created when missing, unlike
       # `.openbot`: `scripts/start.sh` and a plain `docker compose up` never make `.langchain`, and
       # a strict mount would refuse the server on every one of them. The root-owned folder `.openbot`
       # guards against never arises where the file is used: OpenBot Desktop makes `.langchain`
@@ -876,10 +883,11 @@ services:
       # `server` sets this to `http://server:3001/api/agent-tools/call`, for every Bot at once.
       OPENBOT_TOOL_URL: ${OPENBOT_TOOL_URL:-http://host.docker.internal:3001/api/agent-tools/call}
       AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      # A ChatGPT plan signed in on a box configured by hand (LangChain's own ChatGPT sign-in, whose
-      # model is Python only), so this service holds it for the TypeScript engine and the server's
-      # own Bots, which reach it at CHATGPT_PLAN_HARNESS_URL. Set only on such a plan. OpenBot
-      # Desktop's Sign in with ChatGPT does not use it: the server reads that record itself.
+      # A ChatGPT plan signed in on a box configured by hand (LangChain's own ChatGPT sign-in), for a
+      # Bot that runs on this harness. The server reads the same store itself, through the shared
+      # `.langchain` folder (OPENBOT_CHATGPT_AUTH_DIR), and serves the plan to every other Bot
+      # through its model gateway. Both take the store's lock file before renewing the token. Set
+      # only on such a plan. OpenBot Desktop's Sign in with ChatGPT does not use it.
       CHATGPT_AUTH_FILE: ${CHATGPT_AUTH_FILE:-}
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"

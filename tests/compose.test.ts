@@ -1927,6 +1927,35 @@ test("runs no ChatGPT plan engine of its own: the server reads the sign-in from 
   expect(none.OPENBOT_CHATGPT_SIGN_IN_FILE ?? "").toBe("");
 });
 
+/**
+ * A ChatGPT plan set in `.env` (CHATGPT_AUTH_FILE) names its token store inside the LangGraph
+ * harness's container. The server serves that plan through its model gateway itself, so it must
+ * read the same store: the harness's `.langchain` folder, mounted into the server at the folder
+ * OPENBOT_CHATGPT_AUTH_DIR names, read-write for the renewal by rename, and CHATGPT_AUTH_FILE reaches
+ * the server from `.env`.
+ */
+test("a ChatGPT plan set in .env reaches the server: the harness's token store folder is the server's", () => {
+  const services = composeServices();
+  const server = services.server;
+  const harness = services["agent-langgraph-agui"];
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the unexpanded placeholder is what is asserted.
+  expect(harness.environment?.CHATGPT_AUTH_FILE).toBe("${CHATGPT_AUTH_FILE:-}");
+  expect(harness.volumes).toContain("./.langchain:/root/.langchain");
+
+  expect(server.env_file).toContainEqual({
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the unexpanded placeholder is what is asserted.
+    path: "${OPENBOT_SERVER_ENV_FILE:-./.env}",
+    required: false,
+  });
+  const folder = server.environment?.OPENBOT_CHATGPT_AUTH_DIR;
+  expect(folder).toBe("/openbot-chatgpt");
+  const mount = (server.volumes ?? []).find(
+    (volume) => typeof volume !== "string" && volume.target === folder,
+  );
+  expect(mount).toMatchObject({ type: "bind", source: "./.langchain" });
+  expect(mount).not.toHaveProperty("read_only", true);
+});
+
 test("gives the server the gateway token, the Claude plan's service, the ChatGPT sign-in, the connection and the picked harness file", () => {
   const config = runEveryProfileConfig({
     ...desktopGateway,
