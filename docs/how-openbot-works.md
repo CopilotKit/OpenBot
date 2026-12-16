@@ -190,6 +190,15 @@ off. Only people they're offered to can be in one.
   who left, in a short line between the messages.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
   longer have access. To get back in, ask someone in it to add you again.
+- **On your phone.** OpenBot Mobile has shared conversations too, for the same people. They're in
+  **Chats** with your other chats, and on a Bot's page under **Chats**, each with the people icon
+  beside its time. Open one to read it as it's written: the top shows who has it open, and a line
+  above the box says who is typing. Start your message with @ to ask a Bot or mention a person, from
+  the same list as on the web. As on the web, you can stop, answer or approve only what you asked a
+  Bot for. To start one, press **New chat** and add people as well as Bots. From a chat with one Bot,
+  or a group's details, add people to start one from there. Press the people at the top to see
+  everyone in it: add someone, take someone out if you started it, or leave. When someone mentions
+  you, your phone gets a notification (if you allow notifications); tap it to open the conversation.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
   question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
