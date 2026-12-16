@@ -949,8 +949,12 @@ fn class_of_cli_step(step: telemetry::CliStep) -> Option<telemetry::SetupErrorCl
         | "cluster_create"
         | "cluster_resume"
         | "kubeconfig"
-        | "runtime_inspect" => C::EngineUnavailable,
-        "resource_check" | "engine_storage_check" => C::InsufficientResources,
+        | "runtime_inspect"
+        // A resource check that failed is one the engine could not run (the storage check's
+        // container exited 125), never a shortage: the CLI says a shortage as
+        // `LOCAL_DOCKER_RESOURCES_SHORT`, which is classed from its reason.
+        | "resource_check"
+        | "engine_storage_check" => C::EngineUnavailable,
         "release_download" | "chart_download" | "candidate_chart_download" => C::NetworkUnavailable,
         "image_download" | "system_image_download" | "system_image_tag" => C::ImagePullFailed,
         _ => return None,
