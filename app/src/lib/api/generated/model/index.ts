@@ -2032,6 +2032,7 @@ export * from "./sharedUseOwnerOnlyResponse";
 export * from "./sharedUseRequest";
 export * from "./sharedUseRequestDecidedResponse";
 export * from "./sharedUseRequestFiled";
+export * from "./sharedUseRequestNotFoundResponse";
 export * from "./sharedUseRequestPage";
 export * from "./sharedUseRequestReason";
 export * from "./sharingNotAllowedResponse";
