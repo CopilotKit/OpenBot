@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It runs git to list the sources, then reads each one (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * NOTHING IN THE APP WRITES BROWSER STORAGE ON A TIMER, OR ON EVERY CHANGE TO THE APP'S DATA.
