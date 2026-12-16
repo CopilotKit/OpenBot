@@ -18,7 +18,7 @@ import { useEffect, useState } from "react";
  *
  * The person's live line says it as Claude Code does while it retries: "Retrying in 8s · attempt
  * 2/10", counting down each second (`retryingLine`). If the Bot runs out of tries, the run ends with
- * its error and the turn's usual notice says so, Carry on and all.
+ * its error and the turn's usual notice says so, Continue and all.
  */
 export const RECONNECTING_EVENT = "openbot.reconnecting";
 export const RECONNECTED_EVENT = "openbot.reconnected";

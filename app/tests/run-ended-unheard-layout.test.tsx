@@ -19,7 +19,7 @@ import { browserBuild } from "./browser-bundle";
  *
  * Found on OpenBot Cloud, in a phone's web view, at the highest reasoning level: a long answer
  * finished, its last events never reached the phone, and the turn ended "The Bot stopped before it
- * finished" with Carry on, under the whole answer. The server keeps how each run ended
+ * finished" with Continue, under the whole answer. The server keeps how each run ended
  * (getConversationRun), and the conversation asks it once the server says no run is going.
  *
  * The real conversation is drawn in the app's frame, bundled from the fixture beside this file, with
@@ -680,7 +680,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             expect(
               await page.evaluate(
@@ -729,7 +731,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             // The command the phone never ran reads as not run, never as blocked: as one row of a run
             // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
@@ -790,7 +794,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             // Nothing ran here, and the Bot was not asked again.
             expect(scene.steps ?? 0).toBe(0);
@@ -805,7 +811,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           }
         }, 120_000);
 
-        test(`that failed still says it stopped, with Carry on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`that failed still says it stopped, with Continue, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = { ends: "fails", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
@@ -819,7 +825,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               stopped.getByRole("alert").textContent(),
             ).toBe(RUN_ENDED_UNHEARD);
             await expectSettled(() =>
-              stopped.getByRole("button", { name: "Carry on" }).count(),
+              stopped
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(1);
             const drawn = await stopped.evaluate((row) => {
               const rect = row.getBoundingClientRect();
