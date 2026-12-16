@@ -291,18 +291,67 @@ export function settingsResult(result: string | undefined): {
       reason: failureReason(answer) ?? FAILED_WITHOUT_REASON,
     };
   const inner = withoutUntrustedEnvelope(withoutOutcomeLine(text)).trim();
-  try {
-    const parsed: unknown = JSON.parse(inner);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return { state: "done", output: parsed as Record<string, unknown> };
-  } catch {
-    // Not the tool's JSON: read below.
-  }
+  const parsed = leadingObject(inner);
+  if (parsed) return { state: "done", output: parsed };
   // A sentence, not JSON, and none of the server's own: a refusal the approval service relayed.
   const plain = said(answer);
   if (plain && readable(plain))
     return { state: "refused", output: null, reason: plain };
-  return { state: "failed", output: null, reason: FAILED_WITHOUT_REASON };
+  return { state: "failed", output: null, reason: UNREADABLE_ANSWER };
+}
+
+/**
+ * What a card says about an answer it can't read: the Bot got the answer whatever the card made of
+ * it, so asking it to try again only asks the same question again.
+ *
+ * FOUND IN DOGFOODING (16 Dec 2026): a page loaded before a server update drew three screen-guide
+ * answers in a row as "Couldn't be read" and told the person to ask their Bot to try again. The
+ * answers were fine, and the Bot had read them; only the card couldn't. A retry helps a failure that
+ * passes (a timeout, a server busy for a moment), never an answer the card can't read.
+ */
+export const UNREADABLE_ANSWER =
+  "This card couldn't show the answer. Your Bot still got it.";
+
+/**
+ * The tool's JSON object, read from the start of the answer, with anything the server wrote after it
+ * for the Bot left out. FOUND IN DOGFOODING (16 Dec 2026): the server began writing a note for the Bot
+ * after the screen guide's JSON, and every page that knew nothing of that note drew the answer as
+ * unreadable. A card reads the object the tool answered with, and a note added after it, by a server
+ * newer than the page, never stops it.
+ */
+function leadingObject(text: string): Record<string, unknown> | undefined {
+  const whole = objectOf(text);
+  if (whole) return whole;
+  if (!text.startsWith("{")) return undefined;
+  const end = endOfObject(text);
+  return end === undefined ? undefined : objectOf(text.slice(0, end + 1));
+}
+
+function objectOf(text: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where the JSON object the text opens with closes, minding braces inside strings. */
+function endOfObject(text: string): number | undefined {
+  let depth = 0;
+  let inString = false;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (inString) {
+      if (char === "\\") at++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return at;
+  }
+  return undefined;
 }
 
 /**
