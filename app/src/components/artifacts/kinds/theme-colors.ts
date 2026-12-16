@@ -248,6 +248,29 @@ type Derived = {
   tint?: number;
 };
 
+/**
+ * Of the scheme's text colours, the first that reads on a fill, else the one that reads best.
+ *
+ * TEXT ON A BRAND FILL STARTS FROM THE SCHEME'S TEXT THAT READS ON IT (16 Dec 2026). The text on a
+ * theme's primary started from OpenBot's own `primary-foreground`, which in the dark scheme is ink
+ * (OpenBot's dark primary is light). On a deck whose dark layer kept a dark navy primary (GPT-6.2
+ * Sol's finance review, live, by hand), that ink was moved toward white only until it passed 4.5:1,
+ * and its section slides drew their titles in a dull mid grey. Text on a filled colour is the
+ * scheme's light or dark text, whichever reads on it, as shadcn's own pairs are; the move to 4.5:1
+ * stays for when neither does.
+ */
+function clearestOn(fill: string, candidates: string[]): string {
+  const reads = candidates.find(
+    (candidate) => contrastRatio(candidate, fill) >= TEXT_CONTRAST,
+  );
+  if (reads) return reads;
+  return candidates.reduce((best, candidate) =>
+    contrastRatio(candidate, fill) > contrastRatio(best, fill)
+      ? candidate
+      : best,
+  );
+}
+
 /** `bg-success/10` and the like, under the state's own text. */
 const STATE_TINT = 0.1;
 
@@ -291,14 +314,24 @@ const DERIVED: Derived[] = [
   {
     tokens: ["--primary-foreground", "--sidebar-primary-foreground"],
     own: "primaryForeground",
-    from: (_colors, base) => base["primary-foreground"],
+    from: (colors, base) =>
+      clearestOn(colors.primary ?? base.primary, [
+        base["primary-foreground"],
+        base.foreground,
+        base.background,
+      ]),
     on: ["primary"],
     target: TEXT_CONTRAST,
   },
   {
     tokens: ["--accent-foreground"],
     own: "accentForeground",
-    from: (colors, base) => colors.foreground ?? base["accent-foreground"],
+    from: (colors, base) =>
+      clearestOn(colors.accent ?? base.accent, [
+        colors.foreground ?? base["accent-foreground"],
+        base.foreground,
+        base.background,
+      ]),
     on: ["accent"],
     target: TEXT_CONTRAST,
   },

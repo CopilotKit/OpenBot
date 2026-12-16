@@ -359,14 +359,21 @@ drag.
 
 ## Change how a deck, dashboard or document looks
 
-A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
-title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
-amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
-Bot's artifacts get it, the ones you connect included.
+A Bot gives each deck, dashboard, document or page it makes a look that fits what it is about, as
+Claude does: a company's own brand colours when it is about that company or yours, and otherwise
+colours that suit the topic, calm for a finance review and bright for a children's party. One colour
+leads, quieter tints support it, and text stays easy to read on every colour. A deck gets a strong
+title slide and coloured section slides. Every Bot is told to do this, the ones you connect
+included, and downloads as PowerPoint, Word or PDF keep the look.
 
-To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
-#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
-as a new version of the artifact, and from then on that look replaces the default for it, in full.
+An artifact made without a look of its own is drawn in OpenBot's default, **Ink and blue**: title
+slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then amber.
+Ask for "OpenBot's own look" to get it.
+
+To change the look, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". Your words always win over
+the Bot's own choice. To have every artifact use your brand, say so in your **Standing instructions**.
+The Bot saves the new look as a new version of the artifact.
 
 ## Ask a Bot to delete, copy or comment on an artifact
 
