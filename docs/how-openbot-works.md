@@ -157,10 +157,9 @@ off. Only people they're offered to can be in one.
 - **Starting one.** Press **New conversation** at the top of the conversation list and add people to
   **To:** as well as Bots, then send your first message. From a group, press the number of people at
   the top (**3 people**, say); in **People in this group**, press **Start** beside **Start a shared
-  conversation**. From a conversation with one Bot, press **Add people** in its header. From a group
-  or a conversation, **New conversation** opens with its people and Bots already in **To:**. Add
-  anyone else, then send. The one you started from stays as it was, and nothing said there is copied
-  in: a shared conversation starts empty.
+  conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
+  **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
+  as it was, and nothing said there is copied in: a shared conversation starts empty.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're

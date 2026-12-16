@@ -269,7 +269,7 @@ the person who asked a turn can stop it, answer its question or decide its appro
 offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
 organization (`/settings/shared-conversations`), and an app that does not name the
 `shared-conversations` capability is never shown one. Adding people to a plain group or to a
-conversation with one Bot starts a new shared conversation (`startedFrom`); the source is left as it
+conversation with one Bot makes a separate shared conversation (`startedFrom`); the source is left as it
 is and none of it is copied.
 
 Every member who has a shared conversation open sees it live. The conversation events socket sends
