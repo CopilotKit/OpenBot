@@ -10,6 +10,8 @@
 A modular, self-hostable workspace for AI coworkers.<br>
 Choose your models. Bring your agents. Own your infrastructure.
 
+Official website: [open.bot](https://open.bot) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
+
 <a href="https://trendshift.io/repositories/175080"><img src="https://trendshift.io/api/badge/repositories/175080" alt="GitHub Trending: Repository Of The Day" height="54"></a>
 &nbsp;
 <a href="https://www.producthunt.com/products/copilotkit?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-openbot-3"><img alt="OpenBot on Product Hunt" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=light"></a>
@@ -21,8 +23,6 @@ Choose your models. Bring your agents. Own your infrastructure.
 <a href="https://go.copilotkit.ai/openbot-android"><img src="docs/assets/readme/download-android.svg" alt="Get OpenBot Mobile for Android on Google Play" width="120"></a>
 
 <sub><a href="https://github.com/CopilotKit/OpenBot/releases/latest"><img src="https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=flat-square&amp;label=latest&amp;labelColor=3A3466&amp;color=6E6AE0" alt="Latest release" align="absmiddle"></a> &nbsp;Notarized for Mac · signed for Windows · no terminal or developer tools needed</sub>
-
-Official website: [open.bot](https://open.bot) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
 
 From [CopilotKit](https://www.copilotkit.ai), creators of [AG-UI](https://github.com/ag-ui-protocol/ag-ui).
 
