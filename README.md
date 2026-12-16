@@ -1,9 +1,6 @@
 <div align="center">
 
-<h1><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/openbot-header-dark.svg">
-  <img src="docs/assets/readme/openbot-header-light.svg" alt="OpenBot" width="400">
-</picture></h1>
+<h1><img src="docs/assets/readme/openbot-header.svg" alt="OpenBot" width="400"></h1>
 
 ### AI coworkers. Ready for the enterprise.
 
@@ -12,7 +9,7 @@ Choose your models. Bring your agents. Own your infrastructure.
 
 <a href="https://trendshift.io/repositories/175080"><img src="https://trendshift.io/api/badge/repositories/175080" alt="GitHub Trending: Repository Of The Day" height="54"></a>
 &nbsp;
-<a href="https://www.producthunt.com/products/copilotkit?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-openbot-3"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=dark"><img alt="OpenBot on Product Hunt" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=light"></picture></a>
+<a href="https://www.producthunt.com/products/copilotkit?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-openbot-3"><img alt="OpenBot on Product Hunt" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=light"></a>
 
 <a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-arm64.dmg"><img src="docs/assets/readme/download-mac-apple-silicon.svg" alt="Download for Mac (Apple silicon)" width="120"></a>
 <a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg"><img src="docs/assets/readme/download-mac-intel.svg" alt="Download for Mac (Intel)" width="120"></a>
