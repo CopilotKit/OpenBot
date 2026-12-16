@@ -489,7 +489,20 @@ export function toolResultFailed(result: unknown): boolean {
    * than a result, so the model is told it failed (Anthropic's `is_error`), and the runtime then
    * puts the same words in the conversation with `Error: ` in front of them.
    */
-  const answer = asText(result).replace(/^Error: /, "");
+  const text = asText(result);
+  /*
+   * AND BEHIND THE CLAUDE AGENT SDK HARNESS'S WRAPPER (`flaggedFailure`), or Claude Code's own
+   * `<tool_use_error>`. FOUND IN THE HARNESS ROUND'S LIVE PROOFS: a Bot on the harness called a
+   * settings tool with arguments it got wrong, Claude Code answered it as an error, and the settings
+   * card read that as failed while the line of work read the same answer as a step that worked, so
+   * the retry that worked could not make it good. One reading of a failure, wherever it is drawn. A
+   * refusal inside the wrapper is still a refusal, never a failure.
+   */
+  const flagged = flaggedFailure(text);
+  if (flagged !== undefined)
+    return refusalOf(flagged.replace(/^Error: /, "")) === undefined;
+  if (/^\s*<tool_use_error>/.test(text)) return true;
+  const answer = text.replace(/^Error: /, "");
   return (
     answer.startsWith("The vendor reported an error:") ||
     answer.startsWith("That tool could not be called") ||
