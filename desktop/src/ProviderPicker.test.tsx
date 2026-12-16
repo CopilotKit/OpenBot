@@ -868,7 +868,8 @@ test("a saved provider-scoped plan session enables continue without exposing a t
 
   await pick(view, /OpenAI/);
   expect(view.getByText(/A saved OpenAI sign-in will be checked/)).toBeTruthy();
-  expect(view.getByText(/Your Bot will use OpenAI Agents SDK/)).toBeTruthy();
+  // A plan never changes the Bot, so nothing says it will.
+  expect(view.queryByText(/Your Bot will use/)).toBeNull();
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
 
   expect(choices).toEqual([

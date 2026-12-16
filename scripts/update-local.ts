@@ -532,6 +532,7 @@ function preservedState(
       "COMPUTER_NAMESPACE",
       "TENANT_PACKAGE_DIR",
       "OPENBOT_MODEL_OAUTH_FILE",
+      "OPENBOT_CHATGPT_SIGN_IN_FILE",
     ]) {
       const existing = service.environment?.[key];
       if (existing && existing !== after.services[name]?.environment?.[key])
