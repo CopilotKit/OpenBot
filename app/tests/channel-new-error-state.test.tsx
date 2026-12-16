@@ -249,10 +249,13 @@ async function expectMessageComposerDisabled(
   );
 }
 
+// The person's own General Assistant, as the server lists it to them: the default Bot.
 const GENERAL_ASSISTANT = agent({
   id: "general-assistant",
   name: "General Assistant",
   title: "Everyday work",
+  systemOwned: false,
+  packageBotId: "general-assistant",
 });
 /** A team's Bots: more than one, so there is somebody to choose between in To:. */
 const SEVERAL_BOTS = [
@@ -652,12 +655,23 @@ test("Enter with no Bot at all keeps the message, says so, and opens To: to make
  * the person's behalf: a Bot picked there was one they had to notice and remove.
  */
 test("+ in the personal edition opens To: empty, and picks nobody for the person", async () => {
-  const errandHelper = agent({ id: "picked-harness", name: "Errand Helper" });
+  // The personal edition has no General Assistant: its everyday Bot is the one picked at setup.
+  const errandHelper = agent({
+    id: "picked-harness",
+    name: "Errand Helper",
+    mine: false,
+    packageBotId: "picked-harness",
+    instructions: "Help with errands.",
+  });
+  const research = agent({ id: "research", name: "Research Assistant" });
   const view = renderChannelNew(
-    queryClientWithEdition([GENERAL_ASSISTANT, errandHelper], "personal"),
+    queryClientWithEdition([research, errandHelper], "personal"),
   );
 
   await expectFreshNewConversation(view);
+  expect((view.getByRole("combobox") as HTMLInputElement).placeholder).toBe(
+    "Errand Helper answers, or choose a Bot…",
+  );
   expect(view.router.state.location.href).toBe("/channel/new");
 });
 

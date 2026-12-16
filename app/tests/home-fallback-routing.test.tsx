@@ -17,7 +17,11 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
-import { NO_BOT_HAS_THE_SKILLS, pickBotFor } from "@/lib/channels/start";
+import {
+  NO_BOT_HAS_THE_SKILLS,
+  NO_DEFAULT_BOT,
+  pickBotFor,
+} from "@/lib/channels/start";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 
@@ -64,6 +68,17 @@ function agent(
     visibility: "private",
     ...overrides,
   };
+}
+
+/** The person's own General Assistant, as the server lists it to them: the default Bot. */
+function ownGeneral(
+  overrides: Partial<AgentProfile> & { id: string },
+): AgentProfile {
+  return agent({
+    systemOwned: false,
+    packageBotId: "general-assistant",
+    ...overrides,
+  });
 }
 
 function queryClientWithAgents(agents: AgentProfile[]) {
@@ -152,12 +167,7 @@ function installHomeRoutingFetch(options: {
 
 // Teach a Bot's Try it, once a Bot learned a task from a recording: a new conversation with the task in the box.
 test("/ starts the box with the words a link hands over, and sends them only when the person does", async () => {
-  const own = agent({
-    id: "own-public",
-    mine: true,
-    name: "Own Public",
-    visibility: "public",
-  });
+  const own = ownGeneral({ id: "own-public", name: "Own Public" });
   const starts: string[][] = [];
   installHomeRoutingFetch({
     routeResponse: problem(503, "router down"),
@@ -182,12 +192,7 @@ test("/ starts the box with the words a link hands over, and sends them only whe
  * still installed below and would pick somebody else, so a request to it would show.
  */
 test("/ sends a message with no @ to the default Bot, and asks the server nothing first", async () => {
-  const ownPublic = agent({
-    id: "own-public",
-    mine: true,
-    name: "Own Public",
-    visibility: "public",
-  });
+  const ownPublic = ownGeneral({ id: "own-public", name: "Own Public" });
   const sharedPublic = agent({
     id: "shared-public",
     mine: false,
@@ -243,9 +248,7 @@ test("send opens the placeholder at once, and the only write before the run is t
     { preconnect: originalFetch.preconnect },
   );
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "hello");
@@ -280,9 +283,7 @@ function installHeldConversation(): { answer: (response: Response) => void } {
 test("a start that fails after the person went back home shows its words and reason on that home page", async () => {
   const held = installHeldConversation();
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "ask analyst");
@@ -307,9 +308,7 @@ test("a start that fails after the person went back home shows its words and rea
 test("a start that fails while the person is writing something else on home leaves the box alone", async () => {
   const held = installHeldConversation();
   const view = renderHome(
-    queryClientWithAgents([
-      agent({ id: "default", name: "Default", visibility: "public" }),
-    ]),
+    queryClientWithAgents([ownGeneral({ id: "default", name: "Default" })]),
   );
 
   await submitHomeMessage(view, "ask analyst");
@@ -344,7 +343,7 @@ test("a / skill only another Bot has goes to that Bot, with no request first", a
     starts,
   });
   const client = queryClientWithAgents([
-    agent({ id: "default", name: "Default", visibility: "public" }),
+    ownGeneral({ id: "default", name: "Default" }),
     agent({ id: "writer", name: "Writer", visibility: "public" }),
   ]);
   client.setQueryData(pluginKeys.skillsForAgents(["default", "writer"]), {
@@ -361,7 +360,7 @@ test("a / skill only another Bot has goes to that Bot, with no request first", a
 });
 
 test("the rule: the default Bot, else the first Bot with every skill, else a refusal", () => {
-  const mine = agent({ id: "mine", name: "Mine", mine: true });
+  const mine = ownGeneral({ id: "mine", name: "Mine" });
   const writer = agent({ id: "writer", name: "Writer", mine: false });
   const roster = [writer, mine];
   const held: Record<string, string[]> = {
@@ -383,4 +382,21 @@ test("the rule: the default Bot, else the first Bot with every skill, else a ref
   ).toThrow(NO_BOT_HAS_THE_SKILLS);
   // No Bot at all: refused.
   expect(() => pickBotFor({ skills: [], roster: [], botsFor })).toThrow();
+  // No general Bot of their own: a message with no `@` is refused and kept, never sent to a Bot
+  // they didn't choose; a skill still finds the Bot that has it.
+  const ownOther = agent({ id: "other", name: "Other", mine: true });
+  expect(() =>
+    pickBotFor({ skills: [], roster: [writer, ownOther], botsFor }),
+  ).toThrow(NO_DEFAULT_BOT);
+  expect(
+    pickBotFor({ skills: ["draft"], roster: [writer, ownOther], botsFor }),
+  ).toBe("writer");
+  // A skill every Bot's runs have, and no default: their own Bot before one shared with them.
+  expect(
+    pickBotFor({
+      skills: ["own"],
+      roster: [writer, ownOther],
+      botsFor: () => ["writer", "other"],
+    }),
+  ).toBe("other");
 });

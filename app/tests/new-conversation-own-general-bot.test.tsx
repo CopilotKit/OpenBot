@@ -24,17 +24,16 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A NEW CONVERSATION NOBODY WAS NAMED FOR GOES TO THE BOT THE PERSON TALKS TO.
+ * A NEW CONVERSATION NOBODY WAS NAMED FOR GOES TO THE PERSON'S OWN GENERAL BOT, ALWAYS.
  *
- * Found in dogfooding (OpenBot Desktop 1.2.9, on OpenBot Cloud): a person with twenty-odd Bots of
- * their own, who talks to one of them every day, started a conversation with nobody in To: and it
- * opened on "LangGraph (TypeScript)", somebody else's public Bot they had never used. Where OpenBot
- * picks without the server (the router could not be reached, as Desktop's often could not that
- * day), the Bot was the picked Bot, else the first public Bot, and the roster is listed oldest
- * first: that Bot was the oldest public one.
+ * Found in dogfooding (OpenBot Desktop 1.2.9, on OpenBot Cloud): a person started a conversation
+ * with nobody in To: and it opened on "LangGraph (TypeScript)", somebody else's public Bot they had
+ * never used. It then became the Bot they last talked to, so a message meant for their everyday Bot
+ * went to whichever specialist they had used last (harness round, 16 Dec 2026).
  *
- * Now it is the Bot they last talked to (`lastConversationAt`), else their own default, else their
- * first own Bot, and only then a public one. A Bot they choose (To:, a link) is still the one.
+ * Now it is their own General Assistant (or, in the personal edition, its everyday Bot): never the
+ * Bot they last talked to, never a shared or public one. Without one there is no default, and the
+ * message waits for a Bot named with `@`. A Bot they choose (To:, a link, `@`) is still the one.
  *
  * Everything above `fetch` is real: the `/channel/new` route, its composer, the start sequence in
  * lib/channels/start.ts and the generated client. `fetch` answers as the server does.
@@ -91,10 +90,25 @@ const SHARED = bot("agent-shared", "Shared Assistant", {
   mine: false,
   canManage: false,
   visibility: "public",
+  systemOwned: false,
   packageBotId: "general-assistant",
   lastConversationAt: "2026-11-30T18:04:11.536Z",
 });
-const ROSTER = [LANGGRAPH, PERSONAL, NICKY, SHARED];
+// The one OpenBot made this person (plugins/own-starters on the server): never talked to yet.
+const OWN_GENERAL = bot("agent-own-general", "General Assistant", {
+  systemOwned: false,
+  packageBotId: "general-assistant",
+  lastConversationAt: null,
+  lastTalkedToAt: null,
+});
+const ROSTER = [
+  LANGGRAPH,
+  { ...PERSONAL, lastTalkedToAt: "2026-11-23T21:05:31.033Z" },
+  // The Bot they last talked to.
+  { ...NICKY, lastTalkedToAt: "2026-12-02T23:05:51.042Z" },
+  { ...SHARED, lastTalkedToAt: "2026-11-30T18:04:11.536Z" },
+  OWN_GENERAL,
+];
 
 let created: { botIds: string[] }[] = [];
 let originalFetch: typeof fetch;
@@ -218,57 +232,23 @@ async function send(view: ReturnType<typeof renderNew>, text: string) {
   await user.keyboard("{Enter}");
 }
 
-test("with nobody in To:, the conversation opens on the Bot last talked to, never a public Bot never used", async () => {
+test("with nobody in To:, the conversation opens on the person's own General Assistant, not the Bot they last talked to", async () => {
   const view = renderNew();
 
+  await view.findByPlaceholderText(
+    `${OWN_GENERAL.name} answers, or choose a Bot…`,
+  );
   await send(
     view,
     "List everyone who reported bugs in the dogfooding channel.",
   );
 
-  await waitFor(() => expect(created).toEqual([{ botIds: [NICKY.id] }]));
+  await waitFor(() => expect(created).toEqual([{ botIds: [OWN_GENERAL.id] }]));
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe(
-      `/channel/${NICKY.id}-conversation`,
+      `/channel/${OWN_GENERAL.id}-conversation`,
     ),
   );
-});
-
-/*
- * FOUND BY THE NIGHTLY JOURNEY (12 Dec 2026): the Chief of Staff's pass made the person a Chief of
- * Staff and its conversation between two of their messages to their own Bot, and the next new
- * conversation opened on the Chief of Staff, because `lastConversationAt` counts any conversation's
- * start or message. A server that says when the person last talked to each Bot themselves
- * (`lastTalkedToAt`) is followed, so what OpenBot did on their behalf never takes it.
- */
-test("a conversation OpenBot opened on its own never takes the Bot the person talks to", async () => {
-  const CHIEF = bot("agent-chief", "Chief of Staff", {
-    lastConversationAt: "2026-12-03T08:00:00.000Z",
-    lastTalkedToAt: null,
-  });
-  const roster = [
-    LANGGRAPH,
-    { ...PERSONAL, lastTalkedToAt: "2026-11-23T21:05:31.033Z" },
-    { ...NICKY, lastTalkedToAt: "2026-12-02T23:05:51.042Z" },
-    { ...SHARED, lastTalkedToAt: null },
-    CHIEF,
-  ];
-  const view = renderNew("/channel/new", roster);
-
-  await send(view, "Which receipts are still unfiled?");
-
-  await waitFor(() => expect(created).toEqual([{ botIds: [NICKY.id] }]));
-  // From a server older than `lastTalkedToAt`, the roster's own times are all there is.
-  const { lastTalkedToAt: _unsent, ...chiefFromAnOlderServer } = CHIEF;
-  expect(
-    newConversationBot([
-      LANGGRAPH,
-      PERSONAL,
-      NICKY,
-      SHARED,
-      chiefFromAnOlderServer,
-    ])?.id,
-  ).toBe(CHIEF.id);
 });
 
 test("a public Bot the person chose by link is still the one", async () => {
@@ -280,20 +260,53 @@ test("a public Bot the person chose by link is still the one", async () => {
   await waitFor(() => expect(created).toEqual([{ botIds: [LANGGRAPH.id] }]));
 });
 
-test("the order: last talked to, their own default, their first own Bot, then a public one", () => {
-  const never = (entry: AgentProfile) => ({
-    ...entry,
-    lastConversationAt: null,
+test("without a general Bot of their own, nothing is sent to a Bot the person didn't choose", async () => {
+  const roster = ROSTER.filter((entry) => entry.id !== OWN_GENERAL.id);
+  const view = renderNew("/channel/new", roster);
+
+  await view.findByPlaceholderText("Choose a Bot…");
+  const editor = await view.findByRole("textbox", { name: "Message" });
+  await send(view, "Which receipts are still unfiled?");
+
+  // Enter opens To: to choose one, and the words stay in the box.
+  await view.findByRole("status");
+  expect(created).toEqual([]);
+  expect(editor.textContent).toBe("Which receipts are still unfiled?");
+});
+
+test("the rule: their own General Assistant, else the personal edition's everyday Bot, never a shared, public or last-talked-to Bot", () => {
+  // The personal edition: no General Assistant; the Bot picked at setup, else the Personal
+  // Assistant. Nobody owns either, and only a personal starter carries `instructions`.
+  const pickedStarter = bot("picked-harness", "LangGraph", {
+    mine: false,
+    packageBotId: "picked-harness",
+    instructions: "Help with everyday life.",
   });
-  const ownGeneral = bot("ga-mine", "General Assistant", {
-    packageBotId: "general-assistant",
+  const personalStarter = bot("personal-assistant", "Personal Assistant", {
+    mine: false,
+    packageBotId: "personal-assistant",
+    instructions: "Help with everyday life.",
+  });
+  // An organization's copy of the picked Bot, shared with everyone there.
+  const orgPicked = bot("org-picked", "LangGraph", {
+    mine: false,
+    visibility: "public",
+    packageBotId: "picked-harness",
   });
 
-  expect(newConversationBot(ROSTER)?.id).toBe(NICKY.id);
-  expect(newConversationBot([...ROSTER.map(never), ownGeneral])?.id).toBe(
-    ownGeneral.id,
+  expect(newConversationBot(ROSTER)?.id).toBe(OWN_GENERAL.id);
+  expect(newConversationBot([orgPicked, ...ROSTER, pickedStarter])?.id).toBe(
+    OWN_GENERAL.id,
   );
-  expect(newConversationBot(ROSTER.map(never))?.id).toBe(PERSONAL.id);
-  expect(newConversationBot([LANGGRAPH, never(SHARED)])?.id).toBe(LANGGRAPH.id);
+  expect(newConversationBot([personalStarter, pickedStarter])?.id).toBe(
+    pickedStarter.id,
+  );
+  expect(newConversationBot([NICKY, personalStarter])?.id).toBe(
+    personalStarter.id,
+  );
+  // Nothing of their own to answer: no default, whatever else is on the roster.
+  expect(
+    newConversationBot([LANGGRAPH, PERSONAL, NICKY, SHARED, orgPicked]),
+  ).toBeUndefined();
   expect(newConversationBot(undefined)).toBeUndefined();
 });

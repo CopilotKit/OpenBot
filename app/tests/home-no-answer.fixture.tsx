@@ -49,6 +49,8 @@ const bot: AgentProfile = {
   visibility: "public",
   id: "terra-bot",
   runsOnOpenBotModel: true,
+  // The person's own General Assistant: where a message nobody was named for goes.
+  packageBotId: "general-assistant",
 };
 queryClient.setQueryData(agentKeys.list(false), [bot]);
 

@@ -63,9 +63,10 @@ export async function startWithChosen(input: {
 }
 
 /**
- * The default Bot: where a message nobody was named for goes (`newConversationBot`). Undefined only
- * when the person has no Bot at all. Shared by every composer that sends without a Bot named (home,
- * a new conversation with nobody in To:, the Routines box), so each says and sends to the same one.
+ * The default Bot: where a message nobody was named for goes (`newConversationBot`), the person's own
+ * general Bot. Undefined when they have none. Shared by every composer that sends without a Bot named
+ * (home, a new conversation with nobody in To:, the Routines box), so each says and sends to the
+ * same one.
  */
 export function fallbackBot(
   roster: readonly AgentProfile[] | undefined,
@@ -76,6 +77,9 @@ export function fallbackBot(
 /** Said when a message's `/` skills are on none of the person's Bots. */
 export const NO_BOT_HAS_THE_SKILLS =
   "No Bot offers all the selected skills. Choose different skills or a Bot with @.";
+
+/** Said when a message names no Bot and the person has no general Bot of their own to answer it. */
+export const NO_DEFAULT_BOT = "Type @ to choose a Bot for this message.";
 
 /**
  * Which Bot a message nobody was named for goes to: the default Bot, picked here, with no request
@@ -89,8 +93,9 @@ export const NO_BOT_HAS_THE_SKILLS =
  * So an untagged message goes to the default Bot, and `@` chooses another.
  *
  * One rule stays: a message that runs `/` skills goes only to a Bot whose runs have them. The
- * default Bot when it does, else the first Bot that does in the same order (`botsFor` is what the
- * `/` menu itself was built from). None at all refuses, and the composer keeps the message.
+ * default Bot when it does, else the first of the person's own Bots that does, then anyone's
+ * (`botsFor` is what the `/` menu itself was built from). None at all refuses, and the composer keeps the message. So does a
+ * message with no skills when the person has no default Bot (`NO_DEFAULT_BOT`).
  */
 export function pickBotFor(input: {
   /** The `/` skills the message runs. */
@@ -99,16 +104,21 @@ export function pickBotFor(input: {
   /** The ids of the Bots whose runs have a skill (`useAnyBotSkillCommands`). */
   botsFor?: (slug: string) => readonly string[];
 }): string {
-  const fallback = fallbackBot(input.roster);
-  if (!fallback)
+  const roster = input.roster ?? [];
+  if (roster.length === 0)
     throw new Error("There's no Bot to send this to. Try again in a moment.");
-  if (input.skills.length === 0) return fallback.id;
+  const fallback = fallbackBot(input.roster);
+  if (input.skills.length === 0) {
+    if (!fallback) throw new Error(NO_DEFAULT_BOT);
+    return fallback.id;
+  }
   const holds = (agentId: string) =>
     input.skills.every((slug) => input.botsFor?.(slug).includes(agentId));
-  const roster = input.roster ?? [];
+  const others = roster.filter((agent) => agent.id !== fallback?.id);
   const holder = [
-    fallback,
-    ...roster.filter((agent) => agent.id !== fallback.id),
+    ...(fallback ? [fallback] : []),
+    ...others.filter((agent) => agent.mine),
+    ...others.filter((agent) => !agent.mine),
   ].find((agent) => holds(agent.id));
   if (!holder) throw new Error(NO_BOT_HAS_THE_SKILLS);
   return holder.id;

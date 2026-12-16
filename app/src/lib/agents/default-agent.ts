@@ -32,57 +32,49 @@ function isPackageBot(agent: AgentProfile, packageBotId: string): boolean {
 }
 
 /**
- * The Bot on the roster the person talked to most recently themselves, if any: the server's
- * `lastTalkedToAt`, never what OpenBot did on their behalf. A server older than the field sends none
- * of it, and then the roster's `lastConversationAt` is all there is, as before.
- *
- * FOUND BY THE NIGHTLY JOURNEY (12 Dec 2026): `lastConversationAt` counts any message and any
- * conversation's start, so a Chief of Staff's conversation made by its pass, a brief, a check-in or a
- * routine's run took the person's next conversation, and home's starter tasks, from the Bot they talk
- * to. Claude, Gemini and Cursor start a new chat on the person's own last choice.
+ * The personal edition's everyday Bot, by its id in the install package: the Bot the person picked
+ * at setup, else the Personal Assistant. Only a personal starter carries `instructions` (the API
+ * says so), which tells it from an organization's copy of the picked Bot, shared with everyone there.
  */
-function lastTalkedTo(
-  agents: readonly AgentProfile[],
-): AgentProfile | undefined {
-  const served = agents.some((agent) => agent.lastTalkedToAt !== undefined);
-  let latest: { agent: AgentProfile; at: number } | undefined;
-  for (const agent of agents) {
-    const time = served ? agent.lastTalkedToAt : agent.lastConversationAt;
-    const at = time ? Date.parse(time) : Number.NaN;
-    if (Number.isNaN(at)) continue;
-    if (!latest || at > latest.at) latest = { agent, at };
-  }
-  return latest?.agent;
+const PERSONAL_STARTER_IDS = [PICKED_HARNESS_AGENT_ID, "personal-assistant"];
+
+function isPersonalStarter(agent: AgentProfile): boolean {
+  return (
+    PERSONAL_STARTER_IDS.some((id) => isPackageBot(agent, id)) &&
+    typeof agent.instructions === "string"
+  );
 }
 
 /**
  * The default Bot: where a message nobody was named for goes, on Home, a new conversation with
- * nobody in To: and the Routines box, with no request and no model call. The Bot the person last
- * talked to, else their own default (their copy of the picked Bot, or their own General Assistant),
- * else the first Bot of their own, and only then the organization's: its picked Bot, a public one,
- * the first listed. The server's `POST .../conversations/route`, kept for released apps, answers
- * with the same Bot (`defaultRoutingProfile`).
+ * nobody in To: and the Routines box, with no request and no model call. Always the person's own
+ * general Bot: their own General Assistant (the one OpenBot makes every member, plugins/own-starters
+ * on the server), or in the personal edition its everyday Bot. Never the Bot they last talked to,
+ * and never a Bot they share with others. The server's `POST .../conversations/route`, kept for
+ * released apps, answers with the same Bot (`defaultRoutingProfile`).
  *
- * The last-talked-to step is the first line below and nothing else depends on it: drop that line
- * and the default is the person's own default Bot.
+ * DECIDED (harness round, 16 Dec 2026): it was the Bot the person last talked to, so a message meant
+ * for their everyday Bot went to whichever specialist they had used last. ChatGPT starts a new chat
+ * on ChatGPT itself, whatever GPT the last one was with, and reaches a GPT when it is chosen with @.
  *
- * FOUND IN DOGFOODING (1.2.9): it was the picked Bot, else the first public Bot. The roster is
- * listed oldest first, so a person with twenty Bots of their own and a history, in an organization
- * whose oldest public Bot was somebody else's, was sent to that Bot, one they had never used.
+ * WITHOUT ONE (the person deleted theirs, or the deployment gives nobody their own), there is no
+ * default: the composer says to type @, and a message sent with nobody named is kept, not sent to a
+ * Bot the person didn't choose. Teams' agents in a shared chat are reached the same way, with @.
  */
 export function newConversationBot(
   agents: readonly AgentProfile[] | undefined,
 ): AgentProfile | undefined {
   if (!agents) return undefined;
-  const own = agents.filter((agent) => agent.mine);
   return (
-    lastTalkedTo(agents) ??
-    own.find((agent) => isPackageBot(agent, PICKED_HARNESS_AGENT_ID)) ??
-    own.find((agent) => isPackageBot(agent, EACH_PERSON_AGENT_ID)) ??
-    own[0] ??
-    agents.find((agent) => isPackageBot(agent, PICKED_HARNESS_AGENT_ID)) ??
-    agents.find((agent) => agent.visibility === "public") ??
-    agents[0]
+    agents.find(
+      (agent) => agent.mine && isPackageBot(agent, EACH_PERSON_AGENT_ID),
+    ) ??
+    agents.find(
+      (agent) =>
+        isPersonalStarter(agent) &&
+        isPackageBot(agent, PICKED_HARNESS_AGENT_ID),
+    ) ??
+    agents.find(isPersonalStarter)
   );
 }
 
