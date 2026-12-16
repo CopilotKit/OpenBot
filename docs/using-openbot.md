@@ -267,14 +267,15 @@ Where you add a key, token or secret depends on what uses it. An API key a servi
 goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
 into a conversation.
 
-- **An API key or token a service gave you**, such as Luma's, goes with the app it is for. Open
+- **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
+  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
+  its key when it asks for one.
+- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
   **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
   for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
   its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
   can give a server a key, because every Bot in the organization would use it, so ask an admin. A
   service with no MCP server has no place for its key in OpenBot yet.
-- **An app from the directory** that asks for a key takes it when you connect it: open **Apps**,
-  press **Browse apps**, press the app's tile, which says **Connect**, then sign in or enter its key.
 - **Your AI provider's key**, to run your Bots on your own account: Settings, under **AI providers**,
   then **Use an API key**. Where your company runs OpenBot itself, an admin adds it in Admin, under
   **Vault**, as a credential of type **Model** (see [When your AI can't answer](#when-your-ai-cant-answer)).
