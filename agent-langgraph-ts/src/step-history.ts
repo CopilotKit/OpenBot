@@ -22,10 +22,10 @@ import {
   AIMessage,
   type AIMessageChunk,
   type BaseMessage,
-  HumanMessage,
   type ToolMessage,
 } from "@langchain/core/messages";
 import { ChatGoogle } from "@langchain/google";
+import { appNoteMessage } from "./app-notes.ts";
 import { firstCallReport } from "./context-room.ts";
 import { forGemini } from "./history.ts";
 import { progressWords } from "./progress-updates.ts";
@@ -73,10 +73,13 @@ export function stepMessages(
     ? [
         ...shaped,
         new AIMessage({ content: carry.said }),
-        new HumanMessage({ content: carry.note ?? CONTINUE }),
+        appNoteMessage({
+          kind: carry.note ? "output-limit" : "continue",
+          text: carry.note ?? CONTINUE,
+        }),
       ]
     : carry.note
-      ? [...shaped, new HumanMessage({ content: carry.note })]
+      ? [...shaped, appNoteMessage({ kind: "output-limit", text: carry.note })]
       : shaped;
   // Last: a provider-run tool's call and its result go together or not at all (server-tool-pairs.ts).
   const { messages: asked, dropped } = withWholePairs(carried, run.model);
