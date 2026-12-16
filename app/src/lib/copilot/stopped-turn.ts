@@ -636,9 +636,8 @@ export type RunFailure = Failure & {
 
 /**
  * The Bot's own words a RUN_ERROR carries under OpenBot's sentence, if any: `metadata.botSaid`,
- * which the server puts there when a connected Bot fails on its own side
- * (server/src/agents/fresh-after-failure.ts). A Bot's message may be the Bot talking to the person,
- * so it is kept, collapsed, rather than dropped.
+ * which OpenBot's server puts there when a connected Bot fails on its own side. A Bot's message may
+ * be the Bot talking to the person, so it is kept, collapsed, rather than dropped.
  */
 export function runErrorDetails(event: unknown): string | undefined {
   const metadata =

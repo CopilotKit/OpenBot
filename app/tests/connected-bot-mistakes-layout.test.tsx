@@ -69,7 +69,7 @@ const BOT = {
 /**
  * A connected Bot that failed on its own side (P1, staging, 16 Dec 2026): the server's sentence
  * naming the Bot, and the Bot's own words beneath it in `metadata.botSaid`
- * (server/src/agents/fresh-after-failure.ts). Staging showed those words to the person raw.
+ * from OpenBot's server. Staging showed those words to the person raw.
  */
 const OWN_FAILURE =
   "Stock agent ran into a problem on its side and couldn't finish. Send your message again to try again.";

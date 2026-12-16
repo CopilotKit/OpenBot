@@ -378,7 +378,7 @@ test("a run that failed some other way, or a Bot the person can't manage, gets n
  * A CONNECTED BOT THAT FAILED ON ITS OWN SIDE (P1, staging, 16 Dec 2026): the person read the Bot's
  * SDK error word for word ("Claude SDK cannot resume multiple pending tool calls. ..."). The server
  * now ends the run with OpenBot's sentence naming the Bot, and the Bot's own words beneath it in
- * `metadata.botSaid` (server/src/agents/fresh-after-failure.ts). The sentence leads; the Bot's words
+ * `metadata.botSaid`. The sentence leads; the Bot's words
  * are kept behind a collapsed "Details", live and after a reload.
  */
 test("a connected Bot's own failure says OpenBot's sentence, with the Bot's words collapsed under Details, live and after a reload", async () => {

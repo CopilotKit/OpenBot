@@ -865,7 +865,7 @@ function Stopped({
          */}
         {(reason as TurnEnding).details ? (
           <details className="group" data-testid="transcript-stopped-details">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               Details
               <IconChevronDown
                 aria-hidden
