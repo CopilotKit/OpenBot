@@ -12,6 +12,16 @@ import {
 } from "@tanstack/react-query-persist-client";
 import { agentKeys } from "@/lib/agents/queries";
 import { appKeys } from "@/lib/apps/queries";
+import {
+  channelKeys,
+  newestRosterRows,
+  type RosterCache,
+} from "@/lib/channels/queries";
+import {
+  restoreKeptTranscripts,
+  stopKeepingTranscripts,
+  topConversationsAre,
+} from "@/lib/copilot/kept-transcripts";
 import { appVersion } from "@/lib/error-details";
 import { keptReadsStore } from "@/lib/kept-reads-store";
 import { modelKeys } from "@/lib/models/queries";
@@ -49,6 +59,11 @@ import { modelKeys } from "@/lib/models/queries";
  * list is the same object), and the copy is kept in IndexedDB, where TanStack's docs put a large one.
  * Claude Desktop's own cache, rewritten whole on every change, wrote 68 GB in four idle hours on
  * Windows (github.com/anthropics/claude-code/issues/58799): how often, not only where, is the fix.
+ *
+ * AND THE PERSON'S RECENT CONVERSATIONS, the same way: kept beside these, one entry each, written
+ * only when one changes and never while an answer streams in, put back for the same person, dropped
+ * by the same release check and wiped by the same sign-out (lib/copilot/kept-transcripts.ts). Which
+ * are recent follows the top of the conversation list, read here as it changes.
  */
 const KEPT: readonly QueryKey[] = [
   modelKeys.catalogue,
@@ -56,6 +71,7 @@ const KEPT: readonly QueryKey[] = [
   appKeys.list(),
 ];
 const KEPT_HASHES = new Set(KEPT.map((key) => hashKey(key)));
+const CONVERSATIONS_HASH = hashKey(channelKeys.list());
 
 /** How long a kept copy may be shown before it is dropped unread. */
 export const PERSISTED_FOR_MS = 7 * 24 * 60 * 60_000;
@@ -112,10 +128,18 @@ export function restorePersistedReads(
    */
   let saving = true;
   let unsubscribe: (() => void) | undefined;
-  const done = restore(queryClient, person, () => saving).then((stop) => {
-    if (saving) unsubscribe = stop;
-    else stop();
-  });
+  const done = Promise.all([
+    restore(queryClient, person, () => saving).then((stop) => {
+      if (saving) unsubscribe = stop;
+      else stop();
+    }),
+    // Only the list of what is kept: each conversation's copy is read as it opens.
+    restoreKeptTranscripts({
+      person,
+      prefix: PERSISTED_READS_PREFIX,
+      buster: appVersion() ?? "",
+    }),
+  ]).then(() => undefined);
   restored = {
     person,
     done,
@@ -175,8 +199,22 @@ async function restore(
   for (const query of cache.getAll())
     if (persisted(query) && query.state.status === "success")
       saved.set(query.queryHash, query.state.data);
+  /** The conversation list last seen, so the top of it is looked at only when it changed. */
+  let listed: unknown;
   return cache.subscribe((event) => {
     const { query } = event;
+    if (
+      event.type === "updated" &&
+      query.state.status === "success" &&
+      query.state.data !== listed &&
+      hashKey(query.queryKey) === CONVERSATIONS_HASH
+    ) {
+      listed = query.state.data;
+      // Which conversations are recent follows the top of the person's list (kept-transcripts.ts).
+      const rows = newestRosterRows(query.state.data as RosterCache);
+      if (rows.length > 0) topConversationsAre(rows.map((row) => row.threadId));
+      return;
+    }
     if (!persisted(query)) return;
     if (event.type === "removed") {
       if (!saved.delete(query.queryHash)) return;
@@ -206,6 +244,8 @@ async function restore(
 export function forgetPersistedReads(): Promise<void> {
   restored?.stop();
   restored = undefined;
+  // And their conversations: nothing more of them is written, and the clear below takes the copies.
+  stopKeepingTranscripts();
   forgetLocalCopies();
   return Promise.race([
     keptReadsStore.clear(),
