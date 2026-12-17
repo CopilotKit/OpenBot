@@ -114,10 +114,7 @@ export function BotPage({
   const agent = useBot(agentId);
   return (
     // No description: the Bot's own role, under its orb on Overview, says what this page is about.
-    <PageShell
-      title={agent.data?.name ?? "Bot"}
-      {...(width ? { width } : {})}
-    >
+    <PageShell title={agent.data?.name ?? "Bot"} {...(width ? { width } : {})}>
       <BotTabs agentId={agentId} tab={tab} />
       {agent.isPending ? null : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">

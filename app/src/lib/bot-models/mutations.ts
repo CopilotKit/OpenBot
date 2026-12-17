@@ -24,7 +24,9 @@ export function replaceBotModelsMutationOptions(queryClient: QueryClient) {
     onSuccess: (models, { botId }) => {
       queryClient.setQueryData(botModelsKeys.detail(botId), models);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: botModelsKeys.detail(botId) }),
+        queryClient.invalidateQueries({
+          queryKey: botModelsKeys.detail(botId),
+        }),
       );
     },
   });

@@ -127,7 +127,8 @@ export function InstructionsSkillsTab({
   const determinedRoot: FileTreeRoot = {
     id: DETERMINED,
     name: DETERMINED,
-    count: 1 + folder.skills.reduce((all, skill) => all + skill.files.length, 0),
+    count:
+      1 + folder.skills.reduce((all, skill) => all + skill.files.length, 0),
     nodes: determinedNodes(folder),
     renderFile: (path) => {
       if (path === INSTRUCTIONS)

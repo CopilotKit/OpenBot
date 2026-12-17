@@ -285,7 +285,10 @@ export function DefaultModelSection({
  */
 function AllowedModelsRow({ botId }: { botId: string }) {
   const botAdmin = useBotAdmin();
-  const models = useQuery({ ...botModelsQueryOptions(botId), enabled: botAdmin });
+  const models = useQuery({
+    ...botModelsQueryOptions(botId),
+    enabled: botAdmin,
+  });
   const [open, setOpen] = useState(false);
   if (!botAdmin || !models.data) return null;
   return (
@@ -309,11 +312,16 @@ function AllowedModelsRow({ botId }: { botId: string }) {
             <DialogHeader>
               <DialogTitle>Allowed models</DialogTitle>
               <DialogDescription>
-                Your organization's and teams' rules still apply on top.
+                What people can switch to in a conversation, within what your
+                organization and teams allow.
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 overflow-y-auto">
-              <BotAllowedModels botId={botId} onSaved={() => setOpen(false)} />
+              <BotAllowedModels
+                botId={botId}
+                heading={false}
+                onSaved={() => setOpen(false)}
+              />
             </DialogBody>
           </DialogContent>
         </Dialog>

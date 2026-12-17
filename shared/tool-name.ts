@@ -446,6 +446,10 @@ export function settingsAsk(
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "edit_bot_determined_file":
+      return determinedFileAsk(asked, args, target);
+    case "set_bot_models":
+      return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -747,6 +751,48 @@ function botNamed(target: unknown): string {
       ? (target as { change?: { bot?: { name?: unknown } } }).change
       : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/** The Bot a Bot Admin tool acts on: its preview's name, or the name the call gave (`args.bot`). */
+function botAsked(args: unknown, target: unknown): string {
+  const named = botNamed(target);
+  if (named) return named;
+  const bot =
+    args && typeof args === "object"
+      ? (args as { bot?: unknown }).bot
+      : undefined;
+  return typeof bot === "string" ? bot.trim() : "";
+}
+
+/**
+ * What `edit_bot_determined_file` asks to do (Bot Admin), from its path and its preview: "change
+ * Deal Desk's instructions", "add a skill to Deal Desk", "change Deal Desk's skill
+ * contracts-redline-review", "delete a file from Deal Desk's skills".
+ */
+function determinedFileAsk(
+  asked: unknown,
+  args: unknown,
+  target: unknown,
+): string {
+  const bot = botAsked(args, target);
+  const whose = bot ? `${bot}'s` : "a Bot's";
+  const path =
+    args && typeof args === "object"
+      ? (args as { path?: unknown }).path
+      : undefined;
+  if (asked === "delete") return `delete a file from ${whose} skills`;
+  if (path === "INSTRUCTIONS.md") return `change ${whose} instructions`;
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { before?: { text?: unknown } } }).change
+      : undefined;
+  const skill =
+    typeof path === "string" ? /^skills\/([^/]+)\//.exec(path)?.[1] : undefined;
+  const added = change?.before !== undefined && change.before.text === null;
+  if (added && typeof path === "string" && path.endsWith("/SKILL.md"))
+    return `add a skill to ${bot || "a Bot"}`;
+  if (added && skill) return `add a file to ${whose} skill ${skill}`;
+  return skill ? `change ${whose} skill ${skill}` : `change ${whose} skills`;
 }
 
 /**

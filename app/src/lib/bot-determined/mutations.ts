@@ -40,7 +40,9 @@ function putSkill(
   skill: BotDeterminedSkillFolder,
 ) {
   putFolder(queryClient, botId, (folder) => {
-    const at = folder.skills.findIndex(({ slug }) => slug === (was ?? skill.slug));
+    const at = folder.skills.findIndex(
+      ({ slug }) => slug === (was ?? skill.slug),
+    );
     const skills = [...folder.skills];
     if (at === -1) skills.push(skill);
     else skills[at] = skill;
@@ -55,7 +57,9 @@ function invalidate(queryClient: QueryClient, botId: string) {
   );
 }
 
-export function replaceBotInstructionsMutationOptions(queryClient: QueryClient) {
+export function replaceBotInstructionsMutationOptions(
+  queryClient: QueryClient,
+) {
   return mutationOptions({
     mutationFn: async ({
       botId,

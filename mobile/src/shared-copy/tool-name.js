@@ -6128,7 +6128,7 @@ var CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
   'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "background"?: "default" | "muted" | "primary" | "inverse", "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html" | "cards" | "diagram", ...}. Cards: {"type": "cards", "style"?: "grid" | "steps" | "compare", "items": [{"icon"?: "<name>", "title": "...", "text"?: "...", "tag"?: "...", "highlight"?: true}]}; a diagram: {"type": "diagram", "style": "rings" | "funnel", "items": [{"label": "...", "text"?: "..."}]}; bullets take "style"?: "list" | "chips".',
-  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. For bar, line, area and pie widgets, use one column key (a string) for "x" and a nonempty array of column keys for "y", even for one series. For example, {"x":"month","y":["sales"]}. Keep valid axes unchanged when correcting a chart. A metric uses "value". Progress uses "x", "value" and "target".',
   'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
   'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
@@ -7145,6 +7145,10 @@ function settingsAsk(tool, args, target) {
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "edit_bot_determined_file":
+      return determinedFileAsk(asked, args, target);
+    case "set_bot_models":
+      return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -7357,6 +7361,30 @@ function routinesAsk(tool, target) {
 function botNamed(target) {
   const change = target && typeof target === "object" ? target.change : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+function botAsked(args, target) {
+  const named = botNamed(target);
+  if (named)
+    return named;
+  const bot = args && typeof args === "object" ? args.bot : undefined;
+  return typeof bot === "string" ? bot.trim() : "";
+}
+function determinedFileAsk(asked, args, target) {
+  const bot = botAsked(args, target);
+  const whose = bot ? `${bot}'s` : "a Bot's";
+  const path = args && typeof args === "object" ? args.path : undefined;
+  if (asked === "delete")
+    return `delete a file from ${whose} skills`;
+  if (path === "INSTRUCTIONS.md")
+    return `change ${whose} instructions`;
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const skill = typeof path === "string" ? /^skills\/([^/]+)\//.exec(path)?.[1] : undefined;
+  const added = change?.before !== undefined && change.before.text === null;
+  if (added && typeof path === "string" && path.endsWith("/SKILL.md"))
+    return `add a skill to ${bot || "a Bot"}`;
+  if (added && skill)
+    return `add a file to ${whose} skill ${skill}`;
+  return skill ? `change ${whose} skill ${skill}` : `change ${whose} skills`;
 }
 function manageAgentsAsk(asked, args, target) {
   const change = target && typeof target === "object" ? target.change : undefined;

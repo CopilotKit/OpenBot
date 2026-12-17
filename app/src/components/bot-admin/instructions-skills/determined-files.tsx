@@ -185,7 +185,10 @@ export function InstructionsFileView({
   );
 
   return (
-    <article className="flex flex-col gap-3" data-determined-file="instructions">
+    <article
+      className="flex flex-col gap-3"
+      data-determined-file="instructions"
+    >
       <FileHeader
         actions={actions}
         meta={meta}
@@ -268,7 +271,7 @@ function skillMeta(
         ? "shared skill"
         : null,
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : (skill.summary || "Skill");
+  return parts.length > 0 ? parts.join(" · ") : skill.summary || "Skill";
 }
 
 /**
@@ -327,9 +330,7 @@ export function SkillFileView({
           Cancel
         </Button>
         <Button
-          disabled={
-            busy || draft === text || (isSkill && draft.trim() === "")
-          }
+          disabled={busy || draft === text || (isSkill && draft.trim() === "")}
           onClick={() =>
             write.mutate(
               { botId, slug: skill.slug, path: file.path, text: draft },
@@ -361,12 +362,7 @@ export function SkillFileView({
           </Button>
         ) : null}
         {shape !== "text" && bytes ? (
-          <Button
-            onClick={download}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
+          <Button onClick={download} size="sm" type="button" variant="outline">
             <IconDownload aria-hidden data-icon="inline-start" />
             Download
           </Button>
@@ -408,14 +404,13 @@ export function SkillFileView({
         </Alert>
       ) : null}
       {confirmDelete ? (
-        <div
+        <fieldset
           aria-label={`Delete ${name}`}
           className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
-          role="group"
         >
           <p className="min-w-0 flex-1 basis-64 text-sm">
-            Delete {name} from this skill? The Bot stops using it from its
-            next conversation.
+            Delete {name} from this skill? The Bot stops using it from its next
+            conversation.
           </p>
           <div className="flex gap-1.5">
             <Button
@@ -450,7 +445,7 @@ export function SkillFileView({
               {remove.isPending ? "Deleting…" : "Delete file"}
             </Button>
           </div>
-        </div>
+        </fieldset>
       ) : null}
       {failure ? (
         <p className="text-destructive text-sm" role="alert">

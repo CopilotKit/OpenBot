@@ -66,18 +66,22 @@ export function FileTree({
   return (
     <nav
       aria-label={label}
-      className="flex min-w-0 flex-[1_1_15rem] flex-col gap-px border-border border-b p-2 sm:max-w-72 sm:border-r sm:border-b-0"
+      className="flex min-w-0 flex-[1_1_17rem] flex-col gap-px border-border border-b p-2 sm:max-w-80 sm:border-r sm:border-b-0"
     >
       {roots.map((root, index) => {
         const open = !closed.has(root.name);
         return (
-          <div className={cn("flex flex-col gap-px", index > 0 && "mt-2")} key={root.id}>
+          <div
+            className={cn("flex flex-col gap-px", index > 0 && "mt-2")}
+            key={root.id}
+          >
             <TreeRow
               depth={0}
               expanded={open}
               kind="root"
               name={`${root.name}/`}
               onClick={() => onToggle(root.name)}
+              path={root.name}
               trailing={
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {root.count}
@@ -96,6 +100,7 @@ export function FileTree({
                     kind="folder"
                     name={nameOf(node.path, "folder")}
                     onClick={() => onToggle(node.path)}
+                    path={node.path}
                   />
                 ) : (
                   <TreeRow
@@ -150,17 +155,25 @@ function TreeRow({
       data-tree-path={path}
       onClick={onClick}
       // The indent is the row's depth in the tree, a step of the spacing scale per level.
-      style={{ paddingInlineStart: `calc(var(--spacing) * ${2 + depth * 4.5})` }}
+      style={{
+        paddingInlineStart: `calc(var(--spacing) * ${2 + depth * 4.5})`,
+      }}
       type="button"
     >
       {kind === "file" ? (
         <>
           <span aria-hidden className="w-3 shrink-0" />
-          <IconFile aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <IconFile
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
         </>
       ) : (
         <>
-          <Chevron aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+          <Chevron
+            aria-hidden
+            className="size-3 shrink-0 text-muted-foreground"
+          />
           <IconFolder
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground"

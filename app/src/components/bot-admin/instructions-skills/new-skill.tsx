@@ -158,8 +158,7 @@ export function NewSkillForm({
           <Field>
             <FieldLabel htmlFor={ids.files}>Reference files</FieldLabel>
             <FieldDescription>
-              Optional. Files the skill works from, such as a PDF or a
-              template.
+              Optional. Files the skill works from, such as a PDF or a template.
             </FieldDescription>
             <Input
               id={ids.files}

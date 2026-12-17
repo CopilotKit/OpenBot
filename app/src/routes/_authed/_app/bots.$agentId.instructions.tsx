@@ -11,14 +11,14 @@ import { searchTextEntry } from "@/lib/search-text";
  *
  * `?file=` is the open file's path in the tree ("determined/INSTRUCTIONS.md").
  */
-export const Route = createFileRoute("/_authed/_app/bots/$agentId/instructions")(
-  {
-    component: BotInstructionsPage,
-    validateSearch: (search: Record<string, unknown>): { file?: string } => ({
-      ...searchTextEntry("file", search.file),
-    }),
-  },
-);
+export const Route = createFileRoute(
+  "/_authed/_app/bots/$agentId/instructions",
+)({
+  component: BotInstructionsPage,
+  validateSearch: (search: Record<string, unknown>): { file?: string } => ({
+    ...searchTextEntry("file", search.file),
+  }),
+});
 
 function BotInstructionsPage() {
   const { agentId } = Route.useParams();

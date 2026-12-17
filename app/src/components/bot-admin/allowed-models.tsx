@@ -80,9 +80,12 @@ export function allowedModelsSummary(models: BotModelsAnswer): string {
 export function BotAllowedModels({
   botId,
   onSaved,
+  heading = true,
 }: {
   botId: string;
   onSaved?: () => void;
+  /** False where the host already titles it (a dialog called Allowed models): only the choices. */
+  heading?: boolean;
 }) {
   const saved = useQuery(botModelsQueryOptions(botId));
   const catalogue = useQuery(modelCatalogueQueryOptions());
@@ -128,18 +131,21 @@ export function BotAllowedModels({
 
   return (
     <section
-      aria-labelledby={`${ids}-title`}
+      aria-label={heading ? undefined : "Allowed models"}
+      aria-labelledby={heading ? `${ids}-title` : undefined}
       className="flex flex-col gap-3"
       data-bot-allowed-models=""
     >
-      <div className="flex flex-col gap-0.5">
-        <h3 className="font-medium text-sm" id={`${ids}-title`}>
-          Allowed models
-        </h3>
-        <p className="text-muted-foreground text-sm">
-          What people can switch to in a conversation.
-        </p>
-      </div>
+      {heading ? (
+        <div className="flex flex-col gap-0.5">
+          <h3 className="font-medium text-sm" id={`${ids}-title`}>
+            Allowed models
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            What people can switch to in a conversation.
+          </p>
+        </div>
+      ) : null}
       {!models.chosenHere ? (
         <p className="text-muted-foreground text-sm" role="status">
           This Bot brings its own model, so this list doesn't apply to it.
@@ -189,12 +195,15 @@ export function BotAllowedModels({
             </p>
           ) : (
             rows.map((row) => (
-              <label
-                className="flex min-h-10 cursor-pointer items-center gap-3 px-3 py-2 has-disabled:cursor-default"
+              // A row, not a <label>: the checkbox carries its own name, as the organization's
+              // allowlist draws it, so a press on the row never reaches it twice.
+              <div
+                className="flex min-h-10 items-center gap-3 px-3 py-2"
                 data-model={row.name}
                 key={row.name}
               >
                 <Checkbox
+                  aria-label={`Allow ${row.label}`}
                   checked={row.isDefault || shownTicked.has(row.name)}
                   disabled={inactive || row.isDefault}
                   onCheckedChange={(on) => toggle(row.name, on === true)}
@@ -207,7 +216,7 @@ export function BotAllowedModels({
                     {row.note}
                   </span>
                 </span>
-              </label>
+              </div>
             ))
           )}
         </fieldset>
@@ -247,7 +256,8 @@ export function BotAllowedModels({
                           allowed: "some",
                           models: rows
                             .filter(
-                              (row) => row.isDefault || shownTicked.has(row.name),
+                              (row) =>
+                                row.isDefault || shownTicked.has(row.name),
                             )
                             .map((row) => row.name),
                         },
