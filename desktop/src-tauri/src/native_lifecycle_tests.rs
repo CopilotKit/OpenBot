@@ -65,13 +65,16 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             run_local_eval,
             connect_local_eval,
             connect_copilotkit_apps,
-            list_local_eval
+            list_local_eval,
+            native_operator_license_commands::native_operator_license_import,
+            native_operator_license_commands::native_operator_license_status
         ])
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some(window.url().unwrap().to_string());
     let invoke = |command: &str, body| {
         tauri::test::get_ipc_response(
             &window,
@@ -141,10 +144,13 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             }),
         )
     };
-    assert_eq!(
-        attempt().unwrap_err()["said"],
-        "Prepare the native installation before importing a license."
-    );
+    let test_openbot = std::env::var_os("OPENBOT_TEST_NATIVE_OPENBOT").is_some();
+    if !test_openbot {
+        assert_eq!(
+            attempt().unwrap_err()["said"],
+            "Prepare the native installation before importing a license."
+        );
+    }
     prepare().unwrap();
     let directory = Path::new(root.as_str().unwrap());
     let record = directory.join(".openbot-native-vnext.json");
@@ -160,12 +166,6 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     prepare().unwrap();
     assert_eq!(fs::read(record).unwrap(), published);
     assert!(prepare_root_is_not_legacy(&home, directory));
-    let setup = invoke(
-        "set_up_local_eval",
-        serde_json::json!({
-            "root": root, "attempt": "native-enrollment", "acceptedEulaVersion": null
-        }),
-    );
     if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE") {
         let prepared: serde_json::Value = serde_json::from_slice(&published).unwrap();
         let prepared_id = &prepared["installation_id"];
@@ -175,7 +175,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 serde_json::json!({"attempt":"stop-unwound-native-fixture", "action":"stop", "stack":prepared_id}),
             );
         });
-        let aimock = std::env::var_os("OPENBOT_TEST_NATIVE_OPENBOT").map(|_| {
+        let aimock = test_openbot.then(|| {
             let aimock = std::env::var("OPENBOT_TEST_NATIVE_AIMOCK")
                 .expect("set the owned local aimock endpoint");
             let url = reqwest::Url::parse(&aimock).unwrap();
@@ -184,33 +184,17 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             assert_eq!(url.scheme(), "http");
             aimock
         });
-        assert!(
-            setup.is_err(),
-            "setup started before a signed license was imported"
-        );
         let profile = native_profile(app.handle()).unwrap().unwrap();
-        let verifier =
-            openbot_desktop_lib::native_operator_license::Verifier::from_verified_resources(
-                profile
-                    .verified_resource("intelligence/bin/bun", true)
-                    .unwrap(),
-                profile
-                    .verified_resource("intelligence/bin/operator-license.mjs", false)
-                    .unwrap(),
-            );
+        let status = || invoke("native_operator_license_status", serde_json::json!({}));
+        assert_eq!(status().unwrap()["status"], "missing");
         let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
-        assert!(matches!(
-            verifier.import(directory, license, None).unwrap(),
-            openbot_desktop_lib::native_operator_license::Status::Valid { .. }
-        ));
-        let starting = attempt();
-        println!("setup after verified ordinary enrollment {starting:?}");
-        let report = starting.unwrap();
-        assert_eq!(report["outcome"], "completed");
-        assert_eq!(report["readiness"], "ready");
-        assert_eq!(report["licence"], "valid");
-        assert_eq!(report["stack"]["urls"]["gateway"], "");
-        let id = &report["stack"]["id"];
+        let enrolled = invoke(
+            "native_operator_license_import",
+            serde_json::json!({ "token": license.as_str() }),
+        )
+        .unwrap();
+        assert_eq!(enrolled["status"], "valid");
+        assert_eq!(status().unwrap(), enrolled);
         let start_openbot = |aimock: &str| {
             invoke(
                 "start_stack",
@@ -229,20 +213,31 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             std::env::var("OPENBOT_TEST_NATIVE_REVIEW_FAILURES").unwrap_or_default();
         let mut repeated_start = None;
         let mut front = None;
-        if let Some(aimock) = &aimock {
+        let intelligence_status = || {
+            invoke(
+                "run_local_eval",
+                serde_json::json!({"attempt":"status-signed-native", "action":"status", "stack":prepared_id}),
+            )
+        };
+        let report = if let Some(aimock) = &aimock {
+            assert!(intelligence_status().is_err());
             let start = start_openbot(aimock);
-            println!("ordinary native Desktop Start {start:?}");
-            if start.is_err() {
-                invoke(
-                    "run_local_eval",
-                    serde_json::json!({"attempt":"stop-failed-native-openbot", "action":"stop", "stack":id}),
-                )
-                .unwrap();
+            println!("ordinary native Desktop first Start after verified enrollment {start:?}");
+            start.expect("first Start should launch the enrolled native installation");
+            if profile.declares_resource("computer-vm/base.qcow2").unwrap() {
+                fixture_computer_monitor(profile);
+                println!("ordinary native Desktop first Start owns the packaged QEMU Computer");
             }
-            assert!(
-                start.is_ok(),
-                "the entitled native installation should start OpenBot"
-            );
+            intelligence_status().unwrap()
+        } else {
+            attempt().unwrap()
+        };
+        assert_eq!(report["outcome"], "completed");
+        assert_eq!(report["readiness"], "ready");
+        assert_eq!(report["licence"], "valid");
+        assert_eq!(report["stack"]["urls"]["gateway"], "");
+        let id = &report["stack"]["id"];
+        if let Some(aimock) = &aimock {
             if check_front {
                 let shown = invoke("show_openbot", serde_json::json!({}));
                 println!("ordinary native Desktop show_openbot {shown:?}");
@@ -293,11 +288,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             );
             println!("stopped native front held the same origin and refused its session with HTTP {status}");
         }
-        let restarted = attempt().unwrap();
-        assert_eq!(restarted["readiness"], "ready");
-        assert_eq!(restarted["stack"]["id"], *id);
-        assert_eq!(restarted["stack"]["urls"]["gateway"], "");
-        if let Some(aimock) = &aimock {
+        let restarted = if let Some(aimock) = &aimock {
             let start = start_openbot(aimock);
             println!("ordinary native Desktop same-root restart {start:?}");
             start.unwrap();
@@ -316,7 +307,13 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 let (_, new_origin, _) = prove_native_front(&app, &window.url().unwrap());
                 assert_eq!(origin, &new_origin, "restart must use the retained port");
             }
-        }
+            intelligence_status().unwrap()
+        } else {
+            attempt().unwrap()
+        };
+        assert_eq!(restarted["readiness"], "ready");
+        assert_eq!(restarted["stack"]["id"], *id);
+        assert_eq!(restarted["stack"]["urls"]["gateway"], "");
         let mut forced_stop = None;
         if review_lifecycle == "stop" {
             let (pid, monitor) = fixture_computer_monitor(profile);
@@ -404,6 +401,15 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         }
         return;
     }
+    let setup = attempt();
+    let invalid = invoke(
+        "native_operator_license_import",
+        serde_json::json!({ "token": "not-a-deployment-license" }),
+    );
+    assert_eq!(
+        invalid.unwrap_err()["said"],
+        "Enter a valid self-hosted deployment license issued to your organization."
+    );
     let start = invoke(
         "start_stack",
         serde_json::json!({

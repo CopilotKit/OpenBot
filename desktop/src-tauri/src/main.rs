@@ -6095,15 +6095,20 @@ async fn start_stack<R: tauri::Runtime>(
                 let _startup = shell.startup.lock().unwrap();
                 let profile = native_profile(&app)?.expect("verified profile cannot change");
                 let root = profile.root(Some(&root))?;
-                let mut owned = shell.native_intelligence.lock().unwrap();
-                let intelligence = owned
-                    .as_mut()
-                    .ok_or_else(|| native_lifecycle::enrollment_blocker(profile, &root))?;
                 if harness.is_some() {
                     return Err(Problem::refusal(
                         "This native preview uses OpenBot’s built-in Bot.",
                     ));
                 }
+                let mut owned = shell.native_intelligence.lock().unwrap();
+                if owned.is_none() {
+                    if !native_lifecycle::prepared_at(&root, profile)? {
+                        return Err(native_lifecycle::enrollment_blocker(profile, &root));
+                    }
+                    *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
+                    remember_selected_root(&shell, &root);
+                }
+                let intelligence = owned.as_mut().expect("native Intelligence is owned");
                 let model = start_stack_credential(&root, model)?;
                 let mut stored_front = shell.native_front.lock().unwrap();
                 if stored_front.is_none() {
