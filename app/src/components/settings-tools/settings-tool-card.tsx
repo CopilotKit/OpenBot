@@ -21,6 +21,7 @@ import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
+import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
 import {
   botAppRequestSettingsApprovalBodies,
   botAppRequestSettingsToolCards,
@@ -141,6 +142,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSharingSettingsToolCards,
   ...botConnectorSettingsToolCards,
   ...botAppRequestSettingsToolCards,
+  ...botUsageSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */

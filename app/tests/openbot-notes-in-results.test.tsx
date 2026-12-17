@@ -46,6 +46,7 @@ import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CALLS as BOT_ROUTINES_CALLS } from "./settings-tool-cards-bot-routines.calls";
 import { CALLS as BOT_SHARING_CALLS } from "./settings-tool-cards-bot-sharing.calls";
+import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import { CALLS as BUILD_BOT_ROUTINE_CALLS } from "./settings-tool-cards-build-bot-routine.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
@@ -795,6 +796,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...EVENT_WAKE_UP_CALLS,
     ...BOT_ROUTINES_CALLS,
     ...BUILD_BOT_ROUTINE_CALLS,
+    ...BOT_USAGE_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",
