@@ -96,9 +96,15 @@ sentence telling the person to ask an admin, and logs why. It does not run them 
 agent instead. The server looks in this order: `LANGGRAPH_TS_AG_UI_URL`; then the picked harness,
 when it is that engine (OpenBot Desktop's); then, only where no harness was picked in setup,
 `LANGGRAPH_TS_COMPOSE_AG_UI_URL`, which `docker-compose.yml` always sets to its own
-`agent-langgraph-ts` service. On a Claude or ChatGPT plan, OpenBot Desktop runs the plan's own
-engine (the Claude Agent SDK or the OpenAI Agents SDK) as the picked harness and no LangGraph
-engine, and new Bots run on that plan engine. So Compose and
+`agent-langgraph-ts` service. A plan is a way to reach the model, not an engine of its own: on a
+ChatGPT plan, new Bots run on this engine and their model calls go through the server's model
+gateway, which reads OpenBot Desktop's Sign in with ChatGPT record (`OPENBOT_CHATGPT_SIGN_IN_FILE`),
+or the plan's token store set where OpenBot runs (`CHATGPT_AUTH_FILE`), and calls the plan itself; on a
+Claude plan, new Bots run on this engine too, and their model calls go through the same gateway,
+which reads the Claude plan sign-in OpenBot Desktop hands it (`OPENBOT_CLAUDE_SIGN_IN_FILE`, a file
+only the person can read, written at every Start and when somebody signs in, and emptied off the
+plan) or the plan's token set where OpenBot runs (`CLAUDE_CODE_OAUTH_TOKEN`), and calls Claude on the
+plan. So Compose and
 `scripts/start.sh` run the engine and wire it in every edition, the personal edition included, and
 OpenBot Desktop needs neither setting. The one-container image runs the engine itself, beside the
 server on the container's loopback, and wires it in with nothing set (see
@@ -117,10 +123,12 @@ deployment that does not run the engine.
 
 That engine speaks plain AG-UI, as a Bot somebody connects does. Its instructions are the run's
 system messages, and every OpenBot tool it calls ends its run with the call unanswered, for the
-server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The one
-OpenBot extension it reads is the model for the run, in `forwardedProps` (`openbotModel`,
-`openbotModelRoute`, `openbotOrganization`, `openbotSendOnce`), which an agent that brings its own
-model ignores. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
+server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The
+OpenBot extensions it reads and declares are the ones any connected Bot can use, listed in
+[Everything OpenBot sends and reads](agent-frameworks.md#everything-openbot-sends-and-reads). Only
+the model for the run is its own, in `forwardedProps` (`openbotModel`, `openbotModelRoute`,
+`openbotOrganization`, `openbotUnattended`), which an agent that brings its own model ignores and a
+Bot somebody else runs is never sent. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
 the gateway sends the run's calls on, since the gateway's address doesn't say which provider is
 behind it: on xAI's row the engine calls the Responses API, stateless, as xAI asks.
 
@@ -136,23 +144,23 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `OPENAI_API_KEY`     | unset                              | Default model key for built-in agents and the managed Bot.          |
 | `OPENAI_BASE_URL`    | unset                              | OpenAI-compatible endpoint that key is spent against. See below.    |
 | `COPILOTKIT_OPENAI_API` | unset                          | Which OpenAI API the built-in Bots call behind an `OPENAI_BASE_URL` that is not OpenAI or Azure: `responses` or `chat`. Unset, the model decides. See [OpenAI-compatible endpoints](#openai-compatible-endpoints). |
-| `ROUTER_MODEL`       | `claude-haiku-5-5` / `gpt-6-luna`  | Model that picks which Bot an untagged message from the home page goes to. It runs while the person waits, so it defaults to a light model on the deployment's provider and falls back to the Bots' model when that one is refused. Behind `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` it defaults to the Bots' model, since the endpoint's catalogue is unknown. |
+| `ROUTER_MODEL`       | `claude-haiku-5-5` / `gpt-6-luna`  | Light model for OpenBot's own short checks, such as reading an app's event for a proactive check. It defaults to a light model on the deployment's provider and falls back to the Bots' model when that one is refused. Behind `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` it defaults to the Bots' model, since the endpoint's catalogue is unknown. No model picks which Bot a message goes to: a message with no @ goes to the person's default Bot. |
 | `BOT_PROVIDER`       | `openai`                           | Provider the managed Bot (`agent-langgraph-agui`) and the picked harness run on: `openai`, `anthropic`, or `google`. The other Python Bots read it too. The API server reads it for the built-in Bots as well: `anthropic`, `openai` or an empty value (read as `openai`) moves them off the tenant package's `model.yaml` provider, and `google` or an absent variable leaves them on it. |
 | `ANTHROPIC_API_KEY`  | unset                              | Anthropic key when `BOT_PROVIDER=anthropic`.                        |
 | `ANTHROPIC_BASE_URL` | unset                              | Anthropic-compatible endpoint that key is spent against.            |
 | `GOOGLE_API_KEY`     | unset                              | Google key when `BOT_PROVIDER=google`.                              |
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | unset                   | Google-compatible endpoint that key is spent against.               |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the file a signed-in ChatGPT plan writes. Set one, not both. The built-in Bots then run on the plan through the installed harness that holds it (`agent-claude-sdk` for Claude, `agent-langgraph-agui` for ChatGPT), named by `PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`, with `MANAGED_AGENT_TOKEN`. A ChatGPT plan can instead name that harness by `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), which is how the TypeScript LangGraph engine reaches it too. OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT plan usage and runs `agent-openai-agents` (the OpenAI Agents SDK) as the plan's Bot and as its harness, at `CHATGPT_PLAN_HARNESS_URL`; `CHATGPT_AUTH_FILE` then holds that sign-in's credential record, which the engine renews. A server that runs the ChatGPT sign-in itself keeps `agent-langgraph-agui` for it. The server refuses to start with both set, or with either set and that harness missing. OpenBot Desktop writes these itself; see below. |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the token store a signed-in ChatGPT plan writes (LangChain's ChatGPT sign-in). Set one, not both. The server holds the plan itself and serves it to every Bot through its model gateway, the same way it serves OpenBot Desktop's sign-in: a Claude plan on its token; a ChatGPT plan by reading the store, renewing its token in place under the store's own lock file (`chatgpt-auth.json.lock`, the one the LangGraph harness takes too), and calling the plan. `CHATGPT_AUTH_FILE` names the store inside the LangGraph harness's container (`/root/.langchain/chatgpt-auth.json`), and the server reads the file of the same name in `OPENBOT_CHATGPT_AUTH_DIR`: Compose mounts the same `.langchain` folder there, at `/openbot-chatgpt`. The store must be readable by the server's user and by nobody else (mode `0600`), so on Linux run the server as the store's owner (`OPENBOT_SERVER_USER` in Compose, which is `1001:1001` unless set; a store the LangGraph harness wrote is root's). Where the server can't use the store (a Compose file from before it mounted `.langchain`, a store it can't read, or one others can read), the plan keeps running through the LangGraph harness, as it did before, at `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), and the server's log says once why and what to change (`chatgpt-plan-file-not-served`). OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT and runs no harness for it: it names that sign-in's credential record in `OPENBOT_CHATGPT_SIGN_IN_FILE` (`.langchain/chatgpt-auth.json`, which Compose mounts into the server as its folder), and the server reads it the same way. OpenBot Desktop runs no harness for a Claude plan either, and never puts the plan's token in `CLAUDE_CODE_OAUTH_TOKEN`: it hands the server the plan's sign-in in `OPENBOT_CLAUDE_SIGN_IN_FILE` (`.openbot/claude-plan-sign-in.json`, readable by the person alone, in the folder Compose mounts into the server), and the server reads it on every model call and calls Claude on the plan through its model gateway, for every Bot on OpenBot's own engine. The server refuses to start with both set. OpenBot Desktop writes these itself; see below. A plan is one person's sign-in, so on a team OpenBot it can't run Bots for everyone: see [A plan is one person's sign-in](#a-plan-is-one-persons-sign-in). |
 | `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-3.8-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
 | `CHATGPT_CODEX_CLIENT_VERSION` | `0.177.3` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. OpenAI lists a model to a plan only for a client at least as new as that model needs (GPT-6.3 Astra needs 0.177.0). Set it higher if a new model is missing from the plan's list before an OpenBot release moves the default. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `https://models.dev/api.json` | Where the model list reads each model's thinking levels, line and price when the provider's own listing does not say. `off` reads none: providers that publish their own (Anthropic, xAI, a ChatGPT plan) still show thinking levels, and the default falls back to the configured model. See [The model list](#the-model-list). |
-| `AGENT_STALL_TIMEOUT_MS` | unset (off)                    | How long a Bot's stream may produce nothing before the turn is ended for it, in milliseconds. Never less than `BOT_MODEL_SILENCE_SECONDS` plus 30 seconds (330000 by default): a shorter value is raised to that, since a thinking model is silent that long. A value that is not a whole number of zero or more refuses to start. |
+| `AGENT_STALL_TIMEOUT_MS` | `330000` (5.5 minutes)         | How long a Bot's stream may produce nothing before OpenBot ends that request and carries the turn on once, in milliseconds. Silence, not duration. Never less than `BOT_MODEL_SILENCE_SECONDS` plus 30 seconds (330000 by default): a shorter value, the default included, is raised to that, since a thinking model is silent that long. `0` turns the watch off. A value that is not a whole number of zero or more refuses to start. |
 | `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
 | `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
-| `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a granted tool back through this server. |
+| `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a tool back through this server. |
 | `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
-| `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a granted tool back through this server. Set it when the server is not on that address, as when it runs in a container or on another port. |
+| `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a tool back through this server, an app's or one of OpenBot's own they were sent (the page read, a skill, the plan and the rest a built-in Bot holds). Set it when the server is not on that address, as when it runs in a container or on another port. |
 | `APP_DIST_DIR`       | unset                              | Where the built app is, when this process serves it. Set inside the container image; unset in development, where Vite serves the app. |
 | `AUDIT_RETENTION_DAYS` | unset                            | Whole number of days to keep audit rows, at least `1`; older ones are removed. Unset keeps the trail forever. Any other value refuses to start. |
 | `STAGED_ATTACHMENT_HOURS` | `24`                          | How many hours an attachment may sit unsent before the server deletes it, as part of the scheduled work it does itself. A fraction is a fraction of an hour. A value that is not a number greater than zero refuses to start. On Helm, `attachments.culler.olderThanHours`. |
@@ -237,12 +245,19 @@ libraries from a CDN; deployments that prohibit that browser traffic can disable
 
 **`AGENT_STALL_TIMEOUT_MS`** watches for the failure a Bot has that nothing else in the trail can
 show: a stream that stops producing anything. Every other audit row is something that happened, and
-this one is the absence of anything happening, which leaves no trace of its own. Ending the turn
-writes `agent.stream_stalled`. Unset or `0` switches it off and nothing is watched. `.env.example`
-ships `330000`, so a new clone has it on and an upgraded deployment does not acquire it unasked.
-A thinking model sends nothing for as long as `BOT_MODEL_SILENCE_SECONDS` allows (300 unless set), so
-the server never takes a value under that plus 30 seconds: a shorter one is raised to it, and the
-server says so as it starts. Shorter would end turns whose Bot is thinking, not stuck.
+this one is the absence of anything happening, which leaves no trace of its own. Claude Code's own
+stream watchdog waits five minutes; a thinking model sends nothing for as long as
+`BOT_MODEL_SILENCE_SECONDS` allows (300 unless set), so the server never takes a value under that
+plus 30 seconds: a shorter one, the default included, is raised to it, and a configured one is said
+as the server starts. Shorter would end turns whose Bot is thinking, not stuck. That silence ends
+the request and writes `agent.stream_stalled`. The turn then carries on by itself once, from where it
+was: nothing the Bot finished is run again. A second silence in a row ends the turn, and the person is
+told the Bot stopped responding, with **Carry on**. Any byte on the stream counts as a sign of life,
+an SSE comment (`: ping`) included, and waits that are OpenBot's own (a tool it runs, an approval, a
+question to the person) happen between a Bot's runs, so they never count. OpenBot's own engines are
+watched at twice `BOT_MODEL_SILENCE_SECONDS` and a minute more, or this value if it is longer, so a
+model that goes quiet is reported by the model gateway first. `0` switches the watch off and nothing
+is watched. See [If your Bot goes quiet](agent-frameworks.md#if-your-bot-goes-quiet).
 
 **`AGENT_TOOL_TOKEN`** exists because a framework Bot runs its own loop in its own process and still
 may not reach a vendor directly. It calls the deployment that granted the tool, which is where the
@@ -398,6 +413,27 @@ Admin, under Vault.", and an admin is offered **Add a model key** wherever that 
 OpenBot Cloud always lets each person connect their own, and there a person has to have one before
 Bots run for them.
 
+### A plan is one person's sign-in
+
+A Claude or ChatGPT plan, or a Grok account, belongs to the person who signed in, and the providers' terms don't let it be shared. So it can be the organization's AI
+only where OpenBot is just for one person: OpenBot Desktop and the personal edition. Where several
+people use OpenBot, the organization's AI is an API key, and each person may still sign in to their
+own plan or account for their own Bots (above). Signing in to Cloudflare is different: it only
+fetches a pay-as-you-go token for a Cloudflare account, which an organization can own, so it can
+still be the organization's AI.
+
+- Admin → AI providers doesn't offer a sign-in for the organization there, and the API refuses one
+  with `AI_CONNECTION_PLAN_PERSONAL`.
+- A sign-in connected for the organization before this keeps working, but only for the person who
+  signed in. Everybody else's Bots, and work with nobody in it, run on the organization's other
+  connection with an API key, on their own, with nothing for an admin to do. With no such
+  connection they don't run: the sign-in reads `personal-plan`, and Admin → AI providers shows a
+  notice with **Connect an API key**.
+- A plan set where OpenBot runs (`CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, or
+  `OPENBOT_AI_CONNECTION` naming a sign-in) on a team OpenBot can't run Bots for everyone either.
+  Admin → AI providers shows the same notice, saying whoever runs OpenBot has to set an API key
+  instead, and the server logs it at start.
+
 ## The provider spec file
 
 `shared/model-providers.json` is one file, and every language in the box reads it: the TypeScript
@@ -469,8 +505,10 @@ other models on Amazon Bedrock, the Gemini API, xAI, Azure OpenAI in Microsoft F
 (with its own rows for Claude and Gemini behind it), DeepSeek, Groq, and any other
 OpenAI-compatible address (Together, Fireworks, Mistral and servers of your own among them). A
 route is picked by the sign-in a call uses, then by its address, then, at an address no row names
-(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
-behind LiteLLM gets the cache marks those models need, and anything else is called the OpenAI way.
+(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude behind
+LiteLLM gets the cache marks Claude needs, Gemini gets none (a mark makes OpenRouter and LiteLLM
+create a paid explicit Gemini cache, while Gemini's own implicit cache reads the same for free), and
+anything else is called the OpenAI way.
 An address a row names that serves other makers' models too (`shared_address`: Foundry, OpenRouter)
 gives a family with no row of its own there its family's row, so Claude on Foundry keeps Claude's
 marks. The table marks which hints such an endpoint may refuse (a cache key, a cache mark), so a
@@ -629,7 +667,7 @@ Who decides what is offered depends on who uses the deployment. With `OPENBOT_SI
 | Anthropic key | `GET https://api.anthropic.com/v1/models` | Anthropic's own `capabilities.effort` |
 | Google key | Google's model list (the OpenAI-compatible `/models`) | models.dev |
 | xAI key or sign-in | `GET https://api.x.ai/v1/language-models` | xAI's own `capabilities.reasoning_effort` and default |
-| ChatGPT plan | the plan's own Codex listing, read by the LangGraph harness that holds the sign-in | the plan's `supported_reasoning_levels` and default |
+| ChatGPT plan | the plan's own Codex listing, read on the plan's sign-in through the server's model gateway (or by a LangGraph harness of your own, named by `CHATGPT_PLAN_HARNESS_URL`) | the plan's `supported_reasoning_levels` and default |
 | Claude plan | `GET https://api.anthropic.com/v1/models` with the plan's token | Anthropic's own `capabilities.effort` |
 | Any other `OPENAI_BASE_URL` | the endpoint's `/models`, as it is | models.dev, for names it knows |
 
@@ -770,7 +808,8 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 [personal edition](personal-edition.md#openbot-desktop), so it writes `OPENBOT_EDITION=personal`,
 `TENANT_PACKAGE_DIR=../examples/personal` and `COMPUTER_PERSON_ID=personal`, and writes
 `COMPUTER_SUPERVISOR_URL` and `COMPUTER_SUPERVISOR_CONTAINER_URL` empty. It also writes these into
-its own deployment's `.env` and owns their values: `OPENBOT_MODEL_OAUTH_FILE`, `CHATGPT_AUTH_FILE`,
+its own deployment's `.env` and owns their values: `OPENBOT_MODEL_OAUTH_FILE`,
+`OPENBOT_CHATGPT_SIGN_IN_FILE`, `OPENBOT_CLAUDE_SIGN_IN_FILE`, `CHATGPT_AUTH_FILE`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `COMPUTER_LOOPBACK_RELAYS` (see the computer table below), and the
 `PICKED_HARNESS_*` names that describe the Bot picked during setup
 (`PICKED_HARNESS_IMAGE`, `PICKED_HARNESS_URL`, `PICKED_HARNESS_PORT` and the rest). The server reads
@@ -1336,16 +1375,20 @@ then is a row nothing will read.
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `BOT_SUBAGENTS_AT_ONCE`        | The most of one answer's subagents that run at the same time. Any more wait for one to finish. Default `10`.  |
 | `BOT_SUBAGENTS_PER_ANSWER`     | How many subagents one answer may start in all, the guard against a run that never stops. Default `100`.     |
-| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start. Default `6`.                                  |
+| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start in all. Unset by default: no number but the two above. |
 
-A task starts at most `BOT_HELPERS_PER_TASK` helpers, all in one round, and a second round only for a
-part that says what it needs from the first round's answers. A long list of similar items is the
-Bot's own work, read in one pass, not one helper per item: past the number, the next helper is
-refused and the Bot is told to do the rest itself. Helpers that arrive while others work wait their
-turn and start as places free up. Past `BOT_SUBAGENTS_PER_ANSWER`, any subagent is refused.
-`BOT_SUBAGENTS_PER_ANSWER=0` refuses every one and `BOT_HELPERS_PER_TASK=0` every helper. All three
-are refused at start-up if they are not whole numbers, and `BOT_SUBAGENTS_AT_ONCE` must be at least
-`1`, because nothing would ever run.
+A helper runs in the background, as Claude Code runs a subagent: the Bot's call to start it is
+answered at once, the Bot carries on with other work, and the helper's final message reaches the Bot
+at its next step after the helper finishes. A Bot left with nothing to do but wait for a helper's
+answer waits for it, and the person can still send a message meanwhile. Helpers that arrive while
+others work wait their turn and start as places free up. A long list of similar items is still the
+Bot's own work, read in one pass, not one helper per item. Past `BOT_SUBAGENTS_PER_ANSWER`, any
+subagent is refused. `BOT_SUBAGENTS_PER_ANSWER=0` refuses every one, and `BOT_HELPERS_PER_TASK=0`
+every helper. All three are refused at start-up if they are not whole numbers, and
+`BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
+
+A server that restarts while a helper works loses that helper. The Bot is told it stopped, and
+starts it again if it still needs it.
 
 How many run at once also follows the AI connection's own per-minute limit, read from what the
 provider sends back with each answer (OpenAI's and Anthropic's rate-limit headers): fewer run when

@@ -17,13 +17,20 @@ on:
 
 permissions: {}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   sweep:
     name: main is green sweep
     # A pull request's run of CI or Desktop changes nothing on main, nor a status nobody watches.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'status' && github.event.context == 'journeys on main' &&
       (github.event.state == 'success' || github.event.state == 'failure'))
     # One sweep at a time; a burst of finished runs leaves one waiting, which reads main as it is

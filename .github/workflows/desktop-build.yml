@@ -44,6 +44,12 @@ env:
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The three artifacts, ad-hoc signed on macOS and unsigned on Windows. Signing and notarizing
   # need certificates this workflow deliberately does not hold; Desktop macOS signing and Desktop
@@ -56,6 +62,10 @@ jobs:
   app:
     name: app (${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8') }}
+    # Windows' own shell there, bash with pipefail on macOS and Linux (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.platform == 'windows' && 'pwsh' || 'bash' }}
     timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
@@ -123,27 +133,28 @@ jobs:
           go-version: 1.26.11
           cache: false
       # The Linux helper needs CGO, built with `zig cc`, which pins the glibc baseline to 2.28. Zig
-      # comes from ziglang.org through download.sh and is checked against its pinned SHA-256 before
-      # it is used, the way prefetch-tauri-tools.sh checks what it fetches. Windows builds its helper
-      # without CGO, so it gets no C compiler; the Mac uses Xcode's clang.
-      - name: Install Zig for the Linux helper
+      # comes from ziglang.org, checked against its pinned SHA-256 before it is used, the way
+      # prefetch-tauri-tools.sh checks what it fetches: from the Actions cache, downloaded only on a
+      # miss (.github/actions/cached-tool), and never cached for a release, by the rule above.
+      # Windows builds its helper without CGO, so it gets no C compiler; the Mac uses Xcode's clang.
+      - name: Zig is pinned for x86_64 Linux only
         if: matrix.platform == 'linux'
         shell: bash
-        env:
-          ZIG_VERSION: 0.17.1
-          ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
         run: |
           if [ "$(uname -m)" != x86_64 ]; then
             echo "::error::Zig is pinned for x86_64 Linux only, not $(uname -m)."
             exit 1
           fi
-          # shellcheck source=/dev/null
-          source desktop/scripts/download.sh
-          archive="$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
-          download -o "$archive" "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
-          echo "$ZIG_SHA256  $archive" | sha256sum -c -
-          tar -xJf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: Install Zig for the Linux helper
+        if: matrix.platform == 'linux'
+        uses: $/.github/actions/cached-tool
+        with:
+          name: zig
+          version: 0.17.1
+          url: https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          sha256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+          extract: zig-x86_64-linux-0.17.1
+          cache: ${{ inputs.channel != 'release' }}
       # The Linux system libraries, from the .deb files an earlier run kept (install-linux-build-deps.sh).
       # Not for a release, like the caches above: the script then downloads them as it always did.
       # Keyed by the runner image, whose package lists say which versions install.
@@ -513,6 +524,10 @@ jobs:
     name: tests (windows, ${{ matrix.group }})
     if: contains(fromJSON(inputs.platforms), 'windows')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8' }}
+    # Windows' own shell, not the workflow's bash (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: pwsh
     timeout-minutes: 40 # usually about 5 minutes; the window test alone may take 20
     strategy:
       fail-fast: false

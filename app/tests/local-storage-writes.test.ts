@@ -71,6 +71,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person dismisses a banner (sessionStorage)",
   },
+  "app/src/components/layout/desktop-download-banner.tsx": {
+    calls: 1,
+    when: "a person dismisses a banner",
+  },
   "app/src/components/layout/new-version-banner.tsx": {
     calls: 1,
     when: "a person dismisses a banner",

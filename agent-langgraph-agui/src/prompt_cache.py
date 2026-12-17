@@ -17,7 +17,7 @@ WHERE THE MARKS GO, as Anthropic lays them out for an agent loop
 Five minutes, the default: the steps of a turn start well inside that.
 
 A proxy in front of Claude that refuses the field is remembered for the life of the process and
-asked again without it, as one that refuses a mid-thread system message is (progress_reminder.py).
+asked again without it.
 """
 
 from __future__ import annotations

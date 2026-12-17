@@ -11,23 +11,32 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { WhenItLooksSection } from "@/components/chief-of-staff/settings-page";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { LookCard } from "@/components/tasks-list/look-card";
 import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { setNeedsYouOpen } from "@/lib/needs-you-panel";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
  * The Tasks list's screens, as pages of their own for tasks-list-layout.test.tsx to bundle and load
- * in a browser: the Bots page with its Needs you strip, the Chief of Staff's Settings screen with its
+ * in a browser: the Needs you sheet over the Bots page, the Chief of Staff's Settings screen with its
  * Morning brief row, and the morning brief's card in a conversation's column. The real components in the
  * app's real frame (its sidebar and inset panel, as `routes/_authed/_app.tsx` draws them); what the
  * server answers comes from the test's routes.
  */
 setCurrentOrganization("default");
+
+/*
+ * The Needs you sheet opens from its row at the top of Conversations, which a phone's width keeps in
+ * the sidebar's own sheet. The test opens it the way the row does, at every width.
+ */
+(window as unknown as { openNeedsYou: () => void }).openNeedsYou = () =>
+  setNeedsYouOpen(true);
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 const appRoute = createRoute({
@@ -39,6 +48,7 @@ const appRoute = createRoute({
       <SidebarInset className="min-h-0 overflow-auto">
         <Outlet />
       </SidebarInset>
+      <NeedsYouPanel />
     </SidebarShell>
   ),
 });

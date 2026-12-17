@@ -17,17 +17,17 @@
  *    of the same Bot.
  *  - The conversation, by the request's own top-level `cache_control`: Anthropic marks the last block
  *    it can and moves the mark on as the conversation grows, so each step reads what the step before
- *    it wrote. Three of the four marks a request may carry. The progress reminder
- *    (progress-reminder.ts) lands in the same place on every call, so it never moves the prefix.
+ *    it wrote. Three of the four marks a request may carry. The caller's progress reminder lands
+ *    in the same place on every call, so it never moves the prefix.
  *
  * No life is named on the marks, so they live five minutes, Anthropic's default, unless the route
  * gives the conversation longer: through OpenBot's model gateway on a Claude plan, a main
  * conversation's marks that name no life are given the hour, as Claude Code asks on a subscription,
  * and a helper's stay at five minutes (the `long_lifetime_when` of the provider table's row).
  *
- * Clearing old tool results (context-room.ts) changes the prefix, which is why it clears down to a
- * low watermark and then holds the boundary still: the cache is broken once per clearing, not once
- * per step.
+ * This engine never clears or summarizes what it sends (context-room.ts): the host's room and the
+ * model gateway's compaction do, each holding what it changed still between changes, so the cache is
+ * broken once per change, not once per step.
  *
  * A proxy in front of Claude that refuses the field is remembered for the life of the process, as
  * one that refuses context editing is, and asked again without it.

@@ -94,6 +94,8 @@ export interface Deployment {
   runStateByReference?: boolean;
   /** Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400). */
   runHistoryByReference?: boolean;
+  /** Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime. */
+  firstRunInCreate?: boolean;
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
   /** Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask. */
@@ -109,6 +111,8 @@ export interface Deployment {
   attachmentsSentWithMessage?: boolean;
   /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
   conversationFiles?: boolean;
+  /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
+  organizationInstructions?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1

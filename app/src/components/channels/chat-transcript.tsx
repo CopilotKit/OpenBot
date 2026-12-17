@@ -268,6 +268,7 @@ import {
 } from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
+import { ProgressLine } from "./progress-line";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { AttachedDiffButton } from "./sent-file-card";
@@ -2972,7 +2973,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
  * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
  * itself (a command and its terminal) keeps its own card there.
  */
-function drawnAsSteps(
+export function drawnAsSteps(
   steps: ToolGroup["steps"],
   isDrawn: (name: string) => boolean,
   { folds, openAmongRows }: { folds: boolean; openAmongRows: boolean },
@@ -2985,7 +2986,12 @@ function drawnAsSteps(
   return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
-const ToolRow = memo(function ToolRow({
+/*
+ * Exported for the lines of a shared conversation and a group (`BotTurnSteps`, turn-steps.tsx): every
+ * conversation draws a Bot's tool calls through this one row, so a chart, a card or a file is the
+ * same wherever a Bot drew it.
+ */
+export const ToolRow = memo(function ToolRow({
   id,
   steps,
   active,
@@ -4610,6 +4616,8 @@ export function ChatTranscript({
       <TranscriptAttachments attachments={item.attachments} />
     ) : item.kind === "files" ? (
       <TranscriptBotFiles attachments={item.attachments} />
+    ) : item.kind === "progress" ? (
+      <ProgressLine text={item.text} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at

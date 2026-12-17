@@ -17,11 +17,11 @@ import litellm
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
-from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 from context_room import room_rule_for
 from context_window import context_window_for, litellm_price_cliff, litellm_route
+from app_note import app_note_metadata, is_app_note, is_person_message
 import gemini_signatures
 import reasoning_wire
 
@@ -57,19 +57,18 @@ from google.genai import types
 TOKEN_HEADER = "x-openbot-agent-token"
 
 
-class RemindingLiteLLMClient(LiteLLMClient):
-    """Sends each step with only the words the model said, and reminds the model to say a line
-    after five silent tool steps in a row.
+class WordsAsSaidLiteLLMClient(LiteLLMClient):
+    """Sends each step with only the words the model said.
 
     Applied to the messages each call sends, after ADK has built them from the session: a step
     with no words goes as no words, never as LiteLLM's "[System: Empty message content sanitised
-    to satisfy protocol]" (shared/empty_turns.py), and then the reminder is placed
-    (shared/progress_reminder.py). The session, the run's events and the thread the person sees
-    never hold either.
+    to satisfy protocol]" (shared/empty_turns.py). The session, the run's events and the thread the
+    person sees never hold it. Progress reminders on a long job come from OpenBot's server, in the
+    person's turn, like any AG-UI Bot's.
     """
 
     async def acompletion(self, model, messages, tools, **kwargs):
-        sent = with_litellm_reminders(without_empty_turns(messages), model)
+        sent = without_empty_turns(messages)
         return await super().acompletion(model=model, messages=sent, tools=tools, **kwargs)
 
 
@@ -127,7 +126,12 @@ def _is_server_instruction(message) -> bool:
 
 
 def _with_entries(message: UserMessage, rows) -> UserMessage:
-    """`message`, led by `rows` labelled as conversation entries, each with its id and role."""
+    """`message`, led by `rows` labelled as conversation entries, each with its id and role.
+
+    The newest user message may be a note OpenBot added in the person's role (`shared/app_note.py`):
+    it is labelled as OpenBot's, never as the person's, and keeps its mark in its metadata, since
+    the entries in front of it hide the tags its words were marked with."""
+    note = is_app_note(message)
     entries = "\n".join(
         [
             CONVERSATION_ENTRIES,
@@ -136,10 +140,12 @@ def _with_entries(message: UserMessage, rows) -> UserMessage:
                 for r in rows
             ),
             "",
-            "The person's message:",
+            "OpenBot's note:" if note else "The person's message:",
         ]
     )
     data = message.model_dump(by_alias=True, exclude_none=True)
+    if note and not is_app_note({"role": "user", "metadata": data.get("metadata")}):
+        data["metadata"] = {**(data.get("metadata") or {}), **app_note_metadata("note")}
     content = data.get("content", "")
     if isinstance(content, str):
         data["content"] = f"{entries}\n{content}"
@@ -218,8 +224,12 @@ def _missed_a_turn(messages, seen, pending) -> bool:
     still waits on: another replica took that result and replied. An assistant message that carries
     only calls the session waits on is not an answer but its own turn: the thread may record calls
     the model made together one message each, between their results.
+
+    A user message is the person's here, never a note OpenBot added in their role
+    (`shared/app_note.py`): a reminder after the result is no turn the session missed, and the
+    result before it is still the one it waits on.
     """
-    users = [i for i, m in enumerate(messages) if m.role == "user" and m.id]
+    users = [i for i, m in enumerate(messages) if is_person_message(m) and m.id]
     latest = users[-1] if users else -1
     results = [i for i, m in enumerate(messages) if m.role == "tool" and m.tool_call_id in pending]
     if any(_answer_from_elsewhere(m, pending) for i in results for m in messages[i + 1:]):
@@ -247,7 +257,9 @@ class WholeThreadADKAgent(ADKAgent):
             return
         messages = input.messages
         unseen = any(
-            m.role in ("user", "tool") and m.id not in seen and m.id != messages[-1].id
+            (m.role == "tool" or is_person_message(m))
+            and m.id not in seen
+            and m.id != messages[-1].id
             for m in messages
         )
         if not unseen:
@@ -272,8 +284,15 @@ class WholeThreadADKAgent(ADKAgent):
         pending, and the library applies the result through its own resume path, as it would there.
         """
         messages = input.messages
-        results = []
+        # Past any note OpenBot added after the results (a reminder to say a line): it is no new
+        # work from the person, and the results before it are still this run's.
+        notes = 0
         for message in reversed(messages):
+            if not is_app_note(message):
+                break
+            notes += 1
+        results = []
+        for message in reversed(messages[: len(messages) - notes]):
             if not isinstance(message, ToolMessage):
                 break
             results.insert(0, message)
@@ -306,7 +325,7 @@ class WholeThreadADKAgent(ADKAgent):
         # that a message whose id is one of the calls stays unseen: `@ag-ui/client` names an
         # assistant message after its first call when the harness sends no parent id, and the
         # library takes a result whose call id it has seen as already taken.
-        paused = messages[: len(messages) - len(results)]
+        paused = messages[: len(messages) - notes - len(results)]
         for event in self._history_seed_events(input.thread_id, self._adk_agent.name, paused):
             await manager._session_service.append_event(session, event)
         manager.invalidate_session(session_id, app_name, user_id)
@@ -433,9 +452,9 @@ COMPACTION_EVENT_RETENTION = 20
 
 
 def compaction_threshold(model_id: str) -> int:
-    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window,
-    a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
-    tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
+    """Past how many prompt tokens a run on this model compacts: its route's rule for its window,
+    Codex's on the GPT routes and Claude Code's on every other (shared/model-call-policy.json
+    `room_rules`), the route read from the address its calls take, the gateway's included."""
     try:
         listed = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
@@ -444,7 +463,7 @@ def compaction_threshold(model_id: str) -> int:
     # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
     # By the route's own rule (`room_rule_for`): on the OpenAI routes Codex's, where the provider's
     # own compaction runs at 90% of the window (the gateway sends it) and ADK's only past the hard
-    # cap; on every other route the shared trigger, as before.
+    # cap; on every other route Claude Code's, at its auto-compact window less 33,000.
     rule = room_rule_for(
         litellm_route(model_id),
         model_id.rsplit("/", 1)[-1],
@@ -461,7 +480,7 @@ def _app() -> App:
             name="openbot",
             tools=[AGUIToolset()],
             model=CompleteToolCallsLiteLlm(
-                model=_model_id(), llm_client=RemindingLiteLLMClient()
+                model=_model_id(), llm_client=WordsAsSaidLiteLLMClient()
             ),
             instruction="Answer the question you are asked, briefly and correctly.",
         ),

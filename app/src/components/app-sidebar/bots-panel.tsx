@@ -251,7 +251,7 @@ function BotRow({
        * space around it included; only the gear sits above it.
        */}
       <div
-        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         data-slot="bot-row"
         data-unread={unread ? "" : undefined}
       >
@@ -409,7 +409,8 @@ function BotRow({
                 className={cn(
                   buttonVariants({ size: "sm", variant: "ghost" }),
                   BOT_LIST_ACTION_ROW,
-                  "gap-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
+                  // The sidebar's fill on hover, the same as while it is open, as every row here has.
+                  "gap-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
                 )}
                 search={{ bot: bot.id }}
                 to="/"
@@ -440,7 +441,7 @@ function BotRow({
 function TemplatesRow() {
   return (
     <Link
-      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
+      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
       data-slot="bots-templates"
       search={{}}
       to="/bots/templates"

@@ -1109,7 +1109,9 @@ export const DocumentContent = z
         });
         continue;
       }
-      const parsed = DIRECTIVE_SCHEMAS[directive.name].safeParse(body);
+      const parsed = DIRECTIVE_SCHEMAS[directive.name].safeParse(body, {
+        error: artifactTypeError,
+      });
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           ctx.addIssue({
@@ -1353,6 +1355,19 @@ export type ArtifactContentResult<K extends ArtifactKind> =
 /** At most this many issues are listed; a Bot fixes the first ones and saves again. */
 const MAX_ISSUES = 20;
 
+// Zod removes input from the finished issue. Distinguish missing fields here,
+// while the parser can still see the value, and keep only its type in the error.
+const artifactTypeError: z.core.$ZodErrorMap = (issue) => {
+  if (issue.code !== "invalid_type") return;
+  const { input, expected } = issue;
+  if (input === undefined) return `is required (${expected})`;
+  const received =
+    input === null
+      ? "null"
+      : article(Array.isArray(input) ? "array" : typeof input);
+  return `must be ${article(expected)} (received ${received}).`;
+};
+
 /**
  * Check content against its kind's schema, as the server does on every save.
  *
@@ -1372,7 +1387,7 @@ export function parseArtifactContent<K extends ArtifactKind>(
     };
     return { ok: false, issues: [issue], message: issue.message };
   }
-  const parsed = schema.safeParse(input);
+  const parsed = schema.safeParse(input, { error: artifactTypeError });
   if (parsed.success) {
     return { ok: true, content: parsed.data as ArtifactContentByKind[K] };
   }
@@ -1431,10 +1446,6 @@ function friendlyMessage(issue: z.core.$ZodIssue): string {
     }
     case "invalid_value":
       return `must be one of ${listOf(issue.values.map((value) => JSON.stringify(value)))}`;
-    case "invalid_type":
-      return issue.input === undefined
-        ? `is required (${issue.expected})`
-        : `must be ${article(issue.expected)}`;
     case "too_small":
       return issue.origin === "array"
         ? `needs at least ${issue.minimum} item${Number(issue.minimum) === 1 ? "" : "s"}`

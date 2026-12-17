@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -21,7 +15,7 @@ import {
   ORGANIZATION,
   openScreen,
 } from "./press-at-once.harness";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser and watches it for a while (scripts/test-timeouts.ts).
 setDefaultTimeout(150_000);

@@ -5,8 +5,10 @@ import {
   type Facts,
   OWN_WORKFLOW,
   POLL_SECONDS,
+  type Pull,
   plan,
   planWatching,
+  type Review,
   type Run,
   teamMayWaitSoon,
   WAIT_MINUTES,
@@ -33,9 +35,44 @@ const run = (overrides: Partial<Run>): Run => ({
   ...overrides,
 });
 
-/** A contributor's run: a pull request from a fork. */
+/**
+ * A contributor's run: a pull request from a fork. As GitHub lists it, with no pull request: it
+ * names only pull requests whose head is in this repository (fixtures/contributor-ci/fork-run.json).
+ */
 const fork = (overrides: Partial<Run>) =>
-  run({ head_repository: { full_name: "someone/OpenBot" }, ...overrides });
+  run({
+    head_repository: {
+      full_name: "someone/OpenBot",
+      owner: { login: "someone" },
+    },
+    head_branch: "a-branch",
+    pull_requests: [],
+    ...overrides,
+  });
+
+/** GitHub's `GET /pulls?state=open&head={owner}:{branch}`, over a list of pull requests. */
+const byHead = (pulls: Pull[]) => (r: Run) =>
+  pulls.filter(
+    (pull) =>
+      pull.state === "open" &&
+      pull.head.ref === r.head_branch &&
+      (pull.head.repo?.full_name.split("/")[0] ?? "").toLowerCase() ===
+        (r.head_repository?.owner?.login ?? "").toLowerCase(),
+  );
+
+/** Someone's fork pull request at commit fff, not a draft, by someone with no write access. */
+const someonesPull = (overrides: Partial<Pull> = {}): Pull => ({
+  number: 10,
+  state: "open",
+  draft: false,
+  user: { login: "someone" },
+  head: {
+    sha: "fff",
+    ref: "a-branch",
+    repo: { full_name: "someone/OpenBot" },
+  },
+  ...overrides,
+});
 
 const facts = (overrides: Partial<Facts>): Facts => ({
   repository: REPO,
@@ -43,7 +80,10 @@ const facts = (overrides: Partial<Facts>): Facts => ({
   active: [],
   cancelled: [],
   jobsOf: () => [],
-  headOf: () => "fff",
+  pullsFor: byHead([someonesPull()]),
+  reviewsOf: () => [],
+  // GitHub answers `read` for anyone on a public repository (octocat, in permissions.json).
+  permissionOf: () => "read",
   runsAt: () => [],
   ...overrides,
 });
@@ -243,7 +283,7 @@ describe("contributor CI resumes when the runners are free", () => {
       head_sha: "fff",
     });
     expect(
-      plan(facts({ cancelled: [cancelled], headOf: () => undefined })).rerun,
+      plan(facts({ cancelled: [cancelled], pullsFor: () => [] })).rerun,
     ).toEqual([]);
     expect(
       plan(
@@ -251,6 +291,176 @@ describe("contributor CI resumes when the runners are free", () => {
           cancelled: [{ ...cancelled, created_at: minutesAgo(25 * 60) }],
         }),
       ).rerun,
+    ).toEqual([]);
+  });
+});
+
+/**
+ * FOUND ON CI (16 Dec 2026, #4071): a maintainer's pull request from his own fork was paused three
+ * times and never re-run. GitHub lists no pull request on a fork's run, so the re-run looked each
+ * cancelled run up by `pull_requests[0]`, found nothing and skipped it, every tick. The tests above
+ * gave fork runs a pull request GitHub never gives them. These read GitHub's own answers, recorded
+ * from that pull request and from #4009 (a contributor's fork, approved by a maintainer).
+ */
+describe("a fork's pull request CopilotKit vouches for is never starved", () => {
+  const fixture = <T>(name: string): T =>
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "fixtures/contributor-ci", name),
+        "utf8",
+      ),
+    ) as T;
+  const forkRun = fixture<Run>("fork-run.json");
+  const pullsAsRecorded = fixture<Pull[]>("pulls-by-head.json");
+  const dismissed = fixture<Review[]>("reviews-dismissed.json");
+  const approvedReviews = fixture<Review[]>("reviews-approved.json");
+  const permissions =
+    fixture<Record<string, { permission: string }>>("permissions.json");
+  const permissionOf = (login: string) =>
+    permissions[login]?.permission ?? "read";
+  /** #4071 at the commit its cancelled run was on, as when the sweep cancelled it. */
+  const mark = pullsAsRecorded.map((pull) => ({
+    ...pull,
+    head: { ...pull.head, sha: forkRun.head_sha },
+  }));
+  const NOW_4071 = Date.parse("2026-12-16T22:37:47Z");
+  const teamWaiting = run({
+    id: 49919088967,
+    event: "pull_request",
+    status: "queued",
+    created_at: new Date(NOW_4071 - 10 * 60_000).toISOString(),
+  });
+  const waitingJobs = (r: Run) =>
+    r.id === teamWaiting.id
+      ? [
+          {
+            status: "queued",
+            created_at: new Date(NOW_4071 - 6 * 60_000).toISOString(),
+          },
+        ]
+      : [];
+  const real = (overrides: Partial<Facts>): Facts =>
+    facts({
+      now: NOW_4071,
+      pullsFor: byHead(mark),
+      reviewsOf: () => dismissed,
+      permissionOf,
+      ...overrides,
+    });
+  /** Someone else's fork run, unvouched: a contributor with read access and no review. */
+  const other = fork({
+    id: 77,
+    status: "in_progress",
+    created_at: new Date(NOW_4071 - 20 * 60_000).toISOString(),
+  });
+
+  test("the fork's run, as GitHub lists it, names no pull request", () => {
+    expect(forkRun.pull_requests).toEqual([]);
+    expect(forkRun.head_repository?.full_name).toBe("contextablemark/OpenBot");
+  });
+
+  test("its cancelled run is found by the fork's owner and branch, and re-run", () => {
+    const result = plan(real({ cancelled: [forkRun] }));
+    expect(result.rerun.map((r) => r.id)).toEqual([forkRun.id]);
+  });
+
+  test("a maintainer's fork keeps its runner while a team job waits; others make way", () => {
+    const running = { ...forkRun, status: "in_progress", conclusion: null };
+    const result = plan(
+      real({
+        active: [teamWaiting, running, other],
+        jobsOf: waitingJobs,
+        pullsFor: byHead([...mark, someonesPull()]),
+      }),
+    );
+    expect(result.cancel.map((r) => r.id)).toEqual([other.id]);
+  });
+
+  test("a maintainer's cancelled run goes again first, even while a team job waits", () => {
+    const older = fork({
+      id: 66,
+      status: "completed",
+      conclusion: "cancelled",
+      head_sha: "fff",
+      created_at: new Date(NOW_4071 - 60 * 60_000).toISOString(),
+    });
+    const pulls = byHead([...mark, someonesPull()]);
+    // Nothing waiting: the vouched run before the older one.
+    expect(
+      plan(real({ cancelled: [older, forkRun], pullsFor: pulls })).rerun.map(
+        (r) => r.id,
+      ),
+    ).toEqual([forkRun.id]);
+    // A team job waiting: the vouched run only.
+    const waiting = real({
+      active: [teamWaiting],
+      jobsOf: waitingJobs,
+      cancelled: [older, forkRun],
+      pullsFor: pulls,
+    });
+    expect(plan(waiting).rerun.map((r) => r.id)).toEqual([forkRun.id]);
+    expect(
+      plan({ ...waiting, cancelled: [older] }).rerun.map((r) => r.id),
+    ).toEqual([]);
+  });
+
+  test("a contributor's fork approved by a maintainer counts; a dismissed approval, a draft or a reader's approval does not", () => {
+    // #4009: by a contributor with read access, approved by a maintainer.
+    const contributors = [someonesPull({ user: { login: "jerelvelarde" } })];
+    const running = fork({ id: 88, status: "in_progress" });
+    const cancelledWith = (reviews: Review[], pulls: Pull[] = contributors) =>
+      plan(
+        real({
+          active: [teamWaiting, running],
+          jobsOf: waitingJobs,
+          pullsFor: byHead(pulls),
+          reviewsOf: () => reviews,
+        }),
+      ).cancel.map((r) => r.id);
+    expect(cancelledWith(approvedReviews)).toEqual([]);
+    expect(cancelledWith(dismissed)).toEqual([88]);
+    expect(
+      cancelledWith(approvedReviews, [
+        someonesPull({ user: { login: "jerelvelarde" }, draft: true }),
+      ]),
+    ).toEqual([88]);
+    // An approval from someone without write access.
+    expect(
+      cancelledWith(
+        approvedReviews.map((review) => ({
+          ...review,
+          user: { login: "octocat" },
+        })),
+      ),
+    ).toEqual([88]);
+    // A maintainer asking for changes after the approval.
+    expect(
+      cancelledWith([
+        ...approvedReviews,
+        {
+          user: { login: "davidmckayv" },
+          state: "CHANGES_REQUESTED",
+          submitted_at: "2026-12-15T01:00:00Z",
+        },
+      ]),
+    ).toEqual([88]);
+    // A comment after the approval changes nothing.
+    expect(
+      cancelledWith([
+        ...approvedReviews,
+        {
+          user: { login: "samjulien" },
+          state: "COMMENTED",
+          submitted_at: "2026-12-15T01:00:00Z",
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("not when the pull request has moved past the cancelled commit (as recorded: #4071 was pushed again)", () => {
+    expect(
+      plan(real({ cancelled: [forkRun], pullsFor: byHead(pullsAsRecorded) }))
+        .rerun,
     ).toEqual([]);
   });
 });

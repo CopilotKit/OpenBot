@@ -12,9 +12,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   type AnyRoute,
   createMemoryHistory,
-  createRoute,
   createRootRoute,
   createRootRouteWithContext,
+  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -24,13 +24,13 @@ import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
+import { ReportedErrorComponent } from "@/lib/error-reporting";
 import {
   beforeCapabilities,
   navigationFor,
-  isNavigationLink,
+  onTheStrip,
 } from "@/lib/navigation";
-import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
-import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -221,9 +221,10 @@ test("a page no section owns opens on Conversations, with its panel", async () =
 test("the strip has the rows the real one starts with, and no Memory", async () => {
   // Before the edition is known the real strip lists neither Memory nor Teams (`useNavigationItems`).
   const view = await openAt("/");
-  const sections = beforeCapabilities(navigationFor(undefined))
-    .filter(isNavigationLink)
-    .filter((item) => item.section === "primary");
+  // The strip's icons: the Chief of Staff is a row in Conversations, not one of them (`onTheStrip`).
+  const sections = beforeCapabilities(navigationFor(undefined)).filter(
+    onTheStrip,
+  );
   expect(sections.some((item) => item.id === "memory")).toBe(false);
   expect(stripOf(view)?.querySelectorAll("nav > *").length).toBe(
     sections.length + 1,

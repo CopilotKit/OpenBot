@@ -22,9 +22,9 @@ where your OpenBot runs and whether you set it up or were invited:
    connect one later in Settings.
 5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
    a new tab, which closes itself when you're done. You can add apps later too.
-6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
-   your apps, websites and files, routine edits included, and turn on notifications to hear when a
-   Bot finishes or needs your approval. Both are in Settings later.
+6. **What about your preferences?** Set **Ask before** to **Every change** to approve every change a
+   Bot makes to your apps, websites and files, routine edits included, and turn on notifications to
+   hear when a Bot finishes or needs your approval. Both are in Settings later.
 7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
    team. Press **Book a demo** to talk to us, or **Maybe later**.
 8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
@@ -35,12 +35,15 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
-OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
-bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
-Home greets you and holds the message box.
-Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
-yourself.
+To start a new conversation, press OpenBot's orb at the top of the sidebar, or press
+**New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
+too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
+**New conversation** does it from the keyboard. Home greets you and holds the message box.
+Write what you want and send it: your default Bot answers, and the line above the box names it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
+goes to the first of your Bots that has it.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
@@ -110,6 +113,24 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## See what a Bot is doing
+
+While a Bot works, the line under your message says what it's doing: the step it's on, or a short
+note on what it found and what it does next. When it finishes, its steps fold into one line, such as
+**Worked through 4 steps**, with its answer below. Press the line to see each step and each note, in
+order.
+
+The notes are never part of the answer. Some models write them for you as they work, Claude among
+them, and a connected Bot can send them too. A note that isn't about the work, such as one that talks
+about what it was given instead, is left out.
+
+## See where a Bot is on a long job
+
+On a long job, one of many parts such as working through a list one by one or research across many
+sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
+the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
+something done in a few steps, even across several apps) has no checklist: the Bot just does it.
+
 ## When a Bot goes round in circles
 
 A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
@@ -156,9 +177,13 @@ To find out where something in a draft came from, ask the Bot.
 A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. So does a
 request you made in an OpenBot app once you have closed every OpenBot app while the Bot works (the
 phone put away, the last tab closed); a minute away, or coming back before its limit, changes
-nothing. A request you made in Slack or Teams never does: you follow it in that chat. When such a
-run reaches its step limit, or its spending limit, OpenBot pauses it rather than ending it. Nothing is
-lost: the conversation keeps every step, and the run can carry on from where it stopped.
+nothing. A request you made in Slack or Teams never does: you follow it in that chat. No run has a
+step limit: a run goes on for as many steps as its work takes, as long as it keeps getting somewhere.
+A run you are watching never pauses to ask about spending either: it goes on until the Bot answers or
+you press **Stop**, and only a very high safety limit ends it early, with what it found. When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
+you rather than ending it; a run nobody can answer (a task, a Bot asked by another Bot, a request
+whose apps you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
+every step, and the run can carry on from where it stopped.
 
 Before it asks you, OpenBot checks whether the run was getting somewhere, and the card it puts in the
 conversation says what it found:
@@ -172,7 +197,7 @@ conversation says what it found:
 Under the heading the card says how far the run got, in steps, and whether it paused at its spending
 limit. Each card has two answers:
 
-- **Keep going** carries the run on from where it stopped, with a fresh allowance of steps.
+- **Keep going** carries the run on from where it stopped, with a fresh spending allowance.
 - **Stop here** ends it. The Bot writes its answer from what it has, with no more steps.
 
 The answer the check points to is picked to start with. Choose one and press the button, which is
@@ -258,8 +283,49 @@ its conversation, and never counted toward switching the routine off. They start
 once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
 and nothing is refused.
 
+When the provider is down, busy or limiting how many requests the account can send while you're
+in the conversation, the Bot tries again by itself a few times, and the line under the turn counts
+each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider still isn't answering,
+the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
+watching keeps trying for a few minutes, then stops and says why.
+
+When a Bot you connected runs into a problem on its own side, the turn says so in one sentence that
+names the Bot, and you can send your message again to try again. What the Bot itself said about the
+problem is under **Details**, beneath that sentence; press it to read it.
+
+When your Claude or ChatGPT plan reaches its usage limit and the provider says when it resets, the
+turn stops and says when it will carry on: "Usage limit · continuing at 3:45 PM". At that time the
+Bot carries on by itself, even if you've closed OpenBot. Press **Stop** on that line if you don't
+want it to, or send a new message, which takes its place. It does this up to three times in a
+turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
+out of credit, is yours to sort out, and the turn says so.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
+
+## Where keys go
+
+Where you add a key, token or secret depends on what uses it. An API key a service gave you never
+goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
+into a conversation.
+
+- **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
+  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
+  its key when it asks for one.
+- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
+  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
+  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
+  can give a server a key, because every Bot in the organization would use it, so ask an admin. A
+  service with no MCP server has no place for its key in OpenBot yet.
+- **Your AI provider's key**, to run your Bots on your own account: Settings, under **AI providers**,
+  then **Use an API key**. Where your company runs OpenBot itself, an admin adds it in Admin, under
+  **Vault**, as a credential of type **Model** (see [When your AI can't answer](#when-your-ai-cant-answer)).
+- **A website login** goes in your **Vault**, when a Bot signs in to a site and you tick **Save to
+  Vault**. In the team edition the Vault holds website logins only; it is not the place for a
+  service's API key, and nothing saved there reaches an app.
+- **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
+  keys**, then **Create key**.
 
 ## View or download a file in a conversation
 
@@ -344,6 +410,16 @@ loaded from that site until you press it; then that one picture loads. A video o
 from another site works the same way, with **Show video** or **Show audio**, and a diagram with
 pictures from the web has one **Show images** button under it.
 
+OpenBot Mobile does the same in a Bot's answer: a picture from another website shows as a box with
+**Show image**, and a picture inside a sentence as a small **Show image from** link. Press it and
+that one picture loads.
+
+An interface a Bot builds as a page of its own (a custom component, or one published in the
+Playground) loads no picture or video from another website at all, and has no **Show image**
+button: a button inside that page would be the Bot's, not yours. It shows the picture's
+description in its place. Pictures from OpenBot itself, and pictures written into the page, show
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your
 conversation in a picture's address, so OpenBot loads nothing from another site until you choose
@@ -352,6 +428,20 @@ to.
 Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
 Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
 a grey box.
+
+### What a page a Bot builds can load
+
+A page a Bot builds can load what a page Claude builds can, and nothing else:
+
+- **Scripts and styles** from the common public libraries: cdnjs.cloudflare.com,
+  cdn.jsdelivr.net/npm, cdn.tailwindcss.com, code.jquery.com, unpkg.com and cdn.plot.ly. That's
+  where charting and drawing libraries such as Chart.js, D3 and Plotly come from.
+- **Fonts** from Google Fonts.
+- **No calls to other websites.** The page can't send or fetch anything, OpenBot's own address
+  included, so it can't pass on what's in your conversation. Its data is written into the page.
+
+A script or style from any other site doesn't load, and the page draws without it. Bots are told
+which sites these are, so they build pages that work.
 
 ## Open the canvas again
 
@@ -408,6 +498,10 @@ Tables and bullet lists stay for content that really is a grid or a list. Docume
 pages are designed the same way, with figures, charts, callouts and diagrams where the content has
 that shape. Ask in your own words for a different layout on any slide: "make slide 4 a comparison",
 "show these as steps".
+
+If a dashboard fails to save, expand the message in the conversation. OpenBot names the field
+that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
+and what it received. Ask the Bot to fix that field and save again.
 
 ## Ask a Bot to delete, copy or comment on an artifact
 
@@ -588,12 +682,14 @@ minutes.
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
-- **Switch organization.** Where you belong to more than one organization, the menu under your name
-  shows the one you're working in. Choose it to see the others and switch. Your own organization is
-  **Personal**. If it has a name of its own, such as your company's, it shows beside it:
-  **Personal · Acme**. That's the name the sign-in page and your organization's settings use
-  for it too. An organization you're added to shows the next time you open this list, without
-  signing out.
+
+### Switch organization
+
+Where you belong to more than one organization, the menu under your name shows the one you're
+working in. Choose it to see the others and switch. Your own organization is **Personal**. If it has
+a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
+the sign-in page and your organization's settings use for it too. An organization you're added to
+shows the next time you open this list, without signing out.
 
 ## Report a bug
 
@@ -650,8 +746,23 @@ ended. Renewing may ask you to sign in again, or to accept the license agreement
 The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
 the sign-in to that same organization. If you've since signed in to another organization on this
 computer (in a terminal, for example), OpenBot says which organization the license belongs to and
-which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
-your browser, and OpenBot renews the license.
+which one you're signed in to now. To renew it:
+
+1. Press **Switch organization**. It opens the CopilotKit dashboard in your browser, where you
+   choose the license's organization. The sign-in approves into whichever organization your browser
+   has open, so this comes first.
+2. Press **Sign in to** the license's organization. OpenBot asks first, because this signs OpenBot
+   on this computer out of the organization you're in now. Press **Sign out and continue**, or
+   **Cancel** to leave everything as it is.
+3. Approve the sign-in in your browser. OpenBot renews the license.
+
+If the sign-in still lands in the other organization, OpenBot says you're still signed in to it,
+with the same steps. Your browser had the other organization open: switch it, then sign in again.
+
+Whenever a button in the setup window ends where it started (Retry, a sign-in, Accept and renew),
+the window says that it didn't change anything, and how many times in a row. If it keeps happening,
+press **Get setup help** and include the logs from **Copy logs**. If something in the window fails
+with nothing on screen to say so, a line at the bottom says it didn't work, with **Close**.
 
 If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
 try again, because trying again would get the same answer. In the setup window, press **Get setup
@@ -720,10 +831,30 @@ month, and which Bots and models used them, over the last 7, 30 or 90 days or 12
 UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
 under Admin → Usage, by person, team, Bot or model.
 
+Under Input tokens, **cache reads** is the share of the input read from the provider's prompt
+cache, the cheap and fast part. Where the provider reports it, **cache writes** is the share written
+to the cache: those tokens are billed above the normal input price and pay off only when a later
+call reads them. A high share of cache reads means caching is working.
+
 You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
+## Give every Bot in the organization the same instructions
+
+In the team edition an admin can write instructions every Bot in the organization follows, in every
+conversation: a house style, a sign-off, what never to say. Open Admin → **Instructions for every
+Bot**, write them (up to 3,000 characters) and press **Save**. Leave the box empty and save to
+remove them.
+
+They come before each Bot's role and each person's own **Standing instructions**, and win where they
+disagree. They never let a Bot do more than your permissions and approvals allow. Everyone in the
+organization sees them under their own Standing instructions, in Settings → General.
+
+You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards, Acme'". It shows
+the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
+Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
 ## Change the agents your Bots work with
 
@@ -762,6 +893,10 @@ Your recent conversations, the 20 at the top of your list and any you opened in 
 kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
 Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
 device removes what it kept, and a deleted conversation never opens from it.
+
+OpenBot keeps no password of its own. To change your password, change it on the account you use to
+get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
+Bots is another thing: it's in your Vault.
 
 ## Delete your account
 

@@ -288,7 +288,7 @@ const SET_UP: Change = {
         "Looks at 7:00 each morning, on your own clock, and when a Bot that reports to it raises something",
     },
     {
-      label: "Reports to Chief of Staff",
+      label: "Reports to your Chief of Staff",
       before: null,
       after: "Sales and Support",
     },
@@ -297,7 +297,7 @@ const SET_UP: Change = {
       before: null,
       after: "Recruiting pipeline for the Northwind Freight hiring push",
     },
-    { label: "Not covered", before: null, after: "Finance" },
+    { label: "Doesn't hear from", before: null, after: "Finance" },
   ],
   affected: "Only you. It is private to you.",
 };
@@ -310,13 +310,13 @@ const COVERAGE_CHANGE: Change = {
   changes: [
     {
       label: "Support",
-      before: "Covered · Reports to Chief of Staff",
-      after: "Covered · Reaches you directly",
+      before: "Reports to your Chief of Staff",
+      after: "Reaches you directly",
     },
     {
       label: "Finance",
-      before: "Not covered",
-      after: "Covered · Reports to Chief of Staff",
+      before: "Your Chief of Staff doesn't hear from it",
+      after: "Reports to your Chief of Staff",
     },
   ],
   affected: "Only you.",

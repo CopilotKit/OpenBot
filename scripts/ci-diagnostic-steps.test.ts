@@ -141,6 +141,8 @@ const diagnostic = (step: Step) => step.env?.CI_STEP === "diagnostic";
 
 // Readers that are the job's real work, not a report on it: a failure here is a real failure.
 const REQUIRED: Record<string, string> = {
+  ".github/actions/flaky-tests-quarantine/action.yml | (action) | The tests set aside, as the first job read them":
+    "the tests set aside; without them a known flaky test fails the job",
   ".github/workflows/ci.yml | test-total | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the shards' test counts, which decide the suite's result",
   ".github/workflows/desktop-build.yml | app | Download the pinned image manifest":

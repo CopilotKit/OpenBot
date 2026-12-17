@@ -166,7 +166,11 @@ describe("when an unused computer is removed", () => {
     const view = draw();
     await settled(view, server);
 
-    const shownNotice = notice(view);
+    // Named by its title (the Alert primitive), so it is found by its role and that name.
+    const shownNotice = view.getByRole("alert", {
+      name: `This computer's files and browser sign-ins will be removed on ${shown(removesAt)}.`,
+    });
+    expect(shownNotice).toBe(notice(view) as HTMLElement);
     expect(shownNotice?.getAttribute("data-variant")).toBe("warning");
     expect(shownNotice?.textContent).toContain(
       `This computer's files and browser sign-ins will be removed on ${shown(removesAt)}.`,
@@ -209,9 +213,12 @@ describe("when an unused computer is removed", () => {
     const view = draw();
     await settled(view, server);
 
-    const shownNotice = notice(view);
+    // A status, named by its title (the Alert primitive).
+    const shownNotice = view.getByRole("status", {
+      name: `On ${shown(removedAt)}, OpenBot removed this computer's files and browser sign-ins.`,
+    });
+    expect(shownNotice).toBe(notice(view) as HTMLElement);
     expect(shownNotice?.getAttribute("data-variant")).toBe("default");
-    expect(shownNotice?.getAttribute("role")).toBe("status");
     expect(shownNotice?.textContent).toContain(
       `On ${shown(removedAt)}, OpenBot removed this computer's files and browser sign-ins.`,
     );

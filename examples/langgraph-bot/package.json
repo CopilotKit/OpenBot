@@ -12,5 +12,8 @@
     "@langchain/core": "^0.3.66",
     "@langchain/langgraph": "^0.4.9",
     "@langchain/openai": "^0.6.3"
+  },
+  "overrides": {
+    "langsmith": "^0.5.18"
   }
 }

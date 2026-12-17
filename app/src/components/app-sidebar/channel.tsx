@@ -58,6 +58,7 @@ export const Channel = memo(function Channel({
   avatar = true,
   layout = "sidebar",
   detail,
+  waiting,
   "data-slot": slot,
 }: {
   channelId: string;
@@ -95,6 +96,8 @@ export const Channel = memo(function Channel({
   layout?: "sidebar" | "page";
   /** Compact only: a search result's second line, its Bot and where the search was found. */
   detail?: string;
+  /** What it waits on the person for ("Answer: …"), from Needs you: see `ChannelItemContent`. */
+  waiting?: string | null;
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -149,13 +152,13 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 [content-visibility:auto]",
+              "group/row flex flex-row gap-2 items-center w-full hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [content-visibility:auto]",
               layout === "page"
                 ? // In `PageRows`, which reaches 8px past the column: 8px back in puts the row on
                   // the column's edge, under the title, with a rounded hover like its other rows.
                   "min-h-14 rounded-md px-2 py-3 [contain-intrinsic-size:auto_3.5rem]"
                 : view === "compact"
-                  ? detail
+                  ? detail || waiting
                     ? "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_3.75rem]"
                     : "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_2rem]"
                   : "px-2.5 rounded-lg py-2 [contain-intrinsic-size:auto_3.25rem]",
@@ -181,6 +184,7 @@ export const Channel = memo(function Channel({
               view={view}
               avatar={avatar}
               detail={detail}
+              waiting={waiting}
             />
           </Link>
         </ContextMenuTrigger>

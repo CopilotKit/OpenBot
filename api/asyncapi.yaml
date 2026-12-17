@@ -2531,8 +2531,19 @@ components:
             `retryInMs`, `attempt` and `attempts` and counting down each
             second to "Retrying now". Without a usable `retryInMs` it shows
             "Reconnecting…", and without `attempt` and `attempts` it leaves
-            out the attempt. A later version may add the reason the Bot is
-            waiting; an app ignores a field it doesn't know. And
+            out the attempt. A wait bounded by time rather than by a count of
+            attempts (a Bot that waits out its provider out of capacity until
+            it answers) comes without `attempt` and `attempts`,
+            with `reason` saying why, may be minutes or hours long, and is sent
+            again every 30 seconds while it lasts with the time left, so a turn
+            that waits never looks stopped. With `reason` `usage_limit` it is
+            sent once, just before the run ends on the limit's RUN_ERROR: the
+            turn goes on by itself in a new run at the reset, `retryInMs` from
+            now (the RUN_ERROR's `metadata.resumesAt` says when), and the app
+            shows when it continues ("Usage limit · continuing at 3:45 PM")
+            in place of a way to carry on, until that run starts or the
+            person writes again or stops it. An app ignores a field or a
+            `reason` it doesn't know. And
             `openbot.model-fallback`, sent when the model declined a turn
             (a provider's safety classifier refused it) and the turn is about
             to be tried again on another model, the one the provider
@@ -2544,7 +2555,13 @@ components:
             and the run moves to the provider's named successor. Sent once,
             when the conversation moves: with `forConversation` true, later
             messages stay on the new model until the person picks a model,
-            and the note says so.
+            and the note says so. Also sent, with `category` `overloaded`,
+            when the model a run is on was at capacity three times in a row
+            (an HTTP 529, or a server error that says it is overloaded) and
+            the rest of the turn moves to a fallback model; the app says
+            "Claude Opus 5.5 is in high demand right now, so Claude Sonnet
+            5.5 answered instead.", and the next message goes back to the
+            person's model. Never sent for a rate limit.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
@@ -2554,13 +2571,19 @@ components:
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
             `attempt` (the attempt it waits to make, counted from 1),
             `attempts` (the most it will make) and `retryInMs` (how long until
-            it tries). For `openbot.reconnected`, an empty object. For
+            it tries); or, for a wait bounded by time, `retryInMs` and
+            `reason`: `rate_limit` (the provider is limiting how many requests
+            the account can send), `provider_down` (the provider is down or
+            overloaded) or `usage_limit` (the plan's usage limit: the turn
+            goes on at its reset). For `openbot.reconnected`, an empty object. For
             `openbot.model-fallback`, an object with `from` (the model that
             declined), `to` (the model the turn is tried again on) and,
             where the provider named one, `category` (its word for why, such
             as `cyber` or `bio`; `retired` when the provider retired `from`
             and `to` is its named successor, which the app says as "OpenAI
-            retired GPT-5 Mini, so GPT-6.1 Terra answered instead."), and
+            retired GPT-5 Mini, so GPT-6.1 Terra answered instead.";
+            `overloaded` when `from` was at capacity and the rest of the
+            turn went on `to`), and
             `forConversation` (true when the conversation's later messages
             stay on `to` until the person picks a model; absent from an
             OpenBot that moves only the one turn).
@@ -2582,6 +2605,18 @@ components:
                 The event's id, unique in the thread and ordered. Send the
                 last one seen when joining again, and drop an id already
                 drawn.
+            resumesAt:
+              type: string
+              format: date-time
+              description: >-
+                On a RUN_ERROR for a plan's usage limit that says when it
+                resets: when the turn goes on by itself, in a new run,
+                without the person doing anything. The app shows that time
+                ("Usage limit · continuing at 3:45 PM") and no way to carry on
+                by hand; the person's next message or Stop replaces it. Absent
+                on any other RUN_ERROR, which is the person's to act on.
+              examples:
+                - "2026-12-15T15:45:30.000Z"
     ThreadControlPayload:
       type: object
       required:

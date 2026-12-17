@@ -22,6 +22,14 @@ export const LICENCE_WARN_DAYS = 14;
 /** In the last days, and once it has ended, it can't be closed. */
 export const LICENCE_INSIST_DAYS = 3;
 
+/**
+ * Where a person switches the organization their browser signs in to. CopilotKit's approval page
+ * signs the CLI in to the organization the browser has open, with no way to name another, so a
+ * license of another organization needs this first (OpenBot Desktop's `ORGANIZATION_SWITCH_URL`).
+ */
+export const ORGANIZATION_SWITCH_URL =
+  "https://dashboard.operations.copilotkit.ai/org";
+
 /** Closed for this launch: kept in the window's session, which ends when OpenBot Desktop quits. */
 const DISMISSED_KEY = "openbot.licence-banner.dismissed";
 
@@ -74,8 +82,10 @@ function dismissFor(expiresAt: string | null) {
  * its license agreement accepted again, or the CopilotKit sign-in.
  *
  * A license renewing can't reach from this sign-in has no Renew, which would be refused again: for
- * another organization's license it names that organization and offers the sign-in to it (as
- * JetBrains' IDEs ask for the account that holds the license), and otherwise it says to get help.
+ * another organization's license it names that organization, with Switch organization and the
+ * sign-in to it (as JetBrains' IDEs ask for the account that holds the license). That sign-in signs
+ * this computer out first, so it asks before it does. One that lands in the same organization again
+ * says so, with the step. Otherwise it says to get help.
  *
  * Closing it lasts for this launch, and only while more than three days are left. The same bar as
  * the update banner (`UpdateBanner`), so it reads as OpenBot's own.
@@ -84,6 +94,8 @@ export function LicenceBanner() {
   const licence = useQuery(desktopLicenceQueryOptions());
   const renew = useMutation(renewLicenceMutationOptions(queryClient));
   const [dismissed, setDismissed] = useState(false);
+  /** Sign in to another organization was pressed: asked first, since it signs this computer out. */
+  const [confirming, setConfirming] = useState(false);
   const now = useNow(60_000, Boolean(licence.data));
   const notice = licenceNotice(licence.data, now);
   const expiresAt = licence.data?.expiresAt ?? null;
@@ -147,15 +159,52 @@ export function LicenceBanner() {
               >
                 Sign in to renew
               </Button>
+            ) : renew.data?.step === "other-organization" &&
+              !renew.isError &&
+              confirming ? (
+              <>
+                <Button
+                  className="px-0 text-foreground underline"
+                  onClick={() => setConfirming(false)}
+                  size="sm"
+                  variant="link"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="px-0 text-foreground underline"
+                  onClick={() => {
+                    setConfirming(false);
+                    renew.mutate({ signIn: true, switchAccount: true });
+                  }}
+                  size="sm"
+                  variant="link"
+                >
+                  Sign out and continue
+                </Button>
+              </>
             ) : renew.data?.step === "other-organization" && !renew.isError ? (
-              <Button
-                className="px-0 text-foreground underline"
-                onClick={() => renew.mutate({ signIn: true })}
-                size="sm"
-                variant="link"
-              >
-                Sign in to {renew.data.licenceOrganization}
-              </Button>
+              <>
+                <a
+                  className={cn(
+                    buttonVariants({ size: "sm", variant: "link" }),
+                    "px-0 text-foreground underline",
+                  )}
+                  href={ORGANIZATION_SWITCH_URL}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Switch organization
+                </a>
+                <Button
+                  className="px-0 text-foreground underline"
+                  onClick={() => setConfirming(true)}
+                  size="sm"
+                  variant="link"
+                >
+                  Sign in to {renew.data.licenceOrganization}
+                </Button>
+              </>
             ) : renew.data?.step === "get-help" && !renew.isError ? null : (
               <Button
                 // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
@@ -183,6 +232,20 @@ export function LicenceBanner() {
           </span>
         )}
       </div>
+      {renew.data?.step === "other-organization" &&
+      !renew.isError &&
+      !renew.isPending ? (
+        <p
+          className="text-muted-foreground"
+          role={renew.data.again && !confirming ? "status" : undefined}
+        >
+          {confirming
+            ? `This signs OpenBot on this computer out of ${renew.data.signedInOrganization}, then opens the sign-in for ${renew.data.licenceOrganization}.`
+            : renew.data.again
+              ? `You're still signed in to ${renew.data.signedInOrganization}. Switch your browser to ${renew.data.licenceOrganization} with Switch organization, then sign in again.`
+              : `You're signed in to ${renew.data.signedInOrganization}. To renew it, switch your browser to ${renew.data.licenceOrganization} with Switch organization, then sign in to ${renew.data.licenceOrganization}.`}
+        </p>
+      ) : null}
       {renew.isError ? (
         <p className="text-destructive" role="alert">
           Couldn't renew your license. Try again.
@@ -200,8 +263,9 @@ function sentence(
   const step = renewal?.step;
   if (step === "agreement") return "To renew, accept the license agreement.";
   if (step === "sign-in") return "To renew, sign in again.";
+  // Short, as the bar's one line is: who it is signed in to is said on the line under it.
   if (renewal?.step === "other-organization")
-    return `This license belongs to ${renewal.licenceOrganization}, and you're signed in to ${renewal.signedInOrganization}.`;
+    return `This license belongs to ${renewal.licenceOrganization}.`;
   if (step === "get-help")
     return "OpenBot couldn't renew your license. Report a bug from Help to get it fixed.";
   if (notice.ended) return "Your free OpenBot license has ended.";

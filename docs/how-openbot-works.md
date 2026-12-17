@@ -65,16 +65,24 @@ picks up while working stay with that Bot.
 
 ### 4. It follows a skill
 
-A **skill** is a named way of doing a task, called with `/`. Here it is the report you approved last
-month: the columns, the order, the tone of the email. A skill is made in one of three ways: you write
-it, you show the Bot the task once and it records the steps, or OpenBot proposes one from your
-conversations.
+A **skill** is a named way of doing a task. Here it is the report you approved last month: the
+columns, the order, the tone of the email. A skill is made in one of three ways: you write it, you
+show the Bot the task once and it records the steps, or OpenBot proposes one from your conversations.
+
+Every Bot sees the title and one-liner of each skill it can use: yours, the ones on the Bot, the
+ones your admin wrote for everyone, and the ones [Automatic Learning](automatic-learning.md)
+learned. When two have the same name, yours and the Bot's come before a learned one. When a task
+fits one, the Bot reads that skill's instructions and
+follows them, without being asked, so a skill's one-liner should say when to use it. To pick a skill
+yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
+way to read a skill.
 
 ### 5. It reads the sheet through an app
 
 An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
 on the Apps page.
-The Bot never sees your sign-in. A service that takes a key gets it from your vault.
+The Bot never sees your sign-in. A service that gives you an API key gets it with its app, on the
+Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### 6. It opens the dashboard on its computer
 
@@ -89,7 +97,10 @@ of its computer too.
 **Approvals** decide when a Bot stops and asks. Sending, sharing, posting and deleting ask every
 time. Paying is always handed to you. Everything else follows your rules: you can let ordinary
 changes happen, or be asked about each one. The Bot shows what it is about to do, and you allow it
-or not.
+or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
+the go-ahead for safe sends and posts instead,
+and you can set one app action to always allow, always ask or never run (see
+[Approvals](approvals.md#approval-mode-manual-or-auto)).
 
 ### 8. It is all on the record
 
@@ -166,8 +177,11 @@ off. Only people they're offered to can be in one.
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
   them about the message.
-- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. The
-  header shows who has the conversation open, and a line above the box says who is typing.
+- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
+  Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
+  conversation of your own, while it is drawn and after you come back to the conversation. The same
+  goes for a group. The header shows who has the conversation open, and a line above the box says
+  who is typing.
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
@@ -190,6 +204,22 @@ off. Only people they're offered to can be in one.
   who left, in a short line between the messages.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
   longer have access. To get back in, ask someone in it to add you again.
+- **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
+  **Chats** with your other chats, and on a Bot's page under **Chats**. Open one to read it as it's
+  written: each message shows who wrote it, the faces at the top right show who else has it open,
+  and a line above the box says who is typing. Type @ to pick a Bot to ask or a person to mention.
+  As on the web, you can stop, answer or approve only what you asked a Bot for; anyone else sees
+  whom the Bot is waiting on.
+  - **Start one.** Press **+** on Chats, then **New group or shared conversation**, and pick Bots
+    and people (search for anyone in your organization in the field at the top); with a person and a
+    Bot in **To:**, press **Start shared conversation**. In a chat with one Bot, press **Add people**
+    at the top right. From a group, tap its name at the top and press **Start** beside **Start a
+    shared conversation**: **To:** fills with its people and Bots.
+  - **Who is in it.** Tap the name at the top of a shared conversation to open **People in this
+    conversation**: type in **Add a person or a Bot** and tap someone, or one of your Bots, to add
+    them at once. **Remove** and **Leave** ask you first, and leaving takes you back to Chats.
+  - **Mentions.** When someone mentions you, your phone gets a notification (if you allow
+    notifications); tap it to open the conversation.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
   question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
@@ -204,12 +234,13 @@ off. Only people they're offered to can be in one.
 
 ## Your vault
 
-The eight are things a Bot has. The **vault** is yours. It holds your saved logins and your keys, and
-a Bot never sees what is in it: OpenBot fills the page or signs the app in, and the secret stays out
-of the conversation and out of memory.
+The eight are things a Bot has. The **vault** is yours. It holds the website logins you saved when
+a Bot signed in, and a Bot never sees what is in it: OpenBot fills the page, and the login stays out
+of the conversation and out of memory. In the personal edition it also holds the keys OpenBot itself
+runs on, such as an AI provider's key. In the team edition those are an admin's, under Admin → Vault.
 
-Apps and the computer both draw on the vault, and neither keeps secrets of its own. There is one
-place to look for a secret, to change it and to remove it.
+The vault is not the place for an API key a service gave you. That key goes with the app it is for,
+on the Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### Fill a sign-in from 1Password
 

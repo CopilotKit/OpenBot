@@ -203,13 +203,20 @@ export function WorkedFor({
 
 /**
  * What the Bot said last in a turn's work, said on its line while the turn runs: its newest
- * paragraph, in plain words (the marks markdown writes them with left out).
+ * paragraph, in plain words (the marks markdown writes them with left out). Its words, or a line it
+ * said about the work (a `progress` row), whichever came last.
  */
 export function latestThought(work: TurnWork): string | undefined {
   for (let at = work.rows.length - 1; at >= 0; at -= 1) {
     const item = work.rows[at]?.item;
-    if (item?.kind !== "text" || item.role !== "assistant") continue;
-    const paragraph = item.text
+    const words =
+      item?.kind === "progress"
+        ? item.text
+        : item?.kind === "text" && item.role === "assistant"
+          ? item.text
+          : undefined;
+    if (words === undefined) continue;
+    const paragraph = words
       .split(/\n\s*\n/)
       .map((part) => part.trim())
       .filter(Boolean)

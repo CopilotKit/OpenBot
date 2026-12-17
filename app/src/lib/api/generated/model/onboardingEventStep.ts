@@ -3,11 +3,18 @@
  */
 
 /**
- * The step: ai for Your AI, where the person connects the AI their Bots run on.
+ * The step: terms for the terms of service, welcome for Welcome, about for About you, ai for Your AI (where the person connects the AI their Bots run on), apps for Your apps, preferences for Your preferences, business for OpenBot for Business, task for the first task.
  */
 export type OnboardingEventStep =
   (typeof OnboardingEventStep)[keyof typeof OnboardingEventStep];
 
 export const OnboardingEventStep = {
   ai: "ai",
+  terms: "terms",
+  welcome: "welcome",
+  about: "about",
+  apps: "apps",
+  preferences: "preferences",
+  business: "business",
+  task: "task",
 } as const;

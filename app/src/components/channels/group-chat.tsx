@@ -79,7 +79,7 @@ import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
-import { ToolActivity, type ToolGroup } from "./tool-activity";
+import { BotTurnSteps, type LineStep, stepFileUrls } from "./turn-steps";
 import { useSharedTurnStreams } from "./use-shared-turn-streams";
 import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
 
@@ -991,13 +991,17 @@ function SharedBotLine({
     streamText && streamText.length >= message.text.length
       ? streamText
       : message.text;
+  /*
+   * Its tool calls, each drawn as a conversation of one draws it (`BotTurnSteps`): the run's own while
+   * it streams, arguments and answers as they come, so a chart draws as the Bot writes it, for the
+   * person who asked and everyone watching; the saved ones once the turn is over, which take the
+   * streamed ones' place under the same ids, so nothing is drawn again.
+   */
   const savedSteps = message.steps ?? [];
-  const tools = toolsOf(
-    message.id,
+  const steps: readonly LineStep[] =
     running && live && live.steps.length >= Math.max(savedSteps.length, 1)
       ? live.steps
-      : savedSteps,
-  );
+      : savedSteps;
   /*
    * ONLY THE PERSON WHO ASKED STOPS IT, as in Claude in Slack and Microsoft Teams: everyone else
    * sees the turn and who it is waiting on, with no control. The server refuses anyone else
@@ -1036,50 +1040,42 @@ function SharedBotLine({
           <p className="text-sm text-muted-foreground" role="status">
             Waiting for its turn
           </p>
-        ) : running && !text && !tools ? (
+        ) : running && !text && steps.length === 0 ? (
           <p
             className="tool-line-running text-sm text-muted-foreground"
             role="status"
           >
             Thinking
           </p>
-        ) : message.status === "waiting" ? (
-          <p className="text-sm text-muted-foreground" role="status">
-            {mine
-              ? (message.reason ?? "Waiting for your answer.")
-              : `Waiting on ${askedBy}.`}
-          </p>
-        ) : message.status === "failed" ? (
-          <p className="text-sm text-destructive" role="alert">
-            {message.text || "This Bot couldn't answer."}
-          </p>
         ) : (
           <>
-            {tools ? <ToolActivity active={running} group={tools} /> : null}
-            {text ? (
-              <Bubble
-                align="start"
-                aria-busy={running}
-                variant="ghost"
-                className="w-full"
-              >
-                <BubbleContent className="w-full">
-                  <BotMarkdown
-                    components={markdownComponents}
-                    files={message.files}
-                    plugins={markdownPlugins}
-                    remarkPlugins={replyRemarkPlugins}
-                  >
-                    {text}
-                  </BotMarkdown>
-                </BubbleContent>
-              </Bubble>
+            {/* What it did before it waited, failed or answered stays drawn above. */}
+            {steps.length ? (
+              <BotTurnSteps
+                lineId={message.id}
+                running={running}
+                spoke={Boolean(text)}
+                steps={steps}
+              />
             ) : null}
-            {message.status === "stopped" && stoppedBy ? (
-              <p className="text-xs text-muted-foreground">
-                Stopped by {stoppedBy}.
+            {message.status === "waiting" ? (
+              <p className="text-sm text-muted-foreground" role="status">
+                {mine
+                  ? (message.reason ?? "Waiting for your answer.")
+                  : `Waiting on ${askedBy}.`}
               </p>
-            ) : null}
+            ) : message.status === "failed" ? (
+              <p className="text-sm text-destructive" role="alert">
+                {message.text || "This Bot couldn't answer."}
+              </p>
+            ) : (
+              <SharedReply
+                running={running}
+                stoppedBy={message.status === "stopped" ? stoppedBy : undefined}
+                text={text}
+                files={message.files}
+              />
+            )}
           </>
         )}
       </MessageContent>
@@ -1087,33 +1083,44 @@ function SharedBotLine({
   );
 }
 
-/**
- * A shared line's tools as the one-to-one transcript draws a turn's tools (`ToolActivity`): the run's
- * steps while it streams, each done once its result came; the saved names once the turn is over.
- */
-function toolsOf(
-  messageId: string,
-  steps: readonly { name: string; id?: string; done?: boolean }[],
-): ToolGroup | null {
-  if (steps.length === 0) return null;
-  return {
-    kind: "tools",
-    id: `${messageId}:tools`,
-    steps: steps.map((step, at) => {
-      const id = step.id ?? `${messageId}:tool:${at}`;
-      return {
-        kind: "tool" as const,
-        id,
-        toolCall: {
-          id,
-          type: "function" as const,
-          function: { name: step.name, arguments: "{}" },
-        },
-        // A saved step is over; a streamed one is over once its result came.
-        ...(step.done === false ? {} : { result: "" }),
-      };
-    }),
-  };
+/** A shared line's words, and who stopped it, once it was stopped. */
+function SharedReply({
+  text,
+  files,
+  running,
+  stoppedBy,
+}: {
+  text: string;
+  files: GroupMessage["files"];
+  running: boolean;
+  stoppedBy?: string;
+}) {
+  return (
+    <>
+      {text ? (
+        <Bubble
+          align="start"
+          aria-busy={running}
+          variant="ghost"
+          className="w-full"
+        >
+          <BubbleContent className="w-full">
+            <BotMarkdown
+              components={markdownComponents}
+              files={files}
+              plugins={markdownPlugins}
+              remarkPlugins={replyRemarkPlugins}
+            >
+              {text}
+            </BotMarkdown>
+          </BubbleContent>
+        </Bubble>
+      ) : null}
+      {stoppedBy ? (
+        <p className="text-xs text-muted-foreground">Stopped by {stoppedBy}.</p>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -1168,6 +1175,24 @@ function GroupLine({
         </MessageContent>
       </MessageRow>
     );
+  /*
+   * ITS TOOL CALLS, AS A CONVERSATION OF ONE DRAWS THEM (`BotTurnSteps`). A group's line drew none of
+   * its tools, so a chart a Bot drew here was only the words around it. The files it sent and the
+   * pictures it made are its steps' own cards then; a file the line lists that no step drew (an older
+   * server's line, with no steps) is drawn under its words as before.
+   */
+  const steps = message.steps ?? [];
+  const running = message.status === "running";
+  const drawnFiles = stepFileUrls(steps);
+  const files = message.files?.filter((file) => !drawnFiles.has(file.url));
+  const lineSteps = steps.length ? (
+    <BotTurnSteps
+      lineId={message.id}
+      running={running}
+      spoke={Boolean(message.text)}
+      steps={steps}
+    />
+  ) : null;
   return (
     <MessageRow align="start" data-speaker={message.agentId}>
       <div className="shrink-0 pt-0.5">
@@ -1178,8 +1203,10 @@ function GroupLine({
           {name}
           {answeredBy ? ` · answer from ${answeredBy}` : null}
         </BotLineHeader>
+        {message.status !== "queued" ? lineSteps : null}
         {(message.status === "running" || message.status === "queued") &&
-        !message.text ? (
+        !message.text &&
+        !lineSteps ? (
           <p
             className="tool-line-running text-sm text-muted-foreground"
             role="status"
@@ -1236,32 +1263,34 @@ function GroupLine({
           </p>
         ) : (
           <>
-            <Bubble
-              align="start"
-              aria-busy={message.status === "running"}
-              variant="ghost"
-              className="w-full"
-            >
-              <BubbleContent className="w-full">
-                <BotMarkdown
-                  components={markdownComponents}
-                  files={message.files}
-                  // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
-                  parseIncompleteMarkdown={message.status === "running"}
-                  plugins={markdownPlugins}
-                  remarkPlugins={replyRemarkPlugins}
-                >
-                  {message.text}
-                </BotMarkdown>
-              </BubbleContent>
-            </Bubble>
+            {message.text || !lineSteps ? (
+              <Bubble
+                align="start"
+                aria-busy={message.status === "running"}
+                variant="ghost"
+                className="w-full"
+              >
+                <BubbleContent className="w-full">
+                  <BotMarkdown
+                    components={markdownComponents}
+                    files={message.files}
+                    // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
+                    parseIncompleteMarkdown={message.status === "running"}
+                    plugins={markdownPlugins}
+                    remarkPlugins={replyRemarkPlugins}
+                  >
+                    {message.text}
+                  </BotMarkdown>
+                </BubbleContent>
+              </Bubble>
+            ) : null}
             {/*
              * The files the Bot sent from its computer with this reply, each as the card a
              * conversation of its own draws, under its words: the reply is all a group keeps of a
              * turn, so without them the file was a name in the words and nothing to open. A picture
              * is the picture card, as a picture a Bot makes is in a conversation of its own.
              */}
-            {message.files?.map((file) =>
+            {files?.map((file) =>
               file.mimeType.toLowerCase().startsWith("image/") ? (
                 <PictureFileCard file={file} key={file.attachmentId} />
               ) : (

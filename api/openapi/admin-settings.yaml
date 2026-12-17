@@ -325,6 +325,111 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getOrganizationInstructions
+      summary: Read the instructions every Bot in the organization gets
+      description: >-
+        Return what the organization's administrators tell every Bot in the
+        organization, in every conversation (OrganizationInstructions). Empty
+        means they wrote none. Every member may read them, so a person can
+        see what every Bot they talk to is already told. Where
+        organizationInstructions in getDeployment is absent or false, this
+        answers 404, as from an older OpenBot.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The organization's instructions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateOrganizationInstructions
+      summary: Change the instructions every Bot in the organization gets
+      description: >-
+        Replace the organization's instructions with the text sent, trimmed.
+        Empty text clears them. Every Bot in the organization, built in or
+        connected by its address, gets them from its next message on, and
+        where they conflict with a Bot's role or a person's own instructions,
+        the organization's win. They never widen what a Bot may do. Only an
+        administrator of the organization may change them. The audit trail
+        records that they changed and how long they now are, never what they
+        say.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationInstructions'
+            examples:
+              written:
+                $ref: '#/components/examples/OrganizationInstructionsExample'
+      responses:
+        '200':
+          description: The instructions as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/model-allowlist:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -2159,6 +2264,16 @@ components:
             send the run again with every message. Absent or false, send
             every message, as an OpenBot from before this refuses a run that
             names its history (400).
+        firstRunInCreate:
+          type: boolean
+          description: >-
+            Whether createConversation takes `run`: the conversation's first
+            run, started on the server in the same request that makes the
+            conversation, so the Bot starts answering without a second round
+            trip (as ChatGPT and the AI SDK's chat template start a new chat's
+            answer with the request that creates it). Absent or false, an
+            OpenBot from before this refuses `run` (400): create the
+            conversation, then post its first run to the chat runtime.
         managedWindowsComputers:
           type: boolean
           description: >-
@@ -2227,6 +2342,14 @@ components:
             Absent or false, as from an older
             OpenBot, an app doesn't offer the conversation's Files and links
             panel.
+        organizationInstructions:
+          type: boolean
+          description: >-
+            Whether the organization has instructions every Bot in it gets
+            (getOrganizationInstructions, updateOrganizationInstructions):
+            an administrator writes them, and every member can read them.
+            Absent or false, as from an older OpenBot, those operations
+            answer 404 and an app shows no such screen.
         api:
           type: array
           description: >-
@@ -2571,6 +2694,21 @@ components:
             changes what giving does from then on. It doesn't take anything
             back unless takeBackWhatOpenGave is sent too. Restrictions an
             administrator sets on one app or one Bot hold either way.
+    OrganizationInstructions:
+      type: object
+      description: >-
+        What the organization's administrators tell every Bot in the
+        organization, in every conversation, in their own words. They come
+        before a Bot's role and a person's own instructions, and win where
+        those conflict. Empty means they wrote none.
+      additionalProperties: false
+      required: [instructions]
+      properties:
+        instructions:
+          type: string
+          maxLength: 3000
+          pattern: ^[^\x00]*$
+          description: At most 3,000 characters, kept trimmed.
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -3866,6 +4004,7 @@ components:
         runPartsByReference: true
         runStateByReference: true
         runHistoryByReference: true
+        firstRunInCreate: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:
@@ -3882,6 +4021,10 @@ components:
         extensionApi: 1
         desktopSignIns: []
         artifactsUrl: https://artifacts.example.com
+    OrganizationInstructionsExample:
+      summary: Instructions in the administrators' own words.
+      value:
+        instructions: We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

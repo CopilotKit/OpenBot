@@ -19,15 +19,19 @@ export function PageNewBotSheet({
   open,
   onClose,
   template,
+  agentAddress,
 }: {
   open: boolean;
   /** Takes `?new` away from the page's address. */
   onClose: (replace?: boolean) => void;
   template?: BotTemplate;
+  /** The address of an agent to connect, from the page's link, filled in on the address step. */
+  agentAddress?: string;
 }) {
   const navigate = useNavigate();
   return (
     <NewBotSheet
+      agentAddress={agentAddress}
       onClose={() => onClose()}
       onCreated={(agentId) => {
         onClose(true);

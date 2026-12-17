@@ -204,6 +204,8 @@ function createStates(where: Where): States {
   const licenceElsewhere = where.hash === "#licence-elsewhere";
   const licenceUnverified = where.hash === "#licence-unverified";
   let signedInToLicence = false;
+  // Whether the browser has the licence's organization open, which the approval page signs in to.
+  let browserOnLicence = false;
   const licenceEnded =
     where.hash === "#licence-ended" ||
     licenceShortDisk ||
@@ -743,12 +745,29 @@ function createStates(where: Where): States {
         return installing
           ? installed
           : new Promise((resolve) => setTimeout(() => resolve(null), 50));
+      // The organization chooser, opened from the card: the browser now signs in to Globex.
+      case "plugin:opener|open_url":
+        if (
+          licenceElsewhere &&
+          typeof args?.url === "string" &&
+          args.url.endsWith("/org")
+        )
+          browserOnLicence = true;
+        return null;
       case "sign_in_to_copilotkit":
         if (slowCheck)
           return new Promise((resolve) =>
             setTimeout(() => resolve({ signedIn: true }), 1500),
           );
-        // Signed in to the licence's own organization: renewing goes ahead.
+        // As the real CLI: a sign-in that still works is kept, with no browser, in its own
+        // organization (`already_authenticated`), unless OpenBot signs it out first. The approval
+        // page then signs in to the organization the browser has open.
+        if (licenceElsewhere) {
+          if (args?.switchAccount !== true)
+            return { signedIn: true, alreadySignedIn: true };
+          signedInToLicence = browserOnLicence;
+          return { signedIn: true, alreadySignedIn: false };
+        }
         signedInToLicence = true;
         return signingIn ? new Promise(() => {}) : { signedIn: true };
       case "copilotkit_sign_in_page":

@@ -86,6 +86,21 @@ impl DesktopTelemetry {
             .unwrap_or_default()
     }
 
+    /// The engine each queued event says, in order.
+    #[cfg(test)]
+    pub(crate) fn queued_engines(&self) -> Vec<telemetry::Engine> {
+        self.emitter
+            .snapshot()
+            .map(|state| {
+                state
+                    .queue
+                    .into_iter()
+                    .map(|event| event.context.engine)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// `data` saved as an earlier run of the app saved it, with nothing sent.
     #[cfg(test)]
     pub(crate) fn record_for_test(&self, data: telemetry::EventData) {
@@ -187,6 +202,7 @@ fn open_then_launch<R: tauri::Runtime>(
         log::warn!("[telemetry] local setup telemetry could not initialize");
         return;
     }
+    follow_the_engine(app);
     // The same reading of the choice that opened the state: one decision for the launch.
     first_screen(app, setup_ended);
 }
@@ -669,8 +685,12 @@ fn saved_then_sent<R: tauri::Runtime>(
     }
 }
 
-pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
-    let engine = status.address.as_ref().map(|address| address.engine);
+/**
+The engine every event says from here on, and the one OpenBot's server is told it runs on: the
+engine an engine check found (`observe_engine`), the engine the app settled on wherever it did
+(`follow_the_engine`), or at launch the engine the installation was set up on (`installed_engine`).
+*/
+pub fn engine_in_use<R: tauri::Runtime>(app: &tauri::AppHandle<R>, engine: Option<engine::Engine>) {
     let kind = match engine {
         Some(engine::Engine::Docker) => telemetry::Engine::Docker,
         Some(engine::Engine::Podman) => telemetry::Engine::Podman,
@@ -685,6 +705,46 @@ pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &eng
             );
         }
     }
+}
+
+/**
+The engine the app settles on, wherever it does, is the engine every event says (`engine_in_use`).
+
+Before, only setup's engine check said it (`observe_engine`). A relaunch that found OpenBot's Podman
+machine stopped started it and ran Start without that check, so every event of that launch said no
+engine, as if there were none, and the failure that followed could not be told apart from a
+computer with no engine at all.
+*/
+pub fn follow_the_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let app = app.clone();
+    openbot_desktop_lib::local_eval::when_engine_used(move |engine| {
+        engine_in_use(&app, Some(engine));
+    });
+}
+
+/// At launch, before anything asks the engine: the one the installation in `root` was set up on
+/// (`preparation::saved_engine`), so a launch's first events say it. Nothing for one never set up.
+pub fn installed_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &std::path::Path) {
+    if let Some(engine) = openbot_desktop_lib::preparation::saved_engine(root) {
+        engine_in_use(app, Some(engine));
+    }
+}
+
+/// An engine check's answer: the event that says it, and the engine every later event says. An
+/// engine that is there and not answering (OpenBot's Podman machine stopped) is that engine, not
+/// answering, never "none", which is for a computer with no engine.
+pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
+    let engine = status
+        .address
+        .as_ref()
+        .map(|address| address.engine)
+        .or(status.engine);
+    let kind = match engine {
+        Some(engine::Engine::Docker) => telemetry::Engine::Docker,
+        Some(engine::Engine::Podman) => telemetry::Engine::Podman,
+        None => telemetry::Engine::None,
+    };
+    engine_in_use(app, engine);
     record(
         app,
         telemetry::EventData::EngineDetected {
@@ -716,6 +776,8 @@ pub struct SetupFailure {
     /// For a failed CLI call: the step its `cli.log` says failed, and how it ended.
     pub cli_step: Option<telemetry::CliStep>,
     pub cli_step_reason: Option<telemetry::CliStepReason>,
+    /// For a Start whose server never got ready: what its wait last got (`stack::ServerWait`).
+    pub server_wait: Option<openbot_desktop_lib::stack::ServerWait>,
 }
 
 impl SetupFailure {
@@ -733,7 +795,14 @@ impl SetupFailure {
             cause: None,
             cli_step: None,
             cli_step_reason: None,
+            server_wait: None,
         }
+    }
+
+    /// With what a Start's wait for its server last got.
+    pub fn with_server_wait(mut self, wait: openbot_desktop_lib::stack::ServerWait) -> Self {
+        self.server_wait = Some(wait);
+        self
     }
 
     /**
@@ -801,6 +870,7 @@ impl SetupFailure {
             cause: self.cause,
             cli_step: self.cli_step,
             cli_step_reason: self.cli_step_reason,
+            server_wait: self.server_wait,
         }
     }
 }
@@ -1782,6 +1852,22 @@ fn main() {
     calls.push_str(&args.join(" "));
     calls.push('\n');
     std::fs::write(dir.join("calls"), calls).unwrap();
+    // The CLI's own sign-in, once `signed_in` asked for it: `login --json` keeps a sign-in that
+    // still works and opens no browser (`runLoginJson`'s `already_authenticated`), and `logout`
+    // forgets it. Without one, `login` signs in through the browser.
+    if dir.join("session-model").exists() {
+        let session = dir.join("session");
+        if args.first().map(String::as_str) == Some("logout") {
+            let _ = std::fs::remove_file(&session);
+            return;
+        }
+        if args.first().map(String::as_str) == Some("login") && args.iter().any(|arg| arg == "--json") {
+            let already = session.exists();
+            std::fs::write(&session, "").unwrap();
+            println!("{{\"already_authenticated\":{already},\"type\":\"completed\"}}");
+            return;
+        }
+    }
     if dir.join("slow").exists() {
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
@@ -1856,6 +1942,13 @@ fn main() {
         /// Later `local <command>` calls add `lines` to the CLI's log, as the CLI does.
         pub(crate) fn log_to(&self, command: &str, lines: &str) {
             std::fs::write(self.dir.join(format!("log-{command}")), lines).unwrap();
+        }
+
+        /// The CLI is signed in, and keeps its sign-in as the real one does: `login --json` answers
+        /// `already_authenticated` without a browser until `logout`.
+        pub(crate) fn signed_in(&self) {
+            std::fs::write(self.dir.join("session-model"), "").unwrap();
+            std::fs::write(self.dir.join("session"), "").unwrap();
         }
 
         /// Every call so far, one line each, arguments space-separated.
@@ -1990,7 +2083,7 @@ mod tests {
 
         // Every hook that links: none reaches the CLI.
         link_account_background(&handle);
-        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn { signed_in: true }));
+        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn::signed_in(true)));
         let _ = finish_account_check(&handle, Ok(local_eval::Terms::NotRequired));
         let _ = finish_account_setup(&handle, Ok(()));
         link_account_after_start(&handle);
@@ -2178,9 +2271,8 @@ mod tests {
         let (finished, completed) = mpsc::channel();
         let account = "a".repeat(64);
         let expected = account.clone();
-        let signed = finish_sign_in_with(
-            Ok(local_eval::AccountSignIn { signed_in: true }),
-            move || {
+        let signed =
+            finish_sign_in_with(Ok(local_eval::AccountSignIn::signed_in(true)), move || {
                 entered.send(()).unwrap();
                 if proceed.recv_timeout(Duration::from_secs(5)).is_err() {
                     return;
@@ -2197,9 +2289,8 @@ mod tests {
                     })
                 });
                 finished.send(result).unwrap();
-            },
-        );
-        assert_eq!(signed, Ok(local_eval::AccountSignIn { signed_in: true }));
+            });
+        assert_eq!(signed, Ok(local_eval::AccountSignIn::signed_in(true)));
         let started = waiting.recv_timeout(Duration::from_secs(2));
         release.send(()).ok();
         assert!(
@@ -2216,7 +2307,7 @@ mod tests {
     #[test]
     fn unsuccessful_sign_in_preserves_its_result_without_linking() {
         for result in [
-            Ok(local_eval::AccountSignIn { signed_in: false }),
+            Ok(local_eval::AccountSignIn::signed_in(false)),
             Err(local_eval::Failure::UnexpectedExit),
         ] {
             let expected = result;
@@ -2794,6 +2885,7 @@ mod tests {
                     cause: None,
                     cli_step: None,
                     cli_step_reason: None,
+                    server_wait: None,
                 },
                 telemetry::EventData::SignIn {
                     outcome: telemetry::SignInOutcome::Restored,
@@ -2812,7 +2904,7 @@ mod tests {
             .unwrap();
         let _ = finish_sign_in(
             fresh.handle(),
-            Ok(local_eval::AccountSignIn { signed_in: true }),
+            Ok(local_eval::AccountSignIn::signed_in(true)),
         );
         let _ = finish_account_check(fresh.handle(), required());
         assert_eq!(fresh.state::<DesktopTelemetry>().queued(), vec![]);
