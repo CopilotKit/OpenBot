@@ -8,6 +8,11 @@
  * no list of which wait, exactly as any AG-UI agent a person connects.
  */
 
+import {
+  CLIENT_EXECUTED_TOOLS_CAPABILITY,
+  CLIENT_EXECUTED_TOOLS_VERSION,
+} from "../../shared/client-executed-tools.ts";
+
 /**
  * That this engine turns its own tools off on a step its caller marks so (`openbotToolsOff`,
  * `toolsOffFor` in step-tools.ts): OpenBot then sends that step with the tool list the step before
@@ -22,6 +27,14 @@ export function engineCapabilities(): { custom: Record<string, unknown> } {
   return {
     custom: {
       [TOOLS_OFF_CAPABILITY]: { version: TOOLS_OFF_VERSION },
+      // That this engine hands back every call to OpenBot's tools and never answers one itself
+      // (run.ts: no tool is ever run here), closing each with TOOL_CALL_END as soon as its arguments
+      // are whole. OpenBot then starts each call while the model writes the rest of the step. This
+      // declaration is the only way OpenBot's engine gets that early start, the same one any Bot a
+      // person connects can make (shared/client-executed-tools.ts, docs/agent-frameworks.md).
+      [CLIENT_EXECUTED_TOOLS_CAPABILITY]: {
+        version: CLIENT_EXECUTED_TOOLS_VERSION,
+      },
     },
   };
 }

@@ -7221,15 +7221,6 @@ function settingsAsk(tool, args, target) {
       return shareBotAsk(asked, botNamed(target));
     case "manage_bot_model_gateway":
       return modelGatewayAsk(asked, botNamed(target));
-    case "manage_bot_sharing": {
-      const bot = botNamed(target) || "a Bot";
-      return asked === "set_for" ? `change someone's sharing on ${bot}` : `change ${bot === "a Bot" ? "a Bot's" : `${bot}'s`} sharing`;
-    }
-    case "bot_shared_conversations":
-      return {
-        join: "join a shared conversation",
-        set_private: "change who can see a conversation"
-      }[String(asked)] ?? "change a shared conversation";
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":

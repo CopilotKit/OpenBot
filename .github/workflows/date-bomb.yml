@@ -44,11 +44,11 @@ jobs:
     timeout-minutes: 5 # as CI's `changes`, which reads the same list; usually under half a minute
     permissions:
       issues: read
-    outputs:
-      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
 
   # The suite, as CI's `tests` shards run it, at each offset; and, 7 days ahead, with every test
   # started at a moment around midnight UTC (scripts/date-bomb-time-of-day.ts). A run moved by whole
@@ -102,7 +102,7 @@ jobs:
       # this leg's result, but does not fail the leg.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.set-aside.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.when.days }}

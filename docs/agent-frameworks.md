@@ -288,9 +288,9 @@ your agent answers there. A first run, or a failure that happens the same way ag
 
 ## If your Bot goes quiet
 
-OpenBot watches your endpoint's stream. When nothing at all arrives on it for five minutes, OpenBot
-ends that request and carries the turn on by itself once, as Claude Code does with a model stream
-that stops arriving. The new run carries everything the turn did so far. If your agent was cut off
+OpenBot watches your endpoint's stream. When nothing at all arrives on it for five and a half minutes (the
+model's allowed silence and thirty seconds more), OpenBot ends that request and carries the turn on
+by itself once, as Claude Code does with a model stream that stops arriving. The new run carries everything the turn did so far. If your agent was cut off
 part way through a reply, it also carries a user message asking it to continue from where it
 stopped. Nothing your agent finished is run again. A tool call that never got its result is left
 out, and the message names it so your agent checks before calling it again. If the new run goes
@@ -333,6 +333,13 @@ taken as not declared.
 | `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
 | `openbot.modelGateway` | `{"version": 1}` | Once an admin also turned on **Use this OpenBot's models** for the Bot, sends each run `openbotModel` and `openbotModelRoute`, with the gateway's address as `url`, so your endpoint runs on this OpenBot's models. See [Run on this OpenBot's models](#run-on-this-openbots-models). |
 | `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
+| `openbot.clientExecutedTools` | `{"version": 1}` | For an endpoint that hands back every call to OpenBot's tools and never answers one itself (no run through OpenBot's callback, no `TOOL_CALL_RESULT` of its own for them), as AG-UI 1.1's draft asks of every agent: starts each call as soon as its `TOOL_CALL_END` arrives, while your model writes the rest of the step, as OpenBot's own engine's calls start. Approvals, questions to the person and the order of the step's calls work as before, and results come back in the order the calls were made. A call your agent makes back through OpenBot's tool callback on such a run is refused, and nothing runs there. Undeclared, each call starts once the step has ended. |
+
+OpenBot's own engine declares `openbot.toolsOff` and `openbot.clientExecutedTools` at its own
+`GET /capabilities`, and gets nothing from them that your endpoint wouldn't. Its calls start as they
+are written only because it declares `openbot.clientExecutedTools`: it never runs a tool itself, and
+ends each call with `TOOL_CALL_END` the moment its arguments are whole. Declare the same, and keep to
+the same, and your Bot's calls start the same way.
 
 ### What OpenBot puts in `forwardedProps`
 

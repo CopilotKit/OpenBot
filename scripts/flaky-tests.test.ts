@@ -412,6 +412,12 @@ describe("the token stays out of the test steps", () => {
       ),
     );
     expect(reads.map(([id]) => id)).toEqual(["changes"]);
+    // And uploads it as the artifact each test job downloads.
+    expect(
+      (workflow.jobs.changes?.steps ?? []).find(
+        (step) => step.uses === "$/.github/actions/flaky-tests-list",
+      )?.with?.artifact,
+    ).toBe("flaky-tests-quarantine");
     expect(jobs.map(([id]) => id).sort()).toEqual([
       "api",
       "app-browser",
@@ -433,12 +439,14 @@ describe("the token stays out of the test steps", () => {
       expect({
         id,
         listFirst: list >= 0 && list < first,
-        from: steps[list]?.with?.list,
+        // A file in the run's artifact that `changes` uploads, never the list through an input
+        // (scripts/ci-generated-lists.test.ts).
+        from: steps[list]?.with?.artifact,
         needs: [job.needs ?? []].flat().includes("changes"),
       }).toEqual({
         id,
         listFirst: true,
-        from: `${"$"}{{ needs.changes.outputs.flaky_tests }}`,
+        from: "flaky-tests-quarantine",
         needs: true,
       });
       for (const step of steps) {
@@ -479,25 +487,23 @@ describe("the token stays out of the test steps", () => {
     const writesItself = (step: Step) =>
       /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "") ||
       LIST_READ.test(step.uses ?? "");
-    /** Whether `list` is the output of a job `job` needs, which that job read with flaky-tests-list. */
+    /** Whether `artifact` is uploaded by a job `job` needs, which read the list with flaky-tests-list. */
     const readByANeededJob = (
       jobs: Record<string, Job>,
       job: Job,
-      list: unknown,
-    ) => {
-      const from = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/.exec(
-        String(list ?? ""),
-      );
-      if (!from) return false;
-      const [, needed = "", output = ""] = from;
-      if (![job.needs ?? []].flat().includes(needed)) return false;
-      const step = /^\$\{\{ steps\.([\w-]+)\.outputs\.list \}\}$/.exec(
-        jobs[needed]?.outputs?.[output] ?? "",
-      )?.[1];
-      return (jobs[needed]?.steps ?? []).some(
-        (read) => read.id === step && LIST_READ.test(read.uses ?? ""),
-      );
-    };
+      artifact: unknown,
+    ) =>
+      typeof artifact === "string" &&
+      artifact !== "" &&
+      [job.needs ?? []]
+        .flat()
+        .some((needed) =>
+          (jobs[needed]?.steps ?? []).some(
+            (read) =>
+              LIST_READ.test(read.uses ?? "") &&
+              read.with?.artifact === artifact,
+          ),
+        );
     const workflows = join(ROOT, ".github/workflows");
     const missing: string[] = [];
     for (const file of readdirSync(workflows).filter((name) =>
@@ -519,7 +525,7 @@ describe("the token stays out of the test steps", () => {
             (step) =>
               writesItself(step) ||
               (QUARANTINE.test(step.uses ?? "") &&
-                readByANeededJob(jobs, job, step.with?.list)),
+                readByANeededJob(jobs, job, step.with?.artifact)),
           );
         if (!written) missing.push(`${file}: ${id}`);
       }

@@ -114,13 +114,6 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
-## See where a Bot is on a long job
-
-On a long job, one of many parts such as working through a list one by one or research across many
-sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
-the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
-something done in a few steps, even across several apps) has no checklist: the Bot just does it.
-
 ## See what a Bot is doing
 
 While a Bot works, the line under your message says what it's doing: the step it's on, or a short
@@ -131,6 +124,13 @@ order.
 The notes are never part of the answer. Some models write them for you as they work, Claude among
 them, and a connected Bot can send them too. A note that isn't about the work, such as one that talks
 about what it was given instead, is left out.
+
+## See where a Bot is on a long job
+
+On a long job, one of many parts such as working through a list one by one or research across many
+sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
+the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
+something done in a few steps, even across several apps) has no checklist: the Bot just does it.
 
 ## When a Bot goes round in circles
 

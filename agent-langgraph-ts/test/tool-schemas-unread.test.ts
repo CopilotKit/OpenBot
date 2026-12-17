@@ -5,7 +5,8 @@
  * OpenBot's model gateway, each waiting tool carries OpenBot's mark in its own JSON Schema, which the
  * gateway turns into the provider's own loading. So this engine keeps no list of which wait, exactly
  * as an AG-UI agent a person connects:
- * - It declares only that it turns its own tools off at `GET /capabilities`, behind the run's token.
+ * - It declares only that it turns its own tools off and hands back every call at
+ *   `GET /capabilities`, behind the run's token.
  * - Through the gateway, every offered tool goes on every call, in the order offered, its schema
  *   exactly as offered (the mark included), and none marked by the engine itself.
  *
@@ -46,7 +47,7 @@ const schemaOf = (sent: Json) =>
     sent.parameters ??
     (sent.function as Json | undefined)?.parameters) as Json | undefined;
 
-test("the engine declares only that it turns its own tools off, behind the run's own token", async () => {
+test("the engine declares only that it turns its own tools off and hands back every call, behind the run's own token", async () => {
   await withEngine({}, async (base) => {
     const declared = await fetch(`${base}/capabilities`, {
       headers: { "x-openbot-agent-token": TOKEN },
@@ -56,6 +57,8 @@ test("the engine declares only that it turns its own tools off, behind the run's
       custom: {
         // So a step marked off keeps its tools (tools-off.test.ts turns them off).
         "openbot.toolsOff": { version: 1 },
+        // So OpenBot starts each call as it is written: no tool is ever run here.
+        "openbot.clientExecutedTools": { version: 1 },
       },
     });
     const stranger = await fetch(`${base}/capabilities`);
