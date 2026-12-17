@@ -849,3 +849,25 @@ test("beside the longest return address the browser could send, the click takes 
   expect(tight.searchParams.get("ft_gclid")).toBe("Test_Click-1");
   expect(tight.searchParams.get("returnTo")).toBe(returnTo);
 });
+
+test("the review's case: five tags of Chinese and apostrophes beside a page with a 221-character Chinese ask still fit a request line as sent", () => {
+  const tag = "春'".repeat(75);
+  expect(tag).toHaveLength(150);
+  const fields = {
+    ft_utm_source: tag,
+    ft_utm_medium: tag,
+    ft_utm_campaign: tag,
+    ft_utm_term: tag,
+    ft_utm_content: tag,
+    ft_gclid: "Test_Click-1",
+  };
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams(fields)}`,
+  );
+  const returnTo = `${ORIGIN}/?ask=${encodeURIComponent("春".repeat(221))}`;
+  const address = hostedSignInAddress(returnTo, undefined, attribution);
+  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(new URL(address, ORIGIN).searchParams.get("ft_gclid")).toBe(
+    "Test_Click-1",
+  );
+});
