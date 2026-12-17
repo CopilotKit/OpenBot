@@ -23,7 +23,7 @@ use tokio::{net::TcpStream, sync::Semaphore, time::timeout};
 
 const PATH: &str = "/client/websocket";
 const HANDSHAKE: Duration = Duration::from_secs(8);
-const GUEST_PORT: u16 = 17648;
+pub(crate) const GUEST_PORT: u16 = 17648;
 const GUEST_ADDRESS: &str = "10.0.2.100";
 const GUEST_HOST: &str = "127.0.0.1:17648";
 const GUEST_ORIGIN: &str = "http://127.0.0.1:17648";
