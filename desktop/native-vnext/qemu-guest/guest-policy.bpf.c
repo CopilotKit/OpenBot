@@ -99,6 +99,8 @@ static struct task_struct *(*task_btf)(void) = (void *)158;
 static const u32 uplink_mark = 0x4f42;
 static const u32 ipv6_endpoint = 1U << 16;
 static const u32 loopback_ip = __builtin_bswap32(0x7f000001U);
+static const u32 recorder_ip = __builtin_bswap32(0x0a000264U);
+static const u32 recorder_network_port = __builtin_bswap16(17648);
 
 static INLINE struct process current_process(void)
 {
@@ -307,10 +309,9 @@ static INLINE int owned_loopback_listener(u32 network_port, u32 family)
     return 0;
 }
 
-static INLINE int route_owned_connection(struct sock_addr *address)
+static INLINE int route_owned_connection(struct sock_addr *address, u32 mark)
 {
     const struct process candidate = current_process();
-    u32 mark = uplink_mark;
 
     const int socket_level = 1;
     const int socket_mark = 36;
@@ -327,7 +328,10 @@ int connect4(struct sock_addr *address)
     if (ipv4_loopback(address->user_ip4))
         return (address->user_ip4 == loopback_ip && owned_loopback_listener(address->user_port, 0)) ||
             workload_loopback4(address);
-    return route_owned_connection(address);
+    /* The explicit Recorder relay is forwarded on the restricted first NIC. */
+    if (address->user_ip4 == recorder_ip && address->user_port == recorder_network_port)
+        return is_recorder_port(address->user_port) && route_owned_connection(address, 0);
+    return route_owned_connection(address, uplink_mark);
 }
 
 SEC("cgroup/connect6")
@@ -342,7 +346,7 @@ int connect6(struct sock_addr *address)
     if (address->user_ip6[0] == 0 && address->user_ip6[1] == 0 &&
         address->user_ip6[2] == __builtin_bswap32(0xffff))
         return 0;
-    return route_owned_connection(address);
+    return route_owned_connection(address, uplink_mark);
 }
 
 /* The chroot resolver uses TCP to the private DNS service. */
