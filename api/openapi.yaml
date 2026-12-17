@@ -10523,6 +10523,66 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/account:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/AppId'
+    put:
+      tags:
+        - Bot connectors
+      operationId: updateBotConnectorAccount
+      summary: Pick whose account a Bot uses for an app
+      description: Pick, for this Bot only, whether its calls to the app use each person's own account or the account the organization connected for everybody, or follow the organization's setting again. The change holds from the Bot's very next call. Shared needs a shared account the organization has connected. Only the Bot's owner, a Bot admin or an organization admin may change it. Recorded on the audit trail, before and after.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotConnectorAccountInput'
+            examples:
+              shared:
+                summary: This Bot uses the organization's shared account.
+                value:
+                  mode: shared
+      responses:
+        '200':
+          description: The connector, as the Bot has it now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnector'
+              examples:
+                hubspot:
+                  $ref: '#/components/examples/BotConnectorExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: '#/components/responses/BotConnectorNotFound'
+        '409':
+          $ref: '#/components/responses/BotConnectorAccountConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/app-access-requests:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -46648,6 +46708,13 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotConnectorAccountMode:
+      type: string
+      description: 'personal: each person''s own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don''t know as personal.'
+      x-extensible-enum:
+        - personal
+        - shared
+        - none
     BotConnectorPerson:
       type: object
       required:
@@ -46661,18 +46728,22 @@ components:
           type: string
     BotConnectorAccount:
       type: object
-      description: Whose account the app's actions use.
+      description: Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.
       required:
         - mode
+        - chosen
+        - organizationMode
         - setUpBy
       properties:
         mode:
-          type: string
-          description: 'personal: each person''s own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don''t know as personal.'
-          x-extensible-enum:
-            - personal
-            - shared
-            - none
+          description: The account this Bot's calls to the app use now.
+          $ref: '#/components/schemas/BotConnectorAccountMode'
+        chosen:
+          type: boolean
+          description: This Bot picked its account mode. False while it follows the organization's setting.
+        organizationMode:
+          description: The organization's setting for the app, which a Bot that hasn't picked follows.
+          $ref: '#/components/schemas/BotConnectorAccountMode'
         setUpBy:
           description: Who connected the shared account, where it is shared and that is known. Null otherwise.
           oneOf:
@@ -46794,10 +46865,11 @@ components:
         level:
           $ref: '#/components/schemas/BotActionLevelAnswer'
         defaultLevel:
+          description: 'The level OpenBot gives this action when its app is newly added to a Bot: reads and ordinary changes allowed; sending, sharing, publishing, paying and sign-in or security changes ask; deleting off.'
           $ref: '#/components/schemas/BotActionLevelAnswer'
         chosen:
           type: boolean
-          description: Somebody set level on this Bot. False while it is the default.
+          description: 'A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn''t. Nothing a Bot already does changes until somebody sets a level.'
         organizationLevel:
           description: What an admin set for this action for every Bot, where it is ask or off. Null where the organization leaves it to each Bot.
           oneOf:
@@ -46836,7 +46908,7 @@ components:
           description: The action's name in the app.
         level:
           type: string
-          description: allowed, ask or off, or default to go back to the action's default level.
+          description: allowed, ask or off, or default to set the action's defaultLevel.
           enum:
             - allowed
             - ask
@@ -46854,6 +46926,19 @@ components:
           maxItems: 500
           items:
             $ref: '#/components/schemas/BotConnectorLevelChange'
+    BotConnectorAccountInput:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          description: 'personal: each person uses their own account on this Bot. shared: this Bot uses the account the organization connected for everybody. default: follow the organization''s setting again.'
+          enum:
+            - personal
+            - shared
+            - default
     AppAccessRequestPage:
       type: object
       required:
@@ -67984,6 +68069,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BotConnectorAccountConflict:
+      description: 'The account can''t be picked: shared was asked for and the organization hasn''t connected a shared account for the app, the app needs no account, or the request repeats an Idempotency-Key with a different body.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            noSharedAccount:
+              value:
+                type: https://open.bot/errors/shared-account-missing
+                title: No shared account.
+                status: 409
+                detail: Nobody has connected a shared HubSpot account for this organization yet.
+                code: SHARED_ACCOUNT_MISSING
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     TooManyPendingRequests:
       description: The person already has as many requests waiting as they may. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
@@ -77176,6 +77282,8 @@ components:
             description: Read and draft email
             account:
               mode: personal
+              chosen: false
+              organizationMode: personal
               setUpBy: null
             counts:
               total: 5
@@ -77187,6 +77295,8 @@ components:
             description: Call recordings and transcripts
             account:
               mode: shared
+              chosen: true
+              organizationMode: personal
               setUpBy:
                 id: user_maya
                 name: Maya Chen
@@ -77203,6 +77313,8 @@ components:
         description: Read and draft email
         account:
           mode: personal
+          chosen: false
+          organizationMode: personal
           setUpBy: null
         counts:
           total: 3
@@ -77225,7 +77337,7 @@ components:
             group: write
             level: ask
             defaultLevel: ask
-            chosen: false
+            chosen: true
             organizationLevel: null
             effectiveLevel: ask
           - action: GMAIL_DELETE_MESSAGE
@@ -77234,7 +77346,7 @@ components:
             group: write
             level: 'off'
             defaultLevel: 'off'
-            chosen: false
+            chosen: true
             organizationLevel: null
             effectiveLevel: 'off'
     AppAccessRequestPageExample:

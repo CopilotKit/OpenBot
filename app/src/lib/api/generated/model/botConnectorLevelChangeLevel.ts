@@ -3,7 +3,7 @@
  */
 
 /**
- * allowed, ask or off, or default to go back to the action's default level.
+ * allowed, ask or off, or default to set the action's defaultLevel.
  */
 export type BotConnectorLevelChangeLevel =
   (typeof BotConnectorLevelChangeLevel)[keyof typeof BotConnectorLevelChangeLevel];

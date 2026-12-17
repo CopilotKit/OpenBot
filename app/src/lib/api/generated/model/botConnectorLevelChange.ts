@@ -10,6 +10,6 @@ export interface BotConnectorLevelChange {
    * @maxLength 300
    */
   action: string;
-  /** allowed, ask or off, or default to go back to the action's default level. */
+  /** allowed, ask or off, or default to set the action's defaultLevel. */
   level: BotConnectorLevelChangeLevel;
 }

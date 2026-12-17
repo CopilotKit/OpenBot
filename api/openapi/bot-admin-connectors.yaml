@@ -237,6 +237,70 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/account:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: './common.yaml#/components/parameters/AppId'
+    put:
+      tags: [Bot connectors]
+      operationId: updateBotConnectorAccount
+      summary: Pick whose account a Bot uses for an app
+      description: >-
+        Pick, for this Bot only, whether its calls to the app use each person's
+        own account or the account the organization connected for everybody,
+        or follow the organization's setting again. The change holds from the
+        Bot's very next call. Shared needs a shared account the organization
+        has connected. Only the Bot's owner, a Bot admin or an organization
+        admin may change it. Recorded on the audit trail, before and after.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotConnectorAccountInput'
+            examples:
+              shared:
+                summary: This Bot uses the organization's shared account.
+                value:
+                  mode: shared
+      responses:
+        '200':
+          description: The connector, as the Bot has it now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnector'
+              examples:
+                hubspot:
+                  $ref: '#/components/examples/BotConnectorExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: '#/components/responses/BotConnectorNotFound'
+        '409':
+          $ref: '#/components/responses/BotConnectorAccountConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   schemas:
     BotActionLevel:
@@ -260,16 +324,23 @@ components:
       x-extensible-enum: [read, write]
     BotConnectorAccount:
       type: object
-      description: Whose account the app's actions use.
-      required: [mode, setUpBy]
+      description: >-
+        Whose account the app's actions use on this Bot. Each Bot may pick;
+        a Bot that hasn't picked follows the organization's setting for the
+        app.
+      required: [mode, chosen, organizationMode, setUpBy]
       properties:
         mode:
-          type: string
+          description: The account this Bot's calls to the app use now.
+          $ref: '#/components/schemas/BotConnectorAccountMode'
+        chosen:
+          type: boolean
           description: >-
-            personal: each person's own account. shared: one account the
-            organization connected for everybody. none: the app needs no
-            account. Read a value you don't know as personal.
-          x-extensible-enum: [personal, shared, none]
+            This Bot picked its account mode. False while it follows the
+            organization's setting.
+        organizationMode:
+          description: The organization's setting for the app, which a Bot that hasn't picked follows.
+          $ref: '#/components/schemas/BotConnectorAccountMode'
         setUpBy:
           description: >-
             Who connected the shared account, where it is shared and that is
@@ -277,6 +348,25 @@ components:
           oneOf:
             - $ref: '#/components/schemas/BotConnectorPerson'
             - type: 'null'
+    BotConnectorAccountMode:
+      type: string
+      description: >-
+        personal: each person's own account. shared: one account the
+        organization connected for everybody. none: the app needs no account.
+        Read a value you don't know as personal.
+      x-extensible-enum: [personal, shared, none]
+    BotConnectorAccountInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: >-
+            personal: each person uses their own account on this Bot. shared:
+            this Bot uses the account the organization connected for
+            everybody. default: follow the organization's setting again.
+          enum: [personal, shared, default]
     BotConnectorPerson:
       type: object
       required: [id, name]
@@ -370,10 +460,19 @@ components:
         level:
           $ref: '#/components/schemas/BotActionLevelAnswer'
         defaultLevel:
+          description: >-
+            The level OpenBot gives this action when its app is newly added to
+            a Bot: reads and ordinary changes allowed; sending, sharing,
+            publishing, paying and sign-in or security changes ask; deleting
+            off.
           $ref: '#/components/schemas/BotActionLevelAnswer'
         chosen:
           type: boolean
-          description: Somebody set level on this Bot. False while it is the default.
+          description: >-
+            A level is set for this action on this Bot. False for an action
+            whose level carries on from before Bot Admin: allowed where the Bot
+            was given the action, off where it wasn't. Nothing a Bot already
+            does changes until somebody sets a level.
         organizationLevel:
           description: >-
             What an admin set for this action for every Bot, where it is ask or
@@ -432,8 +531,7 @@ components:
         level:
           type: string
           description: >-
-            allowed, ask or off, or default to go back to the action's default
-            level.
+            allowed, ask or off, or default to set the action's defaultLevel.
           enum: [allowed, ask, off, default]
   responses:
     BotConnectorsForbidden:
@@ -528,6 +626,31 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BotConnectorAccountConflict:
+      description: >-
+        The account can't be picked: shared was asked for and the organization
+        hasn't connected a shared account for the app, the app needs no
+        account, or the request repeats an Idempotency-Key with a different
+        body.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            noSharedAccount:
+              value:
+                type: https://open.bot/errors/shared-account-missing
+                title: No shared account.
+                status: 409
+                detail: Nobody has connected a shared HubSpot account for this organization yet.
+                code: SHARED_ACCOUNT_MISSING
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidBotConnectorLevels:
       description: >-
         The change is malformed, names an action the app doesn't offer now, or
@@ -559,7 +682,7 @@ components:
             title: Gmail
             logo: null
             description: Read and draft email
-            account: { mode: personal, setUpBy: null }
+            account: { mode: personal, chosen: false, organizationMode: personal, setUpBy: null }
             counts: { total: 5, 'on': 4, askFirst: 1 }
           - appId: gong
             title: Gong
@@ -567,6 +690,8 @@ components:
             description: Call recordings and transcripts
             account:
               mode: shared
+              chosen: true
+              organizationMode: personal
               setUpBy: { id: user_maya, name: Maya Chen }
             counts: { total: 3, 'on': 3, askFirst: 1 }
         nextCursor: null
@@ -576,7 +701,7 @@ components:
         title: Gmail
         logo: null
         description: Read and draft email
-        account: { mode: personal, setUpBy: null }
+        account: { mode: personal, chosen: false, organizationMode: personal, setUpBy: null }
         counts: { total: 3, 'on': 2, askFirst: 1 }
         canChange: true
         actions:
@@ -595,7 +720,7 @@ components:
             group: write
             level: ask
             defaultLevel: ask
-            chosen: false
+            chosen: true
             organizationLevel: null
             effectiveLevel: ask
           - action: GMAIL_DELETE_MESSAGE
@@ -604,6 +729,6 @@ components:
             group: write
             level: off
             defaultLevel: off
-            chosen: false
+            chosen: true
             organizationLevel: null
             effectiveLevel: off

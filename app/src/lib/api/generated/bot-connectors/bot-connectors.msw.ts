@@ -6,6 +6,7 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   BotConnector,
+  BotConnectorAccountInput,
   BotConnectorInput,
   BotConnectorLevelsInput,
   BotConnectorPage,
@@ -18,7 +19,12 @@ export const getListBotConnectorsResponseMock = (): BotConnectorPage => ({
       title: "Gmail",
       logo: null,
       description: "Read and draft email",
-      account: { mode: "personal", setUpBy: null },
+      account: {
+        mode: "personal",
+        chosen: false,
+        organizationMode: "personal",
+        setUpBy: null,
+      },
       counts: { total: 5, on: 4, askFirst: 1 },
     },
     {
@@ -28,6 +34,8 @@ export const getListBotConnectorsResponseMock = (): BotConnectorPage => ({
       description: "Call recordings and transcripts",
       account: {
         mode: "shared",
+        chosen: true,
+        organizationMode: "personal",
         setUpBy: { id: "user_maya", name: "Maya Chen" },
       },
       counts: { total: 3, on: 3, askFirst: 1 },
@@ -41,7 +49,12 @@ export const getAddBotConnectorResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
+  account: {
+    mode: "personal",
+    chosen: false,
+    organizationMode: "personal",
+    setUpBy: null,
+  },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [
@@ -63,7 +76,7 @@ export const getAddBotConnectorResponseMock = (): BotConnector => ({
       group: "write",
       level: "ask",
       defaultLevel: "ask",
-      chosen: false,
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "ask",
     },
@@ -74,7 +87,7 @@ export const getAddBotConnectorResponseMock = (): BotConnector => ({
       group: "write",
       level: "off",
       defaultLevel: "off",
-      chosen: false,
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "off",
     },
@@ -86,7 +99,12 @@ export const getGetBotConnectorResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
+  account: {
+    mode: "personal",
+    chosen: false,
+    organizationMode: "personal",
+    setUpBy: null,
+  },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [
@@ -108,7 +126,7 @@ export const getGetBotConnectorResponseMock = (): BotConnector => ({
       group: "write",
       level: "ask",
       defaultLevel: "ask",
-      chosen: false,
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "ask",
     },
@@ -119,7 +137,7 @@ export const getGetBotConnectorResponseMock = (): BotConnector => ({
       group: "write",
       level: "off",
       defaultLevel: "off",
-      chosen: false,
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "off",
     },
@@ -131,7 +149,12 @@ export const getUpdateBotConnectorLevelsResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
+  account: {
+    mode: "personal",
+    chosen: false,
+    organizationMode: "personal",
+    setUpBy: null,
+  },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [
@@ -153,7 +176,7 @@ export const getUpdateBotConnectorLevelsResponseMock = (): BotConnector => ({
       group: "write",
       level: "ask",
       defaultLevel: "ask",
-      chosen: false,
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "ask",
     },
@@ -164,7 +187,57 @@ export const getUpdateBotConnectorLevelsResponseMock = (): BotConnector => ({
       group: "write",
       level: "off",
       defaultLevel: "off",
+      chosen: true,
+      organizationLevel: null,
+      effectiveLevel: "off",
+    },
+  ],
+});
+
+export const getUpdateBotConnectorAccountResponseMock = (): BotConnector => ({
+  appId: "gmail",
+  title: "Gmail",
+  logo: null,
+  description: "Read and draft email",
+  account: {
+    mode: "personal",
+    chosen: false,
+    organizationMode: "personal",
+    setUpBy: null,
+  },
+  counts: { total: 3, on: 2, askFirst: 1 },
+  canChange: true,
+  actions: [
+    {
+      action: "GMAIL_FETCH_EMAILS",
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      description: "Search email.",
+      group: "read",
+      level: "allowed",
+      defaultLevel: "allowed",
       chosen: false,
+      organizationLevel: null,
+      effectiveLevel: "allowed",
+    },
+    {
+      action: "GMAIL_SEND_EMAIL",
+      ref: "gmail/GMAIL_SEND_EMAIL",
+      description: "Send an email.",
+      group: "write",
+      level: "ask",
+      defaultLevel: "ask",
+      chosen: true,
+      organizationLevel: null,
+      effectiveLevel: "ask",
+    },
+    {
+      action: "GMAIL_DELETE_MESSAGE",
+      ref: "gmail/GMAIL_DELETE_MESSAGE",
+      description: "Delete an email.",
+      group: "write",
+      level: "off",
+      defaultLevel: "off",
+      chosen: true,
       organizationLevel: null,
       effectiveLevel: "off",
     },
@@ -316,9 +389,49 @@ export const getUpdateBotConnectorLevelsMockHandler = (
     options,
   );
 };
+
+export const getUpdateBotConnectorAccountMockHandler = (
+  overrideResponse?:
+    | BotConnector
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string; appId: string },
+            BotConnectorAccountInput
+          >
+        >[0],
+      ) => Promise<BotConnector> | BotConnector),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; botId: string; appId: string },
+    BotConnectorAccountInput
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/connectors/:appId/account",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string; appId: string },
+          BotConnectorAccountInput
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateBotConnectorAccountResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getBotConnectorsMock = () => [
   getListBotConnectorsMockHandler(),
   getAddBotConnectorMockHandler(),
   getGetBotConnectorMockHandler(),
   getUpdateBotConnectorLevelsMockHandler(),
+  getUpdateBotConnectorAccountMockHandler(),
 ];
