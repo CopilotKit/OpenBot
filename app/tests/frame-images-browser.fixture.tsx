@@ -71,8 +71,11 @@ const PICTURES = (where: string) =>
     `<img src="${DATA_PICTURE}" alt="${where} data" width="40" height="40">`,
   ].join("\n");
 
-/** Chart.js from the CDN, drawing a bar chart, with a mark once it has. */
-const CHART = `<canvas id="quarter" width="320" height="160" role="img" aria-label="Revenue by quarter"></canvas><script>new Chart(document.getElementById("quarter"), { type: "bar", data: { labels: ["Q1", "Q2", "Q3", "Q4"], datasets: [{ label: "Revenue", data: [3, 5, 4, 7], backgroundColor: "#1949c5" }] }, options: { animation: false } }); document.documentElement.setAttribute("data-chart", "drawn");</script>`;
+/**
+ * Chart.js from the CDN, drawing a bar chart, with a mark once it has. At its own size, not its
+ * frame's: a frame not yet laid out is 0 wide, and a responsive chart would draw at 0.
+ */
+const CHART = `<canvas id="quarter" width="320" height="160" role="img" aria-label="Revenue by quarter"></canvas><script>new Chart(document.getElementById("quarter"), { type: "bar", data: { labels: ["Q1", "Q2", "Q3", "Q4"], datasets: [{ label: "Revenue", data: [3, 5, 4, 7], backgroundColor: "#1949c5" }] }, options: { animation: false, responsive: false } }); document.documentElement.setAttribute("data-chart", "drawn");</script>`;
 
 /**
  * The whole interface: a stylesheet, a script and Chart.js from the CDN, which load; a script and a
