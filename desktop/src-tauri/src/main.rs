@@ -6090,7 +6090,8 @@ async fn start_stack<R: tauri::Runtime>(
                     "Finish updating OpenBot before starting native services.",
                 ));
             }
-            return tauri::async_runtime::spawn_blocking(move || {
+            let status_app = app.clone();
+            let started = tauri::async_runtime::spawn_blocking(move || {
                 let shell = app.state::<Shell>();
                 let _startup = shell.startup.lock().unwrap();
                 let profile = native_profile(&app)?.expect("verified profile cannot change");
@@ -6126,8 +6127,10 @@ async fn start_stack<R: tauri::Runtime>(
                 drop(stored_front);
                 intelligence.start_openbot(profile, &root, model, front)
             })
-            .await
-            .map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
+            .await;
+            ask_status_window_to_read(&status_app);
+            return started
+                .map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Err(native_lifecycle::enrollment_blocker(profile, &root));
@@ -11541,6 +11544,10 @@ pub(crate) struct DesktopStatus {
     intelligence_containers: Vec<desktop_status::Part>,
     /// "docker" or "podman", answering now; None when nothing answers.
     engine: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable: Option<String>,
     root: String,
     app_port: Option<u16>,
     /// The version this build was packaged as; see `desktop_version`.
@@ -11570,6 +11577,8 @@ impl DesktopStatus {
             intelligence_stack: None,
             intelligence_containers: Vec::new(),
             engine: None,
+            native: None,
+            unavailable: None,
             root: String::new(),
             app_port: None,
             version: desktop_version(app),
@@ -11610,9 +11619,49 @@ async fn desktop_status_for<R: tauri::Runtime>(
     if desktop_connected::is_connected(&app) {
         return Ok(desktop_connected::status(&app));
     }
-    tauri::async_runtime::spawn_blocking(move || read_desktop_status_as(&app, memory, quiet))
-        .await
-        .map_err(|error| format!("the status could not be read: {error}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        let native = native_profile(&app).and_then(|profile| {
+            profile
+                .map(|profile| read_native_desktop_status(&app, profile))
+                .transpose()
+        });
+        match native {
+            Ok(Some(status)) => status,
+            Ok(None) => read_desktop_status_as(&app, memory, quiet),
+            Err(problem) => DesktopStatus {
+                native: Some(true),
+                unavailable: Some(problem.said),
+                ..DesktopStatus::of_the_app_alone(&app)
+            },
+        }
+    })
+    .await
+    .map_err(|error| format!("the status could not be read: {error}"))
+}
+
+fn read_native_desktop_status<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    profile: &native_vnext::Profile,
+) -> Result<DesktopStatus, Problem> {
+    let shell = app.state::<Shell>();
+    let selected = shell.selected_root.lock().unwrap().clone();
+    let root = profile.root(selected.as_deref())?;
+    let mut status = DesktopStatus::of_the_app_alone(app);
+    status.native = Some(true);
+    status.root = root.display().to_string();
+    status.updating = shell.updating.load(std::sync::atomic::Ordering::SeqCst);
+    status.stopping = stop_under_way(&shell);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        let front = shell.native_front.lock().unwrap().clone();
+        if let Some(front) = front.filter(|front| front.owned_server_running()) {
+            status.openbot_running = true;
+            status.app_port = tauri::Url::parse(front.origin())
+                .ok()
+                .and_then(|url| url.port());
+        }
+    }
+    Ok(status)
 }
 
 /**
@@ -11683,6 +11732,8 @@ fn read_desktop_status_as<R: tauri::Runtime>(
         intelligence_stack: stack_id,
         intelligence_containers,
         engine: seen.address.map(|address| address.engine.binary()),
+        native: None,
+        unavailable: None,
         root: root.display().to_string(),
         app_port: ports.map(|ports| ports.app),
         version: desktop_version(app),
