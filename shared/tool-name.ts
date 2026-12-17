@@ -1848,6 +1848,19 @@ export function ruleTitle(
   if (rule.toolRef === "*") return { title: "Any action", place: false };
   if (rule.toolRef === "host/*")
     return { title: "Any action in your folders", place: false };
+  /*
+   * A rule kept for one action and place of a tool, as Claude Code keeps a permission under a tool
+   * and its specifier: "openbot-settings/manage_bot_folders(create_folder, place=mine)". Titled as
+   * the tool is, with what it covers after it in plain words.
+   */
+  const specified = /^(.+)\(([^()]+)\)$/.exec(rule.toolRef);
+  if (specified?.[1] && specified[2]) {
+    const base = ruleTitle({ ...rule, toolRef: specified[1] }, titleOf);
+    return {
+      title: `${base.title} (${specifierWords(specified[2])})`,
+      place: base.place,
+    };
+  }
   const ref = rule.toolRef.replace(/^mcp\//, "");
   const slash = ref.indexOf("/");
   if (slash > 0 && !ref.startsWith("host/")) {
@@ -1878,6 +1891,26 @@ export function ruleTitle(
     title: upper(approvalWords({ toolRef: ref, scope: rule.scope }).action),
     place: false,
   };
+}
+
+/** Where a Bot admin folder is, as the Bots page names it. */
+const PLACE_WORDS: Record<string, string> = {
+  mine: "My bots",
+  library: "Org library",
+};
+
+/** A rule's specifier in a person's words: "create_folder, place=mine" is "create folder, My bots". */
+function specifierWords(specifier: string): string {
+  return specifier
+    .split(",")
+    .map((part) => {
+      const [key, value] = part.trim().split("=", 2);
+      if (value === undefined) return (key ?? "").replaceAll("_", " ");
+      if (key === "place") return PLACE_WORDS[value] ?? value;
+      return value.replaceAll("_", " ");
+    })
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** What a browser action asks to do, said as its step says it. */

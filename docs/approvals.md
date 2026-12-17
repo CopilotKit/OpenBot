@@ -146,6 +146,15 @@ the same **Turn off** as above the message box. Turning one off only makes the B
 follows your own approval settings rather than asking every time. No Bot can allow an action in a
 conversation: only your answer on a card does that.
 
+For Bot admin's changes, an allow reaches the same change in the same place only. Allowing a new
+folder in **My bots** doesn't allow renaming one, or making one in the **Org library**, which asks
+every time. Settings → Approvals names what each rule covers, such as "(create folder, My bots)".
+
+Some changes ask every time and offer only **Allow once** and **Deny**: what an admin closed (below),
+and OpenBot's own, such as a Bot admin change, a change that widens who can use something, or a
+delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
+this" for an admin's, or the card's own reason for OpenBot's.
+
 An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
 an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
