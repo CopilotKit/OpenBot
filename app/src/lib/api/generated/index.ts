@@ -24,6 +24,7 @@ export * from "./bot-instructions-and-skills/bot-instructions-and-skills";
 export * from "./bot-routine-drafts/bot-routine-drafts";
 export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
 export * from "./bot-sharing/bot-sharing";
+export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
 export * from "./bots/bots";
 export * from "./boundaries/boundaries";
 export * from "./browsers/browsers";

@@ -630,6 +630,29 @@ export function settingsAsk(
       );
     case "manage_morning_brief":
       return "change your morning brief";
+    // The Proactivity Activity tab's Raise, as its card says it.
+    case "raise_held_back_item":
+      return "raise what your Chief of Staff held back";
+    // A proactive check's Wakes when, as the Bot's Proactivity tab and its card say it.
+    case "manage_event_wake_ups":
+      return (
+        {
+          add: "add an event that wakes a proactive check",
+          change: "change an event that wakes a proactive check",
+          remove: "stop an event waking a proactive check",
+        }[String(asked)] ?? "change the events that wake a proactive check"
+      );
+    // Bot Admin's Routines & triggers, as its switch says it, on the Bot its preview names
+    // (`change.bot`). The card's body names which routine or trigger.
+    case "manage_bot_routines": {
+      const bot = botNamed(target) || "a Bot";
+      return (
+        {
+          pause: `pause a routine or trigger on ${bot}`,
+          resume: `turn on a routine or trigger on ${bot}`,
+        }[String(asked)] ?? `change ${bot}'s routines and triggers`
+      );
+    }
     case "manage_enterprise_history":
       return (
         {
