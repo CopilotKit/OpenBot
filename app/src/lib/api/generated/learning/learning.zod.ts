@@ -2798,3 +2798,402 @@ export const StartPersonLearningRunResponse = zod
     completedAt: zod.iso.datetime({ offset: true }).nullable(),
   })
   .describe("One run of Learning over a space.");
+
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+
+export const getBotLearnedPathBotIdRegExp = new RegExp("\\S");
+
+export const GetBotLearnedParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotLearnedPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const GetBotLearnedResponse = zod.object({
+  global: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        description: zod.string(),
+        scope: zod.string(),
+        files: zod
+          .array(
+            zod.object({
+              path: zod.string(),
+              binary: zod
+                .boolean()
+                .describe("True for a file with no text, such as a PDF."),
+            }),
+          )
+          .describe("Every file the skill holds, SKILL.md first."),
+        source: zod
+          .object({
+            revision: zod
+              .string()
+              .nullable()
+              .describe(
+                "The revision of Learning's published skills it was read from.",
+              ),
+            approvedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When a person in OpenBot approved it, where one did."),
+            approvedBy: zod.union([
+              zod.object({
+                id: zod.string(),
+                name: zod.string(),
+              }),
+              zod.null(),
+            ]),
+            editedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe(
+                "When it was last edited in OpenBot, or null when never.",
+              ),
+            editedBy: zod.union([
+              zod.object({
+                id: zod.string(),
+                name: zod.string(),
+              }),
+              zod.null(),
+            ]),
+          })
+          .describe(
+            "Where a learned skill came from, as far as OpenBot knows.",
+          ),
+      }),
+    )
+    .describe(
+      "The Bot's own learned skills, by name. Empty when the caller may not change the Bot.",
+    ),
+  personal: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        description: zod.string(),
+        scope: zod.string(),
+        files: zod
+          .array(
+            zod.object({
+              path: zod.string(),
+              binary: zod
+                .boolean()
+                .describe("True for a file with no text, such as a PDF."),
+            }),
+          )
+          .describe("Every file the skill holds, SKILL.md first."),
+        source: zod
+          .object({
+            revision: zod
+              .string()
+              .nullable()
+              .describe(
+                "The revision of Learning's published skills it was read from.",
+              ),
+            approvedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When a person in OpenBot approved it, where one did."),
+            approvedBy: zod.union([
+              zod.object({
+                id: zod.string(),
+                name: zod.string(),
+              }),
+              zod.null(),
+            ]),
+            editedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe(
+                "When it was last edited in OpenBot, or null when never.",
+              ),
+            editedBy: zod.union([
+              zod.object({
+                id: zod.string(),
+                name: zod.string(),
+              }),
+              zod.null(),
+            ]),
+          })
+          .describe(
+            "Where a learned skill came from, as far as OpenBot knows.",
+          ),
+      }),
+    )
+    .describe("The caller's own learned skills, used only with them."),
+  globalReadable: zod
+    .boolean()
+    .describe("Whether the caller may read and change `global`."),
+});
+
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+
+export const getBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const getBotLearnedSkillPathSkillNameMax = 200;
+
+export const getBotLearnedSkillPathSkillNameRegExp = new RegExp(
+  "^[^/\\\\\\x00-\\x1F\\x7F]+$",
+);
+
+export const GetBotLearnedSkillParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotLearnedSkillPathBotIdRegExp)
+    .describe("The Bot's id."),
+  learnedScope: zod
+    .enum(["global", "personal"])
+    .describe(
+      "Which part of `learned/`: `global`, the Bot's own learned skills, or `personal`, the caller's own.",
+    ),
+  skillName: zod
+    .string()
+    .min(1)
+    .max(getBotLearnedSkillPathSkillNameMax)
+    .regex(getBotLearnedSkillPathSkillNameRegExp)
+    .describe(
+      "A learned skill's name as Learning publishes it: 1 to 200 characters, no slash, backslash or control character, not . or .., and no space at either end.",
+    ),
+});
+
+export const GetBotLearnedSkillResponse = zod.object({
+  name: zod.string(),
+  description: zod.string(),
+  scope: zod.string(),
+  files: zod
+    .array(
+      zod.object({
+        path: zod.string(),
+        text: zod
+          .string()
+          .nullable()
+          .describe("The file's text, or null for a binary file."),
+      }),
+    )
+    .describe("Every file the skill holds, SKILL.md first."),
+  source: zod
+    .object({
+      revision: zod
+        .string()
+        .nullable()
+        .describe(
+          "The revision of Learning's published skills it was read from.",
+        ),
+      approvedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When a person in OpenBot approved it, where one did."),
+      approvedBy: zod.union([
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+        }),
+        zod.null(),
+      ]),
+      editedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it was last edited in OpenBot, or null when never."),
+      editedBy: zod.union([
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+        }),
+        zod.null(),
+      ]),
+    })
+    .describe("Where a learned skill came from, as far as OpenBot knows."),
+});
+
+/**
+ * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
+ * @summary Edit a learned skill's files
+ */
+
+export const editBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const editBotLearnedSkillPathSkillNameMax = 200;
+
+export const editBotLearnedSkillPathSkillNameRegExp = new RegExp(
+  "^[^/\\\\\\x00-\\x1F\\x7F]+$",
+);
+
+export const EditBotLearnedSkillParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(editBotLearnedSkillPathBotIdRegExp)
+    .describe("The Bot's id."),
+  learnedScope: zod
+    .enum(["global", "personal"])
+    .describe(
+      "Which part of `learned/`: `global`, the Bot's own learned skills, or `personal`, the caller's own.",
+    ),
+  skillName: zod
+    .string()
+    .min(1)
+    .max(editBotLearnedSkillPathSkillNameMax)
+    .regex(editBotLearnedSkillPathSkillNameRegExp)
+    .describe(
+      "A learned skill's name as Learning publishes it: 1 to 200 characters, no slash, backslash or control character, not . or .., and no space at either end.",
+    ),
+});
+
+export const editBotLearnedSkillHeaderIdempotencyKeyMax = 128;
+
+export const EditBotLearnedSkillHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(editBotLearnedSkillHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const editBotLearnedSkillBodyFilesItemPathMax = 500;
+
+export const editBotLearnedSkillBodyFilesItemTextMax = 262144;
+
+export const editBotLearnedSkillBodyFilesMax = 50;
+
+export const EditBotLearnedSkillBody = zod.object({
+  files: zod
+    .array(
+      zod.object({
+        path: zod.string().min(1).max(editBotLearnedSkillBodyFilesItemPathMax),
+        text: zod.string().max(editBotLearnedSkillBodyFilesItemTextMax),
+      }),
+    )
+    .min(1)
+    .max(editBotLearnedSkillBodyFilesMax)
+    .describe("The files to replace, each by its path in the skill."),
+});
+
+export const EditBotLearnedSkillResponse = zod.object({
+  name: zod.string(),
+  description: zod.string(),
+  scope: zod.string(),
+  files: zod
+    .array(
+      zod.object({
+        path: zod.string(),
+        text: zod
+          .string()
+          .nullable()
+          .describe("The file's text, or null for a binary file."),
+      }),
+    )
+    .describe("Every file the skill holds, SKILL.md first."),
+  source: zod
+    .object({
+      revision: zod
+        .string()
+        .nullable()
+        .describe(
+          "The revision of Learning's published skills it was read from.",
+        ),
+      approvedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When a person in OpenBot approved it, where one did."),
+      approvedBy: zod.union([
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+        }),
+        zod.null(),
+      ]),
+      editedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When it was last edited in OpenBot, or null when never."),
+      editedBy: zod.union([
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+        }),
+        zod.null(),
+      ]),
+    })
+    .describe("Where a learned skill came from, as far as OpenBot knows."),
+});
+
+/**
+ * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Forget a learned skill
+ */
+
+export const forgetBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const forgetBotLearnedSkillPathSkillNameMax = 200;
+
+export const forgetBotLearnedSkillPathSkillNameRegExp = new RegExp(
+  "^[^/\\\\\\x00-\\x1F\\x7F]+$",
+);
+
+export const ForgetBotLearnedSkillParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(forgetBotLearnedSkillPathBotIdRegExp)
+    .describe("The Bot's id."),
+  learnedScope: zod
+    .enum(["global", "personal"])
+    .describe(
+      "Which part of `learned/`: `global`, the Bot's own learned skills, or `personal`, the caller's own.",
+    ),
+  skillName: zod
+    .string()
+    .min(1)
+    .max(forgetBotLearnedSkillPathSkillNameMax)
+    .regex(forgetBotLearnedSkillPathSkillNameRegExp)
+    .describe(
+      "A learned skill's name as Learning publishes it: 1 to 200 characters, no slash, backslash or control character, not . or .., and no space at either end.",
+    ),
+});
+
+export const forgetBotLearnedSkillHeaderIdempotencyKeyMax = 128;
+
+export const ForgetBotLearnedSkillHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(forgetBotLearnedSkillHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const ForgetBotLearnedSkillResponse = zod.void();
