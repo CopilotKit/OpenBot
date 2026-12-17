@@ -24,7 +24,10 @@
  * result of the endpoint's own follows.
  *
  * A BOT THAT DECLARES IT AND ANSWERS A CALL ANYWAY never has that call answered twice: the answer
- * that came first is kept, the other dropped, and the rest of its run waits for each step's end.
+ * that came first is kept, the other dropped, and the rest of its run waits for each step's end. And
+ * a call it makes back through OpenBot's tool callback on such a run is refused, in words it can
+ * read, and nothing runs there: the run's signed statement (`openbotRun`) carries a mark, set only by
+ * OpenBot from this declaration, that the callback reads.
  *
  * WHY A CUSTOM ENTRY. AG-UI 1.0 has no capability for it (`ToolsCapabilities` is `supported`, `items`,
  * `parallelCalls` and `clientProvided`, docs.ag-ui.com/concepts/capabilities, read 16 Dec 2026). The
