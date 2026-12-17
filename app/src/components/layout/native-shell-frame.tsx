@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
@@ -37,6 +38,10 @@ export function NativeShellPanel({ children }: { children: ReactNode }) {
  * live, and the Bots badge, which sends the browser notification when a Bot starts needing the
  * person, mounted unseen as OpenDuet's frame does. And the keyboard, put away when the person is
  * plainly done typing (`lib/native-shell/keyboard.ts`).
+ *
+ * And the Needs you sheet (`NeedsYouPanel`), which the app's frame mounts for every page: the Chats
+ * tab is the sidebar's Conversations panel, whose Needs you row opens it, and without it here that
+ * row did nothing. It floats over the page in a portal, full width on a phone.
  */
 export function NativeShellFrame({ children }: { children: ReactNode }) {
   useChannelEvents();
@@ -54,6 +59,7 @@ export function NativeShellFrame({ children }: { children: ReactNode }) {
       <UpdateBanner />
       <SelfHostBanner />
       {children}
+      <NeedsYouPanel />
     </NativeShellPanel>
   );
 }

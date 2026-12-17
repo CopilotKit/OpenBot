@@ -957,6 +957,30 @@ describe("the app's swipe back", () => {
     );
   });
 
+  test("the Chats tab's Needs you row opens its sheet: the shell's frame has it, as the app's frame does", async () => {
+    inShell(true);
+    hear("ios", true);
+    serve([channel("c-1", "A conversation")]);
+    const { view } = renderApp("/conversations");
+    await view.findByText("A conversation");
+    expect(view.queryByRole("dialog", { name: /Needs you/ })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: /^Needs you/ }));
+    // The sheet is drawn in a portal, outside the frame: found in the document.
+    await waitFor(() =>
+      expect(
+        within(document.body).getByRole("dialog", { name: /Needs you/ }),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(document.body).getByRole("button", { name: "Close Needs you" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(document.body).queryByRole("dialog", { name: /Needs you/ }),
+      ).toBeNull(),
+    );
+  });
+
   test("a sheet closed by its X is no page above it: one Back then leaves the conversation", async () => {
     inShell(true);
     const heard = hear("ios", true);
