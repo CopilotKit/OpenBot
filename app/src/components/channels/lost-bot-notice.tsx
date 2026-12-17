@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { IconLock, IconTrash } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { LostBot } from "@/lib/api/generated/model";
@@ -14,15 +13,13 @@ import type { LostBot } from "@/lib/api/generated/model";
  * Copilot Studio's "You don't have access to talk to this bot, contact the owner"; Claude and
  * Gemini take the project or Gem off the person's lists and leave their chats readable.
  *
- * Named by its title (`aria-labelledby`), so a screen reader names the notice by its Bot.
+ * Named by its title (the Alert primitive), so a screen reader names the notice by its Bot.
  */
 export function LostBotNotice({ bot }: { bot: LostBot }) {
-  const titleId = useId();
   const deleted = bot.reason === "deleted";
   const Icon = deleted ? IconTrash : IconLock;
   return (
     <Alert
-      aria-labelledby={titleId}
       className="mb-2 w-full"
       data-reason={bot.reason}
       data-slot="lost-bot"
@@ -30,7 +27,7 @@ export function LostBotNotice({ bot }: { bot: LostBot }) {
       variant="warning"
     >
       <Icon />
-      <AlertTitle id={titleId}>
+      <AlertTitle>
         {deleted
           ? `${bot.botName} was deleted`
           : `${bot.botName} isn't available to you`}

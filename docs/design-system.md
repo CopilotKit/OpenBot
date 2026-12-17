@@ -154,6 +154,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
+- **An alert is named by its title.** An `Alert` with an `AlertTitle` points `aria-labelledby` at it,
+  so a screen reader names the notice before reading it, and a test finds it by role and name. With
+  no title it has no name, and a name the caller gives wins. Don't wire the id by hand in a screen.
 - **Keyboard focus is a solid ring in `ring`, drawn outside the control.** The edge turns `ring`
   and 3px more are drawn outside it, 4px in all: `focus-visible:border-ring focus-visible:ring-3
   focus-visible:ring-ring`, or the same on `has-[…:focus-visible]` where a field is a group.
