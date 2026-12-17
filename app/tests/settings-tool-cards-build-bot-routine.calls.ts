@@ -2,7 +2,8 @@
  * The calls `build_bot_routine` makes in a conversation, with what the server answers for each, in
  * the API's shapes: a draft waiting on the person, then drafted, paused; a description that isn't a
  * routine; where it posts changed; a test waiting on the person, then started; its result read back;
- * and a change refused at once, before any card asked (the person isn't allowed to make it). Shared
+ * a change refused at once, before any card asked (the person isn't allowed to make it); the apps
+ * whose events can start a routine; and a trigger from Gmail's new email, waiting, then drafted. Shared
  * by the test that draws them in the transcript, the screens' layout test and the one that checks
  * every card reads OpenBot's notes on a result.
  */
@@ -13,6 +14,10 @@ import {
   getTestBotRoutineResponseMock,
   getUpdateBotRoutineResponseMock,
 } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts.msw";
+import {
+  getCreateBotRoutineTriggerResponseMock,
+  getListBotRoutineEventsResponseMock,
+} from "@/lib/api/generated/bot-routine-events/bot-routine-events.msw";
 import type { BotRoutineDetail } from "@/lib/api/generated/model";
 import { ranResult, readResult } from "./settings-tool-cards-skills.calls";
 
@@ -70,6 +75,24 @@ export const TEST_CHANGE = {
   before: null,
   after: null,
   changes: [{ label: "Writes to apps", before: "", after: "Simulated" }],
+  bot: SALES_DESK,
+};
+
+/** A trigger drafted from Gmail's new email, paused: the routine `createBotRoutineTrigger` makes. */
+export const FROM_EVENT = getCreateBotRoutineTriggerResponseMock()
+  .routine as BotRoutineDetail;
+
+/** The apps whose events can start a routine, as `listBotRoutineEvents` answers. */
+export const CATALOGUE = getListBotRoutineEventsResponseMock();
+
+export const FROM_EVENT_CHANGE = {
+  summary: `Draft the trigger "${FROM_EVENT.item.name}" for Sales desk, paused`,
+  before: null,
+  after: { routine: FROM_EVENT },
+  changes: [
+    { label: "Routine", before: "None", after: "Drafted, paused" },
+    { label: "Starts when", before: "None", after: "Gmail sends New email" },
+  ],
   bot: SALES_DESK,
 };
 
@@ -213,32 +236,81 @@ export const CALLS: Call[] = [
   },
 ];
 
+/**
+ * The calls that start a routine from an app event: the apps whose events can start one, and a
+ * trigger from Gmail's new email, waiting, then drafted. A conversation of their own, so each list
+ * fits the transcript's first page of rows.
+ */
+export const EVENT_CALLS: Call[] = [
+  {
+    id: "call-build-routine-events",
+    ask: "What can start a routine on Sales desk?",
+    tool: "build_bot_routine",
+    args: { action: "events", botId: BOT },
+    state: "done",
+    result: readResult({ botId: BOT, catalogue: CATALOGUE, screens: ROUTINES }),
+  },
+  {
+    id: "call-build-routine-from-event-waiting",
+    ask: "When Gmail gets a new email, summarize it.",
+    tool: "build_bot_routine",
+    args: {
+      action: "from_event",
+      botId: BOT,
+      appId: "gmail",
+      eventType: "GMAIL_NEW_GMAIL_MESSAGE",
+    },
+    change: FROM_EVENT_CHANGE,
+    state: "waiting",
+  },
+  {
+    id: "call-build-routine-from-event-done",
+    ask: "Yes.",
+    tool: "build_bot_routine",
+    args: {
+      action: "from_event",
+      botId: BOT,
+      appId: "gmail",
+      eventType: "GMAIL_NEW_GMAIL_MESSAGE",
+    },
+    state: "done",
+    result: ranResult({
+      botId: BOT,
+      screens: ROUTINES,
+      routine: FROM_EVENT,
+      ...FROM_EVENT_CHANGE,
+    }),
+  },
+];
+
 /** The approvals waiting, as the approvals inbox serves them. */
 export function waitingRequests(): unknown[] {
-  return CALLS.filter((call) => call.state === "waiting").map((call) => ({
-    id: `approval-${call.id}`,
-    status: "pending",
-    createdAt: "2026-12-16T10:00:00.000Z",
-    action: {
-      botId: BOT,
-      toolRef: `openbot-settings/${call.tool}`,
-      effect: "write",
-      scope: "openbot-settings",
-      threadId: "thread-build-bot-routine",
-      toolCallId: call.id,
-      args: call.args,
-      target: { change: call.change },
-      /*
-       * As the server raises it: build_bot_routine never runs unattended, so every draft, change and
-       * test asks every time (`alwaysAsk`), closed to standing answers, with the tool's own reason.
-       */
-      policy: {
-        behaviour: "ask",
-        source: "safety",
-        kind: "security_settings",
-        reason: BUILD_ASKS,
-        closed: true,
+  return [...CALLS, ...EVENT_CALLS]
+    .filter((call) => call.state === "waiting")
+    .map((call) => ({
+      id: `approval-${call.id}`,
+      status: "pending",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      action: {
+        botId: BOT,
+        toolRef: `openbot-settings/${call.tool}`,
+        effect: "write",
+        scope: "openbot-settings",
+        threadId: "thread-build-bot-routine",
+        toolCallId: call.id,
+        args: call.args,
+        target: { change: call.change },
+        /*
+         * As the server raises it: build_bot_routine never runs unattended, so every draft, change and
+         * test asks every time (`alwaysAsk`), closed to standing answers, with the tool's own reason.
+         */
+        policy: {
+          behaviour: "ask",
+          source: "safety",
+          kind: "security_settings",
+          reason: BUILD_ASKS,
+          closed: true,
+        },
       },
-    },
-  }));
+    }));
 }

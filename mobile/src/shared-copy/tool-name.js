@@ -7304,6 +7304,7 @@ function settingsAsk(tool, args, target) {
       const bot = botNamed(target) || "a Bot";
       return {
         draft: `draft a routine for ${bot}`,
+        from_event: `draft a trigger for ${bot} from an app event`,
         change: `change a routine on ${bot}`,
         test: `test a routine on ${bot}`
       }[String(asked)] ?? `change ${bot}'s routines`;

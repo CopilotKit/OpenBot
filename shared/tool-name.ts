@@ -664,13 +664,15 @@ export function settingsAsk(
         }[String(asked)] ?? `change who can use ${bot}`
       );
     }
-    // Bot Admin's routine drafts: the box that drafts one from a description, Change on Posts in, and
-    // Test, as Routines & triggers says them, on the Bot its preview names (`change.bot`).
+    // Bot Admin's routine drafts: the box that drafts one from a description, More triggers' app
+    // events, Change on Posts in, and Test, as Routines & triggers says them, on the Bot its preview
+    // names (`change.bot`).
     case "build_bot_routine": {
       const bot = botNamed(target) || "a Bot";
       return (
         {
           draft: `draft a routine for ${bot}`,
+          from_event: `draft a trigger for ${bot} from an app event`,
           change: `change a routine on ${bot}`,
           test: `test a routine on ${bot}`,
         }[String(asked)] ?? `change ${bot}'s routines`

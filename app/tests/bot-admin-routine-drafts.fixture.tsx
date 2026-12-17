@@ -19,6 +19,7 @@ import { queryClient } from "@/query-client";
 import {
   CALLS,
   type Call,
+  EVENT_CALLS,
 } from "./settings-tool-cards-build-bot-routine.calls";
 
 /**
@@ -74,12 +75,12 @@ function List() {
   );
 }
 
-function Cards() {
+function Cards({ calls = CALLS }: { calls?: Call[] }) {
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
       <ChatTranscript
         busy={false}
-        messages={CALLS.flatMap(turn)}
+        messages={calls.flatMap(turn)}
         restoring={false}
       />
     </div>
@@ -98,7 +99,12 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/conversation/build-bot-routine",
-      component: Cards,
+      component: () => <Cards />,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/conversation/build-bot-routine-events",
+      component: () => <Cards calls={EVENT_CALLS} />,
     }),
   ]),
 });

@@ -4,6 +4,7 @@ import {
   PostsInMenu,
   TestRoutineButton,
 } from "@/components/bot-admin/routine-controls";
+import { RoutineEventPicker } from "@/components/bot-admin/routine-event-picker";
 import {
   DraftNote,
   RoutineTestResult,
@@ -26,6 +27,7 @@ import {
 } from "@/components/routines/routine-runs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -35,7 +37,6 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { BotRoutineItemKind } from "@/lib/api/generated/model";
@@ -56,14 +57,19 @@ import {
 } from "@/lib/bot-routines/queries";
 import {
   destinationWords,
+  draftNoteOf,
+  eventWhenWords,
   NOT_ROUTINE,
   RUNS_AS_BOT,
+  withEventWhen,
 } from "@/lib/bot-routines/test-words";
 import {
+  eventPhrase,
   kindLabel,
   lastRunNeedsLook,
   postsInWords,
   runWords,
+  startsFromApp,
   startsOnEvent,
   statusLine,
   summary,
@@ -94,7 +100,10 @@ export function BotRoutinesAndTriggers({ botId }: { botId: string }) {
   return (
     <>
       {botAdmin ? (
-        <RoutineComposer botId={botId} onDrafted={setDrafted} />
+        <div className="flex flex-wrap items-start gap-2">
+          <RoutineComposer botId={botId} onDrafted={setDrafted} />
+          <RoutineEventPicker botId={botId} onMade={setDrafted} />
+        </div>
       ) : null}
       <RoutineList botAdmin={botAdmin} botId={botId} drafted={drafted} />
     </>
@@ -124,7 +133,7 @@ function RoutineList({
     return (
       <PageEmpty icon={IconRepeat} title="Nothing yet">
         {botAdmin
-          ? "Describe a routine or trigger above in plain words."
+          ? "Describe a routine or trigger above in plain words, or start one from an app under More triggers."
           : "Routines and triggers anyone sets up for this Bot show here."}
       </PageEmpty>
     );
@@ -173,7 +182,7 @@ function RoutineComposer({
         : (reading.detail ?? NOT_ROUTINE);
   return (
     <form
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-1 basis-72 flex-col gap-2"
       data-routine-composer=""
       onSubmit={(event) => {
         event.preventDefault();
@@ -238,7 +247,8 @@ function KindIcon({ item }: { item: BotRoutineRecord }) {
     case "event_wake_up":
       return item.source?.id === "webhook" ? <IconWebhook /> : <IconBolt />;
     default:
-      return <IconClock />;
+      // A routine an app event starts listens, as a trigger does.
+      return startsFromApp(item) ? <IconBolt /> : <IconClock />;
   }
 }
 
@@ -301,6 +311,11 @@ function RoutineOrTriggerRow({
     isRoutine && detail.data
       ? detail.data.destination.words
       : postsInWords(item, mine);
+  // The app a routine listens to, where an app event starts it: its test uses your newest item there.
+  const fromApp = isRoutine
+    ? (detail.data?.startedBy?.appTitle ??
+      (startsFromApp(item) ? item.source?.name : undefined))
+    : undefined;
   return (
     <Item
       data-item-draft={isDraft ? "" : undefined}
@@ -317,13 +332,16 @@ function RoutineOrTriggerRow({
           <Badge variant="muted">{kindLabel(item)}</Badge>
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {summary(item)}
+          {summary(
+            withEventWhen(item, isRoutine ? detail.data?.startedBy : null),
+          )}
         </ItemDescription>
       </ItemContent>
       <ItemActions className="flex-wrap justify-end">
         {isRoutine ? (
           <TestRoutineButton
             botId={botId}
+            fromApp={fromApp}
             name={item.name}
             onStarted={(test) => {
               setTestId(test.id);
@@ -360,7 +378,10 @@ function RoutineOrTriggerRow({
       </ItemActions>
       {isDraft ? (
         <ItemFooter className="pl-11">
-          <DraftNote className="w-full" />
+          <DraftNote
+            className="w-full"
+            note={draftNoteOf(item, detail.data?.startedBy)}
+          />
         </ItemFooter>
       ) : null}
       <ItemFooter className="flex-wrap justify-start gap-1.5 pl-11">
@@ -445,8 +466,15 @@ function Details({
   mine: boolean;
 }) {
   const does = detail?.instruction || item.does;
+  // A routine an app event starts has no schedule to show or change: When says the app and its event.
+  const startedBy = detail?.startedBy ?? null;
+  const when = startedBy
+    ? eventWhenWords(startedBy)
+    : startsOnEvent(item)
+      ? eventPhrase(item.when)
+      : item.when;
   const rows: [string, ReactNode][] = [
-    [startsOnEvent(item) ? "When" : "Runs", item.when],
+    [startedBy || startsOnEvent(item) ? "When" : "Runs", when],
     ...(item.onlyIf ? [["Only if", item.onlyIf] as [string, string]] : []),
     ...(does ? [["Then", does] as [string, string]] : []),
     ...(item.partOf ? [["Part of", item.partOf.name] as [string, string]] : []),
@@ -472,10 +500,17 @@ function Details({
   return (
     <div className="flex flex-col gap-3 pt-1">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value], index) => (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+            <dd
+              className="min-w-0 break-words"
+              data-starts={
+                index === 0 ? (startedBy ? "app-event" : "") : undefined
+              }
+            >
+              {value}
+            </dd>
           </div>
         ))}
       </dl>

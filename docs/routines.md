@@ -490,6 +490,43 @@ read one, change where it posts, test it, and read a test's result. Drafting, ch
 ask on the approval card every time, offering only Allow once and Deny. Someone who isn't allowed to
 manage the Bot's routines is told so at once, and no card asks.
 
+### Start a routine when something happens in an app (Bot Admin)
+
+A routine can run each time one of the Bot's apps sends an event, in place of a schedule: "When
+Gmail gets a new email, summarize it."
+
+1. On **Routines & triggers**, press **More triggers**, beside **Create**.
+2. Under **From connected apps**, choose the app. Only apps this Bot can use are listed; an app that
+   is off for the Bot can't start anything. **Connect another app** opens the Bot's Apps.
+3. Choose the event, such as **New email**. An app you haven't connected yourself lists its events
+   with a note to connect it under Apps first, and they can't be chosen until you do.
+
+The routine is made at once, paused, at the top of the list and open, with the note "New trigger from
+Gmail. Test it, then turn it on." Its kind reads "Trigger · Gmail". **When** says what starts it
+("Gmail sends new email"); it has no schedule to change. **Then** is what the Bot does with each
+event: by default it summarizes the event and says what, if anything, needs doing. **Posts in**
+starts a new conversation for each event, titled from the event. **Change** offers the same choices
+as any routine, including **One conversation per event**.
+
+**Test** runs it now on your newest real item of that kind from the app, such as your newest email,
+and the result says which item it used ("Used your newest Gmail item: …"). If there is nothing in
+the app to test with, the warning says what to do instead. Switch it on with its switch when it does
+what you want.
+
+How it runs:
+
+- It listens on the account of the person who set it up, and runs as them, with their own app
+  account. Nobody else's account is ever read.
+- Each event starts one run. The same event never starts two, and only events that arrive after it
+  is switched on count: nothing from before.
+- A person's routines take at most 30 events an hour and 720 a day. An event over that, or one that
+  arrives when the app is no longer on for the Bot, is a skipped run. The run history marks it
+  Skipped and says why.
+
+A Bot can set one up when asked, with `build_bot_routine`: list the events the Bot's apps can send,
+and make a trigger from one of them. Making one asks on the approval card every time, showing the
+routine, paused, and what starts it.
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the

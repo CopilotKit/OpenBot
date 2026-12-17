@@ -14,21 +14,42 @@ import type { BotRoutineRecord, BotRoutineRunRecord } from "./queries";
 /** Kinds started by an outside event, not a clock: they listen, and "fire". */
 const EVENT_KINDS = new Set(["trigger", "event_wake_up"]);
 
-export function startsOnEvent(item: Pick<BotRoutineRecord, "kind">): boolean {
-  return EVENT_KINDS.has(item.kind);
+/**
+ * A routine one of the Bot's connected apps starts each time it sends an event (Gmail's new email),
+ * in place of a schedule. The list says so by its source, which a routine on a schedule never has.
+ */
+export function startsFromApp(
+  item: Pick<BotRoutineRecord, "kind" | "source">,
+): boolean {
+  return item.kind === "routine" && Boolean(item.source);
+}
+
+export function startsOnEvent(
+  item: Pick<BotRoutineRecord, "kind" | "source">,
+): boolean {
+  return EVENT_KINDS.has(item.kind) || startsFromApp(item);
+}
+
+/**
+ * What starts an event's item, without a "When" of its own: the server may say "When Gmail sends New
+ * email" or "Its webhook is called", and the sentence and the When row add their own.
+ */
+export function eventPhrase(when: string): string {
+  return when.trim().replace(/^when\s+/i, "");
 }
 
 /**
  * The kind beside the name. A check-in is a "Proactive check" on every screen (openbot-copy); a goal
- * trigger from a webhook is a "Webhook", and one from anywhere else, or an app event that wakes a
- * proactive check, is a "Trigger" from its source, as the prototype labels "Trigger · HubSpot".
+ * trigger from a webhook is a "Webhook", and one from anywhere else, an app event that wakes a
+ * proactive check, or a routine an app event starts, is a "Trigger" from its source, as the
+ * prototype labels "Trigger · HubSpot".
  */
 export function kindLabel(
   item: Pick<BotRoutineRecord, "kind" | "source">,
 ): string {
   switch (item.kind) {
     case "routine":
-      return "Routine";
+      return item.source ? `Trigger · ${item.source.name}` : "Routine";
     case "goal":
       return "Goal";
     case "check_in":
@@ -100,7 +121,7 @@ function startsWhat(item: BotRoutineRecord): string | null {
  */
 export function summary(item: BotRoutineRecord): string {
   const when = startsOnEvent(item)
-    ? `When ${midSentence(item.when)}`
+    ? `When ${midSentence(eventPhrase(item.when))}`
     : item.when.trim().replace(/[.\s]+$/, "");
   const condition = item.onlyIf ? `, if ${midSentence(item.onlyIf)}` : "";
   const what = item.does ? midSentence(item.does) : startsWhat(item);

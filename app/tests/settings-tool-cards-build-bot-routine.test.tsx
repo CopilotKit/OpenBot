@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { getGetBotRoutineTestResponseMock } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts.msw";
 import { queryClient } from "@/query-client";
@@ -18,7 +18,11 @@ import { approvalInboxResponse } from "./approvals-api";
 import {
   BUILD_ASKS,
   CALLS,
+  CATALOGUE,
   type Call,
+  EVENT_CALLS,
+  FROM_EVENT,
+  FROM_EVENT_CHANGE,
   waitingRequests,
 } from "./settings-tool-cards-build-bot-routine.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -128,12 +132,25 @@ const cardsOf = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-settings-card]"),
 ];
 
+/** Every waiting call's approval card, once each has drawn. */
+function waitingCards(
+  view: ReturnType<typeof draw>,
+  calls: readonly Call[],
+): Promise<HTMLElement[]> {
+  return waitFor(() => {
+    const cards = view.getAllByRole("region", {
+      name: "Waiting for your approval",
+    });
+    expect(cards).toHaveLength(
+      calls.filter((call) => call.state === "waiting").length,
+    );
+    return cards;
+  });
+}
+
 test("a draft, a change and a test each ask every time, offering only Allow once and Deny", async () => {
   const view = draw(CALLS);
-  await view.findAllByRole("region", { name: "Waiting for your approval" });
-  const waiting = view.getAllByRole("region", {
-    name: "Waiting for your approval",
-  });
+  const waiting = await waitingCards(view, CALLS);
   expect(
     waiting.map(
       (card) =>
@@ -161,6 +178,80 @@ test("a draft, a change and a test each ask every time, offering only Allow once
   expect(asks("draft")).toBe("draft a routine for Sales desk");
   expect(asks("change")).toBe("change a routine on Sales desk");
   expect(asks("test")).toBe("test a routine on Sales desk");
+  expect(asks("from_event")).toBe(
+    "draft a trigger for Sales desk from an app event",
+  );
+});
+
+test("a trigger from an app event asks every time, showing the routine and what starts it", async () => {
+  const view = draw(EVENT_CALLS);
+  const [card] = await waitingCards(view, EVENT_CALLS);
+  const asking = card as HTMLElement;
+  expect(
+    asking
+      .querySelector("[data-build-bot-routine-approval]")
+      ?.getAttribute("data-build-bot-routine-approval"),
+  ).toBe("from_event");
+  expect(
+    within(asking)
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual(["Allow once", "Deny"]);
+  const lines = [...asking.querySelectorAll("[data-testid=before-after]")].map(
+    (line) => line.textContent ?? "",
+  );
+  for (const change of FROM_EVENT_CHANGE.changes)
+    expect(lines.some((line) => line.includes(change.after))).toBe(true);
+});
+
+test("the apps that can start a routine, and a trigger drafted from Gmail's new email, as More triggers draws them", async () => {
+  const view = draw(EVENT_CALLS);
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("[data-row=built-bot-routine]"),
+    ).not.toBeNull(),
+  );
+  const cards = cardsOf(view.container);
+  const events = cards.find((card) =>
+    card.querySelector("[data-row=routine-event-app]"),
+  ) as HTMLElement;
+  // Each app by its name, with its events, and the server's note where the person can't use them yet.
+  const apps = [
+    ...events.querySelectorAll<HTMLElement>("[data-row=routine-event-app]"),
+  ];
+  expect(apps.map((app) => app.dataset.appId)).toEqual(
+    CATALOGUE.apps.map((app) => app.appId),
+  );
+  expect(apps[0]?.textContent).toContain(CATALOGUE.apps[0]?.events[0]?.name);
+  expect(apps[0]?.querySelector("[data-events-note]")).toBeNull();
+  expect(apps[1]?.querySelector("[data-events-note]")?.textContent).toBe(
+    CATALOGUE.apps[1]?.note ?? "",
+  );
+  expect(events.dataset.state).toBe("done");
+
+  // The trigger: drafted, paused, its note from the app, and what changed before and after.
+  const drafted = cards.at(-1) as HTMLElement;
+  expect(drafted.dataset.state).toBe("done");
+  const routine = drafted.querySelector(
+    "[data-row=built-bot-routine]",
+  ) as HTMLElement;
+  expect(routine.dataset.itemState).toBe("paused");
+  expect(routine.hasAttribute("data-item-draft")).toBe(true);
+  expect(routine.querySelector("[data-draft-note]")?.textContent).toContain(
+    FROM_EVENT.startedBy?.appTitle ?? "",
+  );
+  expect(routine.querySelector("[data-posts-in]")?.textContent).toBe(
+    FROM_EVENT.destination.words,
+  );
+  const lines = [...drafted.querySelectorAll("[data-testid=before-after]")].map(
+    (line) => line.textContent ?? "",
+  );
+  expect(lines.some((line) => line.includes("Drafted, paused"))).toBe(true);
+  expect(
+    lines.some((line) =>
+      line.includes(FROM_EVENT_CHANGE.changes[1]?.after ?? ""),
+    ),
+  ).toBe(true);
 });
 
 test("drafted, not a routine, changed, tested and its result read as Routines & triggers draws them", async () => {
@@ -254,4 +345,27 @@ test("a card drawn again from history is the same card", async () => {
   await again.findAllByText("Open the test conversation");
   expect(markup(again.container)).toEqual(before);
   expect(before.length).toBe(finished.length);
+});
+
+test("an app's events and a trigger drawn again from history are the same cards", async () => {
+  const finished = EVENT_CALLS.filter((call) => call.state !== "waiting");
+  const markup = (container: HTMLElement) =>
+    cardsOf(container).map((card) =>
+      card.outerHTML.replace(/_r_[0-9a-z]+_/g, "_r_"),
+    );
+  const drawnFully = async (view: ReturnType<typeof draw>) =>
+    waitFor(() => {
+      expect(cardsOf(view.container)).toHaveLength(finished.length);
+      expect(
+        view.container.querySelector("[data-row=built-bot-routine]"),
+      ).not.toBeNull();
+    });
+  const first = draw(finished);
+  await drawnFully(first);
+  const before = markup(first.container);
+  cleanup();
+  queryClient.clear();
+  const again = draw(finished);
+  await drawnFully(again);
+  expect(markup(again.container)).toEqual(before);
 });

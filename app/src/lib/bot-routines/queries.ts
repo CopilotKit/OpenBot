@@ -3,12 +3,14 @@ import {
   getBotRoutine,
   getBotRoutineTest,
 } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts";
+import { listBotRoutineEvents } from "@/lib/api/generated/bot-routine-events/bot-routine-events";
 import {
   listBotRoutineOrTriggerRuns,
   listBotRoutinesAndTriggers,
 } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers";
 import type {
   BotRoutineDetail,
+  BotRoutineEventCatalogue,
   BotRoutineItemKind,
   BotRoutineOrTrigger,
   BotRoutineOrTriggerRun,
@@ -61,7 +63,32 @@ export const botRoutineKeys = {
     ["bot-routines", botId, "detail", routineId] as const,
   test: (botId: string, routineId: string, testId: string) =>
     ["bot-routines", botId, "test", routineId, testId] as const,
+  events: (botId: string) => ["bot-routines", botId, "events"] as const,
 };
+
+/** The app events that can start one of a Bot's routines, by app. */
+export type BotRoutineEventCatalogueRecord = BotRoutineEventCatalogue;
+
+/**
+ * The events each of the Bot's apps can send (`listBotRoutineEvents`), for choosing what starts a
+ * routine. Only apps the Bot can use are listed; an app the person hasn't connected says so in its
+ * note, and an empty list says why in the catalogue's. Read when the picker opens, and again each
+ * time it opens: what a person has connected changes on another screen.
+ */
+export function botRoutineEventsQueryOptions(botId: string) {
+  return queryOptions({
+    queryKey: botRoutineKeys.events(botId),
+    queryFn: ({ signal }): Promise<BotRoutineEventCatalogue> =>
+      listBotRoutineEvents(organizationId(), botId, {
+        signal,
+        fallback: "Couldn't load this Bot's apps.",
+      }).catch((error: unknown) => {
+        refreshWhenBotAdminOff(error);
+        throw error;
+      }),
+    staleTime: 0,
+  });
+}
 
 /** One routine in full, as it shows opened: what it does, its schedule, where it posts, your last test. */
 export type BotRoutineDetailRecord = BotRoutineDetail;

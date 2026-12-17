@@ -37,6 +37,7 @@ import type {
   BotRoutineDetailRecord,
   BotRoutineTestRecord,
 } from "@/lib/bot-routines/queries";
+import { EVENT_TITLE } from "@/lib/bot-routines/test-words";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -51,12 +52,18 @@ export function TestRoutineButton({
   routineId,
   name,
   tested,
+  fromApp,
   onStarted,
 }: {
   botId: string;
   routineId: string;
   name: string;
   tested: boolean;
+  /**
+   * The app whose event starts this routine, where one does. Its test runs on your newest real item
+   * from that app, as Zapier's test loads a recent record, and says which it used.
+   */
+  fromApp?: string | undefined;
   onStarted: (test: BotRoutineTestRecord) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -98,8 +105,11 @@ export function TestRoutineButton({
           <DialogHeader>
             <DialogTitle>Test runs for real</DialogTitle>
             <DialogDescription>
-              {name} runs now, as you, and the result goes only to you. Anything
-              it writes to an app really happens, unless you simulate writes.
+              {fromApp
+                ? `${name} runs now, as you, on your newest ${fromApp} item. The result goes only to you.`
+                : `${name} runs now, as you, and the result goes only to you.`}{" "}
+              Anything it writes to an app really happens, unless you simulate
+              writes.
             </DialogDescription>
           </DialogHeader>
           {start.error ? (
@@ -147,7 +157,9 @@ type Mode = BotRoutineDestinationRequestMode;
 
 const DEFAULT_TITLE = "{routine} · {date}";
 
-const CHOICES: { value: Mode; title: string; means: string }[] = [
+type Choice = { value: Mode; title: string; means: string };
+
+const CHOICES: Choice[] = [
   {
     value: "conversation",
     title: "Same conversation every run",
@@ -164,6 +176,17 @@ const CHOICES: { value: Mode; title: string; means: string }[] = [
     means: "Runs about the same thing share a conversation.",
   },
 ];
+
+/** The same choices for a routine an app event starts, where each run is one event. */
+const EVENT_CHOICES: Choice[] = CHOICES.map((choice) =>
+  choice.value === "new_each_run"
+    ? {
+        value: "new_each_run",
+        title: "New conversation for each event",
+        means: "Each event starts its own conversation, titled from the event.",
+      }
+    : choice,
+);
 
 /** A mode an older or newer server sent that this app doesn't know is read as one conversation. */
 function modeOf(value: string): Mode {
@@ -185,21 +208,25 @@ export function PostsInMenu({
   routine: BotRoutineDetailRecord;
 }) {
   const saved = routine.destination;
+  // A routine an app event starts titles each new conversation from its event by default.
+  const fromEvent = Boolean(routine.startedBy);
+  const defaultTitle = fromEvent ? EVENT_TITLE : DEFAULT_TITLE;
+  const choices = fromEvent ? EVENT_CHOICES : CHOICES;
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>(modeOf(saved.mode));
-  const [title, setTitle] = useState(saved.titleTemplate ?? DEFAULT_TITLE);
+  const [title, setTitle] = useState(saved.titleTemplate ?? defaultTitle);
   const [eventKey, setEventKey] = useState(saved.eventKey ?? "");
   const change = useMutation(updateBotRoutineMutationOptions(queryClient));
   const ids = useId();
   const reset = () => {
     setMode(modeOf(saved.mode));
-    setTitle(saved.titleTemplate ?? DEFAULT_TITLE);
+    setTitle(saved.titleTemplate ?? defaultTitle);
     setEventKey(saved.eventKey ?? "");
     change.reset();
   };
   const destination = (): BotRoutineDestinationRequest => {
     if (mode === "conversation") return { mode };
-    const titleTemplate = title.trim() || DEFAULT_TITLE;
+    const titleTemplate = title.trim() || defaultTitle;
     if (mode === "new_each_run") return { mode, titleTemplate };
     return { mode, titleTemplate, eventKey: eventKey.trim() };
   };
@@ -242,7 +269,7 @@ export function PostsInMenu({
             onValueChange={(next) => setMode(modeOf(String(next)))}
             value={mode}
           >
-            {CHOICES.map((choice) => (
+            {choices.map((choice) => (
               <FieldLabel htmlFor={`${ids}-${choice.value}`} key={choice.value}>
                 <Field orientation="horizontal">
                   <RadioGroupItem

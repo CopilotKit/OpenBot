@@ -1,21 +1,29 @@
-import { IconRepeat } from "@/components/icons";
+import { Fragment } from "react";
 import {
   DraftNote,
   RoutineTestResult,
 } from "@/components/bot-admin/routine-test-result";
+import { IconRepeat } from "@/components/icons";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Badge } from "@/components/ui/badge";
 import {
   Item,
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import type {
   BotRoutineDetailRecord,
   BotRoutineTestRecord,
 } from "@/lib/bot-routines/queries";
-import { NOT_ROUTINE } from "@/lib/bot-routines/test-words";
+import {
+  draftNoteOf,
+  NOT_ROUTINE,
+  withEventWhen,
+} from "@/lib/bot-routines/test-words";
 import { kindLabel, statusLine, summary } from "@/lib/bot-routines/words";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
@@ -33,12 +41,23 @@ import { isObject, screenLinkOf, text } from "./skills-card-parts";
  * same result panel Routines & triggers shows (what it started with, the condition's answer, the
  * preview that went only to you, the writes simulated).
  *
+ * It also draws the apps whose events can start a routine (`events`, as More triggers lists them),
+ * and a trigger drafted from one of those events (`from_event`): the routine with "New trigger from
+ * Gmail" on its note, and what changed (a routine, paused, that starts when Gmail sends a new email).
+ *
  * Read only from the tool's output and the call's arguments, so it is drawn the same live and from
  * history after a reload. The output has the API's shapes: `routine` a BotRoutineDetail, `reading`
- * a BotRoutineDraftReading, `test` a BotRoutineTest.
+ * a BotRoutineDraftReading, `test` a BotRoutineTest, `catalogue` a BotRoutineEventCatalogue.
  */
 
-type Action = "draft" | "get" | "change" | "test" | "test_result";
+type Action =
+  | "draft"
+  | "get"
+  | "change"
+  | "test"
+  | "test_result"
+  | "events"
+  | "from_event";
 
 const ACTIONS = new Set<string>([
   "draft",
@@ -46,6 +65,8 @@ const ACTIONS = new Set<string>([
   "change",
   "test",
   "test_result",
+  "events",
+  "from_event",
 ]);
 
 const actionOf = (value: unknown): Action | null =>
@@ -73,7 +94,101 @@ export function routineDetailOf(value: unknown): BotRoutineDetailRecord | null {
       words: text(where.words),
     },
     lastTest: testOf(value.lastTest),
+    startedBy: startedByOf(value.startedBy),
   } as BotRoutineDetailRecord;
+}
+
+/** The app event that starts a routine, or null for one on a schedule. */
+function startedByOf(value: unknown): BotRoutineDetailRecord["startedBy"] {
+  if (!isObject(value) || !text(value.appTitle) || !text(value.eventName))
+    return null;
+  return {
+    appId: text(value.appId),
+    appTitle: text(value.appTitle),
+    logo: orNull(value.logo),
+    eventType: text(value.eventType),
+    eventName: text(value.eventName),
+  };
+}
+
+/** One app of the Bot's, and the events it can send, as `listBotRoutineEvents` answers it. */
+type CatalogueApp = {
+  appId: string;
+  title: string;
+  logo: string | null;
+  events: { type: string; name: string }[];
+  note: string | null;
+};
+
+/** The catalogue `events` read, or null for an answer too broken to draw. */
+export function catalogueOf(
+  value: unknown,
+): { apps: CatalogueApp[]; note: string | null } | null {
+  if (!isObject(value) || !Array.isArray(value.apps)) return null;
+  const apps = value.apps.flatMap((app): CatalogueApp[] => {
+    if (!isObject(app) || !text(app.appId) || !text(app.title)) return [];
+    const events = Array.isArray(app.events) ? app.events : [];
+    return [
+      {
+        appId: text(app.appId),
+        title: text(app.title),
+        logo: orNull(app.logo),
+        events: events.flatMap((event) =>
+          isObject(event) && text(event.type) && text(event.name)
+            ? [{ type: text(event.type), name: text(event.name) }]
+            : [],
+        ),
+        note: orNull(app.note),
+      },
+    ];
+  });
+  return { apps, note: orNull(value.note) };
+}
+
+/**
+ * The apps whose events can start one of the Bot's routines, as More triggers lists them: each app
+ * by its logo and name, its events, and the server's note where the person can't use them yet.
+ */
+function EventCatalogue({
+  catalogue,
+}: {
+  catalogue: NonNullable<ReturnType<typeof catalogueOf>>;
+}) {
+  if (catalogue.apps.length === 0)
+    return (
+      <p className="text-sm" data-events-note="" role="status">
+        {catalogue.note ?? "None of this Bot's apps can start a routine yet."}
+      </p>
+    );
+  return (
+    <CardRows>
+      {catalogue.apps.map((app, index) => (
+        <Fragment key={app.appId}>
+          {index > 0 ? <Separator /> : null}
+          <Item data-app-id={app.appId} data-row="routine-event-app" size="sm">
+            <ItemMedia className="size-8 rounded-md border border-border bg-background">
+              <PluginLogo logo={app.logo} name={app.title} />
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle className="w-auto">{app.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {app.events.map((event) => event.name).join(" · ") ||
+                  "No events that can start a routine."}
+              </ItemDescription>
+              {app.note ? (
+                <ItemDescription
+                  className="line-clamp-none text-xs"
+                  data-events-note=""
+                >
+                  {app.note}
+                </ItemDescription>
+              ) : null}
+            </ItemContent>
+          </Item>
+        </Fragment>
+      ))}
+    </CardRows>
+  );
 }
 
 /** A test as the API answers it, or null for none. */
@@ -119,7 +234,12 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
           <Badge variant="muted">{kindLabel(item)}</Badge>
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {summary({ ...item, does: routine.instruction || item.does })}
+          {summary(
+            withEventWhen(
+              { ...item, does: routine.instruction || item.does },
+              routine.startedBy,
+            ),
+          )}
         </ItemDescription>
       </ItemContent>
       <ItemFooter className="flex-wrap justify-start gap-1.5">
@@ -134,7 +254,10 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
       </ItemFooter>
       {routine.draft ? (
         <ItemFooter>
-          <DraftNote className="w-full" />
+          <DraftNote
+            className="w-full"
+            note={draftNoteOf(item, routine.startedBy)}
+          />
         </ItemFooter>
       ) : null}
     </Item>
@@ -162,6 +285,11 @@ function titleOf(
       return done ? "Testing a routine" : "Test a routine";
     case "test_result":
       return "Test result";
+    case "events":
+      return "Apps that can start a routine";
+    case "from_event":
+      if (!done) return "Draft a trigger from an app event";
+      return drafted ? "Drafted a trigger" : "Nothing drafted";
     default:
       return "Routine";
   }
@@ -169,10 +297,18 @@ function titleOf(
 
 const READING = { running: "Reading…", done: "Read", refused: "Not read" };
 
+const DRAFTING = {
+  running: "Drafting",
+  done: "Drafted",
+  refused: "Not drafted",
+};
+
 const LABELS: Record<Action, Partial<Record<SettingsChangeState, string>>> = {
   get: READING,
   test_result: READING,
-  draft: { running: "Drafting", done: "Drafted", refused: "Not drafted" },
+  events: READING,
+  draft: DRAFTING,
+  from_event: DRAFTING,
   change: { running: "Saving", done: "Saved", refused: "Not saved" },
   test: { running: "Starting", done: "Started", refused: "Not tested" },
 };
@@ -190,13 +326,20 @@ export function BuildBotRoutineCard({
   const routine =
     routineDetailOf(output?.routine) ?? routineDetailOf(reading?.routine);
   const test = testOf(output?.test);
-  const view = action === "change" ? changeViewOf(output) : undefined;
+  const catalogue = action === "events" ? catalogueOf(output?.catalogue) : null;
+  const view =
+    action === "change" || action === "from_event"
+      ? changeViewOf(output)
+      : undefined;
   const drafted = Boolean(routine) && reading?.outcome !== "notRoutine";
   // A description that made nothing reads "Not drafted", never a green "Drafted" over "Nothing drafted".
   const shownState: SettingsChangeState =
-    action === "draft" && done && !drafted ? "refused" : state;
+    (action === "draft" || action === "from_event") && done && !drafted
+      ? "refused"
+      : state;
   const lead = !done ? undefined : (
     <div className="flex flex-col gap-2">
+      {catalogue ? <EventCatalogue catalogue={catalogue} /> : null}
       {reading && !routine ? (
         <p
           className="text-sm"
