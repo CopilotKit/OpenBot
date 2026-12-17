@@ -249,7 +249,7 @@ export const CALLS: Call[] = [
       action: "set",
       bot: "Deal Desk",
       allowed: "some",
-      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.1-pro"],
+      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.2-sol"],
     },
     change: {
       summary: "People can switch to only 2 models with Deal Desk.",
@@ -259,13 +259,13 @@ export const CALLS: Call[] = [
       },
       after: {
         allowed: "some",
-        models: ["anthropic/claude-opus-5-5", "openai/gpt-6.1-pro"],
+        models: ["anthropic/claude-opus-5-5", "openai/gpt-6.2-sol"],
       },
       changes: [
         {
           label: "Models",
           before: "anthropic/claude-opus-5-5, openai/gpt-6.1-terra",
-          after: "anthropic/claude-opus-5-5, openai/gpt-6.1-pro",
+          after: "anthropic/claude-opus-5-5, openai/gpt-6.2-sol",
         },
       ],
     },
@@ -274,7 +274,7 @@ export const CALLS: Call[] = [
       bot: BOT,
       defaultModel: "anthropic/claude-opus-5-5",
       allowed: "some",
-      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.1-pro"],
+      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.2-sol"],
       chosenHere: true,
       screen: SETTINGS,
     },
@@ -290,7 +290,7 @@ export const CALLS: Call[] = [
       bot: BOT,
       defaultModel: "anthropic/claude-opus-5-5",
       allowed: "some",
-      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.1-pro"],
+      models: ["anthropic/claude-opus-5-5", "openai/gpt-6.2-sol"],
       chosenHere: true,
       screen: SETTINGS,
     },

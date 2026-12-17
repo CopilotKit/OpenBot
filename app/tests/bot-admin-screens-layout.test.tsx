@@ -200,7 +200,7 @@ async function open(
     await page.getByText(VIEWS[view]).first().waitFor();
     if (view === "home") await page.getByText("1,284").waitFor();
     if (view === "overview" || view === "model")
-      await page.getByText("Claude Sonnet 4.5", { exact: false }).waitFor();
+      await page.getByText("Claude Sonnet 5.5", { exact: false }).waitFor();
   } catch (error) {
     const drawn = await page.evaluate(
       () =>

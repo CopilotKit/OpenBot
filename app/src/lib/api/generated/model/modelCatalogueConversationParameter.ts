@@ -3,6 +3,6 @@
  */
 
 /**
- * One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.
+ * One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. In a conversation of several Bots, to the ones every Bot in it allows (a Bot that allows every model narrows nothing); where they share none, models is empty and choosable false. Anywhere else, or for a conversation that isn't the caller's, the catalogue is answered as without it.
  */
 export type ModelCatalogueConversationParameter = string;

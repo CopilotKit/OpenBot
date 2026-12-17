@@ -233,6 +233,11 @@ function ModelChoice({
     sameConnection(row.connection, suggested.connection);
 
   const choosable = canChoose(catalogue);
+  /*
+   * Nothing at all to pick: in a conversation of several Bots the server lists only the models every
+   * one of them allows, and they may share none. Each then answers on its own default.
+   */
+  const noModels = catalogue !== undefined && !choosable && rows.length === 0;
   const holding = !ready || conversation.saving || !choosable;
   const pick = (next: ModelPick) => {
     if (holding) return;
@@ -438,12 +443,15 @@ function ModelChoice({
           aria-live="polite"
           className="text-muted-foreground text-xs"
           data-model-card-note
+          data-no-models={noModels ? "" : undefined}
         >
           {conversation.saving
             ? "Saving…"
             : choosable || !catalogue
               ? "Pick a model to switch. Only you can switch it, and it applies from your next message."
-              : "There's no other model you can use here."}
+              : noModels
+                ? "No model is allowed by every Bot here, so each Bot answers on its own default."
+                : "There's no other model you can use here."}
         </p>
       </div>
     </SettingsReadCard>

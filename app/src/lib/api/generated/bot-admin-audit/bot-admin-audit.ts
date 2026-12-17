@@ -844,7 +844,7 @@ export const getExportBotComplianceUrl = (
 };
 
 /**
- * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories.
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
  *
  * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a Bot's compliance file

@@ -3,7 +3,7 @@ import { dateTimeFormat } from "@openbot/shared/time-text";
 /**
  * Bot Admin's usage in words: the period, a number against the days before it, a sum of money and
  * the chart's sentence, as the prototype says them ("+18% vs the 30 days before", "of 62 with
- * access", "4 skipped by their condition", "Mostly Claude Sonnet 4.5"). Shared by the Activity tab,
+ * access", "4 skipped by their condition", "Mostly Claude Sonnet 5.5"). Shared by the Activity tab,
  * Bot Admin home and the `get_bot_usage` card, so all three say the same thing the same way.
  */
 

@@ -192,13 +192,7 @@ tags:
   - name: Bot Admin spend limit
     description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
   - name: Bot Admin audit
-    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except a person''s learned items in the compliance file, and every export is on the audit trail.'
-  - name: Bot Admin usage
-    description: 'How much each Bot is used, for a Bot''s Activity tab and Bot Admin home: conversations, people, runs and failures, the runs routines and check-ins started and the events their condition skipped, and estimated spend, over 7, 30 or 90 days beside the days before. Counts only, never what was written or answered.'
-  - name: Bot Admin spend limit
-    description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
-  - name: Bot Admin audit
-    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except a person''s learned items in the compliance file, and every export is on the audit trail.'
+    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except what the Bot learned (each person''s learned items and its own learned skills) in the compliance file, and every export is on the audit trail.'
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -6407,7 +6401,7 @@ paths:
         - Models
       operationId: replaceModelChoice
       summary: Choose the model for a conversation
-      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed.
+      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
       security:
         - webSession: []
         - appOAuth:
@@ -6424,7 +6418,7 @@ paths:
             examples:
               chosen:
                 value:
-                  model: gpt-6.1-pro
+                  model: gpt-6.2-sol
                   effort: xhigh
               defaults:
                 value:
@@ -35061,7 +35055,7 @@ paths:
                 type: string
               example: |
                 periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens
-                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-4-5,42,18200,96000,4100,12650,0,130950
+                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-5-5,42,18200,96000,4100,12650,0,130950
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -39192,7 +39186,7 @@ paths:
                 What people and the Bot wrote isn't in this file.
 
                 +0.0 s  Message from Omar Haddad
-                +0.2 s  Model call, claude-sonnet-4-5: 1,840 in, 212 out tokens (2.1 s)
+                +0.2 s  Model call, claude-sonnet-5-5: 1,840 in, 212 out tokens (2.1 s)
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -39217,7 +39211,7 @@ paths:
       operationId: exportBotCompliance
       summary: Export a Bot's compliance file
       description: |-
-        Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories.
+        Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
 
         Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
       x-openbot-singleton: true
@@ -39815,7 +39809,7 @@ components:
       name: conversation
       in: query
       required: false
-      description: One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.
+      description: One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. In a conversation of several Bots, to the ones every Bot in it allows (a Bot that allows every model narrows nothing); where they share none, models is empty and choosable false. Anywhere else, or for a conversation that isn't the caller's, the catalogue is answered as without it.
       schema:
         type: string
         minLength: 1
@@ -70934,6 +70928,104 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BotComplianceLearnedItem'
+    BotComplianceLearnedSkill:
+      type: object
+      required:
+        - name
+        - description
+        - files
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: SKILL.md first, then the rest by path.
+          items:
+            type: object
+            required:
+              - path
+              - text
+            properties:
+              path:
+                type: string
+              text:
+                type:
+                  - string
+                  - 'null'
+                description: Its text, or null for a file that isn't text.
+    BotComplianceLearnedChange:
+      type: object
+      required:
+        - skillName
+        - forgottenAt
+        - forgottenBy
+        - editedAt
+        - editedBy
+        - files
+      properties:
+        skillName:
+          type: string
+        forgottenAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        forgottenBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        editedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        editedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        files:
+          type:
+            - array
+            - 'null'
+          description: Each file edited, with its whole new text; null when never edited.
+          items:
+            type: object
+            required:
+              - path
+              - text
+            properties:
+              path:
+                type: string
+              text:
+                type: string
+    BotComplianceBotLearned:
+      type: object
+      description: 'What the Bot itself learned: its learned/ folder in Instructions & skills, as it reaches the Bot now (with every edit laid over and forgotten skills left out), and every change people made to it, with who and when. Absent from a server from before it.'
+      required:
+        - readable
+        - revision
+        - skills
+        - changes
+      properties:
+        readable:
+          type: boolean
+          description: 'False when Learning couldn''t be read just now: skills is then empty, and changes are still all here.'
+        revision:
+          type:
+            - string
+            - 'null'
+          description: The revision of what Learning published that skills were read at.
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedSkill'
+        changes:
+          type: array
+          description: Every skill people forgot or edited, oldest first.
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedChange'
     BotComplianceExport:
       type: object
       description: A compliance file for one Bot.
@@ -70991,6 +71083,8 @@ components:
           description: Each person the Bot learned about, and what it learned.
           items:
             $ref: '#/components/schemas/BotCompliancePersonLearned'
+        botLearned:
+          $ref: '#/components/schemas/BotComplianceBotLearned'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -72190,7 +72284,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ModelChoiceForbidden:
-      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
+      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot, or one of its Bots, doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82537,16 +82631,16 @@ components:
               - medium
               - high
             defaultEffort: medium
-          - id: gpt-6.1-pro
-            label: GPT-6.1 Pro
+          - id: gpt-6.2-sol
+            label: GPT-6.2 Sol
             vendor: openai
             efforts:
               - medium
               - high
               - xhigh
             defaultEffort: high
-          - id: gpt-6.1-mini
-            label: GPT-6.1 Mini
+          - id: gpt-6-luna
+            label: GPT-6 Luna
             vendor: openai
         choosable: true
         listed: true
@@ -82563,7 +82657,7 @@ components:
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
-        model: gpt-6.1-pro
+        model: gpt-6.2-sol
         effort: xhigh
     BotPageOrganization:
       summary: 'Every Bot in the organization, for an admin: two people''s own copies of the same Bot, each named with its owner.'
@@ -90261,7 +90355,7 @@ components:
         spend:
           estimatedUsd: 22.31
           previousUsd: 18.04
-          mostlyModel: claude-sonnet-4-5
+          mostlyModel: claude-sonnet-5-5
           unpricedRequests: 0
         perDay:
           - date: '2026-12-10'
@@ -90303,7 +90397,7 @@ components:
         spend:
           estimatedUsd: 339.2
           previousUsd: 301.75
-          mostlyModel: claude-sonnet-4-5
+          mostlyModel: claude-sonnet-5-5
           unpricedRequests: 12
         byBot:
           - botId: deal-desk
@@ -90426,12 +90520,12 @@ components:
             output: {}
           - id: model_1
             kind: model
-            title: claude-sonnet-4-5
+            title: claude-sonnet-5-5
             at: '2026-12-16T12:41:03.200Z'
             offsetMs: 200
             durationMs: 2100
             status: ok
-            model: claude-sonnet-4-5
+            model: claude-sonnet-5-5
             tokens:
               input: 1840
               output: 212
@@ -90443,7 +90537,7 @@ components:
             toolCallId: null
             input:
               provider: anthropic
-              model: claude-sonnet-4-5
+              model: claude-sonnet-5-5
               inputTokens: 1840
               prompt: hidden
             output:
@@ -90493,3 +90587,33 @@ components:
                 createdAt: '2026-12-02T09:14:00.000Z'
                 updatedAt: '2026-12-02T09:14:00.000Z'
                 enabled: true
+        botLearned:
+          readable: true
+          revision: rev_7d1e
+          skills:
+            - name: renewal-quotes
+              description: How this team words a renewal quote.
+              files:
+                - path: SKILL.md
+                  text: |-
+                    ---
+                    name: renewal-quotes
+                    description: How this team words a renewal quote.
+                    ---
+                    Quote in the customer's currency.
+          changes:
+            - skillName: renewal-quotes
+              forgottenAt: null
+              forgottenBy: null
+              editedAt: '2026-12-10T16:20:00.000Z'
+              editedBy:
+                id: user_maya
+                name: Maya Chen
+              files:
+                - path: SKILL.md
+                  text: |-
+                    ---
+                    name: renewal-quotes
+                    description: How this team words a renewal quote.
+                    ---
+                    Quote in the customer's currency.

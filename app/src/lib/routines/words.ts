@@ -23,12 +23,14 @@ export function viewerTimeZone(): string {
  * When a routine starts, as its row says it: the schedule, on its own clock, with its zone named
  * only where this device keeps another (shared/scheduled-time.ts, the one rule every scheduled time
  * follows). "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York it is
- * "Weekdays at 09:00 · Central European Time".
+ * "Weekdays at 09:00 · Central European Time". One an app event starts says its event, on no clock.
  */
 export function scheduleWords(
-  routine: Pick<RoutineRecord, "schedule" | "timezone">,
+  routine: Pick<RoutineRecord, "schedule" | "timezone"> &
+    Partial<Pick<RoutineRecord, "startsOn">>,
   localZone: string = viewerTimeZone(),
 ): string {
+  if (routine.startsOn === "event") return routine.schedule;
   return sayScheduleIn(routine.schedule, {
     zone: routine.timezone,
     device: localZone,

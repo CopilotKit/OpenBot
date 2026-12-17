@@ -826,7 +826,7 @@ number of days before ("+18% vs the 30 days before"):
 - **Routine and trigger runs**: the runs its routines, proactive checks and goals started, and the
   events that reached it but didn't meet their condition ("4 skipped by their condition").
 - **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
-  to ("Mostly Claude Sonnet 4.5"). It is an estimate: what a provider bills can differ, and a model
+  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ, and a model
   with no known price adds nothing.
 
 Under them, a bar for each day's conversations, and **Most active**: the five people who had the
@@ -894,8 +894,9 @@ content. **Export** on a trace downloads it as **JSON**, as **OpenTelemetry** (m
 because the standard for AI traces is still a draft), or as a **Readable transcript**.
 
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
-and what it learned from each person (their personal memories it formed), for a legal or compliance
-request. Each download is itself an entry in the Audit log and in the organization's audit trail.
+what it learned from each person (their personal memories it formed), and what the Bot itself
+learned: the skills in its `learned/` folder as they reach it now, and every skill somebody edited or
+forgot there, with who and when. It is for a legal or compliance request. Each download is itself an entry in the Audit log and in the organization's audit trail.
 
 The Audit log and traces never show what anybody wrote or what the Bot answered, and there is no way
 to open somebody else's conversation from them.

@@ -395,7 +395,7 @@ export const ExportBotRunTraceResponse = zod
   );
 
 /**
- * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories.
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
  *
  * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a Bot's compliance file
@@ -540,5 +540,74 @@ export const ExportBotComplianceResponse = zod
         }),
       )
       .describe("Each person the Bot learned about, and what it learned."),
+    botLearned: zod
+      .object({
+        readable: zod
+          .boolean()
+          .describe(
+            "False when Learning couldn't be read just now: skills is then empty, and changes are still all here.",
+          ),
+        revision: zod
+          .string()
+          .nullable()
+          .describe(
+            "The revision of what Learning published that skills were read at.",
+          ),
+        skills: zod.array(
+          zod.object({
+            name: zod.string(),
+            description: zod.string(),
+            files: zod
+              .array(
+                zod.object({
+                  path: zod.string(),
+                  text: zod
+                    .string()
+                    .nullable()
+                    .describe("Its text, or null for a file that isn't text."),
+                }),
+              )
+              .describe("SKILL.md first, then the rest by path."),
+          }),
+        ),
+        changes: zod
+          .array(
+            zod.object({
+              skillName: zod.string(),
+              forgottenAt: zod.iso.datetime({ offset: true }).nullable(),
+              forgottenBy: zod.union([
+                zod.object({
+                  id: zod.string(),
+                  name: zod.string(),
+                }),
+                zod.null(),
+              ]),
+              editedAt: zod.iso.datetime({ offset: true }).nullable(),
+              editedBy: zod.union([
+                zod.object({
+                  id: zod.string(),
+                  name: zod.string(),
+                }),
+                zod.null(),
+              ]),
+              files: zod
+                .array(
+                  zod.object({
+                    path: zod.string(),
+                    text: zod.string(),
+                  }),
+                )
+                .nullable()
+                .describe(
+                  "Each file edited, with its whole new text; null when never edited.",
+                ),
+            }),
+          )
+          .describe("Every skill people forgot or edited, oldest first."),
+      })
+      .optional()
+      .describe(
+        "What the Bot itself learned: its learned/ folder in Instructions & skills, as it reaches the Bot now (with every edit laid over and forgotten skills left out), and every change people made to it, with who and when. Absent from a server from before it.",
+      ),
   })
   .describe("A compliance file for one Bot.");
