@@ -155,12 +155,12 @@ queryClient.setQueryData(
       {
         id: "model_2",
         kind: "model",
-        title: "claude-sonnet-4-5",
+        title: "claude-sonnet-5-5",
         at: ago(4),
         offsetMs: 4400,
         durationMs: 3200,
         status: "ok",
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5-5",
         tokens: {
           input: 4120,
           output: 486,

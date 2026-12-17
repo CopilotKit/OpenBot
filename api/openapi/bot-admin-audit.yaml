@@ -223,7 +223,7 @@ paths:
                 What people and the Bot wrote isn't in this file.
 
                 +0.0 s  Message from Omar Haddad
-                +0.2 s  Model call, claude-sonnet-4-5: 1,840 in, 212 out tokens (2.1 s)
+                +0.2 s  Model call, claude-sonnet-5-5: 1,840 in, 212 out tokens (2.1 s)
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -920,17 +920,17 @@ components:
             output: {}
           - id: model_1
             kind: model
-            title: claude-sonnet-4-5
+            title: claude-sonnet-5-5
             at: '2026-12-16T12:41:03.200Z'
             offsetMs: 200
             durationMs: 2100
             status: ok
-            model: claude-sonnet-4-5
+            model: claude-sonnet-5-5
             tokens: { input: 1840, output: 212, cacheRead: 0, cacheWrite: 0, reasoning: null }
             firstTokenMs: 640
             tool: null
             toolCallId: null
-            input: { provider: anthropic, model: claude-sonnet-4-5, inputTokens: 1840, prompt: hidden }
+            input: { provider: anthropic, model: claude-sonnet-5-5, inputTokens: 1840, prompt: hidden }
             output: { outputTokens: 212, firstTokenMs: 640, answer: hidden }
     BotComplianceExportExample:
       value:

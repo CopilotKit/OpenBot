@@ -89,12 +89,12 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
     {
       id: "model_1",
       kind: "model",
-      title: "claude-sonnet-4-5",
+      title: "claude-sonnet-5-5",
       at: "2026-12-16T12:41:03.200Z",
       offsetMs: 200,
       durationMs: 2100,
       status: "ok",
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5-5",
       tokens: {
         input: 1840,
         output: 212,
@@ -107,7 +107,7 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
       toolCallId: null,
       input: {
         provider: "anthropic",
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5-5",
         inputTokens: 1840,
         prompt: "hidden",
       },

@@ -117,9 +117,7 @@ export function routineLines(
       ? lastRunLine(status, routine.lastRun?.stopReason)
       : null;
   return {
-    description: [nextRunLine(routine), unusual]
-      .filter(Boolean)
-      .join(" · "),
+    description: [nextRunLine(routine), unusual].filter(Boolean).join(" · "),
     alert: status === "failed" ? "Last run failed" : undefined,
   };
 }

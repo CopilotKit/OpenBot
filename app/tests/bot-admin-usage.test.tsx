@@ -126,7 +126,7 @@ test("a Bot's Activity draws its numbers in the prototype's words, each against 
   // Spend says it is an estimate, and names the model as the model picker does.
   expect(await tile(view, "Estimated spend")).toMatchObject({
     value: "$22.31",
-    lines: ["Mostly Claude Sonnet 4.5", "+24% vs the 7 days before"],
+    lines: ["Mostly Claude Sonnet 5.5", "+24% vs the 7 days before"],
   });
 
   // Conversations per day, as one picture with its sentence.
@@ -280,7 +280,7 @@ test("Bot Admin home's stats read the organization's Bots together, against the 
   });
   expect(await tile(view, "Estimated spend")).toMatchObject({
     value: "$339.20",
-    lines: ["Mostly Claude Sonnet 4.5", "+12% vs the 30 days before"],
+    lines: ["Mostly Claude Sonnet 5.5", "+12% vs the 30 days before"],
   });
   expect(await tile(view, "People using bots")).toMatchObject({
     value: "41",

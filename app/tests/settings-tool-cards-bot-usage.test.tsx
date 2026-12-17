@@ -151,7 +151,7 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
     ],
     "Estimated spend": [
       "$22.31",
-      "Mostly Claude Sonnet 4.5",
+      "Mostly Claude Sonnet 5.5",
       "+24% vs the 7 days before",
     ],
   });
@@ -181,7 +181,7 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
     Conversations: ["640", "+14% vs the 30 days before"],
     "Estimated spend": [
       "$339.20",
-      "Mostly Claude Sonnet 4.5",
+      "Mostly Claude Sonnet 5.5",
       "+12% vs the 30 days before",
     ],
     "People using bots": [

@@ -18,7 +18,7 @@ export const getGetBotUsageResponseMock = (): BotUsage => ({
   spend: {
     estimatedUsd: 22.31,
     previousUsd: 18.04,
-    mostlyModel: "claude-sonnet-4-5",
+    mostlyModel: "claude-sonnet-5-5",
     unpricedRequests: 0,
   },
   perDay: [
@@ -47,7 +47,7 @@ export const getGetOrganizationBotUsageResponseMock =
     spend: {
       estimatedUsd: 339.2,
       previousUsd: 301.75,
-      mostlyModel: "claude-sonnet-4-5",
+      mostlyModel: "claude-sonnet-5-5",
       unpricedRequests: 12,
     },
     byBot: [

@@ -161,10 +161,7 @@ export default function RoutineScreen() {
                 />
               }
             />
-            <Row
-              title="Schedule"
-              description={startsLine(routine)}
-            />
+            <Row title="Schedule" description={startsLine(routine)} />
             <Row
               title="Reports in"
               description={
