@@ -156,11 +156,38 @@ afterAll(async () => {
   await stop();
 });
 
-/** The strip's width and the avatar's middle where there is no version, by engine and look. */
+type Unchanged = { stripWidth: number; avatarMiddle: number };
+
+/**
+ * The strip's width and the avatar's middle where there is no version, by engine and look: a
+ * promise each Cloud test waits on, since the tests run side by side and a Cloud test can reach its
+ * comparison before the test that measures this has.
+ */
 const unchanged = new Map<
   string,
-  { stripWidth: number; avatarMiddle: number }
+  {
+    measured: Promise<Unchanged>;
+    resolve: (sits: Unchanged) => void;
+    reject: (error: unknown) => void;
+  }
 >();
+
+function unchangedFor(key: string) {
+  let entry = unchanged.get(key);
+  if (!entry) {
+    let resolve: (sits: Unchanged) => void = () => {};
+    let reject: (error: unknown) => void = () => {};
+    const promise = new Promise<Unchanged>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    // Read only by a Cloud test; one that fails on its own says so, not this.
+    promise.catch(() => {});
+    entry = { measured: promise, resolve, reject };
+    unchanged.set(key, entry);
+  }
+  return entry;
+}
 
 describe.concurrent.skipIf(!asked)("the version on the strip", () => {
   endWaitsAfterAll();
@@ -174,6 +201,7 @@ describe.concurrent.skipIf(!asked)("the version on the strip", () => {
           new VersionServer(false, "1.2.0"),
           "/routines",
         );
+        const entry = unchangedFor(`${engine} ${look.width} ${look.theme}`);
         try {
           await routinesPage(page);
           await shoot(page, "strip-version", "not-cloud", engine, look);
@@ -181,10 +209,10 @@ describe.concurrent.skipIf(!asked)("the version on the strip", () => {
           await shootFoot(page, "not-cloud", engine, look);
           const { text, stripWidth, avatarMiddle } = await measured(page);
           expect(text).toBeNull();
-          unchanged.set(`${engine} ${look.width} ${look.theme}`, {
-            stripWidth,
-            avatarMiddle,
-          });
+          entry.resolve({ stripWidth, avatarMiddle });
+        } catch (error) {
+          entry.reject(error);
+          throw error;
         } finally {
           await page.close();
         }
@@ -226,12 +254,11 @@ describe.concurrent.skipIf(!asked)("the version on the strip", () => {
              * in a phone's sheet the strip is as wide as what it holds, and a build's version on
              * one line made it 84px wide in place of 48, pushing the panel beside it over.
              */
-            const before = unchanged.get(
+            const before = await unchangedFor(
               `${engine} ${look.width} ${look.theme}`,
-            );
-            expect(before).toBeDefined();
-            expect(sits.stripWidth).toBeCloseTo(before?.stripWidth ?? 0, 1);
-            expect(sits.avatarMiddle).toBeCloseTo(before?.avatarMiddle ?? 0, 1);
+            ).measured;
+            expect(sits.stripWidth).toBeCloseTo(before.stripWidth, 1);
+            expect(sits.avatarMiddle).toBeCloseTo(before.avatarMiddle, 1);
             expect(await alerts(page)).toEqual([]);
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
           } finally {
@@ -239,6 +266,38 @@ describe.concurrent.skipIf(!asked)("the version on the strip", () => {
           }
         }, 60_000);
       }
+
+  /*
+   * The strip in a phone's sheet is as wide as the strip beside the page, whatever names are on it.
+   * Found on main: the sheet is drawn outside what sets the strip's width, so the strip there was as
+   * wide as its widest name. When "Chief of Staff" left the strip it fell from 70px to 48, and a
+   * commit's version under the avatar wrapped to four lines in WebKit.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const) {
+      test(`the strip in a phone's sheet is as wide as beside the page, in ${engine}, ${theme}`, async () => {
+        const widths: number[] = [];
+        for (const look of LOOKS.filter(
+          (one) => one.theme === theme && one.width <= 800,
+        )) {
+          const page = await open(
+            engine,
+            look,
+            new VersionServer(false, "1.2.0"),
+            "/routines",
+          );
+          try {
+            await routinesPage(page);
+            await showStrip(page, look);
+            widths.push((await measured(page)).stripWidth);
+          } finally {
+            await page.close();
+          }
+        }
+        expect(widths).toHaveLength(2);
+        expect(widths[1]).toBeCloseTo(widths[0] ?? 0, 1);
+      }, 60_000);
+    }
 });
 
 /** The strip's foot alone, with the page's edge beside it, when screenshots are asked for. */
