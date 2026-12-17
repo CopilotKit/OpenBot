@@ -126,6 +126,7 @@ const rowsOffTheColumn = (page: Page) =>
 const WHOLE = new Set([
   "tasks",
   "tasks-empty",
+  "tasks-lost-bot",
   "made",
   "made-empty",
   "settings",
@@ -209,6 +210,34 @@ const SCREENS: Record<string, Screen> = {
   "tasks-empty": {
     ready: "Nothing needs you",
     check: header,
+  },
+  // A Bot the person lost: which Bot, how many items, why and who to ask, above the list.
+  "tasks-lost-bot": {
+    ready: "3 items from Pipeline Bot are off your list",
+    check: async (page) => {
+      await header(page);
+      await expectSettled(() =>
+        page
+          .locator('[data-slot="unavailable-bot"]')
+          .getAttribute("data-reason"),
+      ).toBe("unshared");
+      // The list starts a section's gap (48px) under it, never the notice's margin on top of that.
+      const gap = await page.evaluate(() => {
+        const notice = document.querySelector('[data-slot="unavailable-bot"]');
+        const next = [...document.querySelectorAll("section")].find(
+          (one) =>
+            notice &&
+            one.getBoundingClientRect().top >
+              notice.getBoundingClientRect().bottom,
+        );
+        if (!notice || !next) return null;
+        return Math.round(
+          next.getBoundingClientRect().top -
+            notice.getBoundingClientRect().bottom,
+        );
+      });
+      expect(gap).toBe(48);
+    },
   },
   made: {
     ready: "Q4 pipeline review",

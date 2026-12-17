@@ -49,6 +49,16 @@ const CONTROL_PATH = `${ORGANIZATION}/computers/pipeline-bot/control`;
 const SENTENCE =
   "This Bot isn't shared with you any more, so your message wasn't sent. Its owner or an admin can share it again.";
 
+/** What the server says of the conversation's Bot once it isn't hers (api `LostBot`). */
+const LOST = {
+  botId: "pipeline-bot",
+  botName: "Pipeline Bot",
+  ownerName: "Ana Ruiz",
+  reason: "unshared",
+  sentence:
+    "Pipeline Bot isn't shared with you any more. Ask Ana Ruiz to share it with you again.",
+};
+
 const BOT = {
   ...getGetBotResponseMock().bot,
   id: "pipeline-bot",
@@ -121,6 +131,22 @@ function answer(
   }
   if (path === `${ORGANIZATION}/bots`)
     return { json: { bots: server.gone ? [] : [BOT], nextCursor: null } };
+  // The conversation read by its id: once the Bot is gone, which Bot, why and who to ask.
+  if (path === `${ORGANIZATION}/conversations/pipeline-conversation`)
+    return {
+      json: {
+        conversation: {
+          id: "pipeline-conversation",
+          name: "Pipeline Bot",
+          botIds: ["pipeline-bot"],
+          threadId: "pipeline-thread",
+          active: true,
+          lastMessageAt: "2026-11-15T09:20:00.000Z",
+          work: [],
+          ...(server.gone ? { unavailableBot: LOST } : {}),
+        },
+      },
+    };
   if (path === `${BOT_PATH}/grants`) return { json: botGrantsBody() };
   if (path === `${BOT_PATH}/components`)
     return { json: { components: [], nextCursor: null } };
@@ -349,6 +375,22 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
             }
 
             await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
+            // In place, never a toast: which Bot, why and who to ask, where she would have written.
+            const notice = page.locator('[data-slot="lost-bot"]');
+            await expectSettled(() => notice.getAttribute("data-reason")).toBe(
+              "unshared",
+            );
+            await expectSettled(() => notice.textContent()).toContain(
+              LOST.sentence,
+            );
+            await expectSettled(() =>
+              page.locator("[data-sonner-toast], [data-slot=toast]").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByRole("textbox", { name: "Message" })
+                .getAttribute("contenteditable"),
+            ).not.toBe("true");
             // What was said before is still there, and nothing sends her to retry or reopen.
             await expectSettled(() => page.getByText("1223").count()).toBe(1);
             await expectSettled(() =>

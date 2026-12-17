@@ -44,6 +44,7 @@ import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import {
   openComposerModelPicker,
@@ -1214,6 +1215,17 @@ export function ChannelChat({
   useClearWhenHoldEnds(runError, () =>
     setRunError((shown) => (shown === runError ? null : shown)),
   );
+  /*
+   * A turn that failed reads the conversation again: if the person lost its Bot meanwhile (its share
+   * taken, or deleted), the server says so on the conversation (`unavailableBot`): a notice over the
+   * box to write in names the Bot and who to ask, and the box turns off.
+   */
+  useEffect(() => {
+    if (runError)
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(channel.id),
+      });
+  }, [runError, channel.id]);
   /**
    * The turns of this mount the server refused for the person, by the id of the person's message:
    * the sentence it said (`refusedForPerson`). Unlike `runError`, the next turn doesn't clear one:
@@ -4683,6 +4695,7 @@ export function ChannelChat({
                   channelId={channel.id}
                   disabled={
                     !channel.active ||
+                    Boolean(channel.unavailableBot) ||
                     historyLoading ||
                     agent.isRunning ||
                     turnsInFlight > 0 ||
@@ -4748,8 +4761,8 @@ export function ChannelChat({
                 />
               </>
             }
-            // Readiness is handled by `say`; deletion is the only disabled-chat state.
-            disabled={!channel.active}
+            // Readiness is handled by `say`. A deleted Bot, or one the person can no longer use, can't reply.
+            disabled={!channel.active || Boolean(channel.unavailableBot)}
             messages={withVoiceChats(
               transcript.map(shownAnswer),
               voiceArchive.entries,
@@ -4839,7 +4852,10 @@ export function ChannelChat({
                     {failureSaid(answer.error)}
                   </p>
                 ) : null}
-                {channel.active ? null : (
+                {/* Which Bot the person lost, why and who to ask, from the server's read. */}
+                {channel.unavailableBot ? (
+                  <LostBotNotice bot={channel.unavailableBot} />
+                ) : channel.active ? null : (
                   <p
                     className="pb-2 text-sm text-muted-foreground"
                     role="status"
