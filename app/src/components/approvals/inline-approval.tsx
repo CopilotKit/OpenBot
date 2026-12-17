@@ -592,8 +592,15 @@ export function BotPauses({
       (seen.has(request.id) && request.status !== "completed"),
   );
   if (shown.length === 0) return null;
+  /*
+   * The transcript's card width, though drawn over the message box: the box's column is 2rem wider
+   * (`ComposerColumn`), and a card here sat 16px wider each side than the same card in the transcript.
+   */
   return (
-    <div className="flex flex-col gap-2" data-slot="bot-pauses">
+    <div
+      className="mx-auto flex w-full max-w-[calc(var(--container-3xl)-2rem)] flex-col gap-2"
+      data-slot="bot-pauses"
+    >
       {shown.map((request) => (
         <InlineApproval
           fallback={null}

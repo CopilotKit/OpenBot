@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -139,18 +140,14 @@ function PauseFieldControl({
     </FieldError>
   ) : null;
 
+  /*
+   * A yes or no on its own is the app's Switch, label first and the switch at the row's end, as every
+   * on/off in the settings screens is. A lone Checkbox, whose corners are rounded, read as a radio
+   * that can't be unticked.
+   */
   if (field.control === "check")
     return (
       <Field data-invalid={invalid} orientation="horizontal">
-        <Checkbox
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
-          checked={value === true}
-          className="mt-0.5"
-          disabled={disabled}
-          id={id}
-          onCheckedChange={(checked) => onChange(checked === true)}
-        />
         <FieldContent>
           <FieldLabel className="font-normal text-sm" htmlFor={id}>
             <LabelWords field={field} />
@@ -158,6 +155,14 @@ function PauseFieldControl({
           {help}
           {said}
         </FieldContent>
+        <Switch
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          checked={value === true}
+          disabled={disabled}
+          id={id}
+          onCheckedChange={(checked) => onChange(checked)}
+        />
       </Field>
     );
 

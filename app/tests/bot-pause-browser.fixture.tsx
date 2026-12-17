@@ -15,6 +15,7 @@ import {
   useAnchoredPauses,
 } from "@/components/approvals/inline-approval";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { anchoredIn } from "@/components/channels/pause-anchors";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
@@ -45,12 +46,10 @@ function Conversation() {
   // Read as ChannelChat reads them, and handed to the transcript the same way.
   const pauses = useAnchoredPauses(THREAD);
   return (
-    // As the conversation page lays it out: the transcript scrolls in the window's height, and what
-    // waits at the end sits under it, above where the composer is.
-    <section
-      aria-label="Conversation"
-      className="mx-auto flex h-dvh w-full max-w-3xl flex-col px-4"
-    >
+    // As the conversation page lays it out (`ConversationView`): the transcript scrolls in the
+    // window's height in its own column, and what waits at the end sits under it in the message
+    // box's column (`ComposerColumn`), as ChannelChat's notice does.
+    <section aria-label="Conversation" className="flex h-dvh w-full flex-col">
       <div className="flex min-h-0 flex-1 flex-col">
         {messages ? (
           <ChatTranscript
@@ -62,7 +61,9 @@ function Conversation() {
           />
         ) : null}
       </div>
-      <BotPauses anchored={anchoredIn(messages ?? [])} threadId={THREAD} />
+      <ComposerColumn>
+        <BotPauses anchored={anchoredIn(messages ?? [])} threadId={THREAD} />
+      </ComposerColumn>
     </section>
   );
 }

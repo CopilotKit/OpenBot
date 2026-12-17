@@ -343,14 +343,36 @@ async function open(
 
 /** The app's stylesheet for what is on the page now, added again as new classes come in. */
 async function styled(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  /*
+   * Again until no new class comes in: styled, a card can grow tall enough to fold, and the Show all
+   * it then draws brings classes of its own. Styled once, it was drawn unstyled, a size too big.
+   */
+  const seen = new Set<string>();
+  // Done after two looks in a row bring nothing new: a fold measures, then draws, a few frames on.
+  for (let pass = 0, quiet = 0; pass < 10 && quiet < 2; pass++) {
+    const classes = await page.evaluate(() =>
+      [...document.querySelectorAll("[class]")].flatMap((element) => [
+        ...element.classList,
+      ]),
+    );
+    const fresh = classes.filter((name) => !seen.has(name));
+    if (fresh.length === 0) quiet++;
+    else {
+      quiet = 0;
+      for (const name of classes) seen.add(name);
+      await page.addStyleTag({ content: await stylesheet([...seen]) });
+    }
+    // Frames for the fold to measure what the new styles drew, and to draw what it decided.
+    await page.evaluate(
+      () =>
+        new Promise((done) => {
+          let frames = 4;
+          const next = () =>
+            --frames > 0 ? requestAnimationFrame(next) : done(null);
+          requestAnimationFrame(next);
+        }),
+    );
+  }
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => {
     for (const animation of document.getAnimations())
@@ -555,6 +577,22 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
                 .innerText(),
             ).toContain("Move the Q3 drafts to Archive (enabled)");
             await styled(page);
+            // The card under the Bot's message and the one over the message box: the same edges.
+            const edges = await cards(page).evaluateAll((drawn) =>
+              drawn.map((card) => {
+                const box = card.getBoundingClientRect();
+                return [Math.round(box.left), Math.round(box.right)];
+              }),
+            );
+            expect(edges).toHaveLength(2);
+            expect(edges[1]).toEqual(edges[0]);
+            // A fold's Show all is the card's small text, not the page's 15px.
+            for (const size of await page
+              .locator('[data-slot="chat-fold-toggle"]')
+              .evaluateAll((toggles) =>
+                toggles.map((toggle) => getComputedStyle(toggle).fontSize),
+              ))
+              expect(size).toBe("12.8px");
             await shoot(page, `pause-2-form-and-confirm-${name}`);
             expect(await scrollsSideways(page)).toBe(false);
 
@@ -586,9 +624,7 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
 
             await again.getByRole("radio", { name: "Q4" }).click();
             await pages.fill("6");
-            await again
-              .getByRole("checkbox", { name: "Include drafts" })
-              .click();
+            await again.getByRole("switch", { name: "Include drafts" }).click();
             await again
               .getByRole("textbox", { name: "Notes for the report" })
               .fill("Lead with the cash position.");

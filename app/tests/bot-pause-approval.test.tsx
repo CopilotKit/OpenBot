@@ -308,7 +308,7 @@ test("a pause that asks for an answer is a form drawn from its schema, checked b
     within(form).getByRole("radiogroup", { name: /Quarter/ }),
   ).toBeTruthy();
   expect(
-    within(form).getByRole("checkbox", { name: "Include drafts" }),
+    within(form).getByRole("switch", { name: "Include drafts" }),
   ).toBeTruthy();
   expect(within(form).getByRole("spinbutton", { name: "Pages" })).toBeTruthy();
   // Send or don't: never Allow for this conversation or Always allow, which no rule can answer.
@@ -349,7 +349,7 @@ test("a pause that asks for an answer is a form drawn from its schema, checked b
   await user.clear(within(form).getByRole("spinbutton", { name: "Pages" }));
   await user.type(within(form).getByRole("spinbutton", { name: "Pages" }), "3");
   await user.click(
-    within(form).getByRole("checkbox", { name: "Include drafts" }),
+    within(form).getByRole("switch", { name: "Include drafts" }),
   );
   await user.click(card.getByRole("button", { name: "Send answer" }));
 

@@ -259,7 +259,7 @@ routine asked it.
 - **A yes or no.** The card sits where the Bot stopped, with its question, and offers **Allow once**
   and **Deny**.
 - **Something to fill in.** The card holds a short form built from what the Bot asked for: text,
-  numbers, a choice, a tick box. A field marked with a star must be filled in. **Send answer** checks
+  numbers, a choice, a yes or no you switch on or off. A field marked with a star must be filled in. **Send answer** checks
   each field first and says which one doesn't fit; **Don't answer** tells the Bot you didn't answer.
   When the Bot asks for something the card can't show as a form, it says so, and offers only
   **Don't answer**.
