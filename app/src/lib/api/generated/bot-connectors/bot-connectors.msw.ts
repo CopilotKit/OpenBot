@@ -18,7 +18,6 @@ export const getListBotConnectorsResponseMock = (): BotConnectorPage => ({
       title: "Gmail",
       logo: null,
       description: "Read and draft email",
-      account: { mode: "personal", setUpBy: null },
       counts: { total: 5, on: 4, askFirst: 1 },
     },
     {
@@ -26,10 +25,6 @@ export const getListBotConnectorsResponseMock = (): BotConnectorPage => ({
       title: "Gong",
       logo: null,
       description: "Call recordings and transcripts",
-      account: {
-        mode: "shared",
-        setUpBy: { id: "user_maya", name: "Maya Chen" },
-      },
       counts: { total: 3, on: 3, askFirst: 1 },
     },
   ],
@@ -41,7 +36,6 @@ export const getAddBotConnectorResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [
@@ -86,7 +80,6 @@ export const getGetBotConnectorResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [
@@ -131,7 +124,6 @@ export const getUpdateBotConnectorLevelsResponseMock = (): BotConnector => ({
   title: "Gmail",
   logo: null,
   description: "Read and draft email",
-  account: { mode: "personal", setUpBy: null },
   counts: { total: 3, on: 2, askFirst: 1 },
   canChange: true,
   actions: [

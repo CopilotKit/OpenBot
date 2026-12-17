@@ -1,5 +1,5 @@
 # Bot connectors (Bot admin): each app a Bot uses, with one level per action (Allowed, Ask first or
-# Off), whose account it acts on, and adding an app to a Bot.
+# Off), and adding an app to a Bot.
 #
 # Bot admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and a
 # Bot's apps behave exactly as the Bot grants operations describe. A level is checked when the Bot
@@ -18,8 +18,8 @@ paths:
       operationId: listBotConnectors
       summary: List a Bot's connectors
       description: >-
-        Return one page of the apps a Bot uses, each with whose account it acts
-        on and how many of its actions are on and ask first. An app is listed
+        Return one page of the apps a Bot uses, each with how many of its
+        actions are on and ask first. An app is listed
         once the Bot holds at least one of its actions, or a level was set on
         one. Anybody who can use the Bot may list them. Apps come in order of
         their title. A missing cursor starts at the first page and nextCursor
@@ -258,34 +258,6 @@ components:
         Read: the action only reads. Write: it changes something, sends or
         deletes. Read a value you don't know as write.
       x-extensible-enum: [read, write]
-    BotConnectorAccount:
-      type: object
-      description: Whose account the app's actions use.
-      required: [mode, setUpBy]
-      properties:
-        mode:
-          type: string
-          description: >-
-            personal: each person's own account. shared: one account the
-            organization connected for everybody. none: the app needs no
-            account. Read a value you don't know as personal.
-          x-extensible-enum: [personal, shared, none]
-        setUpBy:
-          description: >-
-            Who connected the shared account, where it is shared and that is
-            known. Null otherwise.
-          oneOf:
-            - $ref: '#/components/schemas/BotConnectorPerson'
-            - type: 'null'
-    BotConnectorPerson:
-      type: object
-      required: [id, name]
-      properties:
-        id:
-          type: string
-          minLength: 1
-        name:
-          type: string
     BotConnectorCounts:
       type: object
       description: >-
@@ -306,7 +278,7 @@ components:
     BotConnectorSummary:
       type: object
       description: One app on a Bot, without its actions.
-      required: [appId, title, logo, description, account, counts]
+      required: [appId, title, logo, description, counts]
       properties:
         appId:
           type: string
@@ -319,8 +291,6 @@ components:
         description:
           type: string
           description: What the app is, in a line. Empty where nothing is known.
-        account:
-          $ref: '#/components/schemas/BotConnectorAccount'
         counts:
           $ref: '#/components/schemas/BotConnectorCounts'
     BotConnector:
@@ -567,15 +537,11 @@ components:
             title: Gmail
             logo: null
             description: Read and draft email
-            account: { mode: personal, setUpBy: null }
             counts: { total: 5, 'on': 4, askFirst: 1 }
           - appId: gong
             title: Gong
             logo: null
             description: Call recordings and transcripts
-            account:
-              mode: shared
-              setUpBy: { id: user_maya, name: Maya Chen }
             counts: { total: 3, 'on': 3, askFirst: 1 }
         nextCursor: null
     BotConnectorExample:
@@ -584,7 +550,6 @@ components:
         title: Gmail
         logo: null
         description: Read and draft email
-        account: { mode: personal, setUpBy: null }
         counts: { total: 3, 'on': 2, askFirst: 1 }
         canChange: true
         actions:

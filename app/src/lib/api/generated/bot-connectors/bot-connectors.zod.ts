@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the apps a Bot uses, each with whose account it acts on and how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary List a Bot's connectors
  */
 
@@ -75,26 +75,6 @@ export const ListBotConnectorsResponse = zod.object({
           .describe(
             "What the app is, in a line. Empty where nothing is known.",
           ),
-        account: zod
-          .object({
-            mode: zod
-              .string()
-              .describe(
-                "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
-              ),
-            setUpBy: zod
-              .union([
-                zod.object({
-                  id: zod.string().min(1),
-                  name: zod.string(),
-                }),
-                zod.null(),
-              ])
-              .describe(
-                "Who connected the shared account, where it is shared and that is known. Null otherwise.",
-              ),
-          })
-          .describe("Whose account the app's actions use."),
         counts: zod
           .object({
             total: zod
@@ -180,26 +160,6 @@ export const AddBotConnectorResponse = zod
     description: zod
       .string()
       .describe("What the app is, in a line. Empty where nothing is known."),
-    account: zod
-      .object({
-        mode: zod
-          .string()
-          .describe(
-            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
-          ),
-        setUpBy: zod
-          .union([
-            zod.object({
-              id: zod.string().min(1),
-              name: zod.string(),
-            }),
-            zod.null(),
-          ])
-          .describe(
-            "Who connected the shared account, where it is shared and that is known. Null otherwise.",
-          ),
-      })
-      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(addBotConnectorResponseOneCountsTotalMin),
@@ -328,26 +288,6 @@ export const GetBotConnectorResponse = zod
     description: zod
       .string()
       .describe("What the app is, in a line. Empty where nothing is known."),
-    account: zod
-      .object({
-        mode: zod
-          .string()
-          .describe(
-            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
-          ),
-        setUpBy: zod
-          .union([
-            zod.object({
-              id: zod.string().min(1),
-              name: zod.string(),
-            }),
-            zod.null(),
-          ])
-          .describe(
-            "Who connected the shared account, where it is shared and that is known. Null otherwise.",
-          ),
-      })
-      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(getBotConnectorResponseOneCountsTotalMin),
@@ -512,26 +452,6 @@ export const UpdateBotConnectorLevelsResponse = zod
     description: zod
       .string()
       .describe("What the app is, in a line. Empty where nothing is known."),
-    account: zod
-      .object({
-        mode: zod
-          .string()
-          .describe(
-            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
-          ),
-        setUpBy: zod
-          .union([
-            zod.object({
-              id: zod.string().min(1),
-              name: zod.string(),
-            }),
-            zod.null(),
-          ])
-          .describe(
-            "Who connected the shared account, where it is shared and that is known. Null otherwise.",
-          ),
-      })
-      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(updateBotConnectorLevelsResponseOneCountsTotalMin),

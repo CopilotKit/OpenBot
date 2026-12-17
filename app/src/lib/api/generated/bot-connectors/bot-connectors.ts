@@ -85,7 +85,7 @@ export const getListBotConnectorsUrl = (
 };
 
 /**
- * Return one page of the apps a Bot uses, each with whose account it acts on and how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary List a Bot's connectors
  */
 export const listBotConnectors = async (

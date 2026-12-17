@@ -74,7 +74,7 @@ tags:
   - name: Bot grants
     description: 'What each Bot may use: the app actions, skills and other Bots it was given, and each app as it stands for the person asking.'
   - name: Bot connectors
-    description: 'Bot admin: each app a Bot uses, with one level per action (Allowed, Ask first or Off), whose account it acts on, and adding an app to a Bot. A level is checked when the Bot calls the action, from its very next call; it never changes the tools a conversation started with. Only for organizations Bot admin is on for.'
+    description: 'Bot admin: each app a Bot uses, with one level per action (Allowed, Ask first or Off), and adding an app to a Bot. A level is checked when the Bot calls the action, from its very next call; it never changes the tools a conversation started with. Only for organizations Bot admin is on for.'
   - name: App access requests
     description: A person asking an administrator to turn an app on, give it to a Bot, or connect its shared account.
   - name: Components
@@ -10322,7 +10322,7 @@ paths:
         - Bot connectors
       operationId: listBotConnectors
       summary: List a Bot's connectors
-      description: Return one page of the apps a Bot uses, each with whose account it acts on and how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+      description: Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       security:
         - webSession: []
         - appOAuth:
@@ -46648,36 +46648,6 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
-    BotConnectorPerson:
-      type: object
-      required:
-        - id
-        - name
-      properties:
-        id:
-          type: string
-          minLength: 1
-        name:
-          type: string
-    BotConnectorAccount:
-      type: object
-      description: Whose account the app's actions use.
-      required:
-        - mode
-        - setUpBy
-      properties:
-        mode:
-          type: string
-          description: 'personal: each person''s own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don''t know as personal.'
-          x-extensible-enum:
-            - personal
-            - shared
-            - none
-        setUpBy:
-          description: Who connected the shared account, where it is shared and that is known. Null otherwise.
-          oneOf:
-            - $ref: '#/components/schemas/BotConnectorPerson'
-            - type: 'null'
     BotConnectorCounts:
       type: object
       description: 'How many of the app''s actions the Bot may use: total actions the app offers, on (allowed or ask), and askFirst (ask) among them, with the organization''s own level applied.'
@@ -46703,7 +46673,6 @@ components:
         - title
         - logo
         - description
-        - account
         - counts
       properties:
         appId:
@@ -46719,8 +46688,6 @@ components:
         description:
           type: string
           description: What the app is, in a line. Empty where nothing is known.
-        account:
-          $ref: '#/components/schemas/BotConnectorAccount'
         counts:
           $ref: '#/components/schemas/BotConnectorCounts'
     BotConnectorPage:
@@ -77175,9 +77142,6 @@ components:
             title: Gmail
             logo: null
             description: Read and draft email
-            account:
-              mode: personal
-              setUpBy: null
             counts:
               total: 5
               'on': 4
@@ -77186,11 +77150,6 @@ components:
             title: Gong
             logo: null
             description: Call recordings and transcripts
-            account:
-              mode: shared
-              setUpBy:
-                id: user_maya
-                name: Maya Chen
             counts:
               total: 3
               'on': 3
@@ -77202,9 +77161,6 @@ components:
         title: Gmail
         logo: null
         description: Read and draft email
-        account:
-          mode: personal
-          setUpBy: null
         counts:
           total: 3
           'on': 2
