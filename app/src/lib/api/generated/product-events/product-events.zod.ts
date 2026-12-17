@@ -556,6 +556,8 @@ export const RecordOnboardingEventHeader = zod.object({
     ),
 });
 
+export const recordOnboardingEventBodyPropertiesOnboardingVersionRegExp =
+  new RegExp("^split_v[1-9][0-9]{0,2}$");
 export const recordOnboardingEventBodyPropertiesPositionMax = 50;
 
 export const recordOnboardingEventBodyPropertiesTotalMax = 50;
@@ -635,6 +637,29 @@ export const RecordOnboardingEventBody = zod
       ),
     properties: zod
       .object({
+        onboardingAttemptId: zod
+          .uuid()
+          .optional()
+          .describe(
+            "An opaque ID shared by the reports from one onboarding attempt.",
+          ),
+        onboardingVersion: zod
+          .string()
+          .regex(recordOnboardingEventBodyPropertiesOnboardingVersionRegExp)
+          .optional()
+          .describe("The version of the onboarding flow."),
+        resumed: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On the first step shown when the wizard reopens with saved progress.",
+          ),
+        runId: zod
+          .uuid()
+          .optional()
+          .describe(
+            "On task sent, the ID reserved for the run that will send the first message.",
+          ),
         position: zod
           .int()
           .min(1)

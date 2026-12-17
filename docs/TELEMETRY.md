@@ -108,11 +108,12 @@ The server sends `onboarding_<step>_<action>` (`onboarding_about_left`) under th
 
 ### Every step
 
-Every step is `shown` when it comes on screen, with `position` and `total` (where it sits in this person's steps), `edition`, `role`, `in_desktop` and `returning` (somebody who finished before and is here only to connect an AI). It is `left` when it goes, with `way` (`continue`, `back`, `browser` for the browser's own buttons, or `finish` out of onboarding) and `seconds_on_step`. A step shown and never left is somebody who closed the page there. A finish whose save failed is `failed` on that step with `reason` `complete_failed`.
+Every step is `shown` when it comes on screen, with `position` and `total` (where it sits in this person's steps), `edition`, `role`, `in_desktop` and `returning` (somebody who finished before and is here only to connect an AI). It is `left` when it goes, with `way` (`continue`, `back`, `browser` for the browser's own buttons, or `finish` out of onboarding) and `seconds_on_step`. A step shown with no matching leave is a possible drop-off. Allow time for the person to continue and for best-effort reports to arrive. A finish whose save failed is `failed` on that step with `reason` `complete_failed`.
 
 | Step | Action | Properties |
 | --- | --- | --- |
-| `terms` | `shown` | `updated` (the terms changed since they agreed) |
+| `terms` | `shown` | The common step properties and `updated` (the terms changed since they agreed). `total` is omitted for initial onboarding because the rest of the steps are determined after acceptance. |
+| `terms` | `left` | `way` and `seconds_on_step`. Successful acceptance and navigation report `continue`. |
 | `terms` | `get_started`, `agreed` | none |
 | `terms` | `failed` | `reason`: `load_failed` or `agree_failed` |
 | `about` | `saved` | `name_changed`, `organization_renamed` (yes or no, never the names) |
@@ -128,7 +129,15 @@ Every step is `shown` when it comes on screen, with `position` and `total` (wher
 | `preferences` | `notifications_allowed`, `notifications_blocked` | none |
 | `preferences` | `failed` | `reason`: `vigilant_failed` or `notifications_failed` |
 | `business` | `demo_opened`, `demo_booked`, `calendar_failed`, `calendar_closed`, `not_now`, `booking_page_opened` | none |
-| `task` | `sent` | `source` (`suggestion` or `typed`), `suggestions_offered`; for a suggestion `suggestion` (OpenBot's own words for it, such as `triage_my_inbox`) and `suggestion_index`; for what was typed only `word_count` |
+| `task` | `sent` | `run_id`, `source` (`suggestion` or `typed`), `suggestions_offered`; for a suggestion `suggestion` (OpenBot's own words for it, such as `triage_my_inbox`) and `suggestion_index`; for what was typed only `word_count` |
+
+### Attempts and first-task activation
+
+Group reports by `deployment_id`, `user_id`, and `onboarding_attempt_id`, with `org_id` where available. The browser or Desktop window assigns a random UUID to an attempt, scoped to the person, organization, and tab. Steps, Back, refreshes, and authentication redirects in the same tab reuse the UUID. Completion and sign-out clear it. Returning to onboarding after at least 30 minutes without a report starts a new attempt. The first step shown when the wizard opens with saved progress carries `resumed: true`, even when resuming starts a fresh attempt.
+
+Use `onboarding_version` (`split_v1` for this flow) to compare revisions across app releases. Filter `returning: true` and `updated: true` when measuring entry into first-time onboarding. Older events may omit attempt, version, and run IDs.
+
+The app reserves a fresh `run_id` for each `onboarding_task_sent` and hands it to the run that sends the first message. The event records submission intent and can exist even if setup or dispatch fails. Join it to `run_accepted` by `deployment_id`, `user_id`, and `run_id`, then join `run_terminal` by the same keys and `thread_id`. Count successful activation when that terminal event reports `outcome = success`. A missing terminal event leaves the outcome unknown. The linked run's accepted and terminal events also carry the attempt and flow version where provided. `onboarding_completed` measures setup completion and can carry the same attempt and version.
 
 ### Connect your AI
 

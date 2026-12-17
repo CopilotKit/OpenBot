@@ -12,6 +12,17 @@ import type { OnboardingEventPropertiesWay } from "./onboardingEventPropertiesWa
  * The facts of an onboarding report, each sent only where it applies. Never a name, an address, a key or anything the person typed.
  */
 export interface OnboardingEventProperties {
+  /** An opaque ID shared by the reports from one onboarding attempt. */
+  onboardingAttemptId?: string;
+  /**
+   * The version of the onboarding flow.
+   * @pattern ^split_v[1-9][0-9]{0,2}$
+   */
+  onboardingVersion?: string;
+  /** On the first step shown when the wizard reopens with saved progress. */
+  resumed?: boolean;
+  /** On task sent, the ID reserved for the run that will send the first message. */
+  runId?: string;
   /**
    * On shown, where the step sits in this person's steps.
    * @minimum 1
