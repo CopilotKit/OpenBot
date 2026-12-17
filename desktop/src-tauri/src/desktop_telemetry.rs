@@ -233,9 +233,11 @@ Only when every one of these holds:
   is no id, and nothing opens.
 - The app is OpenBot's own (`welcome_repository`). A distributor's build never sends its people to
   open.bot, and nor does a build with `OPENBOT_RELEASE_REPOSITORY` set but empty.
-- It is a release build. A development build (`tauri dev`) opens nothing, unless an end-to-end test
-  catches what it opens (`OPENBOT_DESKTOP_TEST_BROWSER`); a test opens it only for an app that asked
-  (`WelcomePageForTest`), so a launch in one test never reaches the browser another test holds.
+- It is a release build, not run in Tauri's development mode (`tauri::is_dev`). A development run
+  (`tauri dev`, `--release` too) opens nothing, and nor does any other debug build, unless an
+  end-to-end test catches what a debug build opens (`OPENBOT_DESKTOP_TEST_BROWSER`); a test opens it
+  only for an app that asked (`WelcomePageForTest`), so a launch in one test never reaches the
+  browser another test holds.
 
 A browser that does not open it is logged, never shown to the person and never asked again. Neither
 log line carries the id.
@@ -307,13 +309,29 @@ fn welcome_page_address(id: &str) -> Option<reqwest::Url> {
     Some(address)
 }
 
-/// Whether this build opens the welcome page at all: a release build, or a development build an
-/// end-to-end test runs (`OPENBOT_DESKTOP_TEST_BROWSER`). A test, only for an app that asked.
+/// Whether this build opens the welcome page at all: a release build that Tauri doesn't run in
+/// development mode, or a debug build an end-to-end test runs (`OPENBOT_DESKTOP_TEST_BROWSER`). A
+/// test, only for an app that asked.
 fn opens_the_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     if cfg!(test) {
         return opens_the_welcome_page_in_test(app);
     }
-    !cfg!(debug_assertions) || std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER").is_some()
+    build_opens_the_welcome_page(
+        cfg!(debug_assertions),
+        tauri::is_dev(),
+        std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER").is_some(),
+    )
+}
+
+/// `opens_the_welcome_page` for a build: `debug` (Rust debug assertions), `development` (Tauri's
+/// development mode, `tauri::is_dev`: any `tauri dev` run, `--release` too), and `test_browser` (an
+/// end-to-end test's browser, which only a debug build reads).
+fn build_opens_the_welcome_page(debug: bool, development: bool, test_browser: bool) -> bool {
+    if debug {
+        test_browser
+    } else {
+        !development
+    }
 }
 
 /// An app a test launches opens the welcome page while it holds this. The test browser is one for
@@ -2157,6 +2175,30 @@ mod tests {
             to_open(true, true, ours, None),
             None,
             "usage data not shared"
+        );
+    }
+
+    /// Only a release build that Tauri doesn't run in development mode opens the welcome page:
+    /// not `tauri dev`, not `tauri dev --release`. A debug build opens it only for an end-to-end
+    /// test's browser (`OPENBOT_DESKTOP_TEST_BROWSER`), which a release binary never reads.
+    #[test]
+    fn a_development_run_opens_no_welcome_page_even_optimized() {
+        use super::build_opens_the_welcome_page as opens;
+        assert!(opens(false, false, false), "a release build");
+        assert!(!opens(false, true, false), "tauri dev --release");
+        assert!(
+            !opens(false, true, true),
+            "tauri dev --release, a test browser set"
+        );
+        assert!(!opens(true, true, false), "tauri dev");
+        assert!(!opens(true, false, false), "a debug build");
+        assert!(
+            opens(true, true, true),
+            "tauri dev, an end-to-end test's browser"
+        );
+        assert!(
+            opens(true, false, true),
+            "a debug build, an end-to-end test's browser"
         );
     }
 

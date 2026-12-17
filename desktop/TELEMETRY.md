@@ -39,7 +39,7 @@ OpenBot Cloud's events carry Cloud's own `deployment_id`, so on their own they c
 
 ## The welcome page
 
-A brand-new installation's first launch, while the person shares usage data, opens `https://open.bot/welcome/desktop#install_id=<installation id>` once in the person's browser: the same installation id as above, in the fragment, so it never reaches a server's log. It is the release app's alone (not a distributor's build, not a development build; a release build made from this source without `OPENBOT_RELEASE_REPOSITORY` set counts as the release app's, one with it set but empty does not), opens nothing at a later launch or after an update (unless a launch with an environment opt-out deleted the usage data in between), and never opens with usage data off. [Product telemetry](../docs/TELEMETRY.md#the-welcome-page-on-a-new-openbot-desktop) says more.
+A brand-new installation's first launch, while the person shares usage data, opens `https://open.bot/welcome/desktop#install_id=<installation id>` once in the person's browser: the same installation id as above, in the fragment, so it never reaches a server's log. It is the release app's alone (not a distributor's build, not a development build or a `tauri dev --release` run; a release build made from this source without `OPENBOT_RELEASE_REPOSITORY` set counts as the release app's, one with it set but empty does not), opens nothing at a later launch or after an update (unless a launch with an environment opt-out deleted the usage data in between), and never opens with usage data off. [Product telemetry](../docs/TELEMETRY.md#the-welcome-page-on-a-new-openbot-desktop) says more.
 
 ## Desktop-only boundary
 
