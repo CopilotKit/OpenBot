@@ -15,6 +15,32 @@ Claude Agent SDK setups for `ag-ui-langgraph` 0.1.0, `@ag-ui/mastra` 2.1.0 and `
 0.3.0, the first releases that take run guidance, follow those receivers' own guides and changelogs,
 linked from each.
 
+## Connect your agent as a Bot
+
+Any agent that speaks AG-UI connects as a Bot in three steps:
+
+1. Open **Bots** in the sidebar, press **New Bot** and type the Bot's **Name**.
+2. Press **Bring your own agent** and choose the framework your agent is built with. If it isn't
+   listed, choose "An agent you already run".
+3. Type the **Agent address** and press **Create Bot**. OpenBot checks that the agent answers before
+   it makes the Bot.
+
+The **Key** is optional. Leave it empty for an agent that answers without one, such as a public
+endpoint. Fill it in only when your agent checks a token, and OpenBot then sends it as the
+`Authorization` header on every request.
+
+You connect the agent yourself, and a Bot won't do it for you. Every conversation with the Bot goes
+to the address you give, so only you decide which address that is. Claude and ChatGPT work the same
+way: you add a custom connector yourself in Settings, never from a chat
+([Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp),
+[ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-connectors)).
+
+Ask your Bot how to connect your agent and give it the address. Its answer links to New Bot with
+the address filled in: `/bots?agentAddress=<the address>`. The link fills the address in and does
+nothing else. You still name the Bot, choose the framework and press **Create Bot**. A link with an
+address that isn't `http://` or `https://`, or with a name and password in it, opens Bots with
+nothing filled in.
+
 ## What your agent is sent
 
 Every run starts `messages` with a system message with the id `standing-role:<bot id>`: who the
@@ -218,8 +244,8 @@ your agent still holds is refused at once with 403 (`openbot_connected_bot_off`)
 renewal. Turned off, or never declared, the run carries neither prop, as before: bring your own
 model then. An engine OpenBot runs itself ignores `url`.
 
-Every snippet below hands your model the system messages its caller sends, as instructions. Keep
-your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
+Every snippet below hands your model the system messages its caller sends, as instructions. To keep
+your endpoint for OpenBot alone, set an authorization header on the Bot's **Setup** and have your
 server check it.
 
 Names in the snippets that come from each framework's example (`agentic_chat`, `AgenticChatFlow`,
