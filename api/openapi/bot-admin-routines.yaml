@@ -322,7 +322,7 @@ components:
           type:
             - string
             - "null"
-          description: The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.
+          description: The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.
         does:
           type:
             - string

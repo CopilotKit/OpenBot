@@ -27,7 +27,7 @@ export interface BotRoutineOrTrigger {
   /** When it runs, in words: "Every Monday at 8:00 AM", "Every day", "A new email arrives in Gmail", "Its webhook is called". */
   when: string;
   /**
-   * The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.
+   * The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.
    * @nullable
    */
   onlyIf: string | null;

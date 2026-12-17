@@ -102,7 +102,7 @@ export const ListBotRoutinesAndTriggersResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.",
+              "The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.",
             ),
           does: zod
             .string()
@@ -302,7 +302,7 @@ export const PauseBotRoutineOrTriggerResponse = zod.object({
         .string()
         .nullable()
         .describe(
-          "The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.",
+          "The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.",
         ),
       does: zod
         .string()
@@ -488,7 +488,7 @@ export const ResumeBotRoutineOrTriggerResponse = zod.object({
         .string()
         .nullable()
         .describe(
-          "The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.",
+          "The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.",
         ),
       does: zod
         .string()
