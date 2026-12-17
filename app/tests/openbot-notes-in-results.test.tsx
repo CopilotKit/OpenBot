@@ -54,6 +54,7 @@ import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-u
 import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
+import { CALLS as LEARNED_CALLS } from "./settings-tool-cards-learned.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
@@ -767,6 +768,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...BOT_SHARING_CALLS,
     ...GOVERNANCE_CALLS,
     ...SKILLS_CALLS,
+    ...LEARNED_CALLS,
     ...ORG_CALLS,
     ...MINE_CALLS,
     ...AUTHORING_CALLS,
