@@ -45,7 +45,16 @@ export type OnboardingApp = {
   directoryEntryId?: string;
   title: string;
   logo: string | null;
+  /**
+   * What onboarding's analytics call the app: a key OpenBot's catalogue or the directory gave it,
+   * NEVER AN ID SOMEBODY TYPED. A server added by its address has the id its admin gave it, which
+   * can be anything (a client's name, a project), so it is only ever `custom`.
+   */
+  reportAs: string;
 };
+
+/** How onboarding's analytics name an app added by its address (`OnboardingApp.reportAs`). */
+export const CUSTOM_APP = "custom";
 
 function squashed(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -122,6 +131,7 @@ export function onboardingApps({
       // One naming rule for an app on every surface (shared/app-name.ts).
       title: appName(app.id, app.title),
       logo: app.logo,
+      reportAs: app.source === "address" ? CUSTOM_APP : app.id,
     }));
   if (canAdd) {
     for (const item of catalogue) {
@@ -136,6 +146,7 @@ export function onboardingApps({
         directoryEntryId: `catalogue:${item.key}`,
         title: appName(item.key, item.title),
         logo: null,
+        reportAs: item.key,
       });
     }
   }
@@ -155,6 +166,7 @@ export function onboardingApps({
       directoryEntryId: entry.id,
       title: vendorName(popular),
       logo: entry.logo,
+      reportAs: popular,
     });
   }
   // Catalogue order for the rest: an added app sits where its catalogue entry does.

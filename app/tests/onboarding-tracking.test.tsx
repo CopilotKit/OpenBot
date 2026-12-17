@@ -233,6 +233,41 @@ test("a suggestion started is named by our own words and its place; the person's
   );
 });
 
+test("an app added by its address is reported as custom, never by the id its admin typed", async () => {
+  const server = serveOnboarding("cloud-member", {
+    apps: {
+      servers: [
+        {
+          id: "acme-client-crm",
+          title: "Acme Client CRM",
+          provenance: "custom",
+          signIn: true,
+          dynamicClient: true,
+        },
+      ],
+      catalogue: [],
+    },
+  });
+  const original = window.open;
+  window.open = (() => null) as typeof window.open;
+  try {
+    const view = openOnboarding("/onboarding?step=apps");
+    fireEvent.click(
+      await view.findByRole("button", { name: /^Acme Client CRM/ }),
+    );
+    await waitFor(() =>
+      expect(named(server, "apps", "app_pressed")).toHaveLength(1),
+    );
+    expect(named(server, "apps", "app_pressed")[0]?.properties).toMatchObject({
+      app: "custom",
+    });
+    const everything = JSON.stringify(reports(server)).toLowerCase();
+    expect(everything).not.toContain("acme");
+  } finally {
+    window.open = original;
+  }
+});
+
 test("a fact left undefined is not sent, and Your AI's fields only where given", async () => {
   const server = serveOnboarding("cloud-member");
   await trackOnboarding("apps", "failed", { app: "gmail", reason: undefined });

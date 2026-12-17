@@ -1,4 +1,5 @@
 import type { AiConnectionEntry } from "@/lib/api/generated/model";
+import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import {
   ME_PATH,
   meResponse,
@@ -444,6 +445,13 @@ export function serveOnboarding(
         });
       }
       if (path === ONBOARDING_EVENTS_PATH && method === "POST") {
+        // As the server takes it (api/product-events.ts): the spec's body, strict, or a 400. A
+        // report the server would refuse never counts here either.
+        if (!RecordOnboardingEventBody.strict().safeParse(body()).success)
+          return NativeResponse.json(
+            { code: "INVALID_REQUEST" },
+            { status: 400 },
+          );
         server.onboardingEvents.push({
           body: body(),
           key: new Headers(init?.headers).get("idempotency-key"),

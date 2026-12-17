@@ -136,9 +136,10 @@ function AppCard({ app }: { app: OnboardingApp }) {
   /*
    * What happened to this app, for onboarding's analytics (lib/onboarding/telemetry.ts): pressed,
    * connected after a press, its sign-in tab blocked, or a failure, each once per card. The app is
-   * named by its key (`gmail`), never by anything the person typed.
+   * named by its key (`gmail`), never by anything somebody typed: an app added by its address is
+   * `custom` (`OnboardingApp.reportAs`).
    */
-  const name = asValue(app.key);
+  const name = asValue(app.reportAs);
   const pressed = React.useRef(false);
   const told = React.useRef(new Set<string>());
   const once = (

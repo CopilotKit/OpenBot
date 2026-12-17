@@ -39,6 +39,7 @@ test("the most used come first, in their own order, then the rest", () => {
     directoryEntryId: "directory:gmail",
     title: "Gmail",
     logo: null,
+    reportAs: "composio-gmail",
   });
 });
 
@@ -112,6 +113,7 @@ test("catalogue entries not added yet are offered only to whoever may add them",
       directoryEntryId: "catalogue:notion",
       title: "Notion",
       logo: null,
+      reportAs: "notion",
     },
   ]);
 });
@@ -137,6 +139,7 @@ test("an added app is not offered twice from the catalogue", () => {
       directoryEntryId: "catalogue:notion",
       title: "Notion",
       logo: null,
+      reportAs: "notion",
     },
   ]);
 });
