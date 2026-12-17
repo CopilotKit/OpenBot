@@ -271,7 +271,8 @@ export function EditLearnedSkillCard({
   const named = useBotName(skill, args);
   const bot = text(output?.botName) || named;
   const made = state === "done" && answered !== null;
-  const before = isObject(output?.before) ? filesOf(output.before.files) : [];
+  // The server's change fields: `before` is `{ skill }` with only the edited files, as the preview's.
+  const before = previewOf(output).before?.files ?? [];
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
   return (
     <SettingsChangeCard
@@ -344,9 +345,14 @@ function ForgetBody({
   made: boolean;
 }) {
   const view = changeViewOf(change);
+  // The server says it can't be undone in its sentence on who it reaches (a global skill's); the card
+  // says it only where the server does not, so it is said once either way.
+  const saidByServer = /can't be undone/i.test(view?.affected.summary ?? "");
   return (
     <div className="flex flex-col gap-3" data-learned-card="forget">
-      <CantUndo>{FORGOTTEN}</CantUndo>
+      <CantUndo>
+        {saidByServer ? FORGOTTEN : `${FORGOTTEN} It can't be undone.`}
+      </CantUndo>
       <LearnedSkillLine bot={bot} files={skill.files.length} skill={skill} />
       <Reach
         affected={view?.affected.summary ? view.affected : null}
@@ -363,8 +369,16 @@ export function ForgetLearnedSkillCard({
   state,
   reason,
 }: SettingsToolCardProps) {
+  // `forgotten` names the skill; the change fields' `before` still has its one-liner and its files.
   const answered = learnedOf(output?.forgotten);
-  const skill = answered ?? askedLearned(args);
+  const was = previewOf(output).before;
+  const skill = answered
+    ? {
+        ...answered,
+        description: answered.description || was?.description || "",
+        files: answered.files.length ? answered.files : (was?.files ?? []),
+      }
+    : askedLearned(args);
   const bot = useBotName(skill, args);
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
   return (
