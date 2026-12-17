@@ -258,7 +258,7 @@ impl<'a> StartAttempt<'a> {
             return Err(Self::cancelled());
         }
         shell.starting.compare_exchange(false, true, SeqCst, SeqCst).map_err(|_| {
-            Problem::plain("OpenBot is already starting or finishing a cancelled startup. Wait for it to finish, then try again.")
+            Problem::refusal("OpenBot is already starting or finishing a cancelled startup. Wait for it to finish, then try again.")
         })?;
         Ok(Self {
             shell,
@@ -286,7 +286,7 @@ impl<'a> StartAttempt<'a> {
     }
 
     fn cancelled() -> Problem {
-        Problem::plain("OpenBot startup was cancelled by Stop. Start again when you are ready.")
+        Problem::refusal("OpenBot startup was cancelled by Stop. Start again when you are ready.")
     }
 }
 
@@ -994,6 +994,7 @@ fn report_outcome<R: tauri::Runtime>(
         outcome.ok,
         unregistered_line(step, outcome.ok, false, outcome.logged()),
         outcome.cause(),
+        |failure| failure,
     );
 }
 
@@ -1006,12 +1007,23 @@ fn report_line<R: tauri::Runtime>(
     ok: bool,
     line: engine::StepLine,
 ) {
+    report_line_with(app, step, ok, line, |failure| failure);
+}
+
+/// `report_line`, with what else the failure's event says when it fails (`more`).
+fn report_line_with<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: &str,
+    ok: bool,
+    line: engine::StepLine,
+    more: impl FnOnce(desktop_telemetry::SetupFailure) -> desktop_telemetry::SetupFailure,
+) {
     let cause = line
         .detail
         .as_deref()
         .and_then(SetupCause::of)
         .or_else(|| SetupCause::of(&line.said));
-    report_row(app, step, ok, line, cause);
+    report_row(app, step, ok, line, cause, more);
 }
 
 fn report_row<R: tauri::Runtime>(
@@ -1020,6 +1032,7 @@ fn report_row<R: tauri::Runtime>(
     ok: bool,
     line: engine::StepLine,
     cause: Option<SetupCause>,
+    more: impl FnOnce(desktop_telemetry::SetupFailure) -> desktop_telemetry::SetupFailure,
 ) {
     let entry = line.log_entry();
     let detail = line.said;
@@ -1037,7 +1050,10 @@ fn report_row<R: tauri::Runtime>(
         // is a fixed sentence ("This part stopped."), so the cause is never read from it.
         desktop_telemetry::setup_failed(
             app,
-            desktop_telemetry::SetupFailure::caused(telemetry::FailingStep::from_row(step), cause),
+            more(desktop_telemetry::SetupFailure::caused(
+                telemetry::FailingStep::from_row(step),
+                cause,
+            )),
         );
     }
     emit_progress(
@@ -1179,12 +1195,11 @@ fn current_setup_phase() -> telemetry::FailingStep {
         .unwrap_or(telemetry::FailingStep::Start)
 }
 
-/// Refusals that are not a failure of setup: Start cancelled by Stop, one already under way, or an
-/// update in progress. None of them is recorded as `setup_failed`.
+/// An ask OpenBot turned down before trying anything (`Problem::refusal`): Start cancelled by Stop,
+/// one already under way, an update in progress, an install while OpenBot runs. Not a failure of
+/// setup, so never a `setup_failed`; known by the mark, never by the sentence.
 fn refused_not_failed(problem: &Problem) -> bool {
-    problem.said == StartAttempt::cancelled().said
-        || problem.said.starts_with("OpenBot is already starting")
-        || problem.said.starts_with("OpenBot is updating.")
+    problem.refused
 }
 
 fn forget_running_logged() {
@@ -1225,8 +1240,18 @@ fn report_plain<R: tauri::Runtime>(
 /// A row that failed with `problem`: its headline in the window, as `report_plain` says it, and its
 /// detail, the real error, in the log, where the failure's cause is read from.
 fn report_problem<R: tauri::Runtime>(app: &tauri::AppHandle<R>, step: &str, problem: &Problem) {
+    report_problem_with(app, step, problem, |failure| failure);
+}
+
+/// `report_problem`, with what else the failure's event says (`more`).
+fn report_problem_with<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: &str,
+    problem: &Problem,
+    more: impl FnOnce(desktop_telemetry::SetupFailure) -> desktop_telemetry::SetupFailure,
+) {
     let line = engine::StepLine::here(problem.said.clone());
-    report_line(
+    report_line_with(
         app,
         step,
         false,
@@ -1234,6 +1259,7 @@ fn report_problem<R: tauri::Runtime>(app: &tauri::AppHandle<R>, step: &str, prob
             Some(detail) => line.logged(detail.clone()),
             None => line,
         },
+        more,
     );
 }
 
@@ -4511,35 +4537,50 @@ async fn prepare_installation(
     root: String,
     harness: Option<harness::HarnessChoice>,
 ) -> Result<Option<harness::HarnessChoice>, Problem> {
-    desktop_connected::local_only(&app)?;
+    let bot = harness
+        .as_ref()
+        .map_or("none", |chosen| chosen.id.as_str())
+        .to_string();
+    let selected = stack::root_from(&root);
+    let asked_in = root.clone();
+    let install_app = app.clone();
+    install_counted(&app, &asked_in, &bot, async move {
+        // Repair after an interrupted upgrade prepares the version that is back.
+        put_back_interrupted_upgrade(&install_app, &selected).await?;
+        prepare_installation_inner(install_app, root, harness).await
+    })
+    .await
+}
+
+/// An install as the window asks for it (`install`): turned down while OpenBot updates, logged
+/// with how it ended, and, as for Start, one `setup_failed` when it fails without a row saying so,
+/// and none when it was turned down (`refused_not_failed`).
+async fn install_counted<R: tauri::Runtime, T>(
+    app: &tauri::AppHandle<R>,
+    root: &str,
+    bot: &str,
+    install: impl std::future::Future<Output = Result<T, Problem>>,
+) -> Result<T, Problem> {
+    desktop_connected::local_only(app)?;
     if app
         .state::<Shell>()
         .updating
         .load(std::sync::atomic::Ordering::SeqCst)
     {
-        return Err(Problem::plain(
+        return Err(Problem::refusal(
             "OpenBot is updating. Wait for it to finish before repairing.",
         ));
     }
     let asked = std::time::Instant::now();
-    log::info!(
-        "[install] asked in {root}, Bot {}",
-        harness.as_ref().map_or("none", |chosen| chosen.id.as_str())
-    );
-    let selected = stack::root_from(&root);
-    let failures = desktop_telemetry::failures_recorded(&app);
+    log::info!("[install] asked in {root}, Bot {bot}");
+    let selected = stack::root_from(root);
+    let failures = desktop_telemetry::failures_recorded(app);
     setup_phase("installation");
-    let telemetry_app = app.clone();
-    // Repair after an interrupted upgrade prepares the version that is back.
-    let prepared = match put_back_interrupted_upgrade(&app, &selected).await {
-        Ok(()) => prepare_installation_inner(app, root, harness).await,
-        Err(problem) => Err(problem),
-    };
+    let prepared = install.await;
     logging::outcome("install", asked, &prepared);
-    // As for Start: one `setup_failed` for an install that failed without a row saying so.
     if let Err(problem) = &prepared {
         desktop_telemetry::unreported_failure(
-            &telemetry_app,
+            app,
             failures,
             current_setup_phase(),
             problem,
@@ -4547,6 +4588,71 @@ async fn prepare_installation(
         );
     }
     prepared.map_err(|problem| explained(problem, &selected))
+}
+
+/**
+What Install does first, under the startup lock: makes sure the installation in `root` is free to
+change, and selects it. OpenBot running is a refusal (`Problem::refusal`), and nothing is tried;
+what a failed Start left is taken down (`release_failed_start`), and Install goes on.
+*/
+fn installation_free<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    attempt: &StartAttempt,
+    root: &Path,
+) -> Result<(), Problem> {
+    let shell = app.state::<Shell>();
+    let _startup = attempt.lock_current()?;
+    if shell.root.lock().unwrap().is_some() {
+        return Err(Problem::refusal(
+            "Stop OpenBot before changing its local installation.",
+        ));
+    }
+    if release_failed_start(&shell, root)? {
+        // The menus and the Status window said OpenBot's containers were up.
+        status_changed(app);
+    }
+    remember_selected_root(&shell, root);
+    Ok(())
+}
+
+/**
+The containers a Start that failed left behind, taken down as Stop takes them down, so Install can
+run: true when there were any. Under the startup lock, with no OpenBot running (`Shell::root` unset)
+and no Start under way (`StartAttempt`).
+
+Start records OpenBot's containers as this session's before it raises them, failure or not, and only
+Stop or Quit gave them up. Install then refused every press with "Stop OpenBot before changing its
+local installation", on screens that offer no Stop: seen on Windows, a Start whose server never
+became healthy was followed by Install, Retry installation and Continue refused over and over, each
+a dead end. Docker Desktop's Troubleshoot offers Restart as one press, Podman Desktop restarts its
+machine from its own screen, and Compose's recovery from a failed `up` is `down` then `up` again:
+none sends the person to stop something by hand before trying again. `down` is that same Compose
+`down`, of OpenBot's own project only: its named volumes, and with them the person's data, stay.
+*/
+fn release_failed_start(shell: &Shell, root: &Path) -> Result<bool, Problem> {
+    let held = shell
+        .containers
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|owned| owned.root.clone());
+    let Some(held) = held else {
+        return Ok(false);
+    };
+    log::info!(
+        "[install] taking down what a failed Start left in {} before installing",
+        held.display()
+    );
+    down_containers_with(shell, root, |root| down_owned_containers(shell, root)).map_err(
+        |error| {
+            Problem::with(
+                "OpenBot couldn't stop what its last start left running. Choose Stop OpenBot, then \
+                 try again.",
+                error,
+            )
+        },
+    )?;
+    Ok(true)
 }
 
 /// `problem` with the plain line for a disk that ran out above its raw output
@@ -4578,16 +4684,7 @@ async fn prepare_installation_inner(
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let attempt = StartAttempt::begin(&shell)?;
-        {
-            let shell = app.state::<Shell>();
-            let _startup = attempt.lock_current()?;
-            if shell.containers.lock().unwrap().is_some() || shell.root.lock().unwrap().is_some() {
-                return Err(Problem::plain(
-                    "Stop OpenBot before changing its local installation.",
-                ));
-            }
-            remember_selected_root(&shell, &root);
-        }
+        installation_free(&app, &attempt, &root)?;
         let saved = preparation::saved_engine(&root);
         let address = tauri::async_runtime::block_on(engine_ready(&app, saved))?.pin()?;
         attempt.require_current()?;
@@ -5711,14 +5808,14 @@ fn reset_leftover_database_with(
     reset: impl FnOnce(&LeftoverDatabase, &stack::Secrets) -> Result<(), Problem>,
 ) -> Result<(), Problem> {
     if !confirmed {
-        return Err(Problem::plain(
+        return Err(Problem::refusal(
             "Confirm that you want to permanently delete the leftover data before resetting it.",
         ));
     }
     let attempt = StartAttempt::begin(shell)?;
     let _startup = attempt.lock_current()?;
     if shell.containers.lock().unwrap().is_some() || shell.root.lock().unwrap().is_some() {
-        return Err(Problem::plain("OpenBot still owns running services. Choose Stop OpenBot before resetting leftover data."));
+        return Err(Problem::refusal("OpenBot still owns running services. Choose Stop OpenBot before resetting leftover data."));
     }
     if shell
         .selected_root
@@ -5853,7 +5950,7 @@ async fn start_stack_now<R: tauri::Runtime>(
         .updating
         .load(std::sync::atomic::Ordering::SeqCst)
     {
-        return Err(Problem::plain(
+        return Err(Problem::refusal(
             "OpenBot is updating. Wait for it to finish before starting.",
         ));
     }
@@ -5931,7 +6028,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
             .as_ref()
             .is_some_and(|owned| owned.root != root)
         {
-            return Err(Problem::plain(
+            return Err(Problem::refusal(
                 "OpenBot still has services from another installation to stop. Choose Stop OpenBot before starting in a different folder.",
             ));
         }
@@ -6436,13 +6533,15 @@ async fn start_stack_inner<R: tauri::Runtime>(
     })
     .await
     .unwrap_or_else(|error| {
-        Err(stack::NotReady::NotAnswering(format!(
-            "the wait did not run: {error}"
-        )))
+        Err(stack::NotReady::NotAnswering(
+            format!("the wait did not run: {error}"),
+            stack::ServerWait::NoAnswer,
+        ))
     });
     // A Stop during the wait is the reason it ended, whatever the wait itself says.
     attempt.require_current()?;
     if let Err(not_ready) = answered {
+        let server_wait = not_ready.server_wait();
         // What the server said while it was not answering, from Compose's log, with every
         // credential this run handed out taken out of it.
         let log = stack::service_log(&found, &root, "server", 40);
@@ -6453,11 +6552,13 @@ async fn start_stack_inner<R: tauri::Runtime>(
         };
         let problem = match not_ready {
             stack::NotReady::Refused(said) => stack::startup_refusal(said, detail, &secrets),
-            stack::NotReady::NotAnswering(error) => {
+            stack::NotReady::NotAnswering(error, _) => {
                 stack::startup_problem(Problem::with(error, detail), &secrets)
             }
         };
-        report_problem(&app, "answering", &problem);
+        report_problem_with(&app, "answering", &problem, |failure| {
+            failure.with_server_wait(server_wait)
+        });
         return Err(problem);
     }
     // Stop must not finish between accepting readiness and reporting a successful Start.
@@ -17223,6 +17324,13 @@ fn main() {
                 .and_then(|config| preparation::selected_root(&config))
             {
                 remember_selected_root(&app.state::<Shell>(), &root);
+            }
+            // The installation's engine, said by every event before anything asks it.
+            if !connected {
+                desktop_telemetry::installed_engine(
+                    app.handle(),
+                    &selected_root_or_default(app.handle()),
+                );
             }
             // The first launch of a new version says the update that brought it, once, with the
             // installation's release to know where it came from and whether a move is still due.
@@ -28999,6 +29107,7 @@ fn main() {
                     cause,
                     cli_step: None,
                     cli_step_reason: None,
+                    server_wait: None,
                 }],
                 "{scenario}: {problem:?}"
             );
@@ -29020,6 +29129,176 @@ fn main() {
             .unwrap();
         assert!(start_through_the_command(&app, &root).is_err());
         assert_eq!(setup_failures(&app), vec![]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Seen on Windows (Podman): a Start whose server never got ready kept its containers as this
+    /// session's, so every press of Install, Retry installation and Continue after it was turned
+    /// down with "Stop OpenBot before changing its local installation.", on screens with no Stop,
+    /// and every press sent a `setup_failed`: 23 in two minutes from one person. Install now takes
+    /// down what the failed Start left, as Stop does, and runs; the failed Start is the one
+    /// failure sent.
+    #[test]
+    fn install_after_a_failed_start_takes_down_what_it_left_and_runs() {
+        if crate::test_support::isolated_process(
+            "tests::install_after_a_failed_start_takes_down_what_it_left_and_runs",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let root = temp_root("openbot-install-after-failed-start");
+        write_installed_deployment(&root);
+        remember_local_intelligence_key(&root);
+        let record = temp_root("openbot-install-after-failed-start-record").join("commands.log");
+        std::fs::create_dir_all(record.parent().expect("record parent")).unwrap();
+        let path = SerializedPath::set_only_with("docker", "dead-service");
+        std::env::set_var("OPENBOT_TEST_ENGINE_RECORD", &record);
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                temp_root("openbot-install-after-failed-start-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        start_through_the_command(&app, &root).expect_err("the fixture's dead service fails Start");
+        assert!(
+            app.state::<Shell>().containers.lock().unwrap().is_some(),
+            "a failed Start keeps its containers as this session's"
+        );
+        // The same engine, answering what Stop asks of it, as Stop's own tests have it.
+        path.write_binary("docker", "shutdown");
+
+        // The person presses Install, then again, as the window's Retry and Continue do: the
+        // install command's own count and its first step, which is where it was turned down. (The
+        // rest of an install needs the real window's runtime.)
+        let press = || {
+            tauri::async_runtime::block_on(install_counted(
+                app.handle(),
+                &root.display().to_string(),
+                "none",
+                async {
+                    let shell = app.state::<Shell>();
+                    let attempt = StartAttempt::begin(&shell)?;
+                    installation_free(app.handle(), &attempt, &root)
+                },
+            ))
+        };
+        for pressed in 1..=3 {
+            let installed = press();
+            assert!(installed.is_ok(), "press {pressed}: {installed:?}");
+        }
+
+        assert!(
+            app.state::<Shell>().containers.lock().unwrap().is_none(),
+            "what the failed Start left is no longer this session's"
+        );
+        assert_compose_down_ran_under(&record, &root);
+        let downs = std::fs::read_to_string(&record)
+            .expect("command record")
+            .lines()
+            .filter(|line| {
+                line.ends_with(
+                    "\tcompose -f docker-compose.yml --profile harness --profile openbot down",
+                )
+            })
+            .count();
+        assert_eq!(downs, 1, "taken down once, by the first press");
+        assert_eq!(
+            setup_failures(&app).len(),
+            1,
+            "the failed Start, and nothing for the presses after it"
+        );
+
+        // With OpenBot running, Install is turned down, and nothing tried is no failure.
+        *app.state::<Shell>().root.lock().unwrap() = Some(root.clone());
+        let refused = press().expect_err("Install while OpenBot runs");
+        assert!(refused.refused, "{refused:?}");
+        assert_eq!(setup_failures(&app).len(), 1, "a refusal is not a failure");
+        *app.state::<Shell>().root.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(record.parent().expect("record parent"));
+    }
+
+    /// Seen on Windows (Podman): a relaunch found OpenBot's machine stopped, started it, and ran
+    /// Start without setup's engine check, so every event of that launch said engine `none`, and the
+    /// Start that failed after it looked like a computer with no engine. Events now say the
+    /// installation's engine from launch, an engine that is there and stopped is that engine, and
+    /// Start's events say the engine Start runs on, for both engines.
+    #[test]
+    fn every_event_says_the_engine_a_relaunch_runs_on() {
+        if crate::test_support::isolated_process(
+            "tests::every_event_says_the_engine_a_relaunch_runs_on",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let telemetry_app = |label: &str| {
+            tauri::test::mock_builder()
+                .manage(Shell::default())
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                    temp_root(label),
+                    true,
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap()
+        };
+
+        // Podman, its machine stopped by a restart: said from launch, before anything answers.
+        let podman_root = temp_root("openbot-relaunch-engine-podman");
+        write_installed_deployment(&podman_root);
+        preparation::save_engine(&podman_root, engine::Engine::Podman).unwrap();
+        let app = telemetry_app("openbot-relaunch-engine-podman-telemetry");
+        desktop_telemetry::installed_engine(app.handle(), &podman_root);
+        desktop_telemetry::observe_engine(
+            app.handle(),
+            &engine::EngineStatus {
+                engine: Some(engine::Engine::Podman),
+                address: None,
+                responding: false,
+                engine_socket: None,
+                detail: "podman is installed but not answering.".into(),
+            },
+        );
+        let sent = app.state::<desktop_telemetry::DesktopTelemetry>();
+        assert_eq!(
+            sent.queued(),
+            vec![telemetry::EventData::EngineDetected {
+                engine: telemetry::Engine::Podman,
+                responding: false,
+            }]
+        );
+        assert_eq!(sent.queued_engines(), vec![telemetry::Engine::Podman]);
+        let _ = std::fs::remove_dir_all(podman_root);
+
+        // Docker: Start, through the app's command, says the engine it runs on, with no engine
+        // check before it.
+        let root = temp_root("openbot-relaunch-engine-docker");
+        write_installed_deployment(&root);
+        remember_local_intelligence_key(&root);
+        let _path = SerializedPath::set_only_with("docker", "dead-service");
+        let app = telemetry_app("openbot-relaunch-engine-docker-telemetry");
+        desktop_telemetry::follow_the_engine(app.handle());
+        start_through_the_command(&app, &root).expect_err("the fixture's dead service fails Start");
+        let sent = app.state::<desktop_telemetry::DesktopTelemetry>();
+        let failed: Vec<_> = sent
+            .queued()
+            .into_iter()
+            .zip(sent.queued_engines())
+            .filter(|(event, _)| matches!(event, telemetry::EventData::SetupFailed { .. }))
+            .map(|(_, engine)| engine)
+            .collect();
+        assert_eq!(failed, vec![telemetry::Engine::Docker]);
+        assert_eq!(
+            desktop_telemetry::runtime_env(app.handle())
+                .get("OPENBOT_ENGINE")
+                .map(String::as_str),
+            Some("docker"),
+            "the server is told the same engine"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -29128,6 +29407,7 @@ fn main() {
                 cause,
                 cli_step: Some(telemetry::CliStep::named(cli_step)),
                 cli_step_reason: Some(reason),
+                server_wait: None,
             }]
         };
         // A step's command that exited, as `local-process.ts` logs it.
@@ -29596,6 +29876,7 @@ fn main() {
                     cause: None,
                     cli_step: None,
                     cli_step_reason: None,
+                    server_wait: None,
                 }],
                 "{status}"
             );

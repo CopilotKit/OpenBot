@@ -61,6 +61,11 @@ pub struct Problem {
     /// `shortfall` and `cause`, and a problem stays small.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub room: Option<Box<Room>>,
+    /// Nothing was tried: OpenBot turned the ask down before doing anything, because something
+    /// else holds what it needs (a Start already under way, an update, a Stop). Said to the person
+    /// like any problem, and never counted as a setup failure (`refusal`).
+    #[serde(skip)]
+    pub refused: bool,
 }
 
 /// Room on this computer, beside a failure.
@@ -100,6 +105,21 @@ impl Problem {
             out_of_memory: false,
             kind: None,
             room: None,
+            refused: false,
+        }
+    }
+
+    /**
+    An ask turned down before anything was tried, because something else holds what it needs: a
+    Start under way, an update, a Stop. Said as `plain` is, and marked so the usage data never counts
+    it as a setup failure. The mark, not the sentence: telling them apart by the words missed every
+    refusal whose words were not on a list, and on Windows one refusal pressed again and again sent
+    twenty-odd setup failures in two minutes for one failed Start.
+    */
+    pub fn refusal(said: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            ..Self::plain(said)
         }
     }
 
@@ -117,6 +137,7 @@ impl Problem {
             out_of_memory: false,
             kind: None,
             room: None,
+            refused: false,
         }
     }
 

@@ -86,6 +86,21 @@ impl DesktopTelemetry {
             .unwrap_or_default()
     }
 
+    /// The engine each queued event says, in order.
+    #[cfg(test)]
+    pub(crate) fn queued_engines(&self) -> Vec<telemetry::Engine> {
+        self.emitter
+            .snapshot()
+            .map(|state| {
+                state
+                    .queue
+                    .into_iter()
+                    .map(|event| event.context.engine)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// `data` saved as an earlier run of the app saved it, with nothing sent.
     #[cfg(test)]
     pub(crate) fn record_for_test(&self, data: telemetry::EventData) {
@@ -187,6 +202,7 @@ fn open_then_launch<R: tauri::Runtime>(
         log::warn!("[telemetry] local setup telemetry could not initialize");
         return;
     }
+    follow_the_engine(app);
     // The same reading of the choice that opened the state: one decision for the launch.
     first_screen(app, setup_ended);
 }
@@ -669,8 +685,12 @@ fn saved_then_sent<R: tauri::Runtime>(
     }
 }
 
-pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
-    let engine = status.address.as_ref().map(|address| address.engine);
+/**
+The engine every event says from here on, and the one OpenBot's server is told it runs on: the
+engine an engine check found (`observe_engine`), the engine the app settled on wherever it did
+(`follow_the_engine`), or at launch the engine the installation was set up on (`installed_engine`).
+*/
+pub fn engine_in_use<R: tauri::Runtime>(app: &tauri::AppHandle<R>, engine: Option<engine::Engine>) {
     let kind = match engine {
         Some(engine::Engine::Docker) => telemetry::Engine::Docker,
         Some(engine::Engine::Podman) => telemetry::Engine::Podman,
@@ -685,6 +705,46 @@ pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &eng
             );
         }
     }
+}
+
+/**
+The engine the app settles on, wherever it does, is the engine every event says (`engine_in_use`).
+
+Before, only setup's engine check said it (`observe_engine`). A relaunch that found OpenBot's Podman
+machine stopped started it and ran Start without that check, so every event of that launch said no
+engine, as if there were none, and the failure that followed could not be told apart from a
+computer with no engine at all.
+*/
+pub fn follow_the_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let app = app.clone();
+    openbot_desktop_lib::local_eval::when_engine_used(move |engine| {
+        engine_in_use(&app, Some(engine));
+    });
+}
+
+/// At launch, before anything asks the engine: the one the installation in `root` was set up on
+/// (`preparation::saved_engine`), so a launch's first events say it. Nothing for one never set up.
+pub fn installed_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &std::path::Path) {
+    if let Some(engine) = openbot_desktop_lib::preparation::saved_engine(root) {
+        engine_in_use(app, Some(engine));
+    }
+}
+
+/// An engine check's answer: the event that says it, and the engine every later event says. An
+/// engine that is there and not answering (OpenBot's Podman machine stopped) is that engine, not
+/// answering, never "none", which is for a computer with no engine.
+pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
+    let engine = status
+        .address
+        .as_ref()
+        .map(|address| address.engine)
+        .or(status.engine);
+    let kind = match engine {
+        Some(engine::Engine::Docker) => telemetry::Engine::Docker,
+        Some(engine::Engine::Podman) => telemetry::Engine::Podman,
+        None => telemetry::Engine::None,
+    };
+    engine_in_use(app, engine);
     record(
         app,
         telemetry::EventData::EngineDetected {
@@ -716,6 +776,8 @@ pub struct SetupFailure {
     /// For a failed CLI call: the step its `cli.log` says failed, and how it ended.
     pub cli_step: Option<telemetry::CliStep>,
     pub cli_step_reason: Option<telemetry::CliStepReason>,
+    /// For a Start whose server never got ready: what its wait last got (`stack::ServerWait`).
+    pub server_wait: Option<openbot_desktop_lib::stack::ServerWait>,
 }
 
 impl SetupFailure {
@@ -733,7 +795,14 @@ impl SetupFailure {
             cause: None,
             cli_step: None,
             cli_step_reason: None,
+            server_wait: None,
         }
+    }
+
+    /// With what a Start's wait for its server last got.
+    pub fn with_server_wait(mut self, wait: openbot_desktop_lib::stack::ServerWait) -> Self {
+        self.server_wait = Some(wait);
+        self
     }
 
     /**
@@ -801,6 +870,7 @@ impl SetupFailure {
             cause: self.cause,
             cli_step: self.cli_step,
             cli_step_reason: self.cli_step_reason,
+            server_wait: self.server_wait,
         }
     }
 }
@@ -2794,6 +2864,7 @@ mod tests {
                     cause: None,
                     cli_step: None,
                     cli_step_reason: None,
+                    server_wait: None,
                 },
                 telemetry::EventData::SignIn {
                     outcome: telemetry::SignInOutcome::Restored,
