@@ -1596,6 +1596,7 @@ export * from "./minimumClients";
 export * from "./modelAllowlist";
 export * from "./modelAllowlistChange";
 export * from "./modelCatalogue";
+export * from "./modelCatalogueBotParameter";
 export * from "./modelCatalogueConnection";
 export * from "./modelCatalogueConversationParameter";
 export * from "./modelCatalogueExposure";

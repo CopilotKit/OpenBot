@@ -257,7 +257,9 @@ paths:
         models, and the fields beside it describe the default connection.
         With conversation, where Bot Admin is offered and that conversation's
         Bot allows only some models, the models are narrowed once more to the
-        ones the Bot allows, its own default always among them.
+        ones the Bot allows, its own default always among them. With bot,
+        the same for a conversation not started yet with that Bot, such as
+        home's picker once a Bot is chosen.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -266,6 +268,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ModelCatalogueView'
         - $ref: './bot-admin-instructions.yaml#/components/parameters/ModelCatalogueConversation'
+        - $ref: './bot-admin-instructions.yaml#/components/parameters/ModelCatalogueBot'
       responses:
         '200':
           description: The models Bots can run on.
