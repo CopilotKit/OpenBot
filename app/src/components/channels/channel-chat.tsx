@@ -77,6 +77,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   carryOnInConversation,
@@ -91,7 +92,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { useCatchUp } from "@/lib/channels/catch-up";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
@@ -363,6 +363,8 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+/** No turn's refusal drawn: the notice over the box says it for all of them. */
+const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
 const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
 
@@ -4620,7 +4622,15 @@ export function ChannelChat({
    */
   const stopShown =
     !endsTurn && (agentWorking || runsInFlight > 0 || carriedByServer);
-  const shownEnding = stoppedTurn;
+  /*
+   * A Bot the person can no longer use is said once, by the notice over the box that names it and who
+   * to ask (`unavailableBot`). The turn it refused says nothing of its own under the messages then:
+   * two notices said the same thing. A server that doesn't name the Bot leaves the turn's own line as
+   * the only word, so the person is never told nothing.
+   */
+  const lostBot = channel.unavailableBot !== undefined;
+  const shownEnding = lostBot ? null : stoppedTurn;
+  const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -4977,7 +4987,7 @@ export function ChannelChat({
              */
             stopped={shownEnding ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.
-            refusals={refused.refusals}
+            refusals={shownRefusals}
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
@@ -4986,7 +4996,7 @@ export function ChannelChat({
              * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              shownEnding !== null || refused.refusals.size > 0 ? (
+              shownEnding !== null || shownRefusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -5003,7 +5013,7 @@ export function ChannelChat({
                     onlyWhenSaid={!picksModel}
                     said={[
                       ...(shownEnding !== null ? [shownEnding.message] : []),
-                      ...refused.refusals.values(),
+                      ...shownRefusals.values(),
                     ]}
                   />
                 </>

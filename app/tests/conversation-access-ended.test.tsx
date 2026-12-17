@@ -85,8 +85,11 @@ const BOT_NOT_FOUND = {
   retryable: false,
 };
 
-/** One page's server: whether the Bot is still this person's, and what it was asked. */
-type Server = { gone: boolean; asked: string[] };
+/**
+ * One page's server: whether the Bot is still this person's, whether it names a Bot the person lost
+ * on the conversation (a server from before `unavailableBot` doesn't), and what it was asked.
+ */
+type Server = { gone: boolean; names: boolean; asked: string[] };
 
 /** What the server answers: a status and a body, or nothing for an address it does not have. */
 function answer(
@@ -143,7 +146,7 @@ function answer(
           active: true,
           lastMessageAt: "2026-11-15T09:20:00.000Z",
           work: [],
-          ...(server.gone ? { unavailableBot: LOST } : {}),
+          ...(server.gone && server.names ? { unavailableBot: LOST } : {}),
         },
       },
     };
@@ -302,6 +305,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  names = true,
 ): Promise<{ page: Page; server: Server }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -311,7 +315,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const server: Server = { gone: false, asked: [] };
+  const server: Server = { gone: false, names, asked: [] };
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -359,8 +363,11 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               "What is 110 plus 707? Reply with the number only.",
             );
             await page.getByRole("button", { name: "Send message" }).click();
-            const stopped = page.getByTestId("transcript-stopped");
-            await stopped.waitFor({ timeout: 15_000 });
+            // In place, never a toast: which Bot, why and who to ask, where she would have written.
+            const notice = page
+              .getByRole("status")
+              .filter({ hasText: "Pipeline Bot isn't available to you" });
+            await notice.waitFor({ timeout: 15_000 });
             await style(page);
             // Long enough for three of the control read's seconds to have gone by.
             await page.waitForTimeout(3_300);
@@ -374,12 +381,12 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               });
             }
 
-            await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
-            // In place, never a toast: which Bot, why and who to ask, where she would have written.
-            const notice = page
-              .getByRole("status")
-              .filter({ hasText: "Pipeline Bot isn't available to you" });
             await expectSettled(() => notice.count()).toBe(1);
+            // Said once: the refused turn's own line gives way to the notice that names the Bot.
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() => page.getByText(SENTENCE).count()).toBe(0);
             await expectSettled(() => notice.getAttribute("data-reason")).toBe(
               "unshared",
             );
@@ -411,8 +418,8 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
             await expectSettled(() =>
               page.getByText(/quit and reopen/).count(),
             ).toBe(0);
-            // The sentence is the app's own error style, inside the window.
-            const drawn = await stopped.evaluate((line) => {
+            // The notice is inside the window, and nothing scrolls sideways.
+            const drawn = await notice.evaluate((line) => {
               const rect = line.getBoundingClientRect();
               return {
                 inside: rect.left >= 0 && rect.right <= innerWidth,
@@ -432,4 +439,37 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
             await page.close();
           }
         }, 90_000);
+
+  /*
+   * A server from before `unavailableBot` names no Bot on the conversation. The refused turn's own
+   * line is then the only word, and it stays, so she is never told nothing.
+   */
+  for (const engine of engines)
+    test(`on a server that doesn't name the Bot, the refused turn still says so, in ${engine}`, async () => {
+      const { page, server } = await open(
+        engine,
+        "light",
+        { width: 1440, height: 900 },
+        false,
+      );
+      try {
+        server.gone = true;
+        await page.getByRole("textbox", { name: "Message" }).click();
+        await page.keyboard.type(
+          "What is 110 plus 707? Reply with the number only.",
+        );
+        await page.getByRole("button", { name: "Send message" }).click();
+        const stopped = page.getByTestId("transcript-stopped");
+        await stopped.waitFor({ timeout: 15_000 });
+        await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
+        // Long enough for the conversation's read again to have come back, naming nobody.
+        await page.waitForTimeout(1_500);
+        await expectSettled(() =>
+          page.locator('[data-slot="lost-bot"]').count(),
+        ).toBe(0);
+        await expectSettled(() => stopped.count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });

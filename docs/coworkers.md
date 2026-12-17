@@ -122,7 +122,9 @@ to ask, wherever you meet it:
 
 - **In a conversation with it.** A notice above the box to write in says "Sales Bot isn't shared
   with you any more. Ask Ana Ruiz to share it with you again.", and the box turns off. What you
-  already said stays there to read. A message you send to it is refused with the same words.
+  already said stays there to read. It is said once, in that notice: a message the Bot refused
+  shows no second line of its own under it. A server too old to name the Bot still shows that
+  line, so you're never told nothing.
 - **On Tasks.** What the Bot found for you is off the list, and a line says how many items and the
   same reason. Your other Bots' items stay. Once the Bot is shared with you again, its items come
   back by themselves.
