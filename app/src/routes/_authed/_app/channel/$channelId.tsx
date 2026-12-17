@@ -6,6 +6,13 @@ import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import {
+  ChiefOfStaffActions,
+  ChiefOfStaffIntro,
+  ChiefOfStaffLinks,
+  ChiefOfStaffOverConversation,
+  useIsChiefOfStaffConversation,
+} from "@/components/chief-of-staff/in-conversation";
+import {
   ARTIFACT_PANEL_WIDTH,
   ArtifactPanelViewer,
   artifactPanelSearch,
@@ -152,6 +159,8 @@ function RouteComponent() {
   useEffect(() => {
     if (lostAccess) forgetKeptConversation(channelId);
   }, [lostAccess, channelId]);
+  // The Chief of Staff's own conversation is its page: it adds what it has to this one.
+  const chief = useIsChiefOfStaffConversation(channelId);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -411,8 +420,10 @@ function RouteComponent() {
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
                 ) : null}
+                {chief ? <ChiefOfStaffLinks /> : null}
               </div>
               <div className="flex shrink-0 flex-row gap-1.5">
+                {chief ? <ChiefOfStaffActions /> : null}
                 {task ? (
                   <Button
                     aria-label="Task details"
@@ -478,8 +489,10 @@ function RouteComponent() {
           {agentId && channel.data?.agentIds.length === 1 ? (
             <BotPausedBanner agentId={agentId} />
           ) : null}
+          {chief && channel.data ? <ChiefOfStaffOverConversation /> : null}
           <ChannelBody
             channel={channel.data}
+            intro={chief ? <ChiefOfStaffIntro /> : undefined}
             isPending={channel.isPending}
             notHere={notHere}
             waitingForOpenBot={lost}
@@ -504,12 +517,15 @@ function RouteComponent() {
  */
 function ChannelBody({
   channel,
+  intro,
   isPending,
   notHere,
   waitingForOpenBot,
   failure,
 }: {
   channel: AgentChannel | undefined;
+  /** The transcript's top in place of the Bot's intro (`ChannelChat`'s `intro`). */
+  intro?: ReactNode;
   isPending: boolean;
   /** The organization the person works in answered it isn't there (`useConversationElsewhere`). */
   notHere: ConversationNotHere | undefined;
@@ -569,6 +585,7 @@ function ChannelBody({
   return (
     <ChannelChat
       channel={channel}
+      intro={intro}
       key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />
