@@ -39,6 +39,7 @@ import { useSetup } from "./setup-context";
 import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** The Bot fades in over this, in the middle. */
 const WHO_IN_S = 0.6;
@@ -235,12 +236,31 @@ export function FirstTaskStep({ finish }: StepProps) {
   const [busy, setBusy] = React.useState(false);
   const going = React.useRef(false);
   const [error, setError] = React.useState<Failure | null>(null);
-  const go = (text: string) => {
+  const go = (text: string, typed: boolean) => {
     const words = text.trim();
     if (going.current || words === "") return;
     going.current = true;
     setBusy(true);
     setError(null);
+    /*
+     * Onboarding's analytics: a suggestion, named by our own words for it (`triage_my_inbox`) and
+     * its place in the list, or something typed, of which only how many words it had is sent.
+     */
+    const picked = typed
+      ? -1
+      : suggestions.findIndex((task) => task.text === words);
+    void trackOnboarding("task", "sent", {
+      source: typed ? "typed" : "suggestion",
+      suggestionsOffered: Math.min(suggestions.length, 10),
+      ...(typed
+        ? { wordCount: Math.min(words.split(/\s+/).length, 10_000) }
+        : picked >= 0 && picked < 10
+          ? {
+              suggestion: asValue(suggestions[picked]?.text ?? ""),
+              suggestionIndex: picked,
+            }
+          : {}),
+    });
     finish(
       () => void navigate({ to: "/", state: { firstTask: words } as never }),
       // Already drawn as the app: the app takes its place, with no fade to an empty page.
@@ -376,7 +396,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                      * so the first row is the picked one.
                      */
                     key={suggestions.map((task) => task.text).join("\n")}
-                    onSubmit={(value) => go(value)}
+                    onSubmit={(value) => go(value, false)}
                     options={suggestions.map((task) => ({
                       value: task.text,
                       label: task.text,
@@ -438,7 +458,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                       />
                     </>
                   }
-                  onSubmit={(draft) => go(draft.text)}
+                  onSubmit={(draft) => go(draft.text, true)}
                   placeholder="What would you like me to do?"
                 />
               </div>

@@ -19,6 +19,7 @@ import {
 } from "@/lib/approvals";
 import { loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
  * The approval step's one setting, offered on the step rather than described: Extra vigilant, the
@@ -55,7 +56,21 @@ export function AskFirstSwitch() {
             aria-label={ASK_FIRST_TITLE}
             checked={checked}
             disabled={inbox.isPending || preferences.isPending}
-            onCheckedChange={(enabled) => preferences.mutate({ enabled })}
+            onCheckedChange={(enabled) =>
+              preferences.mutate(
+                { enabled },
+                {
+                  onSuccess: () =>
+                    void trackOnboarding("preferences", "vigilant_changed", {
+                      on: enabled,
+                    }),
+                  onError: () =>
+                    void trackOnboarding("preferences", "failed", {
+                      reason: "vigilant_failed",
+                    }),
+                },
+              )
+            }
           />
         </ItemActions>
       </Item>

@@ -2,6 +2,7 @@ import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { appConfig } from "@/lib/generated/application-config";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
 import { BookingCalendar } from "./booking-calendar";
@@ -30,6 +31,24 @@ export function BusinessStep({ next, back }: StepProps) {
     [],
   );
   const booking = offer === "calendar" || offer === "booked";
+  // Onboarding's analytics: the calendar opened, a demo booked, or the calendar that failed.
+  const seen = React.useRef<OfferState>("offer");
+  React.useEffect(() => {
+    if (seen.current === offer) return;
+    const from = seen.current;
+    seen.current = offer;
+    if (offer === "calendar") void trackOnboarding("business", "demo_opened");
+    else if (offer === "booked")
+      void trackOnboarding("business", "demo_booked");
+    else if (offer === "failed")
+      void trackOnboarding("business", "calendar_failed");
+    else if (from === "calendar")
+      void trackOnboarding("business", "calendar_closed");
+  }, [offer]);
+  const notNow = () => {
+    void trackOnboarding("business", "not_now");
+    next();
+  };
   React.useEffect(() => {
     if (offer === "calendar") heading.current?.focus({ preventScroll: true });
     else if (offer !== "offer" || returned.current)
@@ -139,7 +158,7 @@ export function BusinessStep({ next, back }: StepProps) {
                 </Button>
               )}
               <Button
-                onClick={next}
+                onClick={offer === "booked" ? next : notNow}
                 ref={offer === "booked" ? actionButton : undefined}
                 variant={offer === "booked" ? "default" : "ghost"}
               >
@@ -153,13 +172,14 @@ export function BusinessStep({ next, back }: StepProps) {
                   Back
                 </Button>
               )}
-              <Button onClick={next} variant="ghost">
+              <Button onClick={notNow} variant="ghost">
                 Not now
               </Button>
               <Button
                 ref={actionButton}
                 onClick={() => {
                   if (offer === "failed") {
+                    void trackOnboarding("business", "booking_page_opened");
                     window.open(BUSINESS_URL, "_blank", "noopener,noreferrer");
                     next();
                   } else {

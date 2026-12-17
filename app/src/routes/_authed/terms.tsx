@@ -26,6 +26,7 @@ import { ClientError } from "@/lib/client";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
 import { prefetchOnboardingFacts } from "@/lib/onboarding/facts";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { acceptServiceTermsMutationOptions } from "@/lib/service-terms/mutations";
 import {
   afterTerms,
@@ -139,6 +140,25 @@ function TermsScreen() {
   // had, so the screen stays where the person is.
   const failed = terms.error && !terms.data;
   const welcome = !changed && !showAgreement && !failed;
+
+  /*
+   * What onboarding's analytics count here (lib/onboarding/telemetry.ts): the screen shown, once,
+   * with whether it is the updated terms; the terms that failed to load; Get started; agreeing, and
+   * a refusal of it. Somebody with nothing to agree to, who moves straight on, is not counted.
+   */
+  const reported = React.useRef({ shown: false, failed: false });
+  React.useEffect(() => {
+    if (reported.current.shown || terms.data?.acceptanceNeeded !== true) return;
+    reported.current.shown = true;
+    void trackOnboarding("terms", "shown", {
+      updated: Boolean(terms.data.accepted),
+    });
+  }, [terms.data]);
+  React.useEffect(() => {
+    if (!failed || reported.current.failed) return;
+    reported.current.failed = true;
+    void trackOnboarding("terms", "failed", { reason: "load_failed" });
+  }, [failed]);
   React.useLayoutEffect(() => {
     if (!moved.current) return;
     moved.current = false;
@@ -212,7 +232,13 @@ function TermsScreen() {
           onClick={() => {
             if (!current || !checked || accept.isPending || leaving) return;
             setPressed(true);
-            accept.mutate(current.version);
+            accept.mutate(current.version, {
+              onSuccess: () => void trackOnboarding("terms", "agreed"),
+              onError: () =>
+                void trackOnboarding("terms", "failed", {
+                  reason: "agree_failed",
+                }),
+            });
           }}
         >
           Agree and continue
@@ -239,6 +265,7 @@ function TermsScreen() {
           <WelcomeContent
             onStart={() => {
               moved.current = true;
+              void trackOnboarding("terms", "get_started");
               setShowAgreement(true);
             }}
             startRef={startButton}

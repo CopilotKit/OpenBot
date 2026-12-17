@@ -527,6 +527,7 @@ export function ChooseConnection({
   onProviderChosen,
   onProviderSelectionChange,
   onSelectConnected,
+  onFailure,
   scopeOptions,
 }: {
   /**
@@ -562,6 +563,21 @@ export function ChooseConnection({
   scopeOptions?: ReactNode;
   /** Onboarding returns to the summary when a working provider is selected. */
   onSelectConnected?: () => void;
+  /**
+   * Connecting failed, for onboarding's analytics: a sign-in that failed, a code the server
+   * refused, the provider's own page pasted in its place, or a connection the server refused.
+   * Only fixed reasons and the HTTP status: never what the person typed or what the server said.
+   */
+  onFailure?: (failure: {
+    provider: AiConnectionProvider | null;
+    login: AiConnectionLogin | null;
+    reason:
+      | "sign_in_failed"
+      | "code_refused"
+      | "wrong_page_pasted"
+      | "connect_failed";
+    status?: number;
+  }) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const initialFocusRow = useRef<HTMLButtonElement>(null);
@@ -1085,6 +1101,7 @@ export function ChooseConnection({
       setWaiting(null);
       setSigningIn(false);
       setSignInFailure(failureOf(error, "Couldn't sign in. Try again."));
+      failed("sign_in_failed", error);
     }
   }
 
@@ -1103,6 +1120,7 @@ export function ChooseConnection({
       signInId && provider?.id === "openai" ? wrongPage(pasted) : null;
     if (wrong) {
       setSignInFailure({ message: wrong });
+      failed("wrong_page_pasted");
       return;
     }
     setSigningIn(true);
@@ -1122,6 +1140,12 @@ export function ChooseConnection({
     } catch (error) {
       if (run.current !== mine) return;
       setSignInFailure(failureOf(error, "Couldn't sign in. Try again."));
+      failed(
+        signInId && error instanceof ClientError && error.status === 400
+          ? "code_refused"
+          : "sign_in_failed",
+        error,
+      );
       /*
        * The server refused what was pasted (400: from another sign-in, or with no code in it) and
        * the sign-in waits on: the box stays open for the right one. Anything else, a sign-in that
@@ -1172,6 +1196,18 @@ export function ChooseConnection({
     );
   }
 
+  function failed(
+    reason: Parameters<NonNullable<typeof onFailure>>[0]["reason"],
+    error?: unknown,
+  ) {
+    onFailure?.({
+      provider: provider?.id ?? null,
+      login,
+      reason,
+      ...(error instanceof ClientError ? { status: error.status } : {}),
+    });
+  }
+
   function send(body: AiConnectionInput) {
     if (connect.isPending) return;
     connect.mutate(
@@ -1185,6 +1221,7 @@ export function ChooseConnection({
           setApiKey("");
           onConnected(connected);
         },
+        onError: (error) => failed("connect_failed", error),
       },
     );
   }

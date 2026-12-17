@@ -28,6 +28,7 @@ import {
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
@@ -49,6 +50,16 @@ export function AppsStep({ next, back }: StepProps) {
     deployment.data?.edition === "personal" ||
     (role !== undefined && role !== "member");
   const apps = useQuery(onboardingAppsQueryOptions(canAdd));
+
+  // How many apps the step offered, once they are in: onboarding's analytics.
+  const listed = React.useRef(false);
+  React.useEffect(() => {
+    if (!apps.data || listed.current) return;
+    listed.current = true;
+    void trackOnboarding("apps", "listed", {
+      count: Math.min(apps.data.length, 100),
+    });
+  }, [apps.data]);
 
   const sentence = appsSentence({
     memory: offersMemory(deployment.data),
@@ -122,8 +133,42 @@ function AppCard({ app }: { app: OnboardingApp }) {
     if (connected && waiting) stopWaiting();
   }, [connected, waiting, stopWaiting]);
 
+  /*
+   * What happened to this app, for onboarding's analytics (lib/onboarding/telemetry.ts): pressed,
+   * connected after a press, its sign-in tab blocked, or a failure, each once per card. The app is
+   * named by its key (`gmail`), never by anything the person typed.
+   */
+  const name = asValue(app.key);
+  const pressed = React.useRef(false);
+  const told = React.useRef(new Set<string>());
+  const once = (
+    action: "app_connected" | "sign_in_blocked" | "failed",
+    reason?: "add_failed" | "connect_failed" | "needs_key",
+  ) => {
+    const id = `${action}:${reason ?? ""}`;
+    if (told.current.has(id)) return;
+    told.current.add(id);
+    void trackOnboarding("apps", action, { app: name, reason });
+  };
+  React.useEffect(() => {
+    if (connected && pressed.current) once("app_connected");
+  });
+  React.useEffect(() => {
+    if (connect.blockedUrl && !connected) once("sign_in_blocked");
+  });
+  React.useEffect(() => {
+    if (add.error) once("failed", "add_failed");
+    else if (connect.error) once("failed", "connect_failed");
+    else if (connect.needsKey) once("failed", "needs_key");
+  });
+
   const press = () => {
     if (connected) return;
+    pressed.current = true;
+    void trackOnboarding("apps", "app_pressed", {
+      app: name,
+      added: Boolean(serverId),
+    });
     if (serverId) {
       connect.open(serverId);
       return;

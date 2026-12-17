@@ -25,7 +25,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { loadFailure } from "@/lib/load-failure";
 import type { AiStepKind } from "@/lib/onboarding/steps";
-import { reportAiStep } from "@/lib/onboarding/telemetry";
+import { reportAiStep, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { AiWayOut } from "./ai-way-out";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
@@ -187,6 +187,31 @@ export function AiOnboardingStep({
     if (nextScope === scope) return;
     scopeFocus.current = true;
     setScope(nextScope);
+    // Who the connection is for, chosen after the provider: what provider_clicked can't say.
+    void trackOnboarding(
+      "ai",
+      "scope_chosen",
+      { scope: nextScope },
+      { provider: selected },
+    );
+  }
+
+  function connectFailed(failure: {
+    provider: AiConnectionProvider | null;
+    login: AiConnectionLogin | null;
+    reason:
+      | "sign_in_failed"
+      | "code_refused"
+      | "wrong_page_pasted"
+      | "connect_failed";
+    status?: number;
+  }) {
+    void trackOnboarding(
+      "ai",
+      "connect_failed",
+      { reason: failure.reason, status: failure.status },
+      { connects, provider: failure.provider, login: failure.login },
+    );
   }
 
   function focusScopeButton(button: HTMLButtonElement | null) {
@@ -197,6 +222,7 @@ export function AiOnboardingStep({
   }
 
   function addMore() {
+    void trackOnboarding("ai", "add_more");
     if (currentList.data == null && canShare) {
       setScope(scope === "personal" ? "organization" : "personal");
     }
@@ -256,6 +282,7 @@ export function AiOnboardingStep({
                   list="onboarding"
                   mode={mode}
                   onConnected={closeChooser}
+                  onFailure={connectFailed}
                   onProviderChosen={providerChosen}
                   onProviderSelectionChange={selectProvider}
                   onSelectConnected={adding ? closeChooser : undefined}
@@ -335,7 +362,15 @@ export function AiOnboardingStep({
         )}
         {!selected && (
           <StepActions>
-            <StepContinue disabled={holdsBack} onClick={next}>
+            <StepContinue
+              disabled={holdsBack}
+              onClick={() => {
+                // Skip for now: on without an AI.
+                if (!usable && !holdsBack)
+                  void trackOnboarding("ai", "skipped");
+                next();
+              }}
+            >
               {usable || holdsBack ? "Continue" : "Skip for now"}
             </StepContinue>
             {summary && canAdd && (
@@ -345,7 +380,13 @@ export function AiOnboardingStep({
               </Button>
             )}
             {summary && !canAdd && (
-              <Button onClick={() => setChanging(true)} variant="ghost">
+              <Button
+                onClick={() => {
+                  void trackOnboarding("ai", "change");
+                  setChanging(true);
+                }}
+                variant="ghost"
+              >
                 Change
               </Button>
             )}

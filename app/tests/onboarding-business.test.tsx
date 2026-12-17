@@ -204,3 +204,19 @@ test("a calendar that can't load brings the card back with Open booking page, wh
   ]);
   await atStep(view, "task");
 });
+
+test("onboarding's analytics: the calendar opened, closed with Back, and Not now", async () => {
+  const server = serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=business");
+  const told = (action: string) =>
+    server.onboardingEvents.filter(
+      ({ body }) => body.step === "business" && body.action === action,
+    );
+  fireEvent.click(await view.findByRole("button", { name: "Book a demo" }));
+  await calendar(view);
+  await waitFor(() => expect(told("demo_opened")).toHaveLength(1));
+  fireEvent.click(await view.findByRole("button", { name: "Back" }));
+  await waitFor(() => expect(told("calendar_closed")).toHaveLength(1));
+  fireEvent.click(await view.findByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(told("not_now")).toHaveLength(1));
+});

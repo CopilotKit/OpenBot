@@ -17,6 +17,7 @@ import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { SetupContext } from "@/components/onboarding/setup-context";
 import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
+import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { useSetupActivity } from "@/components/onboarding/use-setup-activity";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
@@ -50,6 +51,7 @@ import {
   stepsFor,
 } from "@/lib/onboarding/steps";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { queryClient } from "@/query-client";
 
 const isStepId = (value: unknown): value is StepId =>
@@ -253,6 +255,15 @@ function OnboardingSteps({
   const saved = reachable(stepForNumber(me.data?.onboarding?.step));
   const current: StepId = asked ?? saved ?? ids[0] ?? "about";
   const next = search.next;
+  const progress = finished
+    ? undefined
+    : setupProgress(ids, current, facts.terms);
+  const leaveBy = useStepTracking({
+    current,
+    progress,
+    facts,
+    returning: finished,
+  });
   const previous = React.useRef(current);
   const activeScreen = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -326,7 +337,14 @@ function OnboardingSteps({
     then: () => void,
     { fade = true }: { fade?: boolean } = {},
   ) => {
-    if (!finished) await complete.mutateAsync(undefined);
+    leaveBy("finish");
+    try {
+      if (!finished) await complete.mutateAsync(undefined);
+    } catch (error) {
+      leaveBy(null);
+      void trackOnboarding(current, "failed", { reason: "complete_failed" });
+      throw error;
+    }
     if (fade) {
       setLeaving(true);
       // A timer, not the animation's end: navigation must also happen in a background tab.
@@ -342,8 +360,19 @@ function OnboardingSteps({
   const at = ids.indexOf(current);
   const props: StepProps = {
     next:
-      at >= 0 && at < ids.length - 1 ? () => move(ids[at + 1], "forward") : out,
-    back: at > 0 ? () => move(ids[at - 1], "back") : undefined,
+      at >= 0 && at < ids.length - 1
+        ? () => {
+            leaveBy("continue");
+            move(ids[at + 1], "forward");
+          }
+        : out,
+    back:
+      at > 0
+        ? () => {
+            leaveBy("back");
+            move(ids[at - 1], "back");
+          }
+        : undefined,
     finish,
   };
 
@@ -389,9 +418,7 @@ function OnboardingSteps({
             step: current,
             identity: activity.identity,
             rows: activity.rows,
-            progress: finished
-              ? undefined
-              : setupProgress(ids, current, facts.terms),
+            progress,
             confirmNotifications: () => setNotificationsConfirmed(true),
           }}
         >

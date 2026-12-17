@@ -29,6 +29,7 @@ import {
 } from "./step-content";
 import type { StepProps } from "./step-props";
 import { WorkspacePreview } from "./workspace-preview";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
  * About you: draft changes are visible in the workspace preview.
@@ -74,22 +75,29 @@ export function AboutStep({ next, back }: StepProps) {
 
   const save = async () => {
     setFailed(null);
+    // Whether each was changed, for onboarding's analytics: never the name itself.
+    const nameChanged = typedName !== knownName;
+    const renamed =
+      team &&
+      editable &&
+      Boolean(currentId) &&
+      currentName !== undefined &&
+      typedOrganization !== currentName;
     try {
-      if (typedName !== knownName) await saveName.mutateAsync(typedName);
-      if (
-        team &&
-        editable &&
-        currentId &&
-        currentName !== undefined &&
-        typedOrganization !== currentName
-      ) {
+      if (nameChanged) await saveName.mutateAsync(typedName);
+      if (renamed && currentId) {
         await rename.mutateAsync({
           organizationId: currentId,
           name: typedOrganization,
         });
       }
+      void trackOnboarding("about", "saved", {
+        nameChanged,
+        organizationRenamed: renamed,
+      });
       next();
     } catch (error) {
+      void trackOnboarding("about", "failed", { reason: "save_failed" });
       setFailed(failureOf(error, "Couldn't save that. Try again.").message);
     }
   };

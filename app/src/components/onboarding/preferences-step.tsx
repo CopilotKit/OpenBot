@@ -29,6 +29,7 @@ import {
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
 const BLOCKED =
@@ -97,13 +98,24 @@ function NotificationsSwitch() {
   // Read once the answer is in: the browser's, or macOS's or Windows' in OpenBot Desktop.
   const permission = useNotificationPermission();
   const [answered, setAnswered] = React.useState(false);
+  // Onboarding's analytics: notifications allowed once the browser says so, or blocked.
+  const allowedTold = React.useRef(false);
   React.useEffect(() => {
-    if (!answered || permission === "granted" || permission === "checking")
+    if (!answered || permission === "checking") return;
+    if (permission === "granted") {
+      if (!allowedTold.current) {
+        allowedTold.current = true;
+        void trackOnboarding("preferences", "notifications_allowed");
+      }
       return;
+    }
     setAnswered(false);
     setOn(false);
     // A prompt closed without an answer leaves it as it was: nothing to say about that.
-    if (permission === "denied") setBlocked(true);
+    if (permission === "denied") {
+      setBlocked(true);
+      void trackOnboarding("preferences", "notifications_blocked");
+    }
   }, [answered, permission]);
   const iPhone = offer === "home-screen-first" || offer === "newer-ios-first";
   const failed = error && error.message !== NOT_ALLOWED ? error : null;
@@ -115,7 +127,13 @@ function NotificationsSwitch() {
     setBlocked(false);
     turnOn(({ failed }) => {
       if (failed) setOn(false);
-      if (failed?.message === NOT_ALLOWED) setBlocked(true);
+      if (failed?.message === NOT_ALLOWED) {
+        setBlocked(true);
+        void trackOnboarding("preferences", "notifications_blocked");
+      } else if (failed)
+        void trackOnboarding("preferences", "failed", {
+          reason: "notifications_failed",
+        });
       else if (!failed) {
         setAnswered(true);
         setup?.confirmNotifications();

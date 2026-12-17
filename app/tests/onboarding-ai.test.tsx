@@ -204,6 +204,15 @@ test("the compact provider list keeps less common options behind a disclosure", 
  * in once one is chosen. The last step, connected, is the server's alone and never sent from here.
  */
 const reports = (server: ReturnType<typeof serveOnboarding>) =>
+  server.onboardingEvents
+    .map((event) => event.body)
+    .filter(
+      (body) =>
+        body.step === "ai" &&
+        (body.action === "viewed" || body.action === "provider_clicked"),
+    );
+/** Every report the page sent, the steps' shown and left included. */
+const everyReport = (server: ReturnType<typeof serveOnboarding>) =>
   server.onboardingEvents.map((event) => event.body);
 
 test("the funnel: the providers shown is reported once, and each provider chosen with whose AI it connects", async () => {
@@ -244,8 +253,10 @@ test("the funnel: the providers shown is reported once, and each provider chosen
   expect(new Set(keys).size).toBe(keys.length);
   // Nothing the page sends says it connected: that is the server's to count.
   expect(
-    server.requests.filter((request) => request.includes("onboarding-events")),
-  ).toHaveLength(3);
+    everyReport(server).filter((report) =>
+      String(report.action).includes("connected"),
+    ),
+  ).toEqual([]);
 });
 
 test("changing access keeps the selected provider without reporting another pick", async () => {
