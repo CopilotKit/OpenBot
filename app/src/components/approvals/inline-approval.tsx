@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -28,6 +29,7 @@ import {
 import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
+import type { AnchoredPause } from "@/components/channels/pause-anchors";
 import { ToolLine } from "@/components/channels/tool-line";
 import { BotPauseForm } from "@/components/approvals/bot-pause-form";
 import {
@@ -606,16 +608,31 @@ export function BotPauses({
  */
 export function useAnchoredPauses(
   threadId: string | undefined,
-): { id: string; afterMessageId: string }[] {
+): readonly AnchoredPause[] {
   const requests = useRequestsHere(threadId);
-  if (!threadId) return [];
-  return requests.flatMap((request) =>
-    request.interrupt?.afterMessageId &&
-    !request.action.toolCallId &&
-    request.action.threadId === threadId
-      ? [{ id: request.id, afterMessageId: request.interrupt.afterMessageId }]
-      : [],
-  );
+  const pauses = threadId
+    ? requests.flatMap((request) =>
+        request.interrupt?.afterMessageId &&
+        !request.action.toolCallId &&
+        request.action.threadId === threadId
+          ? [
+              {
+                id: request.id,
+                afterMessageId: request.interrupt.afterMessageId,
+              },
+            ]
+          : [],
+      )
+    : [];
+  /*
+   * The same list keeps its identity across refetches: the transcript it is handed to redraws on a
+   * new one, and the approvals are read again every few seconds while a pause waits.
+   */
+  const key = pauses
+    .map((pause) => `${pause.id}@${pause.afterMessageId}`)
+    .join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` spells out `pauses`.
+  return useMemo(() => pauses, [key]);
 }
 
 /** The pauses drawn under one row of the transcript, in the order they were asked. */

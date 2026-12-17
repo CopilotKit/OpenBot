@@ -504,7 +504,9 @@ What the card shows comes from you:
   labelled from its `title`, or else its name ("includeDrafts" reads "Include drafts").
 - `expiresAt`: when you stop taking an answer. After it, the card offers only Deny.
 
-The card is always OpenBot's, in its colors and type; you choose the words, not the look.
+The card is always OpenBot's, in its colors and type; you choose the words, not the look. A
+`tool_call` card is drawn at its call; any other is drawn right after the last message of the run
+that asked, and stays there once answered, folded with the answer. You don't set where.
 
 ## Turn off your model client's own retries
 

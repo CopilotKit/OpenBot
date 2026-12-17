@@ -144,9 +144,9 @@ const AROUND_PX = 24;
  * whose other parts (its title, the button that sends) stand `rest` pixels: `SHARE` of what shows,
  * and never so much that the card as a whole stands taller than the chat.
  */
-export function foldLimit(visible: number, rest = 0): number {
+export function foldLimit(visible: number, rest = 0, floor = FLOOR_PX): number {
   return Math.max(
-    FLOOR_PX,
+    floor,
     Math.min(Math.round(visible * SHARE), visible - rest - AROUND_PX),
   );
 }
@@ -166,17 +166,24 @@ export function ChatFold({
   controlsClassName,
   fade = "from-card",
   first = false,
+  floor = FLOOR_PX,
 }: {
   children: ReactNode;
   className?: string;
   controlsClassName?: string;
   fade?: string;
   /**
-   * Takes its room before the card's other folds: their height is left out of what it leaves room
-   * for, so it folds only when it alone is too tall, and they fold to what it leaves. A card that
-   * waits on an answer gives its choices this, so a long body folds and the choices stay in view.
+   * Takes its room before the card's other folds: their height, down to the least each folds to
+   * (`floor`), is left out of what it leaves room for, so it folds only when it alone is too tall,
+   * and they fold to what it leaves. A card that waits on an answer gives its choices this, so a
+   * long body folds and the choices stay in view.
    */
   first?: boolean;
+  /**
+   * The least it folds to. A card's body folds right down (0) where its answers need the room: in a
+   * chat too short for both, the answers are what the person must see, and Show all opens the rest.
+   */
+  floor?: number;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -184,7 +191,7 @@ export function ChatFold({
   const visible = useVisibleChatHeight(box);
   // The card's other parts, beside this fold: its title, the button that sends.
   const [rest, setRest] = useState(0);
-  const limit = visible === null ? null : foldLimit(visible, rest);
+  const limit = visible === null ? null : foldLimit(visible, rest, floor);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   // Show less moves the card's top into view when folding it would leave the reader below it.
@@ -206,12 +213,17 @@ export function ChatFold({
     );
     const card = element.closest("[data-chat-card]");
     if (!(card instanceof HTMLElement)) return;
+    // What the other folds could give up: all but the least each folds to (`floor`).
     let others = 0;
     if (first)
       for (const fold of card.querySelectorAll<HTMLElement>(
         '[data-slot="chat-fold"]',
       ))
-        if (fold !== element) others += fold.offsetHeight;
+        if (fold !== element)
+          others += Math.max(
+            0,
+            fold.offsetHeight - Number(fold.dataset.foldFloor ?? FLOOR_PX),
+          );
     setRest(Math.max(0, card.offsetHeight - element.offsetHeight - others));
   }, [limit, first]);
   // After every render (what the card was given decides it), and whenever its content or its card
@@ -243,6 +255,7 @@ export function ChatFold({
     <>
       <div
         className={cn("relative", folded && "overflow-hidden", className)}
+        data-fold-floor={floor}
         data-folded={folded ? "" : undefined}
         data-slot="chat-fold"
         // Named only for the button that opens it, so a card that fits draws the same every time.

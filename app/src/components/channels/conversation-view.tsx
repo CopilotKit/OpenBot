@@ -18,6 +18,7 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
+import type { AnchoredPause } from "@/components/channels/pause-anchors";
 import {
   type AgentOption,
   type CommandOption,
@@ -90,6 +91,7 @@ export function ConversationView({
   threadId,
   busy = false,
   notice,
+  pauses,
   attached,
   composerPrompt,
   agents = [],
@@ -138,6 +140,8 @@ export function ConversationView({
   busy?: boolean;
   /** Shown above the composer. An error, or why this conversation is read-only. */
   notice?: ReactNode;
+  /** A Bot's pauses that name the message they followed, drawn after it. See `ChatTranscript`. */
+  pauses?: readonly AnchoredPause[];
   /**
    * A drawer on the composer's top edge, for what the next message answers: a little narrower than
    * the composer, and tucked under it, so the two read as one control.
@@ -1013,6 +1017,7 @@ export function ConversationView({
          */}
         <ChatTranscript
           threadId={threadId}
+          {...(pauses ? { pauses } : {})}
           {...(channelId ? { conversationId: channelId } : {})}
           busy={busy}
           commandLabels={skillLabels(commands ?? [])}

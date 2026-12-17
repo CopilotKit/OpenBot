@@ -173,6 +173,8 @@ const formPause = pause("pause-form", {
     pages: "Pages",
     notes: "Notes for the report",
   },
+  // The message the run ended on when the Bot paused: the card is drawn right after it.
+  afterMessageId: "a3",
 });
 const confirmPause = pause("pause-confirm", {
   id: "int_confirm",
@@ -363,9 +365,7 @@ const cards = (page: Page) =>
 async function answersInView(page: Page) {
   return page.evaluate(() =>
     [
-      ...document.querySelectorAll<HTMLElement>(
-        '[data-slot="decision-card"]',
-      ),
+      ...document.querySelectorAll<HTMLElement>('[data-slot="decision-card"]'),
     ].map((card) => {
       const hidden = (element: Element) => {
         const box = element.getBoundingClientRect();
@@ -380,7 +380,8 @@ async function answersInView(page: Page) {
       const sender = buttons[buttons.length - 1];
       return {
         answers: answers.length,
-        hidden: answers.filter(hidden).length + (sender && hidden(sender) ? 1 : 0),
+        hidden:
+          answers.filter(hidden).length + (sender && hidden(sender) ? 1 : 0),
         folded: card.querySelector("[data-folded]") !== null,
       };
     }),
@@ -392,6 +393,7 @@ const longForm = pause("pause-long", {
   id: "int_long",
   reason: "input_required",
   title: "Fill in the expense claim",
+  afterMessageId: "a3",
   responseSchema: {
     type: "object",
     required: ["merchant"],
@@ -470,7 +472,22 @@ describe.skipIf(!asked)("a card waiting on the person", () => {
             { answers: 4, hidden: 0, folded: true },
             { answers: 2, hidden: 0, folded: true },
           ]);
-          await shoot(page, `pause-9-long-on-phone-${engine}-${theme}`);
+          /*
+           * One frame per card, as the phone shows it: a full-page picture makes the window as tall
+           * as the page, and every card unfolds for it.
+           */
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            const drawn = page.locator('[data-slot="decision-card"]');
+            for (const at of [0, 1]) {
+              await drawn.nth(at).screenshot({
+                path: join(
+                  shots,
+                  `pause-9-long-on-phone-${at === 0 ? "tool" : "form"}-${engine}-${theme}.png`,
+                ),
+              });
+            }
+          }
           expect(await scrollsSideways(page)).toBe(false);
         } finally {
           await page.close();
@@ -567,6 +584,40 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
             await again.waitFor({ state: "detached", timeout: 15_000 });
             await styled(page);
             await shoot(page, `pause-5-answered-${name}`);
+            await page.close();
+
+            // The server carried the conversation on, and it went on to another turn. Opened again,
+            // the answered pause is still where it was asked, folded with its answer.
+            server.messages = [
+              ASK,
+              ASKING,
+              {
+                id: "u4",
+                role: "user",
+                content: "Thanks. Now draft the cover note.",
+              },
+              {
+                id: "a5",
+                role: "assistant",
+                content: "Here is the cover note.",
+              },
+            ];
+            server.requests = server.requests.map((request) =>
+              request.id === "pause-form"
+                ? { ...request, status: "completed" }
+                : request,
+            );
+            page = await open(engine, theme, window, server);
+            await page.getByText("Here is the cover note.").waitFor({
+              timeout: 15_000,
+            });
+            const where = page.locator(
+              '[data-message-id="a3"] [data-slot="decision-card"]',
+            );
+            await expectSettled(() => where.count()).toBe(1);
+            expect(await where.locator('input[type="radio"]').count()).toBe(0);
+            await styled(page);
+            await shoot(page, `pause-5b-answered-reopened-${name}`);
             await page.close();
 
             // Past the time the Bot gave: Deny only.

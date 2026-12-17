@@ -212,7 +212,7 @@ export function DecisionCard({
              * Show all.
              */}
             {children ? (
-              <ChatFold controlsClassName="px-4 pb-1.5">
+              <ChatFold controlsClassName="px-4 pb-1.5" floor={0}>
                 <div className="px-4 pb-3">{children}</div>
               </ChatFold>
             ) : null}

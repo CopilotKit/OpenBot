@@ -10,8 +10,12 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BotPauses } from "@/components/approvals/inline-approval";
+import {
+  BotPauses,
+  useAnchoredPauses,
+} from "@/components/approvals/inline-approval";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { anchoredIn } from "@/components/channels/pause-anchors";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -38,15 +42,27 @@ function Conversation() {
       .then((answer) => answer.json())
       .then((loaded: Message[]) => setMessages(loaded));
   }, []);
+  // Read as ChannelChat reads them, and handed to the transcript the same way.
+  const pauses = useAnchoredPauses(THREAD);
   return (
+    // As the conversation page lays it out: the transcript scrolls in the window's height, and what
+    // waits at the end sits under it, above where the composer is.
     <section
       aria-label="Conversation"
-      className="mx-auto flex w-full max-w-3xl flex-col px-4"
+      className="mx-auto flex h-dvh w-full max-w-3xl flex-col px-4"
     >
-      {messages ? (
-        <ChatTranscript busy={false} messages={messages} restoring={false} />
-      ) : null}
-      <BotPauses threadId={THREAD} />
+      <div className="flex min-h-0 flex-1 flex-col">
+        {messages ? (
+          <ChatTranscript
+            busy={false}
+            messages={messages}
+            pauses={pauses}
+            restoring={false}
+            threadId={THREAD}
+          />
+        ) : null}
+      </div>
+      <BotPauses anchored={anchoredIn(messages ?? [])} threadId={THREAD} />
     </section>
   );
 }

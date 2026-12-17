@@ -17,7 +17,10 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
-import { BotPauses } from "@/components/approvals/inline-approval";
+import {
+  BotPauses,
+  useAnchoredPauses,
+} from "@/components/approvals/inline-approval";
 import { anchoredIn } from "@/components/channels/pause-anchors";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
@@ -4643,6 +4646,8 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A Bot's pauses that name the message they followed, for the transcript to draw after it.
+  const anchoredPauses = useAnchoredPauses(channel.threadId);
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -4683,6 +4688,7 @@ export function ChannelChat({
             // Remounted per conversation, so opening one puts the caret in its composer once.
             autoFocus
             threadId={channel.threadId}
+            pauses={anchoredPauses}
             voiceCall={
               call.available
                 ? {

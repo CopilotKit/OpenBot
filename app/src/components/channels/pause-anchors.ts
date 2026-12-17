@@ -13,13 +13,16 @@ import type { TranscriptItem } from "@/components/channels/tool-activity";
  * nothing, and the pause is left to the end of the conversation (`BotPauses`) only while it waits.
  */
 
+/** A pause (the approval's id) and the message it followed. */
+export type AnchoredPause = { id: string; afterMessageId: string };
+
 /** Every pause, by the key of the row it is drawn under. */
 export function pauseRowsOf(
   messages: readonly Message[],
   items: readonly TranscriptItem[],
   /** The key of the row that draws an item: its own, or the line or list it is drawn in. */
   rowOf: (item: TranscriptItem) => string,
-  pauses: readonly { id: string; afterMessageId: string }[],
+  pauses: readonly AnchoredPause[],
 ): Map<string, string[]> {
   const rows = new Map<string, string[]>();
   if (pauses.length === 0) return rows;
