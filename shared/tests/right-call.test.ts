@@ -1,5 +1,38 @@
 import { expect, test } from "bun:test";
-import { heldToolNamed, rightCallFor, wrongDoorAnswer } from "../right-call";
+import {
+  foundCallLine,
+  heldToolNamed,
+  rightCallFor,
+  wrongDoorAnswer,
+} from "../right-call";
+
+/*
+ * A found call that didn't fit is answered with the call written out whole, which the Bot copies and
+ * fills in: the exact name, and the arguments as JSON text, a placeholder for each value it left out.
+ * The line reads back as JSON after `call_found_tool `, with the arguments parsing as the object the
+ * Bot sends.
+ */
+test("a found call is written out whole, and reads back as the call it stands for", () => {
+  const args = '{"variety":"Moonglow tomato","packets":"<packets: integer>"}';
+  const line = foundCallLine("fernhill-seed-shop__place_seed_order", args);
+  expect(line).toStartWith("call_found_tool {");
+  const call = JSON.parse(line.slice("call_found_tool ".length));
+  expect(call).toEqual({
+    name: "fernhill-seed-shop__place_seed_order",
+    arguments: args,
+  });
+  expect(JSON.parse(call.arguments).variety).toBe("Moonglow tomato");
+  // Given the arguments, the right call is that line, not a description of one.
+  const told = rightCallFor("fernhill-seed-shop__place_seed_order", {
+    inFront: false,
+    args,
+  });
+  expect(told.split("\n").at(-1)).toBe(line);
+  // A tool in front of the Bot is still called by name.
+  expect(rightCallFor("openbot_web_fetch", { inFront: true, args })).toBe(
+    "Call openbot_web_fetch directly, with the arguments its definition gives.",
+  );
+});
 
 /*
  * A Bot that names a tool it holds at the wrong door is told the tool and the call that reaches it.
