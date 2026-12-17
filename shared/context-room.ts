@@ -56,6 +56,7 @@ import {
 import {
   CONTEXT_ROOM,
   type ContextRoom,
+  charsPerTokenOf,
   compactPoints,
   type RoomRuleKind,
   type RoutePolicy,
@@ -88,6 +89,7 @@ export const GUIDE_READS: readonly string[] = [
   "read_ui_guide",
   "read_guide",
   "read_skill",
+  "openbot_load_skill",
   "copilotkit_load_skill",
   "copilotkit_read_skill_file",
   "mcp__openbot-settings__how_do_i",
@@ -384,7 +386,7 @@ export type RoomQuestion = {
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
-  const policy = roomRuleOf(question.route);
+  const policy = roomRuleOf(question.route, question.model);
   // Named, with the row it was picked for: what every change of the history says it was made by.
   const named = {
     name: policy.name,
@@ -455,6 +457,19 @@ export function refusedFrom(
  * A route's rule at a turn's level after a refusal (`levelOf`): the rule itself at stage 0 and its
  * own trigger; else cleared harder from the level's trigger ({@link harderRule}), never offering a
  * read-back the route doesn't.
+ *
+ * COUNTED IN THE ROUTE'S OWN TOKENS. FOUND IN THE HARNESS ROUND, 14 Dec 2026, on a connected Bot
+ * kept by Claude Code's rule: the harder trigger is worked out from the refused request's count,
+ * made at the route's characters a token (2.5 on Claude Code's rule, 4 on Codex's), but the harder
+ * rule came back with the table's 3.0, so the same request counted 17% smaller on Claude Code's
+ * rule, fell under its own trigger, nothing was cleared, and it was refused again on every stage
+ * until the turn ended. A harder try counts as the try it follows did.
+ *
+ * AND KEEPS WHAT THE HARDER STAGE KEEPS. A harder stage is not a compaction: the newest tokens a
+ * compaction keeps word for word (`keepRecent`, 60,000 on Claude Code's rule) are not carried into
+ * it, so nothing reads the compaction's keep as what a harder try must keep. After a refusal the
+ * request must fit, as Claude Code compacts the whole history on "Prompt is too long"
+ * (code.claude.com/docs/en/errors); the harder stages keep 3, 1, then no results whole.
  */
 export function ruleAtLevel(
   base: RoomRule,
@@ -473,10 +488,13 @@ export function ruleAtLevel(
   return {
     ...rule,
     recall: rule.recall && base.recall,
+    charsPerToken: base.charsPerToken,
     ...(base.kind ? { kind: base.kind } : {}),
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
-    ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
+    ...(base.keepRecent !== undefined && level.stage <= 0
+      ? { keepRecent: base.keepRecent }
+      : {}),
     ...(base.refusalTrigger !== undefined
       ? { refusalTrigger: base.refusalTrigger }
       : {}),
@@ -529,7 +547,7 @@ export function roomRule(
      */
     clearAtLeast: nativeClearAtLeast(trigger, table),
     previewChars: table.preview_chars,
-    charsPerToken: table.chars_per_token_fallback,
+    charsPerToken: charsPerTokenOf(),
     holdBoundary: table.hold_boundary,
     clearResults: native !== "clearing",
     recall: true,
@@ -918,10 +936,13 @@ export function sentChars(text: string): number {
   return JSON.stringify(text).length;
 }
 
-function entryChars(entry: RoomEntry, note: string | undefined): number {
-  // A picture, in the characters its tokens come to, so it counts as a picture does.
-  const pictures =
-    (entry.images ?? 0) * IMAGE_TOKENS * CONTEXT_ROOM.chars_per_token_fallback;
+function entryChars(
+  charsPerToken: number,
+  entry: RoomEntry,
+  note: string | undefined,
+): number {
+  // A picture, in the characters its tokens come to at the rule's own rate, so it counts as one.
+  const pictures = (entry.images ?? 0) * IMAGE_TOKENS * charsPerToken;
   if (entry.kind === "other") return entry.chars + pictures;
   return note !== undefined
     ? sentChars(note)
@@ -1015,7 +1036,7 @@ export function planRoom(
         notes.set(entry.callId, note);
         boundary = Math.max(boundary, at);
       }
-      chars += entryChars(entry, note);
+      chars += entryChars(rule.charsPerToken, entry, note);
       return;
     }
     if (
@@ -1023,7 +1044,7 @@ export function planRoom(
       entry.callIds.every((call) => leftOut.has(call))
     )
       return;
-    chars += entryChars(entry, undefined);
+    chars += entryChars(rule.charsPerToken, entry, undefined);
   });
   const last = held?.last;
   /*
@@ -1114,11 +1135,15 @@ export function planRoom(
       holding.add(entry.callId);
       continue;
     }
-    clearable += entryChars(entry, notes.get(entry.callId));
+    clearable += entryChars(rule.charsPerToken, entry, notes.get(entry.callId));
   }
   for (const step of steps.slice(0, -2))
     if (!step.calls.some((call) => holding.has(call)))
-      clearable += entryChars(entries[step.at] as RoomEntry, undefined);
+      clearable += entryChars(
+        rule.charsPerToken,
+        entries[step.at] as RoomEntry,
+        undefined,
+      );
   const keepsTwo =
     rule.keepsTurnAnswers !== false && tokens - clearable / cpt <= rule.ceiling;
   const recentCalls = keepsTwo ? twoSteps : latestCalls;
@@ -1144,7 +1169,8 @@ export function planRoom(
         continue;
       free += Math.max(
         0,
-        entryChars(entry, undefined) - PROVIDER_PLACEHOLDER_CHARS,
+        entryChars(rule.charsPerToken, entry, undefined) -
+          PROVIDER_PLACEHOLDER_CHARS,
       );
     }
     free /= cpt;
@@ -1168,7 +1194,7 @@ export function planRoom(
     for (const at of [...results].reverse()) {
       const entry = entries[at];
       if (entry?.kind !== "result" || keptWhole(entry)) continue;
-      const size = entryChars(entry, undefined);
+      const size = entryChars(rule.charsPerToken, entry, undefined);
       if (used + size > budget && (kept.size > 0 || budget <= 0)) break;
       kept.add(at);
       used += size;
@@ -1210,7 +1236,8 @@ export function planRoom(
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (isRoomNote(entry.text) || keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
@@ -1233,7 +1260,8 @@ export function planRoom(
     if (notes.has(entry.callId) || newNotes.has(entry.callId)) continue;
     if (isRoomNote(entry.text)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
@@ -1287,13 +1315,18 @@ export function planRoom(
         );
       });
       if (!eligible) continue;
-      const own = entryChars(entries[step.at] as RoomEntry, undefined);
+      const own = entryChars(
+        rule.charsPerToken,
+        entries[step.at] as RoomEntry,
+        undefined,
+      );
       let gain = own;
       let ownGain = own;
       for (const at of answers) {
         if (at === undefined) continue;
         const entry = entries[at] as Extract<RoomEntry, { kind: "result" }>;
         const counted = entryChars(
+          rule.charsPerToken,
           entry,
           notes.get(entry.callId) ?? newNotes.get(entry.callId),
         );
@@ -1363,7 +1396,8 @@ export function planRoom(
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (newNotes.has(entry.callId) || !keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
+    const gain =
+      entryChars(rule.charsPerToken, entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);

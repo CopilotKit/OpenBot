@@ -1327,9 +1327,15 @@ describe.concurrent.skipIf(!asked)(
         for (const window of [WIDE, PHONE])
           test(`AI providers says whose sign-in it is and when it stopped working, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
-            server.connection = GetAiConnectionResponse.parse(
-              spec.components.examples.AiConnectionSharedPlanExample?.value,
-            ) as AiConnection;
+            // A Claude plan Dana shared, built from the spec's shared sign-in example.
+            server.connection = GetAiConnectionResponse.parse({
+              ...(spec.components.examples.AiConnectionSharedSignInExample
+                ?.value as Record<string, unknown>),
+              provider: "anthropic",
+              login: "plan",
+              model: null,
+              ready: true,
+            }) as AiConnection;
             const page = await open(
               "/admin/providers",
               server,

@@ -67,7 +67,46 @@ archive, send, share, post or payment unless they already allowed that kind of a
 ask itself before a tool of its own does something that cannot be undone. Being deployment-wide,
 none of these can be forgotten from the next Bot somebody adds.
 
-The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend. Editing the role affects the next run.
+The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend.
+
+The `<role>` block is not sent in that message. It goes at the front of the person's first message
+in a conversation, with the organization's instructions and the person's own, between
+`<conversation_instructions>` and `</conversation_instructions>`, as Claude Code sends its CLAUDE.md
+files in the first user message. Some adapters drop system messages, and every adapter hands its
+model the person's message. Editing the role reaches the next message in an open conversation,
+said as replacing the earlier role.
+
+For an agent connected by its address, the working rules go in the conversation too, in a user
+message of their own just before the person's first message, and the system message carries who the
+Bot is and nothing more. Its own framework owns its system prompt, and OpenBot's rules play the part
+a CLAUDE.md file does. A harness OpenBot runs, and OpenBot's own Bots, keep the working rules in
+their system message.
+
+## Instructions for every Bot
+
+A Bot is told what to do in three layers, broadest first, the way Claude, Claude Code, Cursor and
+ChatGPT Enterprise layer theirs:
+
+1. **The organization's instructions.** An admin writes them in Admin, under Organization,
+   **Instructions for every Bot**, up to 3,000 characters. Every Bot in the organization gets them
+   in every conversation: OpenBot's own Bots, harnesses, and agents connected by their address.
+2. **The Bot's role**, set on its Setup. A Bot here is what other assistants call a project: the
+   role is that layer, and there is no separate one.
+3. **The person's own instructions**, in Settings, General, **Standing instructions**.
+
+The organization's come first, in an `<organization_instructions>` block before the Bot's `<role>`
+and the person's `<person_instructions>`, at the front of the person's first message in a
+conversation (OpenBot's own Bots keep their role in their own prompt). Where the role or the
+person's instructions disagree with them, the Bot follows the organization's. They never widen what a Bot may do: permissions, approvals and
+boundaries still decide that. Nothing is sent when they're empty. An admin's edit reaches every
+Bot from its next message.
+
+Everyone in the organization can read them, on their own **Standing instructions** and through
+their Bot. Only an admin changes them, on that screen or by asking their Bot, which shows the
+change on an approval card first. The activity log records that they changed and how long they
+are, never what they say. The API is `getOrganizationInstructions` and
+`updateOrganizationInstructions`; `organizationInstructions` in `getDeployment` says whether an
+OpenBot keeps them. The personal edition doesn't: its one person's own instructions do the job.
 
 ## Visibility
 
@@ -191,10 +230,15 @@ Endpoint registration uses target checks. Cloud metadata addresses are refused u
 
 ### What your agent is sent
 
-Every run carries the Bot's standing role as the first message of `messages`, a system message with
-the id `standing-role:<bot id>`, and then what the Bot may use as a second system message,
-`granted-tools:<bot id>`. Your agent is sent each once, on every run, including the runs that carry
-a turn on after one of OpenBot's tools answered. OpenBot's tools arrive in `tools`; when your agent
+Every run carries the Bot's standing message as the first message of `messages`, a system message
+with the id `standing-role:<bot id>`, once, including the runs that carry a turn on after one of
+OpenBot's tools answered: who the Bot is. The Bot's role, with the organization's instructions and
+the person's own, comes at the front of the person's first message in a conversation, between
+`<conversation_instructions>` and `</conversation_instructions>`, and again only on a message where
+they changed. OpenBot's working rules come the same way in a user message of their own just before
+it, between `<openbot_working_rules>` and `</openbot_working_rules>`. What the Bot may use comes on the person's message, between
+`<your_tools>` and `</your_tools>`: on the conversation's first message, and again only when it
+changes ([What your agent is sent](agent-frameworks.md#what-your-agent-is-sent)). OpenBot's tools arrive in `tools`; when your agent
 calls one, it ends its run with the call unanswered, and OpenBot runs it and sends the result in
 the next run.
 
@@ -208,11 +252,48 @@ about them. Where OpenBot knows only their name, as on OpenBot Desktop, it gives
 where it knows neither, the entry is not sent. Every Bot is sent the same entry, OpenBot's own
 included, so put it in front of your model the way you put the rest of the context.
 
-Some frameworks' AG-UI adapters drop the system messages that carry the Bot's role and tool
-guidance. [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
+The organization's instructions and the person's own come in that block too, never in the system
+message. Give the organization's precedence over the person's, as the block says
+([Instructions for every Bot](#instructions-for-every-bot)). They are also sent each as an AG-UI
+context entry, as before: `OpenBot organization instructions` and `OpenBot person instructions`. A
+caller's own context entry under either name is dropped. A run with no message from the person to
+carry the block sends all of it in the standing message instead.
+
+Some frameworks' AG-UI adapters drop system messages, so OpenBot sends nothing there that your
+agent needs. [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
 An endpoint that declares `openbot.runGuidance` in its AG-UI capabilities is sent both as context
 entries instead, and its receiver gives them full weight only to a caller it trusts:
 [give OpenBot a trusted path](agent-frameworks.md#give-openbot-a-trusted-path).
+
+### Let a connected Bot use this OpenBot's models
+
+A Bot you connect at an address of its own brings its own model key. It can run on this OpenBot's
+models instead, the ones your organization's Bots use, once an admin turns that on for it. It is off
+for every connected Bot until then, and connecting a Bot never turns it on.
+
+To turn it on, an admin opens **Bots** in the sidebar, chooses the Bot, opens **Setup** on its
+**Settings** tab, and under **Connection** turns on **Use this OpenBot's models**. The Bot's owner,
+if they aren't an admin, sees whether it is on but can't change it. A Bot can also do it for an
+admin who asks, in a conversation; it asks on the approval card every time, and never in a routine.
+
+What it does:
+
+- **Its next run gets a model.** The run is sent the model it should use, chosen as for any Bot
+  (the person's pick, or the organization's default), and a short-lived key to this OpenBot's
+  models, good for about ten minutes and renewed only while the run goes on.
+- **Your organization pays.** The Bot's calls are paid from the organization's AI connection and
+  counted in its usage, under the Bot's name, as a Bot made here is.
+- **Only where the Bot asks for it.** The Bot's address has to say it can take OpenBot's model
+  (`openbot.modelGateway`, see [Connect your agent's framework](agent-frameworks.md#run-on-this-openbots-models)).
+  Until it does, the switch is on but nothing is sent, and the row says so.
+- **Only where this OpenBot has an address the Bot can reach.** The Bot calls this OpenBot's own
+  address. Where none is set, the row says it can't be used here.
+
+To stop it, turn the switch off. It stops at once: keys the Bot already holds stop working on their
+next call, and it gets no new ones. Changing the Bot's address turns it off too, so an admin
+approves each address. Every change is on the audit trail, with who made it.
+
+A Bot this OpenBot runs itself always uses OpenBot's models, so it has no switch.
 
 ### Your own LangGraph agent
 
@@ -264,8 +345,8 @@ def chat(state: State):
     return {"messages": [reply]}
 ```
 
-The tool guidance stays in your graph's messages as a system message, so your model is told the
-role and the guidance once each.
+The tool guidance stays in your graph's messages, on the person's message, so your model is told
+the role and the guidance once each.
 
 ## What a role does not grant
 

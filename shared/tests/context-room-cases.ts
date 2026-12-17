@@ -29,6 +29,7 @@ import {
   type RoomRule,
   roomRule,
   roomRuleFor,
+  ruleAtLevel,
   withCount,
 } from "../context-room";
 import { clearTriggerFor, priceCliffTokens } from "../context-window";
@@ -74,7 +75,10 @@ export type RuleSpec = {
   stage?: number;
   recall?: boolean;
   clearAtLeast?: number;
-  /** A route's own rule (`roomRuleFor`), for its model and window; `trigger` is then not read. */
+  /**
+   * A route's own rule (`roomRuleFor`), for its model and window; `trigger` is then read only with a
+   * `stage`, the harder try after a refusal that rule is at (`ruleAtLevel`).
+   */
   route?: RouteId;
   model?: string;
   window?: number;
@@ -93,12 +97,18 @@ export function entriesOf(entries: readonly CaseEntry[]): RoomEntry[] {
 }
 
 export function ruleOf(spec: RuleSpec): RoomRule {
-  const rule = spec.route
+  const routed = spec.route
     ? roomRuleFor({
         route: routePolicy(spec.route),
         ...(spec.model ? { model: spec.model } : {}),
         ...(spec.window ? { window: spec.window } : {}),
       })
+    : undefined;
+  // A route's rule at a harder try after a refusal: `stage` from `trigger` (`ruleAtLevel`).
+  const rule = routed
+    ? spec.stage
+      ? ruleAtLevel(routed, { stage: spec.stage, trigger: spec.trigger })
+      : routed
     : spec.stage
       ? harderRule(spec.trigger, spec.stage)
       : roomRule(spec.trigger, undefined, spec.native);
@@ -736,6 +746,44 @@ export function buildCases() {
     rule: { ...claudeCode, model: "claude-sonnet-4-5", window: 200_000 },
     extraChars: 200_000,
   });
+  /*
+   * A HARDER TRY COUNTS IN THE ROUTE'S OWN TOKENS (`ruleAtLevel`). About 141,000 characters: 56,000
+   * tokens at Claude Code's 2.5, 47,000 at the table's 3.0. Refused, the turn's harder trigger is
+   * 50,000, under the request as it was counted; counted again at 3.0 the request fell under it and
+   * nothing was cleared, on every stage.
+   */
+  cases.push({
+    name: "compact: a harder try after a refusal counts as the refused request did, and clears",
+    entries: [ASK, ...steps(7, 20_000)],
+    rule: { ...claudeCode, trigger: 50_000, stage: 1 },
+  });
+
+  /*
+   * EVERY OTHER ROUTE KEEPS CLAUDE CODE'S RULE TOO (Gemini, Grok, Bedrock's other models, any
+   * OpenAI-compatible address). A run of about 200,000 tokens, past every clearing rule's 100,000:
+   * nothing cleared, the compaction point being the window less 33,000, a window past Claude Code's
+   * 400,000 auto window held to it.
+   */
+  cases.push({
+    name: "Gemini: nothing cleared mid-run, the compaction point Claude Code's",
+    entries: [ASK, ...steps(50, 10_000)],
+    rule: {
+      trigger: 0,
+      route: "gemini-api",
+      model: "gemini-3-pro-preview",
+      window: 1_048_576,
+    },
+  });
+  cases.push({
+    name: "a small window: the compaction point at half of it, and past the hard cap the room makes room",
+    entries: [ASK, ...steps(12, 6_000)],
+    rule: {
+      trigger: 0,
+      route: "bedrock-other",
+      model: "mistral.mistral-large-2407-v1:0",
+      window: 32_768,
+    },
+  });
 
   const previews = [
     {
@@ -1034,6 +1082,74 @@ export function buildCases() {
       window: 200_000,
     },
     { trigger: 0, route: "anthropic-api" as const, model: "claude-unknown-9" },
+    // Claude Code's rule on every route that serves no GPT model: a 1M window held to 400,000.
+    {
+      trigger: 0,
+      route: "gemini-api" as const,
+      model: "gemini-3-pro-preview",
+      window: 1_048_576,
+    },
+    {
+      trigger: 0,
+      route: "xai-api" as const,
+      model: "grok-4.6",
+      window: 500_000,
+    },
+    { trigger: 0, route: "openai-compatible" as const, model: "llama-4" },
+    {
+      trigger: 0,
+      route: "groq" as const,
+      model: "llama-3.3-70b-versatile",
+      window: 131_072,
+    },
+    // A small window: the point at half of it, never below zero.
+    {
+      trigger: 0,
+      route: "bedrock-other" as const,
+      model: "meta.llama3-8b-instruct-v1:0",
+      window: 8_192,
+    },
+    // Azure serves GPT: Codex's rule, as both OpenAI rows.
+    {
+      trigger: 0,
+      route: "azure-openai" as const,
+      model: "gpt-6.1-sol",
+      window: 922_000,
+    },
+    // GPT keeps Codex's rule on every host, by its family: a router, Bedrock, any compatible address.
+    {
+      trigger: 0,
+      route: "openrouter" as const,
+      model: "openai/gpt-6.2-sol",
+      window: 922_000,
+    },
+    {
+      trigger: 0,
+      route: "openai-compatible" as const,
+      model: "gpt-5.5",
+      window: 922_000,
+    },
+    {
+      trigger: 0,
+      route: "bedrock-other" as const,
+      model: "openai.gpt-6-sol",
+      window: 922_000,
+    },
+    // A harder try on Claude Code's rule: its own characters a token, no compaction's keep.
+    {
+      trigger: 50_000,
+      stage: 1,
+      route: "anthropic-api" as const,
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    },
+    {
+      trigger: 50_000,
+      stage: 3,
+      route: "gemini-api" as const,
+      model: "gemini-3-pro-preview",
+      window: 1_048_576,
+    },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
   // Anthropic's own clearing, as every engine sends it: one clearing down to the low mark.
   const nativeClearings = (

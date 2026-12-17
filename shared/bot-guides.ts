@@ -32,7 +32,8 @@ type Guide = { when: string; text: (run: { computer: boolean }) => string };
 
 export const GUIDES: Readonly<Record<GuideTopic, Guide>> = Object.freeze({
   computer: {
-    when: "before you act on a web page in your computer's browser, sign someone in, hand a page to the person, or use your workspace files",
+    // Not for files or commands: their tools say how (`ACTING_POINTER_LINES` in bot-prompt/computer.ts).
+    when: "before you fill in, click or type on a web page in your computer's browser, sign someone in, or hand your browser to the person; not for opening or reading a page, running a command or using your workspace files",
     text: () => asParagraphs(ACTING_LINES),
   },
   artifacts: {

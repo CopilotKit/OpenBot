@@ -274,6 +274,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ \"before\": \"<id>\" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).",
       ),
+    firstRunInCreate: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.",
+      ),
     managedWindowsComputers: zod
       .boolean()
       .optional()
@@ -333,6 +339,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
+      ),
+    organizationInstructions: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -1055,6 +1067,99 @@ export const UpdateAppsSettingResponse = zod
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
+  );
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+
+export const GetOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const getOrganizationInstructionsResponseInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const GetOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(getOrganizationInstructionsResponseInstructionsMax)
+      .regex(getOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+
+export const UpdateOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateOrganizationInstructionsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateOrganizationInstructionsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateOrganizationInstructionsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateOrganizationInstructionsBodyInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsBodyInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const UpdateOrganizationInstructionsBody = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsBodyInstructionsMax)
+      .regex(updateOrganizationInstructionsBodyInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+export const updateOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsResponseInstructionsRegExp =
+  new RegExp("^[^\\x00]*$");
+
+export const UpdateOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsResponseInstructionsMax)
+      .regex(updateOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
   );
 
 /**

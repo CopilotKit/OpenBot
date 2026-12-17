@@ -10,8 +10,11 @@ on:
   # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
+  # And harness-cc, the long-lived integration branch: every push there runs everything too, so each
+  # pull request into it has its base's own run to be compared with, and a red that lands there shows
+  # the same day. FOUND 15 Dec 2026: harness-cc ran CI only by hand, so its reds landed unseen.
   push:
-    branches: [main]
+    branches: [main, harness-cc]
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
@@ -60,8 +63,9 @@ concurrency:
   # Only a newer push ends a pull request's run in progress, or a person's `full-ci` or
   # `release-blocker` label, which asks for a whole new run at once. Marking ready, any other label,
   # a reopen or a re-run on the same commit waits for the run in progress, and skips what it passed
-  # (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker'))) }}
+  # (scripts/workflow-concurrency.test.ts). A newer push to harness-cc replaces the run in progress
+  # there: its newest commit is the baseline.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
@@ -1653,7 +1657,6 @@ jobs:
           HARNESSES: >-
             agent-crewai
             agent-claude-sdk
-            agent-openai-agents
             agent-langgraph-agui
             agent-llamaindex
             agent-agno

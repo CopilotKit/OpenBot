@@ -348,7 +348,11 @@ describe("guards.yml and guards-sweep.yml", () => {
   test("they run on the pull request merged onto main's tip, and a newer push ends an older one", () => {
     const steps = guardsWf.jobs.guards?.steps ?? [];
     const run = steps.map((s) => s.run ?? "").join("\n");
-    expect(run).toContain("git fetch --quiet --filter=blob:none origin main");
+    // Onto the pull request's own base, main for one into main (scripts/guard-base.test.ts).
+    expect(run).toContain('base=$(bash scripts/guard-base.sh "$BASE_REF")');
+    expect(run).toContain(
+      'git fetch --quiet --filter=blob:none origin "$base"',
+    );
     expect(run).toMatch(/merge --quiet --no-edit "\$tip"/);
     expect(run).toContain("bun scripts/guards-on-tip.ts run");
     // Every run runs every guard: no input or setting narrows it (11 December 2026, #3540).
