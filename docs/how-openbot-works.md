@@ -167,8 +167,11 @@ off. Only people they're offered to can be in one.
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
   them about the message.
-- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. The
-  header shows who has the conversation open, and a line above the box says who is typing.
+- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
+  Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
+  conversation of your own, while it is drawn and after you come back to the conversation. The same
+  goes for a group. The header shows who has the conversation open, and a line above the box says
+  who is typing.
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it

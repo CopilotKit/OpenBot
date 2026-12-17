@@ -429,7 +429,11 @@ describe("the first look, live", () => {
     expect(conversation).toContain(
       "Looking across your apps and Bots for what needs you.",
     );
-    expect(conversation).toContain("<NextStepCard itemId={raised}");
+    // A step's answer that raised an item is drawn as its card, here and in a shared conversation alike.
+    expect(conversation).toContain("<StepCard text={message.text}");
+    expect(source("src", "step-card.tsx")).toContain(
+      "<NextStepCard itemId={raised}",
+    );
   });
 
   /*

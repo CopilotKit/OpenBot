@@ -11,7 +11,14 @@ import {
 } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionDetails,
   CommandPreview,
@@ -43,6 +50,14 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+
+/**
+ * Whether a waiting approval's card is drawn somewhere else on this page, so a step's own line keeps
+ * its place while it waits: a shared conversation draws it above the message box, and only for the
+ * person who asked (`SharedWaits`), and a group sends the person to the Bot's page. Drawn in the line
+ * too, the person who asked saw the same card twice. What they answered is still said in the line.
+ */
+export const PendingCardsElsewhere = createContext(false);
 
 /**
  * A pending approval, drawn in the conversation where the action it holds would have been.
@@ -130,7 +145,9 @@ export function InlineApproval({
   const request = toolCallId
     ? requests.find((candidate) => candidate.action.toolCallId === toolCallId)
     : undefined;
-  const pending = request?.status === "pending";
+  const elsewhere = useContext(PendingCardsElsewhere);
+  // Its card drawn elsewhere on the page (`PendingCardsElsewhere`): the line stays the step's own.
+  const pending = request?.status === "pending" && !elsewhere;
   /*
    * ASKED AGAIN, SO ANSWERED AGAIN. The server puts a request it could not carry out back in front of
    * the person (the answer ran out before it was used, or what it changes moved since), and the
@@ -351,6 +368,8 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const requests = useRequestsHere();
+  // A waiting card drawn elsewhere on the page has nothing to draw beside the group.
+  const elsewhere = useContext(PendingCardsElsewhere);
   /*
    * And one already decided: the person's answer is said beside the group as its own line, since the
    * folded line ("Used Slack") says nothing of what they were asked or what they said. One whose
@@ -359,7 +378,9 @@ export function PendingApprovals({
   const asked = requests.filter(
     (request) =>
       request.action.toolCallId &&
-      (request.status === "pending" || request.decision || request.left),
+      ((request.status === "pending" && !elsewhere) ||
+        request.decision ||
+        request.left),
   );
   const ids = toolCallIds.filter((id) =>
     asked.some((request) => request.action.toolCallId === id),
@@ -369,7 +390,7 @@ export function PendingApprovals({
   const cards = asked.some(
     (request) =>
       ids.includes(request.action.toolCallId ?? "") &&
-      (request.status === "pending" || request.left),
+      ((request.status === "pending" && !elsewhere) || request.left),
   );
   return (
     <div className={cards ? "mt-2 space-y-2" : undefined}>
