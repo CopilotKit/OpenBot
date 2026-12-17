@@ -65,8 +65,10 @@ export const CALLS: Call[] = [
       after: {
         skill: { ...SCORE, files: [{ path: "SKILL.md", text: SKILL_AFTER }] },
       },
-      changes: [],
-      affected: "Everyone who uses Deal Desk, from their next conversation",
+      changes: [
+        { label: "SKILL.md", before: "Learned text", after: "Your text" },
+      ],
+      bot: { id: "bot-dealdesk", name: "Deal Desk" },
     },
   },
   {
@@ -79,8 +81,11 @@ export const CALLS: Call[] = [
     result: ranResult({
       kind: "learned_skill_edit",
       summary: "Edited SKILL.md of Score deal risk",
+      // Every file, as it now reaches the Bot. The output's skill names no Bot: botName does.
       skill: {
-        ...SCORE,
+        name: SCORE.name,
+        description: SCORE.description,
+        scope: SCORE.scope,
         files: [
           { path: "SKILL.md", text: SKILL_AFTER },
           {
@@ -88,18 +93,19 @@ export const CALLS: Call[] = [
             text: "export function scoreDealRisk(deal: Deal): number {\n  return 0;\n}",
           },
         ],
-        source: {
-          revision: "17",
-          approvedAt: "2026-12-09T10:00:00.000Z",
-          approvedBy: { id: "user_maya", name: "Maya Chen" },
-          editedAt: "2026-12-16T10:00:00.000Z",
-          editedBy: { id: "user_dev", name: "Dev Patel" },
-        },
       },
-      before: { files: [{ path: "SKILL.md", text: SKILL_BEFORE }] },
+      botId: "bot-dealdesk",
       botName: "Deal Desk",
-      changes: [],
-      affected: "Everyone who uses Deal Desk, from their next conversation",
+      // The change fields, as on the approval card: only the edited files.
+      before: {
+        skill: { ...SCORE, files: [{ path: "SKILL.md", text: SKILL_BEFORE }] },
+      },
+      after: {
+        skill: { ...SCORE, files: [{ path: "SKILL.md", text: SKILL_AFTER }] },
+      },
+      changes: [
+        { label: "SKILL.md", before: "Learned text", after: "Your text" },
+      ],
       screens: SCREENS,
     }),
   },
@@ -130,7 +136,6 @@ export const CALLS: Call[] = [
           name: "Preferences",
           description: "How you like your answers.",
           scope: "personal",
-          botName: "Deal Desk",
           files: [
             { path: "SKILL.md", binary: false },
             { path: "renewal_dates.ts", binary: false },
@@ -138,8 +143,10 @@ export const CALLS: Call[] = [
         },
       },
       after: null,
-      changes: [],
-      affected: "Only you. This can't be undone.",
+      // A personal skill's change names no Bot and no one else it reaches.
+      changes: [
+        { label: "Preferences", before: "Learned", after: "Forgotten" },
+      ],
     },
   },
   {
@@ -154,16 +161,25 @@ export const CALLS: Call[] = [
       summary: "Forgot Preferences",
       forgotten: {
         name: "Preferences",
-        description: "How you like your answers.",
         scope: "personal",
-        botName: "Deal Desk",
-        files: [
-          { path: "SKILL.md", binary: false },
-          { path: "renewal_dates.ts", binary: false },
-        ],
+        botId: "bot-dealdesk",
+        changed: true,
       },
-      changes: [],
-      affected: "Only you. This can't be undone.",
+      before: {
+        skill: {
+          name: "Preferences",
+          description: "How you like your answers.",
+          scope: "personal",
+          files: [
+            { path: "SKILL.md", binary: false },
+            { path: "renewal_dates.ts", binary: false },
+          ],
+        },
+      },
+      after: null,
+      changes: [
+        { label: "Preferences", before: "Learned", after: "Forgotten" },
+      ],
       screens: SCREENS,
     }),
   },
