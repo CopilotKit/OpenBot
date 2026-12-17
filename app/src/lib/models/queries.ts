@@ -115,13 +115,22 @@ export const modelKeys = {
     ["models", "conversation", channelId] as const,
 };
 
-export function modelCatalogueQueryOptions() {
+/**
+ * With a conversation, the models its picker offers: where Bot Admin is offered and the
+ * conversation's Bot allows only some models, the server lists only those, the Bot's default always
+ * among them. Under the catalogue's key, so a change that reads the catalogue again reads these too.
+ */
+export function modelCatalogueQueryOptions(conversationId?: string) {
   return queryOptions({
-    queryKey: modelKeys.catalogue,
+    queryKey: conversationId
+      ? ([...modelKeys.catalogue, conversationId] as const)
+      : modelKeys.catalogue,
     queryFn: async ({ signal }): Promise<ModelCatalogue> =>
       getModelCatalogue(
         organizationId(),
-        { view: "offered" },
+        conversationId
+          ? { view: "offered", conversation: conversationId }
+          : { view: "offered" },
         { signal, fallback: "Couldn't load models" },
       ),
     // The server keeps the provider's listing for ten minutes; asking more often learns nothing.

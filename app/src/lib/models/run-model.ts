@@ -141,7 +141,11 @@ export function useConversationModel(
     if (!before) return Promise.resolve();
     return (
       queryClient
-        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        // This conversation's list, as its picker reads it: a model its Bot stopped allowing is said.
+        .fetchQuery({
+          ...modelCatalogueQueryOptions(channelId),
+          staleTime: 0,
+        })
         .then((fresh) => {
           if (everyModel(fresh).some((option) => option.id === before)) return;
           const defaultModel =

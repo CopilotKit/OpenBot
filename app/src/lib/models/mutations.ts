@@ -1,14 +1,18 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { replaceModelChoice } from "@/lib/api/generated/models/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
 import {
   type ConversationModel,
   type ConversationModelInput,
+  modelCatalogueQueryOptions,
   modelKeys,
 } from "./queries";
 
 const FALLBACK = "Couldn't save the model. Try again.";
+/** The server's refusal of a model the conversation's Bot doesn't allow (Bot Admin). */
+const BOT_MODEL_NOT_ALLOWED = "BOT_MODEL_NOT_ALLOWED";
 
 /**
  * Save the model and thinking effort one conversation runs on, or forget either with null. The
@@ -48,11 +52,20 @@ export function setConversationModelMutationOptions(queryClient: QueryClient) {
         modelKeys.conversation(variables.channelId),
         saved,
       ),
-    onSettled: (_data, _error, variables) =>
+    onSettled: (_data, error, variables) => {
       inBackground(
         queryClient.invalidateQueries({
           queryKey: modelKeys.conversation(variables.channelId),
         }),
-      ),
+      );
+      // The conversation's Bot doesn't allow that model (Bot Admin): its list changed since this
+      // picker read it, so read it again and the picker stops offering the model.
+      if (error instanceof ClientError && error.code === BOT_MODEL_NOT_ALLOWED)
+        inBackground(
+          queryClient.invalidateQueries({
+            queryKey: modelCatalogueQueryOptions(variables.channelId).queryKey,
+          }),
+        );
+    },
   });
 }

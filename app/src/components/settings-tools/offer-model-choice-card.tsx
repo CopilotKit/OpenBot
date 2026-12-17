@@ -157,7 +157,7 @@ function ModelChoice({
   offer: Offer;
   conversationId: string;
 }) {
-  const catalogue = useQuery(modelCatalogueQueryOptions()).data;
+  const catalogue = useQuery(modelCatalogueQueryOptions(conversationId)).data;
   const conversation = useConversationModel(conversationId, catalogue);
   const groups = pickerGroups(catalogue).filter(
     (group) => !providerRetired(group),

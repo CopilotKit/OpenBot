@@ -2210,8 +2210,9 @@ export function ChannelChat({
    * model.
    */
   const picksModel = useBotTakesModelChoice(botProfile);
+  // This conversation's list: only what its Bot allows, where Bot Admin narrows it.
   const models = useQuery({
-    ...modelCatalogueQueryOptions(),
+    ...modelCatalogueQueryOptions(channel.id),
     enabled: picksModel,
   });
   const runModel = useConversationModel(
