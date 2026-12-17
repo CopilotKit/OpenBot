@@ -32,6 +32,13 @@ inputs:
       to put on the PATH (a toolchain). Empty when the downloaded file is the tool itself.
     required: false
     default: ""
+  bin:
+    description: >-
+      For a toolchain whose tools sit in a folder inside it (Go's go/bin), that folder, relative to
+      extract: it goes on the PATH, and the toolchain stays whole beside it (Go finds its own root
+      from where its binary is). Empty puts extract itself on the PATH.
+    required: false
+    default: ""
   on-path:
     description: >-
       "false" leaves the PATH alone, for a second version beside the one already on it (Helm 3
@@ -82,6 +89,7 @@ runs:
         URL: ${{ inputs.url }}
         SHA256: ${{ inputs.sha256 }}
         EXTRACT: ${{ inputs.extract }}
+        BIN: ${{ inputs.bin }}
         ON_PATH: ${{ inputs.on-path }}
         TOOL_SH: ${{ github.action_path }}/tool.sh
       run: bash "$TOOL_SH" install

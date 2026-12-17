@@ -1816,6 +1816,56 @@ a:hover {
   margin-top: 0.9rem;
 }
 
+/* Something failed with nothing on the screen to catch it (`PageErrorNotice`): the update offer's
+   box, pinned to the window's foot so it covers no heading and stays in view while a screen
+   scrolls. */
+.page-error-notice {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-row);
+  background: var(--raised);
+  padding: 0.9rem 1rem;
+  width: min(36rem, calc(100% - 48px));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+
+.page-error-notice p {
+  margin: 0;
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+/* A licence of another organization: what to do, in order (`LicenceElsewhere`). */
+.licence-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.licence-steps li + li {
+  margin-top: 6px;
+}
+
+/* Asked before the sign-in signs this computer out of an organization (`confirmSwitch`). */
+.local-confirm {
+  margin-top: 16px;
+}
+
+.local-confirm p {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
 .setup-help {
   display: inline-block;
   margin-top: 10px;

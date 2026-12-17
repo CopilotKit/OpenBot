@@ -9,7 +9,7 @@
 #                     when it had to download, so the action saves the folder for the next run.
 #
 # Read from the environment: NAME, VERSION, URL, SHA256, EXTRACT (the path in an archive to take,
-# empty when the file is the tool), ON_PATH ("false" leaves the PATH alone), and CACHE_ROOT (where the downloads are kept; ~/.cache/cached-tool
+# empty when the file is the tool), BIN (a folder inside EXTRACT to put on the PATH instead), ON_PATH ("false" leaves the PATH alone), and CACHE_ROOT (where the downloads are kept; ~/.cache/cached-tool
 # by default). The SHA-256 is checked on every run, from the cache as from the network: what runs is
 # the pinned file or nothing.
 set -euo pipefail
@@ -30,6 +30,8 @@ out() {
 # https, or this machine's loopback (scripts/ci-tool-cache.test.ts serves the tool from there).
 [[ "${URL:-}" =~ ^(https://|http://127\.0\.0\.1:[0-9]+/)[^[:space:]]+$ ]] || fail "url for $NAME is not an https address"
 [[ "${EXTRACT:-}" != /* && "${EXTRACT:-}" != *..* ]] || fail "extract '$EXTRACT' must be a path inside the archive"
+[[ "${BIN:-}" != /* && "${BIN:-}" != *..* ]] || fail "bin '$BIN' must be a folder inside extract"
+[[ -z "${BIN:-}" || -n "${EXTRACT:-}" ]] || fail "bin '$BIN' needs extract: the toolchain's folder in the archive"
 
 sha256="$(printf '%s' "$SHA256" | tr '[:upper:]' '[:lower:]')"
 cache_root="${CACHE_ROOT:-$HOME/.cache/cached-tool}"
@@ -92,8 +94,12 @@ case "${1:-}" in
       tool="$dest/$EXTRACT"
       [ -e "$tool" ] || fail "$EXTRACT is not in $URL"
     fi
-    # A folder (a toolchain such as Zig) goes on the PATH itself; a file, the folder it is in.
-    if [ -d "$tool" ]; then bin="$tool"; else bin="$(dirname "$tool")"; fi
+    # A folder (a toolchain such as Zig) goes on the PATH itself; a file, the folder it is in; a
+    # toolchain whose tools sit in a folder of their own (Go's go/bin), that folder (BIN).
+    if [ -n "${BIN:-}" ]; then
+      bin="$tool/$BIN"
+      [ -d "$bin" ] || fail "$BIN is not a folder in $EXTRACT of $URL"
+    elif [ -d "$tool" ]; then bin="$tool"; else bin="$(dirname "$tool")"; fi
     # Not on the PATH when ON_PATH is false: a second version beside the one the PATH already has.
     if [ -n "${GITHUB_PATH:-}" ] && [ "${ON_PATH:-true}" = true ]; then echo "$bin" >>"$GITHUB_PATH"; fi
     out "path=$tool"

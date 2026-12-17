@@ -162,7 +162,7 @@ export const ListBotsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
           ),
         framework: zod
           .string()
@@ -220,7 +220,7 @@ export const ListBotsResponse = zod.object({
           .datetime({ offset: true })
           .nullish()
           .describe(
-            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
           ),
         createdAt: zod.iso
           .datetime({ offset: true })
@@ -529,7 +529,7 @@ export const CreateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -585,7 +585,7 @@ export const CreateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -737,7 +737,7 @@ export const GetBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -793,7 +793,7 @@ export const GetBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1086,7 +1086,7 @@ export const UpdateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1142,7 +1142,7 @@ export const UpdateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1461,7 +1461,7 @@ export const ReadBotsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
           ),
         framework: zod
           .string()
@@ -1519,7 +1519,7 @@ export const ReadBotsResponse = zod.object({
           .datetime({ offset: true })
           .nullish()
           .describe(
-            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
           ),
         createdAt: zod.iso
           .datetime({ offset: true })
@@ -1684,7 +1684,7 @@ export const DuplicateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1740,7 +1740,7 @@ export const DuplicateBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -1904,7 +1904,7 @@ export const HideBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1960,7 +1960,7 @@ export const HideBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2124,7 +2124,7 @@ export const UnhideBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2180,7 +2180,7 @@ export const UnhideBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2344,7 +2344,7 @@ export const PinBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2400,7 +2400,7 @@ export const PinBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2564,7 +2564,7 @@ export const UnpinBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2620,7 +2620,7 @@ export const UnpinBotResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -2826,7 +2826,7 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2882,7 +2882,7 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -3046,7 +3046,7 @@ export const RemoveBotKeyResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -3102,7 +3102,7 @@ export const RemoveBotKeyResponse = zod.object({
         .datetime({ offset: true })
         .nullish()
         .describe(
-          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
         ),
       createdAt: zod.iso
         .datetime({ offset: true })
@@ -3262,6 +3262,164 @@ export const GetBotHandoffResponse = zod.object({
       "Whether this Bot can be given that permission at all. False means every grant would be refused.",
     ),
 });
+
+/**
+ * Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+ * @summary Read whether a connected Bot runs on this OpenBot's models
+ */
+
+export const getBotModelGatewayPathBotIdRegExp = new RegExp("\\S");
+
+export const GetBotModelGatewayParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotModelGatewayPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const GetBotModelGatewayResponse = zod
+  .object({
+    on: zod
+      .boolean()
+      .describe(
+        "Whether an administrator turned it on for this Bot. False until one does, and again after the Bot's address changes.",
+      ),
+    applies: zod
+      .boolean()
+      .describe(
+        "Whether the switch means anything for this Bot here. False for a built-in Bot or an engine this OpenBot runs, which always use OpenBot's models, and where this OpenBot has no public address a connected Bot could reach its model gateway at.",
+      ),
+    declared: zod
+      .boolean()
+      .nullable()
+      .describe(
+        "Whether the Bot's address says it can take OpenBot's model (the openbot.modelGateway capability, version 1). Null when the address couldn't be asked just now.",
+      ),
+    inUse: zod
+      .boolean()
+      .describe(
+        "Whether the Bot's next run is sent a model and a credential for OpenBot's model gateway: on, declared and applies all hold.",
+      ),
+    changedBy: zod
+      .union([
+        zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them, or their account is gone.",
+              ),
+          })
+          .describe("The administrator who last turned the switch on or off."),
+        zod.null(),
+      ])
+      .describe("Who last turned it on or off. Null when nobody has."),
+    changedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was last turned on or off. Null when it never was."),
+  })
+  .describe(
+    "Whether a connected Bot runs on this OpenBot's models: what an administrator chose, whether the Bot's address says it can, and what its next run does.",
+  );
+
+/**
+ * Turn on or off whether a connected Bot may call the organization's models through OpenBot. While it is on and the Bot's address says it can, each run of the Bot is sent the run's model and a short-lived credential for OpenBot's model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot's address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.
+ * @summary Let a connected Bot run on this OpenBot's models, or stop it
+ */
+
+export const updateBotModelGatewayPathBotIdRegExp = new RegExp("\\S");
+
+export const UpdateBotModelGatewayParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(updateBotModelGatewayPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const updateBotModelGatewayHeaderIdempotencyKeyMax = 128;
+
+export const UpdateBotModelGatewayHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateBotModelGatewayHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateBotModelGatewayBody = zod.object({
+  on: zod
+    .boolean()
+    .describe(
+      "True to let the Bot run on this OpenBot's models, false to stop it.",
+    ),
+});
+
+export const UpdateBotModelGatewayResponse = zod
+  .object({
+    on: zod
+      .boolean()
+      .describe(
+        "Whether an administrator turned it on for this Bot. False until one does, and again after the Bot's address changes.",
+      ),
+    applies: zod
+      .boolean()
+      .describe(
+        "Whether the switch means anything for this Bot here. False for a built-in Bot or an engine this OpenBot runs, which always use OpenBot's models, and where this OpenBot has no public address a connected Bot could reach its model gateway at.",
+      ),
+    declared: zod
+      .boolean()
+      .nullable()
+      .describe(
+        "Whether the Bot's address says it can take OpenBot's model (the openbot.modelGateway capability, version 1). Null when the address couldn't be asked just now.",
+      ),
+    inUse: zod
+      .boolean()
+      .describe(
+        "Whether the Bot's next run is sent a model and a credential for OpenBot's model gateway: on, declared and applies all hold.",
+      ),
+    changedBy: zod
+      .union([
+        zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them, or their account is gone.",
+              ),
+          })
+          .describe("The administrator who last turned the switch on or off."),
+        zod.null(),
+      ])
+      .describe("Who last turned it on or off. Null when nobody has."),
+    changedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was last turned on or off. Null when it never was."),
+  })
+  .describe(
+    "Whether a connected Bot runs on this OpenBot's models: what an administrator chose, whether the Bot's address says it can, and what its next run does.",
+  );
 
 /**
  * Return the caller's own state with a Bot: whether they paused it, and how loudly it may reach them. It is theirs alone: pausing a shared Bot stops the work it does for them, not for anybody else.

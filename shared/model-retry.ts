@@ -500,7 +500,7 @@ function namesOf(link: Link): string {
 
 /** Names of a stop the caller asked for, or of an answer the same request would get again. */
 const NEVER_AGAIN =
-  /\b(?:AbortError|OpenBotContextRoomExhausted|AI_LoadAPIKeyError|ModelDeclinedError|MessageTooLongError|HarnessRunError)\b/;
+  /\b(?:AbortError|OpenBotContextRoomExhausted|AI_LoadAPIKeyError|ModelDeclinedError|MessageTooLongError|ContextTooLongError|HarnessRunError)\b/;
 
 /**
  * A thrown model-call failure, sorted: the first answer in it with a status decides, else a

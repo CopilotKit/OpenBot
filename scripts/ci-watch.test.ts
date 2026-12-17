@@ -8,7 +8,10 @@ import {
   type Issue,
   type Job,
   keeperOf,
+  MASS_FAILURE,
+  oneOutage,
   quiet,
+  sameCode,
 } from "./ci-watch";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -50,6 +53,53 @@ describe("a flaky job", () => {
     expect(flakyAcrossRuns(passed, [failed]).map((job) => job.name)).toEqual([
       "app (real browser, WebKit)",
     ]);
+  });
+
+  /**
+   * Regression, 17 Dec 2026: a dispatched run that failed and dispatched runs with other inputs that
+   * passed, all on one commit, were taken for the same code, and 25 "Flaky test" issues were opened
+   * for tests that had never flaked; a dispatched failure and a pull request's pass on one commit
+   * opened a "Flaky job" one. The runs as GitHub's API gave them.
+   */
+  test("is never one whose earlier run was dispatched, or ran for another event", () => {
+    const sha = "aed9c5b233a1f0c2b7d4e6f8091a2b3c4d5e6f70";
+    const dispatched = { event: "workflow_dispatch", head_sha: sha };
+    expect(sameCode(dispatched, dispatched)).toBe(false);
+    expect(sameCode({ event: "pull_request", head_sha: sha }, dispatched)).toBe(
+      false,
+    );
+    expect(
+      sameCode(
+        { event: "repository_dispatch", head_sha: sha },
+        { event: "repository_dispatch", head_sha: sha },
+      ),
+    ).toBe(false);
+    // Two pushes of one commit, or a pull request's runs of one head: the same code.
+    expect(
+      sameCode(
+        { event: "push", head_sha: sha },
+        { event: "push", head_sha: sha },
+      ),
+    ).toBe(true);
+    expect(
+      sameCode(
+        { event: "pull_request", head_sha: sha },
+        { event: "pull_request", head_sha: sha },
+      ),
+    ).toBe(true);
+  });
+
+  test(`more than ${MASS_FAILURE} tests failing in one job is one outage, filed as the job's issue`, () => {
+    // 25 tests failing at once in one shard, as on 17 Dec 2026.
+    const log = Array.from(
+      { length: 25 },
+      (_, i) =>
+        `2026-12-17T16:58:0${i % 10}.1234567Z (fail) a journey ${i} > does its thing [1203.00ms]`,
+    ).join("\n");
+    const tests = failingTests(log);
+    expect(tests).toHaveLength(25);
+    expect(oneOutage(tests)).toBe(true);
+    expect(oneOutage(tests.slice(0, 2))).toBe(false);
   });
 });
 

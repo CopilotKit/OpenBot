@@ -13,7 +13,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import {
@@ -26,7 +28,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { ScreenLink } from "@/components/settings-tools/screen-link";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { botsPageSearch, linkedAgentAddress } from "@/lib/agents/form";
 import {
   ISOLATED_EXPLAINED,
   ISOLATED_PUBLIC,
@@ -1463,4 +1467,175 @@ test("a Bot somebody runs themselves, started from the template, is made with th
   await waitFor(() =>
     expect(grantsSent).toEqual(["agent_new skill:explain-figure"]),
   );
+});
+
+/*
+ * A BOT'S HOW-TO ANSWER LINKS NEW BOT WITH THE AGENT'S ADDRESS FILLED IN. FOUND IN DOGFOODING (17 Dec
+ * 2026, Mark): asked to connect an outside AG-UI agent, a Bot said a key was needed and wrote out a
+ * checklist. Connecting one stays the person's to do, as adding a custom connector is in Claude and
+ * ChatGPT, so the answer now links the screen with the address in it. The link fills in and never
+ * submits: the person names the Bot, picks the framework and presses Create Bot.
+ *
+ * Through the real path: the card's own link (`ScreenLink`) with the address the server encodes, the
+ * Bots page's own search schema (`botsPageSearch`), and the sheet. An address shaped like the one in
+ * the report: an AWS Bedrock AgentCore runtime whose ARN is percent-encoded inside the path, with a
+ * query. The account number is made up.
+ */
+const AGENTCORE =
+  "https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-east-1%3A123456789012%3Aruntime%2FResearch_Agent-abc123/invocations?qualifier=DEFAULT";
+
+/** The Bots page as its route draws New Bot from its address, beside a card's link to it. */
+async function bots(link: string) {
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <ScreenLink label="Open Bots" to={link} />
+        <Outlet />
+      </>
+    ),
+  });
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/bots",
+    validateSearch: botsPageSearch,
+    component: function Page() {
+      // This router isn't the app's registered one, so its search is typed here from the schema.
+      const search = page.useSearch() as unknown as ReturnType<
+        typeof botsPageSearch.parse
+      >;
+      return (
+        <NewBotSheet
+          agentAddress={search.agentAddress}
+          onClose={() => {}}
+          onCreated={() => {}}
+          open={search.new === true || search.agentAddress !== undefined}
+        />
+      );
+    },
+  });
+  edition = "team";
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  await queryClient.prefetchQuery(deploymentCapabilitiesQueryOptions());
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([
+      // Where the conversation with the card is: any page but Bots.
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => null,
+      }),
+      page,
+    ]),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("link", { name: "Open Bots" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots"));
+  return { view, user, router };
+}
+
+/** The link the server's guide gives: the Bots page, with the address as one encoded parameter. */
+function linkTo(address: string): string {
+  return `/bots?agentAddress=${encodeURIComponent(address)}`;
+}
+
+test("the guide's link opens New Bot to connect the agent, its address filled in, and sends nothing until Create Bot", async () => {
+  const { view, user } = await bots(linkTo(AGENTCORE));
+  expect(await view.findByRole("heading", { name: "New Bot" })).toBeTruthy();
+  // The address it was opened with, said above the name exactly as it was given.
+  expect(view.getByTestId("new-bot-agent-address").textContent).toContain(
+    AGENTCORE,
+  );
+  // Never a Bot that runs here from this sheet: the first step goes on to the agent.
+  expect(view.queryByRole("button", { name: "Create Bot" })).toBeNull();
+  // And no model to pick, since an agent somebody runs picks its own.
+  expect(view.queryByText("Default model")).toBeNull();
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Name is required.",
+  );
+  await user.type(view.getByLabelText("Name"), "Research Agent");
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  await user.click(
+    await view.findByRole("button", { name: /^An agent you already run/ }),
+  );
+  const address = (await view.findByLabelText(
+    "Agent address",
+  )) as HTMLInputElement;
+  expect(address.value).toBe(AGENTCORE);
+  // The key is the person's to type, and optional: the link never carries one.
+  expect((view.getByLabelText(/^Key/) as HTMLInputElement).value).toBe("");
+  // Nothing was tried or made on the way here.
+  await settle();
+  expect(dialled).toEqual([]);
+  expect(creates).toEqual([]);
+
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(dialled).toEqual([AGENTCORE]);
+  expect(creates[0]).toMatchObject({
+    name: "Research Agent",
+    endpoint: AGENTCORE,
+  });
+  expect(creates[0]?.auth).toBeUndefined();
+});
+
+test("the address step keeps what the person changes in the linked address", async () => {
+  const { view, user } = await bots(linkTo("https://agent.example.com/ag-ui"));
+  await user.type(await view.findByLabelText("Name"), "Mine");
+  await user.click(view.getByRole("button", { name: /^Bring your own agent/ }));
+  await user.click(view.getByRole("button", { name: /^LangChain/ }));
+  const address = (await view.findByLabelText(
+    "Agent address",
+  )) as HTMLInputElement;
+  expect(address.value).toBe("https://agent.example.com/ag-ui");
+  await user.clear(address);
+  await user.type(address, "https://other.example.com/ag-ui");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]?.endpoint).toBe("https://other.example.com/ag-ui");
+});
+
+/*
+ * Only an address the Agent address field takes, with no secret in it, is filled in. Anything else in
+ * the link is dropped and the page opens as it would without it: never a `javascript:` address, never
+ * a name and password before the host.
+ */
+test.each([
+  ["a script", "javascript:alert(1)"],
+  [
+    "a name and password before the host",
+    "https://me:secret@agent.example.com/ag-ui",
+  ],
+  ["another protocol", "ftp://agent.example.com/ag-ui"],
+  ["words", "my agent"],
+  [
+    "an address longer than browsers take",
+    `https://agent.example.com/${"a".repeat(2100)}`,
+  ],
+])("a link with %s opens Bots with no sheet", async (_, value) => {
+  const { view } = await bots(linkTo(value));
+  await settle();
+  expect(view.queryByRole("heading", { name: "New Bot" })).toBeNull();
+  expect(linkedAgentAddress(value)).toBeUndefined();
+});
+
+test("a number the router reads from the link is not an address", () => {
+  expect(botsPageSearch.parse({ agentAddress: 123 })).toEqual({
+    agentAddress: undefined,
+  });
+  expect(botsPageSearch.parse({ agentAddress: AGENTCORE })).toEqual({
+    agentAddress: AGENTCORE,
+  });
+  // The page's own New Bot still opens as it always did.
+  expect(botsPageSearch.parse({ new: true })).toMatchObject({ new: true });
 });

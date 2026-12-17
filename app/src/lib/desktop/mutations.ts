@@ -177,6 +177,8 @@ export type LicenceRenewal =
       step: "other-organization";
       licenceOrganization: string;
       signedInOrganization: string;
+      /** The person just signed in again to switch, and it is still the other organization. */
+      again: boolean;
     }
   /** The license service won't renew this license, and nothing here can change that: get help. */
   | { step: "get-help" };
@@ -188,22 +190,31 @@ export type LicenceRenewal =
  * does ask, the answer names the agreement for the person to read and accept, and they renew again
  * with its version (`accepted`). Their click is the acceptance, never this code. When the CopilotKit
  * sign-in has ended, `signIn` runs the desktop app's sign-in first (the browser opens for it), then
- * renews. Rejects when it didn't renew for any other reason, for the banner to say so.
+ * renews. `switchAccount` (another organization's license) signs the CLI out first, so the browser
+ * opens for the organization the person switched to, as the setup window's sign-in does. Rejects
+ * when it didn't renew for any other reason, for the banner to say so.
  */
 export function renewLicenceMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async ({
       accepted,
       signIn,
+      switchAccount,
     }: {
       accepted?: string;
       signIn?: boolean;
+      /** With `signIn`: sign the CLI out of the organization it is in first. */
+      switchAccount?: boolean;
     } = {}): Promise<LicenceRenewal> => {
       const signInNow = async () => {
-        const account = await invokeDesktop<{ signedIn: boolean }>(
-          "licence_sign_in",
-        );
+        const account = await invokeDesktop<{
+          signedIn: boolean;
+          alreadySignedIn?: boolean;
+        }>("licence_sign_in", switchAccount ? { switchAccount: true } : {});
         if (!account.signedIn) throw new Error("not signed in");
+        // Asked to switch, and the CLI kept the sign-in it had: renewing would be refused again.
+        if (switchAccount && account.alreadySignedIn)
+          throw new Error("not signed out");
       };
       const renew = () =>
         invokeDesktop<{
@@ -241,6 +252,7 @@ export function renewLicenceMutationOptions(queryClient: QueryClient) {
               step: "other-organization",
               licenceOrganization,
               signedInOrganization,
+              again: Boolean(signIn && switchAccount),
             }
           : { step: "get-help" };
       }

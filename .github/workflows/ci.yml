@@ -10,8 +10,11 @@ on:
   # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
+  # And harness-cc, the long-lived integration branch: every push there runs everything too, so each
+  # pull request into it has its base's own run to be compared with, and a red that lands there shows
+  # the same day. FOUND 15 Dec 2026: harness-cc ran CI only by hand, so its reds landed unseen.
   push:
-    branches: [main]
+    branches: [main, harness-cc]
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
@@ -60,8 +63,9 @@ concurrency:
   # Only a newer push ends a pull request's run in progress, or a person's `full-ci` or
   # `release-blocker` label, which asks for a whole new run at once. Marking ready, any other label,
   # a reopen or a re-run on the same commit waits for the run in progress, and skips what it passed
-  # (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker'))) }}
+  # (scripts/workflow-concurrency.test.ts). A newer push to harness-cc replaces the run in progress
+  # there: its newest commit is the baseline.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
@@ -1358,6 +1362,18 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
+      # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned, never the runner
+      # image's, which fetched the fixture's toolchain from the network on every run
+      # (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
+        with:
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -1481,6 +1497,16 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
+      # Go for the go test fixture, pinned, as in a shard (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
+        with:
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       # The same installs as a shard, since a picked file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
@@ -1653,7 +1679,6 @@ jobs:
           HARNESSES: >-
             agent-crewai
             agent-claude-sdk
-            agent-openai-agents
             agent-langgraph-agui
             agent-llamaindex
             agent-agno

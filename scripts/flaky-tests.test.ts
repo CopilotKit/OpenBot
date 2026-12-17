@@ -10,6 +10,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BROKEN_AFTER,
+  fetchQuarantine,
   marked,
   notices,
   parseBunOutput,
@@ -27,6 +29,7 @@ import {
   type RunNotes,
   readState,
   renderBody,
+  type State,
   WRITES_PER_REQUEST,
   watchRun,
 } from "./flaky-tests-watch";
@@ -48,8 +51,11 @@ const REPOSITORY = "CopilotKit/OpenBot";
 /** The open flaky-test issues the fake GitHub holds. */
 let openIssues: { number: number; title: string; body: string }[] = [];
 
-/** An issue the watch opened from a recorded fail-then-pass: its body carries the state block. */
-const watched = (number: number, name: string) => ({
+/**
+ * An issue the watch opened from a recorded fail-then-pass: its body carries the state block.
+ * `state` adds to it or changes it.
+ */
+const watched = (number: number, name: string, state: Partial<State> = {}) => ({
   number,
   title: `Flaky test: ${name}`,
   body: renderBody({
@@ -61,6 +67,7 @@ const watched = (number: number, name: string) => ({
     streak: 0,
     failures: 1,
     runs: [1],
+    ...state,
   }),
 });
 
@@ -76,6 +83,8 @@ let summaryDir: string;
 let requests = 0;
 /** When set, the fake answers as GitHub does once the token's hour is spent. */
 let rateLimited = false;
+/** When set, the fake refuses this page of the issues: the token's hour ran out while paging. */
+let failPage: number | undefined;
 
 beforeAll(() => {
   server = Bun.serve({
@@ -113,29 +122,50 @@ beforeAll(() => {
       ) {
         return new Response("Not Found", { status: 404 });
       }
-      // The issues API's shape: a page of issues, pull requests among them.
+      // The issues API's shape: issues newest first, pull requests among them, in pages of
+      // `per_page` (30 when not given, at most 100), and a Link header to the next page
+      // (docs.github.com, "Using pagination in the REST API").
+      const all = [
+        ...openIssues.map((issue) => ({
+          number: issue.number,
+          title: issue.title,
+          body: issue.body,
+          state: "open",
+          html_url: `https://github.com/${REPOSITORY}/issues/${issue.number}`,
+          labels: [{ name: "flaky-test" }],
+        })),
+        {
+          number: 9999,
+          title: "Flaky test: a pull request, not an issue",
+          state: "open",
+          html_url: `https://github.com/${REPOSITORY}/pull/9999`,
+          pull_request: { url: "https://api.github.com/..." },
+        },
+      ];
+      const perPage = Math.min(
+        Number(url.searchParams.get("per_page") ?? 30),
+        100,
+      );
       const page = Number(url.searchParams.get("page") ?? 1);
-      const body =
-        page === 1
-          ? [
-              ...openIssues.map((issue) => ({
-                number: issue.number,
-                title: issue.title,
-                body: issue.body,
-                state: "open",
-                html_url: `https://github.com/${REPOSITORY}/issues/${issue.number}`,
-                labels: [{ name: "flaky-test" }],
-              })),
-              {
-                number: 9999,
-                title: "Flaky test: a pull request, not an issue",
-                state: "open",
-                html_url: `https://github.com/${REPOSITORY}/pull/9999`,
-                pull_request: { url: "https://api.github.com/..." },
-              },
-            ]
-          : [];
-      return Response.json(body);
+      if (failPage === page)
+        return Response.json(
+          { message: "API rate limit exceeded for installation." },
+          {
+            status: 403,
+            headers: {
+              "x-ratelimit-remaining": "0",
+              "x-ratelimit-limit": "1000",
+            },
+          },
+        );
+      const next = new URL(url);
+      next.searchParams.set("page", String(page + 1));
+      return Response.json(all.slice((page - 1) * perPage, page * perPage), {
+        headers:
+          page * perPage < all.length
+            ? { link: `<${next.href}>; rel="next"` }
+            : {},
+      });
     },
   });
   summaryDir = mkdtempSync(join(tmpdir(), "flaky-tests-"));
@@ -364,6 +394,64 @@ describe("a CI test step wrapped by scripts/flaky-tests.ts", () => {
   }, 60_000);
 });
 
+/**
+ * A LIST THAT SHRANK WITH NO WORD SAID, AND A TEST THAT NEVER PASSED. The list read only the first
+ * page of 100 open issues, newest first, so new ones pushed marked ones off it; and a test whose
+ * issue was open stayed set aside though it failed every attempt of every run.
+ */
+describe("what the list may excuse", () => {
+  /** A hundred and twenty open issues the watch did not mark, newest first. */
+  const unmarked = Array.from({ length: 120 }, (_, i) =>
+    older(5000 - i, `something ci-watch.ts filed ${i}`),
+  );
+  const env = () => ({
+    GITHUB_REPOSITORY: REPOSITORY,
+    GH_TOKEN: "test-token",
+    GITHUB_API_URL: `http://127.0.0.1:${server.port}`,
+  });
+
+  test("every page of the open issues is read, and a page that can't be read leaves no shorter list", async () => {
+    openIssues = [
+      ...unmarked,
+      watched(101, "a broken test > fails every time"),
+    ];
+    const before = requests;
+    const read = await fetchQuarantine(env());
+    expect(requests - before).toBe(2);
+    expect([...read.tests.keys()]).toEqual([
+      "a broken test > fails every time",
+    ]);
+    // The second page refused: nothing set aside, and said, never the first page alone.
+    failPage = 2;
+    try {
+      const cut = await fetchQuarantine(env());
+      expect(cut.tests.size).toBe(0);
+      expect(cut.error).toContain("page 2");
+    } finally {
+      failPage = undefined;
+    }
+    // Through the real steps: the test past the first hundred is set aside.
+    const run = await wrapped(["broken.fixture.ts"], true);
+    expect(run.exitCode).toBe(0);
+  });
+
+  test(`a test set aside that passes no attempt in ${BROKEN_AFTER} runs is broken, not flaky: it counts`, async () => {
+    const name = "a broken test > fails every time";
+    openIssues = [watched(101, name, { dry: BROKEN_AFTER - 2 })];
+    expect((await wrapped(["broken.fixture.ts"], true)).exitCode).toBe(0);
+
+    openIssues = [watched(101, name, { dry: BROKEN_AFTER - 1 })];
+    const tenth = await wrapped(["broken.fixture.ts"], true);
+    expect(tenth.exitCode).toBe(1);
+    expect(tenth.stdout).toContain("broken, not flaky");
+
+    openIssues = [watched(101, name, { dry: BROKEN_AFTER + 30 })];
+    const past = await wrapped(["broken.fixture.ts"], true);
+    expect(past.exitCode).toBe(1);
+    expect(past.stdout).toContain("broken, not flaky, so not set aside");
+  });
+});
+
 describe("the token stays out of the test steps", () => {
   test("a test step never asks GitHub, even with a token in its environment", async () => {
     // Regression, 5 December: the steps held GH_TOKEN, the tests they ran inherited it, and
@@ -589,7 +677,8 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       expect(said).toContain("HTTP 403 (rate limit)");
       expect(JSON.parse(readFileSync(list, "utf8"))).toEqual({
         tests: {},
-        error: "GitHub answered HTTP 403 (rate limit)",
+        error:
+          "GitHub answered HTTP 403 (rate limit) for page 1 of the open flaky-test issues",
       });
       // The test step, with that list: nothing set aside, and a run that passes still passes.
       const run = await wrapped(["flaky.fixture.ts"], false);
@@ -633,7 +722,9 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       expect(requests - before).toBe(1);
       expect(refused.file.tests).toEqual(good.file.tests);
       expect(refused.file.error).toBeUndefined();
-      expect(refused.file.stale).toBe("GitHub answered HTTP 403 (rate limit)");
+      expect(refused.file.stale).toBe(
+        "GitHub answered HTTP 403 (rate limit) for page 1 of the open flaky-test issues",
+      );
       expect(refused.said).toContain("the last good read's 1 are set aside");
       // The kept copy is still the good read, not the refusal.
       expect(JSON.parse(readFileSync(last, "utf8"))).toEqual(good.file);
@@ -756,23 +847,44 @@ describe("the watch of one finished run makes a bounded number of requests", () 
           );
         }
         if (path === "/issues" && request.method === "GET") {
+          // The issues API's shape: open or closed as asked, in pages of `per_page` (30 when not
+          // given, at most 100), with a Link header to the next page.
+          const all = Array.from({ length: notes * testsPerNote }, (_, at) => ({
+            number: 10 + at,
+            node_id: `I_${10 + at}`,
+            title: `Flaky test: ${testName(1000 + Math.floor(at / testsPerNote) * 3, at % testsPerNote)}`,
+            state: "open",
+            created_at: "2026-12-01T00:00:00Z",
+            body: renderBody({
+              v: 1,
+              review: "2026-12-30",
+              since: "2026-12-01",
+              streak: 1,
+              failures: 1,
+              runs: [1],
+            }),
+          })).filter(
+            (issue) =>
+              (url.searchParams.get("state") ?? "open") === "all" ||
+              issue.state === (url.searchParams.get("state") ?? "open"),
+          );
+          const perPage = Math.min(
+            Number(url.searchParams.get("per_page") ?? 30),
+            100,
+          );
+          const page = Number(url.searchParams.get("page") ?? 1);
+          const next = new URL(url);
+          next.searchParams.set("page", String(page + 1));
           return Response.json(
-            Array.from({ length: notes * testsPerNote }, (_, at) => ({
-              number: 10 + at,
-              node_id: `I_${10 + at}`,
-              title: `Flaky test: ${testName(1000 + Math.floor(at / testsPerNote) * 3, at % testsPerNote)}`,
-              state: "open",
-              created_at: "2026-12-01T00:00:00Z",
-              body: renderBody({
-                v: 1,
-                review: "2026-12-30",
-                since: "2026-12-01",
-                streak: 1,
-                failures: 1,
-                runs: [1],
-              }),
-            })),
-            { headers },
+            all.slice((page - 1) * perPage, page * perPage),
+            {
+              headers: {
+                ...headers,
+                ...(page * perPage < all.length
+                  ? { link: `<${next.href}>; rel="next"` }
+                  : {}),
+              },
+            },
           );
         }
         if (/^\/issues\/\d+(\/comments)?$/.test(path)) {
@@ -825,14 +937,37 @@ describe("the watch of one finished run makes a bounded number of requests", () 
     const { github } = await watch();
     expect(calls.length).toBe(github.requests);
     expect(calls.length).toBeLessThanOrEqual(MAX_REQUESTS);
-    // Two pages of jobs, at most 12 jobs' notes, the issues once, and the writes in GraphQL.
+    // Two pages of jobs, at most 12 jobs' notes, the issues (the open ones, a page here, and the
+    // closed ones most lately changed), and the writes in GraphQL.
     expect(calls.filter((call) => call.endsWith("/check-runs")).length).toBe(2);
     expect(
       calls.filter((call) => call.endsWith("/annotations")).length,
     ).toBeLessThanOrEqual(12);
     expect(
       calls.filter((call) => call === "GET /repos/CopilotKit/OpenBot/issues"),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
+  });
+
+  // 17 Dec 2026: the watch read the first 100 flaky-test issues only, so an open issue past them
+  // was not found, and a run that named its test would open a second issue for it.
+  test("every page of the open issues is read: a test past the first hundred updates its own issue, never a second", async () => {
+    // 12 test jobs, each passing 10 tests set aside: 120 open issues, two pages.
+    jobs = 36;
+    notes = 12;
+    testsPerNote = 10;
+    warnings = false;
+    const { github, said } = await watch().finally(() => {
+      testsPerNote = 1;
+    });
+    expect(said.join("\n")).not.toContain("Stopped");
+    expect(said.join("\n")).not.toContain("opened");
+    expect(
+      graphqlWrites.filter((w) => w.startsWith("updateIssue")),
+    ).toHaveLength(120);
+    expect(
+      calls.filter((call) => /^POST \/repos\/.+\/issues$/.test(call)),
+    ).toEqual([]);
+    expect(github.requests).toBeLessThanOrEqual(MAX_REQUESTS);
   });
 
   // 12 Dec 2026: runs 48941080393 and 48942081467 of CI each left notes on 36 tests set aside that
@@ -1070,6 +1205,94 @@ describe("the watch (scripts/flaky-tests-watch.ts)", () => {
     expect(counted[0]).toMatchObject({ kind: "update", number: 7 });
     expect(counted[0]).not.toHaveProperty("state");
     expect(readState(applied(reopened, counted).body)?.streak).toBe(1);
+  });
+
+  test(`a test set aside that passes no attempt in ${BROKEN_AFTER} runs in a row is released as broken, not flaky`, () => {
+    let issue: Issue = {
+      number: 9,
+      title,
+      state: "open",
+      created_at: "2026-12-01T00:00:00Z",
+      assignees: [{ login: "someone" }],
+      body: renderBody({
+        v: 1,
+        file: "app/tests/home.test.tsx",
+        owner: "someone",
+        review: "2026-12-18",
+        since: "2026-12-04",
+        streak: 0,
+        failures: 1,
+        dry: 0,
+        runs: [1],
+      }),
+    };
+    let id = 200;
+    // A pass on the retry is a pass: the count of runs with none starts again.
+    for (let i = 0; i < BROKEN_AFTER - 2; i++)
+      issue = applied(
+        issue,
+        plan([issue], [runOf(id++, "quarantined-failed")], owners, now),
+      );
+    issue = applied(issue, plan([issue], [runOf(id++, "flaky")], owners, now));
+    expect(readState(issue.body)?.dry).toBe(0);
+    expect(issue.state).toBe("open");
+    // Then BROKEN_AFTER runs in a row failing every attempt: released, and said why.
+    for (let i = 0; i < BROKEN_AFTER - 1; i++)
+      issue = applied(
+        issue,
+        plan([issue], [runOf(id++, "quarantined-failed")], owners, now),
+      );
+    expect(issue.state).toBe("open");
+    expect(readState(issue.body)?.dry).toBe(BROKEN_AFTER - 1);
+    const last = plan(
+      [issue],
+      [runOf(id++, "quarantined-failed")],
+      owners,
+      now,
+    );
+    issue = applied(issue, last);
+    expect(issue.state).toBe("closed");
+    expect(last[0]?.kind === "update" && last[0].comment).toContain(
+      "broken, not flaky",
+    );
+    // A run that read the list before the release still says "set aside, failed": it stays closed.
+    expect(
+      plan([issue], [runOf(id++, "quarantined-failed")], owners, now),
+    ).toEqual([]);
+    // A fail-then-pass sets it aside again, counted from nothing.
+    const back = plan([issue], [runOf(id++, "flaky")], owners, now);
+    expect(back[0]).toMatchObject({ kind: "update", number: 9, state: "open" });
+    expect(readState(applied(issue, back).body)?.dry).toBe(0);
+
+    // An issue from before `dry` was kept, its last run failing every attempt and no run in a row
+    // passed since: nothing vouches that it passes, so its next such run releases it.
+    const unknown: Issue = {
+      ...issue,
+      number: 10,
+      state: "open",
+      body: renderBody({
+        v: 1,
+        file: "app/tests/home.test.tsx",
+        owner: "someone",
+        review: "2026-12-18",
+        since: "2026-12-04",
+        streak: 0,
+        failures: 164,
+        last: {
+          run: 1,
+          url: "https://github.com/o/r/actions/runs/1",
+          outcome: "quarantined-failed",
+        },
+        runs: [1],
+      }),
+    };
+    const released = plan(
+      [unknown],
+      [runOf(id++, "quarantined-failed")],
+      owners,
+      now,
+    );
+    expect(released[0]).toMatchObject({ kind: "update", state: "closed" });
   });
 
   test("an issue from before the watch is taken on only by a recorded fail-then-pass, and its review date asks its owner once", () => {

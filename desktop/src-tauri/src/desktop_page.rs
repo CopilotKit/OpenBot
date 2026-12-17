@@ -493,13 +493,16 @@ pub async fn licence_terms<R: tauri::Runtime>(
 
 /// The banner's Sign in to renew: the CopilotKit account sign-in the setup window runs
 /// (`sign_in_to_copilotkit`). The CLI opens the approval page in the browser itself; this answers
-/// once the person approved it there (`signedIn`), or it failed.
+/// once the person approved it there (`signedIn`), or it failed. `switchAccount`, for a license of
+/// another organization, signs the CLI out first, as the setup window's does; a page from before it
+/// sends none, and signs in as it did.
 #[tauri::command]
 pub async fn licence_sign_in<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    switch_account: Option<bool>,
 ) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
     let (_, attempt) = page_stack(&app)?;
-    crate::sign_in_to_copilotkit(app, attempt).await
+    crate::sign_in_to_copilotkit(app, attempt, switch_account).await
 }
 
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless

@@ -417,6 +417,38 @@ describe("a called workflow never cancels its caller's run, nor waits on its cal
   );
 });
 
+/*
+ * FOUND 15 Dec 2026: harness-cc ran CI only by hand, so the reds a pull request landed there went
+ * unseen and no pull request into it had its base's own run to be compared with.
+ */
+test("a push to harness-cc runs CI whole, a newer push replaces the run in progress, and main's runs never do", () => {
+  expect(triggers("ci.yml").push?.branches).toContain("harness-cc");
+  const first = concurrency(
+    "ci.yml",
+    run("ci.yml", "push", "refs/heads/harness-cc", "hc-one"),
+  );
+  const second = concurrency(
+    "ci.yml",
+    run("ci.yml", "push", "refs/heads/harness-cc", "hc-two"),
+  );
+  expect(second?.group).toBe(first?.group);
+  expect(second?.cancel).toBe(true);
+  // Never in a group with main's runs, nor with a pull request's; main's push is never cancelled.
+  const main = concurrency(
+    "ci.yml",
+    run("ci.yml", "push", "refs/heads/main", "m"),
+  );
+  expect(main?.group).not.toBe(second?.group);
+  expect(main?.cancel).toBe(false);
+  expect(
+    concurrency("ci.yml", pullRequest("ci.yml", 101, "pr"))?.group,
+  ).not.toBe(second?.group);
+  // Off a pull request the plan runs everything (scripts/ci-changes.ts).
+  expect(readFileSync(join(root, "scripts/ci-changes.ts"), "utf8")).toContain(
+    'if (!pr) return everything(rules, "Not a pull request: everything runs.");',
+  );
+});
+
 /**
  * FOUND ON CI (16 Dec 2026, #4185): the guards sweep's dispatch on a pull request's branch joined
  * the group of the pull request's own "guards on main's tip" run on the same commit and cancelled it,

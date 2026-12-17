@@ -178,17 +178,28 @@
     "low_share": 0.6,
     "clear_at_least_tokens": 20000,
     "chars_per_token_fallback": 3.0,
+    "chars_per_token_worst": 1.5,
+    "chars_per_token_most": 8,
+    "chars_per_token_summary_piece": 2.3,
     "sources": [
       "keep_recent_tokens: the newest tool results kept whole by size, not by count. OpenCode protects the newest 40,000 tokens of tool output from pruning (PRUNE_PROTECT); Gemini CLI protects the newest 50,000 on windows of a million. 40,000 here, where the trigger is 100,000 on an unknown window and every request carries about 48,000 of instructions and tools. keep_recent_results is only what Anthropic's own clearing is told to keep (it counts tool uses). FOUND ON CANDIDATE 1 (PX-51): ten results kept by count were ten 30,000-character transcript parts, which pushed each other out, and helpers read the same parts again until the repeat stop (codex.danielvaughan.com/2026/04/14/context-compaction-deep-dive-codex-cli-claude-code-opencode, read 2026-12-12)",
       "platform.claude.com/docs/en/build-with-claude/context-editing: clear_tool_uses_20250919 keeps 3 tool uses by default, clears from 100,000; clear_at_least so the boundary holds (read 2026-12-11)",
       "openai.github.io/openai-agents-python/ref/extensions/tool_output_trimmer: older outputs trimmed to a 200-character preview (read 2026-12-11)",
       "Claude Code compaction keeps the five most recently used files (anthropic.com/engineering/effective-context-engineering-for-ai-agents, read 2026-12-11)",
       "low_share: after a clearing the room drops to 60% of the trigger and holds there, the share every engine's room already used; clear_at_least_tokens: a clearing runs only if it frees at least this much, Anthropic's clear_at_least idea, so each cache miss it causes pays for itself",
-      "chars_per_token_fallback: 3.0, used only where a provider gave no usage, of the request as sent (its JSON). The tool results of 20 office-task runs on 11 Dec 2026 measured 3.4 at the median and 3.06 at the 25th percentile; at 3.4 a stock agent that reported no usage went past the 150,000 step ceiling (152,800) in the run-shape replay, so the fallback sits below the 25th percentile: undercounting overshoots, overcounting only clears a little early"
+      "chars_per_token_fallback: 3.0, used only where a provider gave no usage, of the request as sent (its JSON). The tool results of 20 office-task runs on 11 Dec 2026 measured 3.4 at the median and 3.06 at the 25th percentile; at 3.4 a stock agent that reported no usage went past the 150,000 step ceiling (152,800) in the run-shape replay, so the fallback sits below the 25th percentile: undercounting overshoots, overcounting only clears a little early. It is the rate of the table's own rule, the one used where no route's rule is known; every other place reads its rule's (charsPerTokenOf / chars_per_token_of): ONE RATE A ROOM, FOUND 15 Dec 2026 when the engines counted a refused request at 3.0 and cleared it by Codex's rule at 4, so the harder tries cleared nothing and the run ended too long (shared/one-token-rate.ts holds every file to it)",
+      "chars_per_token_worst: 1.5, only where a request is bounded against the model's window with NO provider count to correct it (a replayed thread, a conversation sent whole): the worst ratio measured with Anthropic's token counter on claude-sonnet-5-5, of everything a thread holds: English prose 2.6 characters a token, a page of email as JSON 2.1, ids and numbers 1.7, a CSV of row numbers 1.2, base64 1.05. At 2.5 a thread of CSV results that fitted its budget was over 200,000 tokens and refused as too long; at 1.5 a full budget stayed under 145,000 for everything measured. One number for every engine that bounds so (it was 1.5 in one and 2.5 in another)",
+      "chars_per_token_most: 8, not a rate anything is counted at: a provider's count that says more characters a token than this is not of the request it is read against (a count from another call, or of a request the provider cut), so the room keeps its own estimate in its place. Kept here so every number about characters per token is in this one table (shared/one-token-rate.ts)",
+      "chars_per_token_summary_piece: 2.3, not a room's count either: the most characters a token the summarizer cuts its pieces at (shared/context-summary.ts), so each piece and the summary asked of it fit the room it is given, with a fifth to spare. Each piece is a request of its own, never measured against a room's trigger, so it cannot put a trigger and its count in two units. Its value is the one the summaries recorded from OpenAI's and Anthropic's own refusals were made at; a change re-records them"
     ]
   },
+  "family_room_rules": {
+    "_readme": "The rule a model's family keeps a long run's history by on ANY host, ahead of the route's own (roomRuleOf/room_rule_of with the model): GPT keeps Codex's wherever it is served (Azure, OpenRouter, Bedrock, any OpenAI-compatible address), Claude keeps Claude Code's (Bedrock, Vertex, OpenRouter, any compatible address). A family not named here takes its route's rule. FOUND BY THE CACHING STUDY, 14 Dec 2026: the rule was picked by host alone, so GPT on OpenRouter, Bedrock or a compatible address took Claude Code's rule, which lets a run grow to 367,000, past GPT's own 272,000 price step, instead of Codex's 90% of the model's window. Each family follows its own maker's harness: Codex compacts near the window and never clears mid-run (openai.com/index/unrolling-the-codex-agent-loop), and OpenAI's compaction item works for OpenAI models served by OpenAI or Azure; where a host refuses it, the gateway compacts with a summary on the same prefix (openrouter.ai/docs/api_reference/responses/compaction, read 2026-12-14).",
+    "gpt": "codex",
+    "claude": "claude_code"
+  },
   "room_rules": {
-    "_readme": "How a route keeps a long run's history, by name: each route names one in context.room_rule, and a route that names none takes 'clear'. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'compact' is the leaders' harnesses' (Claude Code's and Codex's): nothing cleared mid-run, the history only growing until the model gateway compacts it near the window's edge, each route naming its own point and its own way of compacting: OpenAI's own compaction item on the OpenAI routes ('openai_server'), a summary asked on the same prefix on the Claude routes ('same_prefix_summary'). Results are bounded once where they arrive, by the one result budget, never cut again.",
+    "_readme": "How a route keeps a long run's history, by name: every route names one in context.room_rule (its own or the row it extends; the table refuses a route that names none). Claude Code's rule on every route, Codex's where the route serves OpenAI's GPT models (AGENTS.md: Claude Code is the standard, Codex only where the GPT model itself works differently). 'clear' is kept for where no route is known at all and for the harder tries after a refusal (clearTriggerFor), never named by a route. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'compact' is the leaders' harnesses' (Claude Code's and Codex's): nothing cleared mid-run, the history only growing until the model gateway compacts it near the window's edge, each route naming its own point and its own way of compacting: OpenAI's own compaction item on the OpenAI routes ('openai_server'), a summary asked on the same prefix on the Claude routes ('same_prefix_summary'). Results are bounded once where they arrive, by the one result budget, never cut again.",
     "clear": {
       "kind": "clear",
       "sources": [
@@ -210,7 +221,9 @@
       "hard_cap_share": 0.95,
       "compaction": "openai_server",
       "keep_user_tokens": 64000,
-      "keep_recent_tokens": 60000,
+      "keep_recent_tokens": 40000,
+      "keep_recent_min_tokens": 10000,
+      "keep_recent_min_text_messages": 5,
       "chars_per_token": 4,
       "read_back": true,
       "sources": [
@@ -227,17 +240,20 @@
       ]
     },
     "claude_code": {
-      "_readme": "Claude Code's own rule (Anthropic's harness), on every Claude route: nothing cleared mid-run, the history only grows, and near the auto-compact window the model gateway compacts it with OpenBot's own summary, asked on the same prefix (same instructions, tools and history, the instruction last) so it reads the cache, then sends the summary and the newest keep_recent_tokens of messages word for word. No clear_tool_uses edit is sent. keep_recent_tokens (60,000) is OBSERVED, NOT DOCUMENTED: Anthropic documents only that compaction keeps 'your most recent exchanges' word for word, and the 60,000 is what Claude Code kept on this Mac (see sources).",
+      "_readme": "Claude Code's own rule (Anthropic's harness), on every route but the GPT ones: the Claude routes, and every other model's (Gemini, Grok, Bedrock's other models, any OpenAI-compatible address, OpenRouter, DeepSeek, Groq). Nothing cleared mid-run, the history only grows, and near the auto-compact window the model gateway compacts it with OpenBot's own summary, asked on the same prefix (same instructions, tools and history, the instruction last) so it reads the cache, then sends the summary and the newest messages word for word: at least keep_recent_min_tokens and keep_recent_min_text_messages messages with words in them, at most keep_recent_tokens, Claude Code's own band. A summary prepared ahead keeps everything since it was prepared, as Claude Code's prepared summaries do. No clear_tool_uses edit is sent.",
       "kind": "compact",
       "windows": [
         {
           "model": "(^|[./:])claude-((fable|mythos)-[0-9]|(opus|sonnet|haiku)-5|opus-4[-.][7-9])",
           "tokens": 400000
-        }
+        },
+        { "model": "^(?!.*claude)", "tokens": 400000 }
       ],
       "compact_below_tokens": 33000,
       "hard_cap_below_tokens": 16500,
-      "keep_recent_tokens": 60000,
+      "keep_recent_tokens": 40000,
+      "keep_recent_min_tokens": 10000,
+      "keep_recent_min_text_messages": 5,
       "compaction": "same_prefix_summary",
       "prepare_at_share": 0.85,
       "context_edits": [{ "type": "clear_thinking_20251015", "keep": "all" }],
@@ -248,7 +264,7 @@
         "windows and compact_below_tokens: code.claude.com/docs/en/model-config, 'Default auto-compact thresholds' and 'Compaction near 400K on a 1M model': 'Current models with a native 1M window compact near 400K tokens by default ... the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and later'; 'On auto at 400K, compaction runs at about 367K tokens'; '/autocompact 1M ... compaction runs at about 967K tokens'; otherwise 'Claude Code compacts when the conversation reaches the model's context limit', Sonnet 4.6 and Opus 4.6 without extended context 'at the 200K boundary'; Haiku 5.5 too: 'By default, a Haiku 5.5 session compacts near 400K tokens' though it costs more past 100K (read 2026-12-12). code.claude.com/docs/en/changelog v2.1.334: 'Changed auto-compact's per-model auto setting to near 400K on most current 1M models, -p and SDK runs too'. code.claude.com/docs/en/sub-agents: a subagent's boundary at preTokens 167,189 on a 200K window. Observed on this Mac, Claude Code 2.1.339 on claude-opus-5-5, 8-12 Dec 2026: 23 automatic compactions at preTokens 366,071-384,987 on auto and 966,282-969,419 on a 1M window",
         "compaction same_prefix_summary: code.claude.com/docs/en/prompt-caching, 'Compacting the conversation': 'To produce the summary, Claude Code sends a separate request. The request repeats your conversation's system prompt, tools, and the history being summarized. It ends with a summarization instruction. While the cache is warm, that request reads your prefix from the cache' (read 2026-12-12); claude.com/blog 'Lessons from building Claude Code: Prompt caching is everything' (30 Apr 2026): 'we use the exact same system prompt, user context, system context, and tool definitions as the parent conversation. We prepend the parent's conversation messages, then append the compaction prompt as a new user message at the end'",
         "no clearing mid-run: Claude Code's recorded requests on this Mac (2.1.339, 11,867 main-thread requests in two transcripts, 8-12 Dec 2026) each start with the one before, except at its compactions; every one sends context_management with only clear_thinking_20251015 keep 'all', never clear_tool_uses_20250919 and never compact_20260112. Claude Code's docs and changelog name no mid-run clearing of tool results (read 2026-12-12)",
-        "keep_recent_tokens, OBSERVED, NOT DOCUMENTED: code.claude.com/docs/en/agent-sdk/agent-loop, 'Automatic compaction': 'summarizing older history to free space and keeping your most recent exchanges and key decisions intact' (read 2026-12-12) gives no size. On this Mac each compaction kept a preservedSegment of the newest messages word for word, about 170,000-225,000 characters, and reported postTokens 52,869-73,302 (summary included), so 60,000",
+        "keep_recent_tokens (at most 40,000), keep_recent_min_tokens (at least 10,000) and keep_recent_min_text_messages (at least 5 messages with words in them, not only tool calls and results): Claude Code's band for the newest messages kept word for word after a summary made at the point, widened from where the summary would cut until both floors are met, never past the ceiling, the latest step kept whole whatever its size. Measured in Claude Code's compacted transcripts (2.1.x, 8-14 Dec 2026): about 40,000 tokens after a summary written at the point (p50, 48% of compactions), about 61,000 after one prepared ahead, which keeps everything since it was prepared. code.claude.com/docs/en/agent-sdk/agent-loop, 'Automatic compaction': 'summarizing older history to free space and keeping your most recent exchanges and key decisions intact' (read 2026-12-12) gives no size. Was 60,000 until 14 Dec 2026, the prepared-ahead figure taken for both",
         "read_back: Claude Code's summary ends 'If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: <path>' (observed on this Mac, 2.1.339); OpenBot's equivalent is recall_earlier_results, reading the thread kept whole",
         "hard_cap_below_tokens: where no gateway compacts in front of an engine, its room makes room past the model's own window less this as a last resort (or once the provider counted a request past the compaction point), logged: half the buffer, so a step's own growth still fits below the window",
         "chars_per_token: Anthropic's own ratio, used only where the conversation's rate isn't measured yet: '1M tokens is roughly 555k words or 2.5M Unicode characters on the current tokenizer' (platform.claude.com/docs/en/about-claude/models/overview, read 2026-12-12); a measured rate counts both ways, never floored (the live check of 12 Dec 2026 found a floor of 3 overcounting a 4.2 conversation past the hard cap)",
@@ -313,6 +329,12 @@
         "sources": [
           "OpenAI, 'Sign in with ChatGPT' preview limitations: the plan's Codex Responses route does not accept temperature or top_p, whatever the model (the list OpenBot's backend kept by hand, CODEX_UNSUPPORTED, read 2026-12-12)"
         ]
+      },
+      "chatgpt-sign-in": {
+        "takes_none": true,
+        "sources": [
+          "developers.openai.com/siwc/token-sharing-open-source/preview-limitations: 'Omit these fields: ... temperature, top_logprobs, top_p ...' on the Responses API a Sign in with ChatGPT token calls, whatever the model (read 2026-12-15)"
+        ]
       }
     }
   },
@@ -324,9 +346,10 @@
       "cache_read": ["cache_read_input_tokens"],
       "cache_write": ["cache_creation_input_tokens"],
       "output_parts": ["output_tokens"],
-      "reasoning": null,
+      "reasoning": "output_tokens_details.thinking_tokens",
       "sources": [
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': input_tokens is 'Number of input tokens that were not read from or used to create a cache'; total_input_tokens = cache_read_input_tokens + cache_creation_input_tokens + input_tokens (read 2026-12-12)"
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': input_tokens is 'Number of input tokens that were not read from or used to create a cache'; total_input_tokens = cache_read_input_tokens + cache_creation_input_tokens + input_tokens (read 2026-12-12)",
+        "platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost: thinking is billed as output whatever the display, and usage.output_tokens_details.thinking_tokens says how much of output_tokens was thinking (read 2026-12-16); seen live on claude-opus-5-5 the same day, on the final message_delta of a stream with adaptive thinking"
       ]
     },
     "openai_chat": {
@@ -537,6 +560,26 @@
         "max_in_flight 1, no named lanes: Codex's own client runs one response at a time per connection and sends no stream_id (openai/codex codex-rs/codex-api/src/endpoint/responses_websocket.rs @ 640a5d9e, 'the guard serializes exclusive use of the websocket stream for the lifetime of the response stream', read 2026-12-12). Sent with lanes on OpenBot staging, 12 Dec 2026, 2,448 of 3,226 plan calls lost the socket before the answer began and went again over HTTP; none continued"
       ]
     },
+    "chatgpt-sign-in": {
+      "extends": "openai-api",
+      "label": "Sign in with ChatGPT",
+      "provider": "openai",
+      "hosts": [],
+      "sign_in": "chatgpt-sign-in",
+      "tools": {
+        "on_demand": "additional_tools_item"
+      },
+      "continuation": null,
+      "speed_tier": null,
+      "sources": [
+        "developers.openai.com/siwc/token-sharing-open-source/models-and-inference: a Sign in with ChatGPT token calls OpenAI's own Responses API, POST https://api.openai.com/v1/responses, as a bearer token, with store false and stream true; the models it may use are listed at GET https://api.openai.com/v1/models (read 2026-12-15)",
+        "hosts empty: the address is OpenAI's API, whose row (openai-api) answers a key there; this row is reached only by its sign-in",
+        "tools.on_demand: 'Unsupported: ... Responses tool_search' and 'client-side execution does not make tool_search supported'; 'Supported: Function and custom tools, either grouped in namespaces or supplied through additional_tools input items' (developers.openai.com/siwc/token-sharing-open-source/preview-limitations, read 2026-12-15). So a search's finds load as an additional_tools item, the client-run search Codex uses (openai/codex #14274)",
+        "continuation null: 'WebSocket continuation can reference only responses from the same authenticated connection' and 'Omit previous_response_id over HTTP and send the required history in input' (preview-limitations, read 2026-12-15); OpenBot has not checked WebSocket mode on this route, so every call sends its whole history over HTTP",
+        "speed_tier null: a plan's own allowance, not priced per call; as the ChatGPT plan row",
+        "Everything else as OpenAI's API row: the page names only the fields to omit (background, conversation, max_output_tokens, max_tool_calls, metadata, moderation, multi_agent, prompt, prompt_cache_retention, safety_identifier, temperature, top_logprobs, top_p, truncation, user), system-role message items, and programmatic_tool_calling (preview-limitations, read 2026-12-15)"
+      ]
+    },
     "anthropic-api": {
       "label": "Anthropic API",
       "provider": "anthropic",
@@ -557,7 +600,6 @@
         "instructions_placement": "system",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": 3600,
-        "long_lifetime_when": "before_known_long_wait",
         "long_lifetime_trial": {
           "places": ["tools", "system"],
           "verified": false
@@ -664,7 +706,8 @@
         "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
         "platform.claude.com/docs/en/about-claude/pricing: Haiku 5.5 prompts over 100,000 tokens pay higher prices for the whole request; other 4.6+ models have one price across the window (read 2026-12-11; read again 2026-12-12: 'a request whose prompt is over 100,000 tokens pays higher prices ... Each request is priced on its own')",
         "code.claude.com/docs/en/env-vars: CLAUDE_CODE_MAX_OUTPUT_TOKENS defaults to 32000 for a model it can't resolve (read 2026-12-11)",
-        "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default"
+        "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default",
+        "No long_lifetime_when on an API key (nor on Bedrock, which extends this row): a call asked for the hour re-writes the whole conversation at 2x base input against 1.25x (platform.claude.com/docs/en/build-with-claude/prompt-caching, pricing, read 2026-12-15), and Claude Code gives an API key and cloud providers five minutes on every request ('Usage credits past your plan's limit, API key, or cloud provider: Main conversation Five minutes', code.claude.com/docs/en/prompt-caching, 'Which TTL each request gets', read 2026-12-15). Only a Claude plan's main conversation asks the hour (claude-plan)"
       ]
     },
     "claude-plan": {
@@ -706,7 +749,6 @@
         "instructions_placement": "system",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": 3600,
-        "long_lifetime_when": "before_known_long_wait",
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
@@ -853,7 +895,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
@@ -1079,7 +1125,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
@@ -1180,7 +1230,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": {
         "mode": "websocket",
         "max_connection_seconds": 3540,
@@ -1250,13 +1304,14 @@
         "cache_read": [
           "prompt_tokens_details.cached_tokens",
           "prompt_cache_hit_tokens",
-          "cached_tokens"
+          "cached_tokens",
+          "cache_read_input_tokens"
         ],
         "cache_write": ["prompt_tokens_details.cache_write_tokens"],
         "absent_cache_read": "unknown",
         "reports_cache": true,
         "sources": [
-          "cache_read, in order: OpenAI's prompt_tokens_details.cached_tokens, which Azure OpenAI (learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching, updated 2026-11-06), Groq (console.groq.com/docs/prompt-caching), Mistral, Fireworks, llama.cpp's server and Ollama all send; then DeepSeek's prompt_cache_hit_tokens (api-docs.deepseek.com/guides/kv_cache: 'Same as prompt_cache_hit_tokens'); then Together's top-level usage.cached_tokens 'for some models' (docs.together.ai/docs/inference/chat/prompt-caching). All read 2026-12-12",
+          "cache_read, in order: OpenAI's prompt_tokens_details.cached_tokens, which Azure OpenAI (learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching, updated 2026-11-06), Groq (console.groq.com/docs/prompt-caching), Mistral, Fireworks, llama.cpp's server and Ollama all send; then DeepSeek's prompt_cache_hit_tokens (api-docs.deepseek.com/guides/kv_cache: 'Same as prompt_cache_hit_tokens'); then Together's top-level usage.cached_tokens 'for some models' (docs.together.ai/docs/inference/chat/prompt-caching). All read 2026-12-12. Last, Anthropic's own name at the top level: Databricks-hosted Claude answers Chat Completions with cache_read_input_tokens, 'Number of input tokens read from the prompt cache ... Returned as a top-level usage field for Databricks-hosted Claude endpoints when caching is active', and no prompt_tokens_details (docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference, read 2026-12-15); without it a Claude row read its hits as 0",
           "cache_write: prompt_tokens_details.cache_write_tokens, Azure's on GPT-5.6 and later Standard deployments ('\"cached_tokens\": 1408, \"cache_write_tokens\": 0') and OpenRouter's (openrouter.ai/docs/guides/guides/usage-accounting) (read 2026-12-12)",
           "absent_cache_read unknown, NOT the leaders' zero, for a stated reason: the AI SDK's openai-compatible provider reads a missing cached_tokens as 0 (@ai-sdk/openai-compatible 3.0.105 convert-openai-compatible-chat-usage.ts), but an address no row names may be a server that never counts: vLLM sends prompt_tokens_details only with --enable-prompt-tokens-details, off by default (docs.vllm.ai/en/latest/cli/serve), LM Studio counts cached tokens on /v1/responses only (lmstudio.ai changelog 0.3.39), Ollama leaves the field out where it has no count (github.com/ollama/ollama openai/openai.go). Read as 0, such a server would read as a 0% cache forever; read as unknown, its calls are counted apart, unmeasured. Rows for named providers say their own (all read 2026-12-12)",
           "reports_cache true: most servers here count; one that doesn't sends no count, which reads as unknown above"
@@ -1276,7 +1331,11 @@
         "narrow_without_change": null,
         "off_step": "keep_and_refuse"
       },
-      "context": { "native_clearing": null, "native_compaction": null },
+      "context": {
+        "room_rule": "claude_code",
+        "native_clearing": null,
+        "native_compaction": null
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [],
@@ -1375,17 +1434,11 @@
       "label": "Gemini behind an OpenAI-compatible address",
       "family": "gemini",
       "cache": {
-        "mode": "explicit_marks",
+        "mode": "automatic",
         "key_field": "prompt_cache_key",
         "key_refusable": true,
         "session_headers": ["x-session-id", "x-session-affinity"],
-        "marks": {
-          "max": 1,
-          "field": "cache_control",
-          "places": ["moving_end"],
-          "automatic_top_level": false,
-          "refusable": true
-        },
+        "marks": null,
         "instructions_placement": "first_system_message",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": null,
@@ -1399,7 +1452,8 @@
         ]
       },
       "sources": [
-        "openrouter.ai/docs/features/prompt-caching: Gemini on OpenRouter needs explicit cache_control breakpoints; only the last one is used; writes live 5 minutes (read 2026-12-11)"
+        "No cache mark, implicit caching only, as Gemini direct (the gemini-api row). A cache_control mark on Gemini makes the proxy create a paid explicit cache. OpenRouter: Gemini 'cache_control breakpoints' are explicit caching, 'Cache write cost = Input token price + (Cache storage price x (5 minutes / 60 minutes))', while 'Gemini 2.5 series models and newer support implicit caching' with 'No cache write or storage costs' (openrouter.ai/docs/guides/best-practices/prompt-caching, read 2026-12-15). LiteLLM: a cache_control block on a gemini/ model is sent to Google's /cachedContents and the call carries cachedContent, with Google's default expiry of about an hour (docs.litellm.ai/docs/providers/gemini, read 2026-12-15). Google: 'Implicit caching is enabled by default on all Gemini 2.5 and newer models', 'You pay no storage fees'; explicit caches bill storage per hour ($0.50 per 1M tokens per hour on Gemini 3.8 Flash); 'All Gemini 4 models support implicit caching only' (aistudio.google.com/docs/caching and /docs/pricing, read 2026-12-15)",
+        "Live on OpenRouter, 14 Dec 2026, gemini-3.8-flash, a 7,601-token prompt: with the one moving-end mark the first call wrote an explicit cache (prompt_tokens 15,203, cached 7,602, written 7,602) and cost 15.6% more; the second call read the same 5,568 tokens with or without the mark. gemini-4-hydrogen ignored the mark"
       ]
     },
     "azure-openai": {
@@ -1412,6 +1466,7 @@
       ],
       "shared_address": true,
       "wire": "openai.chat",
+      "context": { "room_rule": "codex" },
       "cache": {
         "mode": "automatic",
         "key_field": "prompt_cache_key",
@@ -1443,6 +1498,7 @@
         "key_field: 'On models before GPT-5.6, set the prompt_cache_key parameter and reuse the same key for requests that share long, common prompt prefixes ... You don't need a specific API version to use prompt_cache_key'; above about 15 requests a minute for one prefix and key some requests miss. The page names no use for it on GPT-5.6+, where breakpoints place the cache, and no refusal of it, so it is sent on every call, as OpenAI's own row does",
         "lifetime_seconds 300 and long_lifetime_seconds 86400: in-memory retention 'typically clears caches within 5 to 10 minutes of inactivity and always removes them within one hour'; extended retention 'up to a maximum of 24 hours' on the models it lists (gpt-5.5 by default); on GPT-5.6+ prompt_cache_options.ttl is 30m by default or 12h on Responses and Decisions, a minimum lifetime. OpenBot asks for neither retention field",
         "fixed_per_conversation: 'Tool use: Both the messages array and tool definitions' and 'Structured output schema is appended as a prefix to the system message' are cached; for images 'The detail parameter must be set the same across requests'",
+        "context.room_rule codex: this row serves OpenAI's GPT models first, so it keeps Codex's rule, as both OpenAI rows do: nothing cleared mid-run, compaction at 90% of Codex's window for the model (AGENTS.md: Codex only where the GPT model itself works differently, here its window). A deployment under a name of its own names no model, and is counted in Codex's fallback window, 272,000, or less where its listing says less. Whether Azure takes OpenAI's own compaction item is not documented (learn.microsoft.com/azure/foundry/openai/how-to/responses names no compaction, read 2026-12-14): where it doesn't, the request goes as it came and an engine's room makes room past the hard cap, the last resort on every compact route",
         "hosts: learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle (updated 2026-06-05): 'base_url accepts both https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1/ and https://YOUR-RESOURCE-NAME.services.ai.azure.com/openai/v1/ formats' (read 2026-12-12). shared_address: the same Foundry address serves other makers' models (DeepSeek, Grok, Claude on Anthropic's own API under /anthropic), so a model whose family has its own row behind an OpenAI-compatible address (Claude) keeps that row's marks here",
         "wire openai.chat: what the gateway forwards an engine's or a connected Bot's call on, and what an engine sends here (shared/openai-api.ts follows the model's own rule on a route whose wire is Chat Completions). The built-in Bots' runtime picks the Responses API itself on *.openai.azure.com; the gateway's cache policy acts on either wire the same way"
       ]
@@ -1537,7 +1593,7 @@
         ]
       },
       "sources": [
-        "openrouter.ai/docs/guides/best-practices/prompt-caching (read 2026-12-12): 'OpenRouter will use only the last breakpoint for Gemini caching across normal message content', so compat-gemini's one moving-end mark stays",
+        "No cache mark, as compat-gemini: on OpenRouter a Gemini cache_control mark buys an explicit cache write ('Input token price + (Cache storage price x (5 minutes / 60 minutes))') and no read implicit caching doesn't already give (openrouter.ai/docs/guides/best-practices/prompt-caching, read 2026-12-15; measured live 14 Dec 2026)",
         "Sticky routing as the openrouter row: session_id in the body, x-session-id, prompt_cache_key, one value"
       ]
     },

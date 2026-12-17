@@ -980,6 +980,129 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags: [Bots]
+      operationId: getBotModelGateway
+      summary: Read whether a connected Bot runs on this OpenBot's models
+      description: >-
+        Return whether an administrator let a connected Bot (an AG-UI agent
+        this OpenBot doesn't run) call the organization's models through
+        OpenBot, whether the Bot's address says it can, and so whether its
+        next run gets a model. It is off until an administrator turns it on.
+        A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's
+        models, and reads as not applying. Only the Bot's owner or an
+        administrator may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: Whether the Bot runs on this OpenBot's models.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModelGateway'
+              examples:
+                inUse:
+                  $ref: '#/components/examples/BotModelGatewayInUse'
+                off:
+                  $ref: '#/components/examples/BotModelGatewayOff'
+                notDeclared:
+                  $ref: '#/components/examples/BotModelGatewayNotDeclared'
+                notApplicable:
+                  $ref: '#/components/examples/BotModelGatewayNotApplicable'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Bots]
+      operationId: updateBotModelGateway
+      summary: Let a connected Bot run on this OpenBot's models, or stop it
+      description: >-
+        Turn on or off whether a connected Bot may call the organization's
+        models through OpenBot. While it is on and the Bot's address says it
+        can, each run of the Bot is sent the run's model and a short-lived
+        credential for OpenBot's model gateway, and the organization pays for
+        the calls, as for a built-in Bot. Turning it off stops it at once:
+        credentials already sent are refused from then on. Changing the Bot's
+        address turns it off. Saving the value it already has changes
+        nothing. Every change is recorded on the audit trail. Only an
+        administrator may change it. Turning it on for a Bot this OpenBot
+        runs itself is refused with 409.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotModelGatewayInput'
+            examples:
+              turnOn:
+                value:
+                  'on': true
+              turnOff:
+                value:
+                  'on': false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModelGateway'
+              examples:
+                inUse:
+                  $ref: '#/components/examples/BotModelGatewayInUse'
+                off:
+                  $ref: '#/components/examples/BotModelGatewayOff'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotModelGatewayConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/lifecycle:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1937,7 +2060,8 @@ components:
           type: string
           description: >-
             What the starter Bot is told, kept apart from its role description.
-            Only the starter Bot has instructions.
+            Only the starter Bot has instructions, even when they are empty, so
+            a client recognises the personal edition's everyday Bot by them.
         framework:
           type: string
           description: >-
@@ -1991,8 +2115,10 @@ components:
             never have. Their own acts only, from any app, the API or a chat
             platform, never what OpenBot did on their behalf (a brief, a
             check-in, a routine's run, a conversation it opened). A message
-            nobody was named for goes to the Bot with the latest. Set on
-            listBots; absent from a server older than it.
+            nobody was named for goes to the caller's own General Assistant,
+            and to the Bot with the latest of these only when they have none
+            (routeConversationMessage). Set on listBots; absent from a server
+            older than it.
         createdAt:
           type: string
           format: date-time
@@ -2427,6 +2553,68 @@ components:
           description: >-
             Whether this Bot can be given that permission at all. False means
             every grant would be refused.
+    BotModelGateway:
+      type: object
+      description: >-
+        Whether a connected Bot runs on this OpenBot's models: what an
+        administrator chose, whether the Bot's address says it can, and what
+        its next run does.
+      required: ['on', applies, declared, inUse, changedBy, changedAt]
+      properties:
+        'on':
+          type: boolean
+          description: >-
+            Whether an administrator turned it on for this Bot. False until one
+            does, and again after the Bot's address changes.
+        applies:
+          type: boolean
+          description: >-
+            Whether the switch means anything for this Bot here. False for a
+            built-in Bot or an engine this OpenBot runs, which always use
+            OpenBot's models, and where this OpenBot has no public address a
+            connected Bot could reach its model gateway at.
+        declared:
+          type: [boolean, 'null']
+          description: >-
+            Whether the Bot's address says it can take OpenBot's model (the
+            openbot.modelGateway capability, version 1). Null when the address
+            couldn't be asked just now.
+        inUse:
+          type: boolean
+          description: >-
+            Whether the Bot's next run is sent a model and a credential for
+            OpenBot's model gateway: on, declared and applies all hold.
+        changedBy:
+          description: >-
+            Who last turned it on or off. Null when nobody has.
+          oneOf:
+            - $ref: '#/components/schemas/BotModelGatewayChanger'
+            - type: 'null'
+        changedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When it was last turned on or off. Null when it never was.
+    BotModelGatewayChanger:
+      type: object
+      description: The administrator who last turned the switch on or off.
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type: [string, 'null']
+          description: >-
+            What OpenBot calls them. Null when nothing has named them, or their
+            account is gone.
+    BotModelGatewayInput:
+      type: object
+      additionalProperties: false
+      required: ['on']
+      properties:
+        'on':
+          type: boolean
+          description: True to let the Bot run on this OpenBot's models, false to stop it.
     BotNotify:
       type: string
       enum: [all, needs_input, none]
@@ -3094,6 +3282,41 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BotModelGatewayConflict:
+      description: >-
+        The Bot isn't a connected Bot: it comes with OpenBot, or OpenBot runs
+        it, so it already uses OpenBot's models. Or the Idempotency-Key was
+        already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This Bot already uses OpenBot's models. Only a Bot you connected can be switched.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     BotPageLast:
       summary: Every Bot, on one page.
@@ -3317,6 +3540,46 @@ components:
         canGrant: false
         reachable: [agent_4d2e8a10-1b3c-4e5f-9a7b-6c8d0e2f4a61]
         grantable: true
+    BotModelGatewayInUse:
+      summary: An admin turned it on, and the Bot can take OpenBot's model.
+      value:
+        'on': true
+        applies: true
+        declared: true
+        inUse: true
+        changedBy:
+          id: 8kq2m4x7p1rvz3a9c5d0
+          name: Dana Whitfield
+        changedAt: '2026-12-15T09:30:00.000Z'
+    BotModelGatewayOff:
+      summary: Off, as every connected Bot starts.
+      value:
+        'on': false
+        applies: true
+        declared: true
+        inUse: false
+        changedBy: null
+        changedAt: null
+    BotModelGatewayNotDeclared:
+      summary: Turned on, but the Bot's address doesn't say it can take OpenBot's model.
+      value:
+        'on': true
+        applies: true
+        declared: false
+        inUse: false
+        changedBy:
+          id: 8kq2m4x7p1rvz3a9c5d0
+          name: Dana Whitfield
+        changedAt: '2026-12-15T09:30:00.000Z'
+    BotModelGatewayNotApplicable:
+      summary: A Bot OpenBot runs itself, which always uses OpenBot's models.
+      value:
+        'on': false
+        applies: false
+        declared: null
+        inUse: false
+        changedBy: null
+        changedAt: null
     BotLifecycleRunning:
       summary: Not paused.
       value:
