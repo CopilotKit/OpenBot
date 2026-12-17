@@ -185,8 +185,12 @@ export const CALLS: Call[] = [
   },
 ];
 
-/** The approval requests waiting on the person, as the approval inbox answers them. */
-export function waitingRequests(): unknown[] {
+/**
+ * The approval requests waiting on the person, as the approval inbox answers them. Every waiting call
+ * here asks every time (a forget, an edit of a global skill), which the server says with `closed`;
+ * `{ closed: false }` is a server that leaves it off, as the always-ask bug of 16 Dec did.
+ */
+export function waitingRequests({ closed = true } = {}): unknown[] {
   return CALLS.filter((call) => call.state === "waiting").map((call) => ({
     id: `approval-${call.id}`,
     status: "pending",
@@ -204,7 +208,7 @@ export function waitingRequests(): unknown[] {
         behaviour: "ask",
         source: "safety",
         reason: "Changing what a Bot learned always asks you first.",
-        closed: true,
+        ...(closed ? { closed: true } : {}),
       },
     },
   }));

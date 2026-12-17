@@ -28,6 +28,8 @@ import { settleReactWork } from "./settle-react-work";
  */
 
 const originalFetch = globalThis.fetch;
+/** Whether the waiting approvals carry the server's `closed` (ask every time). */
+let serverSaysClosed = true;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -42,7 +44,7 @@ beforeAll(() => {
         "http://localhost",
       );
       const approvals = approvalInboxResponse(url.pathname, {
-        requests: waitingRequests(),
+        requests: waitingRequests({ closed: serverSaysClosed }),
       });
       if (approvals) return approvals;
       return Response.json({ error: "not served" }, { status: 404 });
@@ -54,6 +56,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  serverSaysClosed = true;
 });
 
 afterAll(async () => {
@@ -192,6 +195,60 @@ test("forgetting a learned skill waits with what the Bot stops doing, then shows
     done?.querySelector("[data-learned-skill=Preferences]"),
   ).not.toBeNull();
 });
+
+/**
+ * The answers a waiting learned-skill card offers, by role and name, from the shared approval card
+ * (the learned cards draw only its body, never answers of their own).
+ */
+async function answersOn(name: Call["scene"]) {
+  const view = scene(name);
+  const waiting = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  await within(waiting).findAllByRole("radio");
+  return {
+    radios: within(waiting)
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-label") ?? radio.textContent),
+    standing: [
+      ...within(waiting).queryAllByRole("radio", {
+        name: /for this conversation|always allow/i,
+      }),
+      ...within(waiting).queryAllByRole("button", {
+        name: /for this conversation|always allow/i,
+      }),
+      ...within(waiting).queryAllByRole("menuitem", {
+        name: /for this conversation|always allow/i,
+      }),
+    ],
+    allowOnce: within(waiting).queryAllByRole("radio", { name: /allow once/i }),
+    deny: within(waiting).queryAllByRole("radio", { name: /^deny/i }),
+  };
+}
+
+// A forget (any scope) and an edit of a global skill ask every time: only Allow once and Deny.
+for (const name of ["forget", "edit"] as const)
+  test(`a waiting ${name} of a learned skill, which asks every time, offers only Allow once and Deny`, async () => {
+    const answers = await answersOn(name);
+    expect(answers.radios).toHaveLength(2);
+    expect(answers.allowOnce).toHaveLength(1);
+    expect(answers.deny).toHaveLength(1);
+    expect(answers.standing).toEqual([]);
+  });
+
+/*
+ * EXPECTED TO FAIL until the shared always-ask fix lands (Bot Admin slice 2). The shared approval card
+ * offers standing allows unless the server's approval says `closed`, so a server that leaves it off
+ * an always-ask tool shows "Allow for this conversation" and "Always allow" (seen 16 Dec). When the
+ * shared card knows these tools ask every time on its own, this passes and `test.failing` goes.
+ */
+for (const name of ["forget", "edit"] as const)
+  test.failing(`a waiting ${name} of a learned skill offers only Allow once and Deny even when the approval leaves out closed`, async () => {
+    serverSaysClosed = false;
+    const answers = await answersOn(name);
+    expect(answers.radios).toHaveLength(2);
+    expect(answers.standing).toEqual([]);
+  });
 
 test("a learned-skill card drawn again from the same messages, as after a reload, is the same card", async () => {
   const first = scene("edit");

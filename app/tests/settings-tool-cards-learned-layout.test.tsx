@@ -309,7 +309,9 @@ const SCREENS: Screen[] = [
     ready: learnedOpen,
     act: async (page) => {
       await pressMove(page);
-      await page.getByText("Score deal risk/").waitFor({ state: "detached" });
+      await page
+        .getByRole("button", { name: "Score deal risk/", exact: true })
+        .waitFor({ state: "detached" });
     },
   },
 ];
@@ -374,7 +376,15 @@ async function open(
   });
   await page.goto(`${ORIGIN}${screen.path}`);
   await screen.ready(page);
-  const key = `${screen.name}-${window.width}`;
+  await styled(page, `${screen.name}-${window.width}`);
+  return page;
+}
+
+/**
+ * The app's stylesheet for every class now on the page. Run again after a screen's act, since a click
+ * can draw what wasn't there before (a code file's block), and its classes need styling too.
+ */
+async function styled(page: Page, key: string): Promise<void> {
   let sheet = css.get(key);
   if (!sheet) {
     const classes = await page.evaluate(() =>
@@ -388,7 +398,6 @@ async function open(
   await page.addStyleTag({ content: sheet });
   await page.evaluate(() => document.fonts.ready);
   await still(page);
-  return page;
 }
 
 /**
@@ -461,7 +470,7 @@ async function measured(page: Page) {
     for (const body of document.querySelectorAll(
       "[data-streamdown=code-block-body]",
     )) {
-      const scroller = [...body.querySelectorAll("*")].find((element) =>
+      const scroller = [body, ...body.querySelectorAll("*")].find((element) =>
         ["auto", "scroll"].includes(getComputedStyle(element).overflowX),
       );
       if (!scroller) {
@@ -534,8 +543,13 @@ describe.skipIf(!asked)(
                 const window = screen.cards ? { ...size, height: 3200 } : size;
                 const page = await open(screen, engine, theme, window);
                 try {
-                  await screen.act?.(page);
-                  await still(page);
+                  if (screen.act) {
+                    await screen.act(page);
+                    await styled(
+                      page,
+                      `${screen.name}-${window.width}-${theme}-acted`,
+                    );
+                  }
                   if (shots) {
                     mkdirSync(shots, { recursive: true });
                     await page.screenshot({
@@ -576,7 +590,12 @@ describe.skipIf(!asked)(
                         { exact: false },
                       )
                       .waitFor();
-                    await page.getByText("Score deal risk/").waitFor();
+                    await page
+                      .getByRole("button", {
+                        name: "Score deal risk/",
+                        exact: true,
+                      })
+                      .waitFor();
                   }
                   if (!screen.cards) return;
                   expect(seen).toEqual({
