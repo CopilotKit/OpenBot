@@ -13,6 +13,7 @@ export * from "./artifacts/artifacts.zod";
 export * from "./audit-events/audit-events.zod";
 export * from "./bot-access/bot-access.zod";
 export * from "./bot-grants/bot-grants.zod";
+export * from "./bot-instructions-and-skills/bot-instructions-and-skills.zod";
 export * from "./bots/bots.zod";
 export * from "./boundaries/boundaries.zod";
 export * from "./browsers/browsers.zod";
