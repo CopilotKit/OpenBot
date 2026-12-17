@@ -57,7 +57,12 @@ for (const { seed, files, run } of REPLAYS)
     const env: Record<string, string | undefined> = { ...process.env };
     for (const name of SHARD_ONLY) delete env[name];
     const child = Bun.spawn(
-      [process.execPath, "test", `--seed=${seed}`, ...files.map((f) => `./${f}`)],
+      [
+        process.execPath,
+        "test",
+        `--seed=${seed}`,
+        ...files.map((f) => `./${f}`),
+      ],
       { cwd: REPO, env, stdout: "pipe", stderr: "pipe" },
     );
     const [out, err, status] = await Promise.all([
@@ -67,9 +72,7 @@ for (const { seed, files, run } of REPLAYS)
     ]);
     const said = out + err;
     // The failures, by name, when there are any: the rest of the output is in the child's log.
-    const failed = said
-      .split("\n")
-      .filter((line) => line.startsWith("(fail)"));
+    const failed = said.split("\n").filter((line) => line.startsWith("(fail)"));
     expect(failed).toEqual([]);
     expect(status).toBe(0);
     // It ran the seed it was given, and ran the files at all.

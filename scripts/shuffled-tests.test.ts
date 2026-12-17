@@ -81,6 +81,13 @@ describe("the nightly shuffled run", () => {
       "TEST_SEED=$SEED TEST_SHARD=$SHARD/3 bun run test:ci",
     );
     expect(said.run).toContain("$GITHUB_STEP_SUMMARY");
+    // The failed files alone, and where a fixed red night's order is kept and replayed on every
+    // pull request (tests/shuffled-replays.test.ts, which must exist).
+    expect(said.run).toContain("bun test --seed=$SEED");
+    expect(said.run).toContain("tests/shuffled-replays.test.ts");
+    expect(
+      existsSync(join(ROOT, "tests", "shuffled-replays.test.ts")),
+    ).toBeTrue();
   });
 });
 

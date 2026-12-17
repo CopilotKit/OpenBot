@@ -41,7 +41,7 @@ const ALLOWED = new Set([
   "tests/storage-stubs.test.ts",
 ]);
 
-const HOLDER = String.raw`(?:globalThis|window|self|global)`;
+const HOLDER = "(?:globalThis|window|self|global)";
 const KIND = String.raw`["'\x60](?:localStorage|sessionStorage)["'\x60]`;
 const SHAPES = [
   // Object.defineProperty(globalThis, "localStorage", ...)
@@ -74,7 +74,9 @@ test("no test replaces localStorage or sessionStorage but through app/tests/refu
       const path = relative(REPO, join(REPO, root, file));
       if (ALLOWED.has(path)) continue;
       read += 1;
-      for (const line of storageStubsIn(await Bun.file(join(REPO, path)).text()))
+      for (const line of storageStubsIn(
+        await Bun.file(join(REPO, path)).text(),
+      ))
         offences.push(`${path}:${line}`);
     }
   }
