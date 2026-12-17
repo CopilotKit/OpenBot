@@ -3,9 +3,9 @@
  * files to check out from the commit it checks out. Never a list written in the workflow for files
  * at a branch that moves.
  *
- * On 17 Dec 2026 openbot-backend pull request 2828 gave main-red.ts a new import (run-order.ts),
- * and added it to the sparse checkout of main is green. Its check on pull request 2819 had started
- * before that landed. GitHub had read the workflow from main as it was (without run-order.ts in the
+ * On 17 Dec 2026 a change gave a script a new import (run-order.ts), and added it to the sparse
+ * checkout of a main is green check. That check, already running on another pull request, had
+ * started before the change landed. GitHub had read the workflow from main as it was (without run-order.ts in the
  * list), the checkout then fetched `main` as it was a moment later (with the new import), and the
  * check died on "Cannot find module './run-order'". The workflow came from commit N and the
  * scripts from commit N+1.
@@ -111,7 +111,7 @@ describe("a job runs its scripts from the commit its workflow came from", () => 
     ).toEqual([]);
   });
 
-  test("the rule catches the checkout that broke openbot-backend pull request 2819, and passes its fixes", () => {
+  test("the rule catches the checkout that broke on 17 Dec 2026, and passes its fixes", () => {
     const checkout = (ref: string, sparse: string) => `
 jobs:
   check:
@@ -134,7 +134,7 @@ ${sparse
           expression("github.event.merge_group.base_sha || 'main'"),
           scripts,
         ),
-        "2819",
+        "moving",
       ),
     ).toHaveLength(1);
     expect(problems(checkout("main", scripts), "main")).toHaveLength(1);

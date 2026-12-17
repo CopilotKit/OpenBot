@@ -56,7 +56,7 @@ jobs:
       # request's is checked out. This file is the pull request's, though, and main moves: a list of
       # files written here would be the pull request's list for main's scripts, and a script on main
       # that imports a new file would die on "Cannot find module" in every pull request behind it
-      # (openbot-backend pull request 2819, 17 Dec 2026). So the list comes from main too, from the
+      # (as a check did on 17 Dec 2026). So the list comes from main too, from the
       # same commit as the files: .github/fetched-by-other-repos.json, the list other repositories
       # read this check's files from (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
