@@ -25,6 +25,11 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
                     width: number;
                     height: number;
                 }): Promise<void>;
+                waitForFunction(
+                    predicate: () => boolean,
+                    arg: undefined,
+                    options: { timeout: number },
+                ): Promise<unknown>;
             };
             try {
                 await open(page);
@@ -178,6 +183,59 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
                             .some(({ command }) => command === "show_openbot"),
                     ),
                 ).toBe(false);
+
+                await settled(page);
+                if (shots)
+                    await page.screenshot({
+                        path: `${shots}/native-ready-${width}x${height}.png`,
+                    });
+                const openOpenBot = page.getByRole("button", {
+                    name: "Open OpenBot",
+                    exact: true,
+                });
+                await openOpenBot.waitFor({ timeout: 4_000 });
+                await page.evaluate(() => {
+                    globalThis.__workbench?.setAnswer("show_openbot", {
+                        mode: "fail",
+                        problem: { said: "The window could not open." },
+                    });
+                });
+                await openOpenBot.click();
+                const openFailure = page.getByText("The window could not open.", {
+                    exact: true,
+                });
+                await openFailure.waitFor({ timeout: 4_000 });
+                await page.evaluate(() => {
+                    globalThis.__workbench?.setAnswer("show_openbot", {
+                        mode: "value",
+                        value: null,
+                    });
+                });
+                await openOpenBot.click();
+                await openFailure.waitFor({ state: "hidden", timeout: 4_000 });
+                await page.waitForFunction(
+                    () =>
+                        globalThis.__workbench
+                            ?.calls()
+                            .filter(({ command }) => command === "show_openbot")
+                            .length === 2,
+                    undefined,
+                    { timeout: 4_000 },
+                );
+                const lifecycle = await page.evaluate(() =>
+                    globalThis.__workbench
+                        ?.calls()
+                        .map(({ command }) => command)
+                        .filter((command) =>
+                            /^(start_stack|show_openbot)$/.test(command),
+                        ),
+                );
+                expect(lifecycle).toEqual([
+                    "start_stack",
+                    "start_stack",
+                    "show_openbot",
+                    "show_openbot",
+                ]);
             } finally {
                 await page.close();
             }

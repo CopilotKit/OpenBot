@@ -427,7 +427,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const nativeAccount = nativeAccountRoot !== null;
   const [nativeLaunch, setNativeLaunch] = useState<
     | { at: "starting" }
-    | { at: "ready" }
+    | { at: "ready"; openProblem?: Problem }
     | { at: "failed"; problem: Problem }
     | null
   >(null);
@@ -1264,6 +1264,19 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     }
   }
 
+  async function openNativeWhenReady() {
+    if (nativeLaunch?.at !== "ready" || showing) return;
+    setShowing(true);
+    setNativeLaunch({ at: "ready" });
+    try {
+      await leaveFor(() => invoke<void>("show_openbot"));
+    } catch (error) {
+      setNativeLaunch({ at: "ready", openProblem: asProblem(error) });
+    } finally {
+      setShowing(false);
+    }
+  }
+
   /*
    * Start fresh after the backend was lost installs OpenBot's own software first, on the screen the
    * person is on, before setup and Start carry on. On box I the backend went with OpenBot's machine,
@@ -1988,14 +2001,37 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
 
   if (nativeAccount && step === "connect" && nativeLaunch) {
     return (
-      <SetupPage heading="Finishing setup" footer={<UsageDataChoice />}>
+      <SetupPage
+        heading="Finishing setup"
+        footer={
+          <>
+            <UsageDataChoice />
+            {nativeLaunch.at === "ready" && (
+              <div className="row">
+                <button
+                  type="button"
+                  onClick={openNativeWhenReady}
+                  disabled={showing}
+                >
+                  Open OpenBot
+                </button>
+              </div>
+            )}
+          </>
+        }
+      >
         {nativeLaunch.at === "starting" && (
           <StatusLine>Starting the local services…</StatusLine>
         )}
         {nativeLaunch.at === "ready" && (
-          <StatusLine working={false}>
-            OpenBot’s local services are running.
-          </StatusLine>
+          <>
+            <StatusLine working={false}>
+              OpenBot’s local services are running.
+            </StatusLine>
+            {nativeLaunch.openProblem && (
+              <InlineFailure problem={nativeLaunch.openProblem} />
+            )}
+          </>
         )}
         {nativeLaunch.at === "failed" && (
           <>
