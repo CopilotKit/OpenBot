@@ -538,14 +538,17 @@ impl Scratch {
                 GuestRecorderRelay::seed_relay()
             ));
         }
+        let governed_recorder = recorder && governed;
+        let environment_path = "/etc/openbot-computer/managed.env";
+        let pending_environment_path = "/etc/openbot-computer/managed.env.pending";
         let mut write_files = vec![json!({
-            "path": "/etc/openbot-computer/managed.env",
+            "path": if governed_recorder { pending_environment_path } else { environment_path },
             "owner": "root:root",
             "permissions": "0600",
             "content": &*environment
         })];
         let mut start = Vec::new();
-        if recorder && governed {
+        if governed_recorder {
             // The sealed policy creates a fresh map per systemd invocation. Register only the
             // owned relay port after the policy loader and before stock Computer binds it.
             let key = u32::from(GUEST_PORT)
@@ -561,6 +564,13 @@ impl Scratch {
                 )
             }));
             start.push(vec!["systemctl", "daemon-reload"]);
+            // The enabled stock unit can start as soon as its environment path exists.
+            start.push(vec![
+                "/usr/bin/mv",
+                "--",
+                pending_environment_path,
+                environment_path,
+            ]);
         }
         start.push(vec![
             "systemctl",
