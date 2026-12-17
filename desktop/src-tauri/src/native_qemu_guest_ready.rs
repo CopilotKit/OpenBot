@@ -363,6 +363,7 @@ fn verify_listeners(line: &str, owner: &Identity, recorder_ports: &[u16]) -> io:
     let listeners: Vec<BpfEntry<Identity, u64>> = json(line, "Invalid guest listener map.")?;
     let mut endpoints = BTreeSet::new();
     let mut cookies = BTreeSet::new();
+    let mut observed_recorder_ports = BTreeSet::new();
     let mut proxies = 0;
     for entry in listeners {
         let MapEntry { key, value } = entry.values();
@@ -379,7 +380,9 @@ fn verify_listeners(line: &str, owner: &Identity, recorder_ports: &[u16]) -> io:
                 "A guest listener does not belong to the timed stock Computer owner.",
             ));
         }
-        if !recorder_ports.contains(&port) {
+        if recorder_ports.contains(&port) {
+            observed_recorder_ports.insert(port);
+        } else {
             if key.endpoint >= V6_ENDPOINT || !PROXY_PORTS.contains(&port) {
                 return Err(denied("Unexpected stock Computer listener endpoint."));
             }
@@ -389,6 +392,14 @@ fn verify_listeners(line: &str, owner: &Identity, recorder_ports: &[u16]) -> io:
     if proxies != 2 {
         return Err(denied(
             "The stock Computer has not registered both dynamic proxy listeners.",
+        ));
+    }
+    if recorder_ports
+        .iter()
+        .any(|port| !observed_recorder_ports.contains(port))
+    {
+        return Err(denied(
+            "The stock Computer has not registered the configured Recorder listener.",
         ));
     }
     Ok(())
@@ -434,11 +445,7 @@ mod tests {
             .unwrap();
         let mut guest = FixtureGuest(child);
         let report = ready
-            .verify(
-                guest.0.id(),
-                Instant::now() + Duration::from_secs(140),
-                &[9795],
-            )
+            .verify(guest.0.id(), Instant::now() + Duration::from_secs(140), &[])
             .unwrap();
         assert_eq!(report.pid(), guest.0.id());
         assert!(guest.0.try_wait().unwrap().is_none());
@@ -496,18 +503,24 @@ mod tests {
             serde_json::from_slice(&fs::read(directory.join("qemu-argv.json")).unwrap()).unwrap();
         let (first, guest) = boot(&directory, &command);
         println!("Verified active stock Computer, required hooks, timed owner, and dynamic listeners from owned QEMU.");
+        let port = crate::native_intelligence::recorder::GUEST_PORT;
+        let missing = verify_report(&first.report, &first.challenge, &[port]).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            missing.to_string(),
+            "The stock Computer has not registered the configured Recorder listener."
+        );
         stop(&directory, guest);
 
         let (second, guest) = boot(&directory, &command);
         assert_ne!(first.challenge, second.challenge);
-        let stale = verify_report(&first.report, &second.challenge, &[9795]).unwrap_err();
+        let stale = verify_report(&first.report, &second.challenge, &[]).unwrap_err();
         assert_eq!(stale.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
             stale.to_string(),
             "Guest readiness did not echo the fresh challenge."
         );
-        let incomplete =
-            verify_report(&second.report[..7], &second.challenge, &[9795]).unwrap_err();
+        let incomplete = verify_report(&second.report[..7], &second.challenge, &[]).unwrap_err();
         assert_eq!(incomplete.kind(), io::ErrorKind::InvalidData);
         println!("Verified a fresh challenge on the same guest disk after reboot. The first report was refused offline against the new challenge.");
         stop(&directory, guest);
