@@ -6140,13 +6140,13 @@ var ARTIFACT_VISIBILITIES = [
 var CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
-  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html", ...}.',
+  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "background"?: "default" | "muted" | "primary" | "inverse", "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html" | "cards" | "diagram", ...}. Cards: {"type": "cards", "style"?: "grid" | "steps" | "compare", "items": [{"icon"?: "<name>", "title": "...", "text"?: "...", "tag"?: "...", "highlight"?: true}]}; a diagram: {"type": "diagram", "style": "rings" | "funnel", "items": [{"label": "...", "text"?: "..."}]}; bullets take "style"?: "list" | "chips".',
   'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
   'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
   'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
   'page: {"files": {"<path>": "<source>"}, "entry": "<path>", "packages"?: {"<npm name>": "<exact version>"}}, an HTML or React page compiled into one file.',
-  `theme, where a kind takes one, is {"colors"?: {...}, "fontFamily"?: "...", "radius"?: "..."} over OpenBot's own design.`
+  `theme, where a kind takes one (slides, dashboard, document), is {"colors"?: {"primary"?, "accent"?, "background"?, "card"?, "muted"?, "foreground"?, "chart"?: [up to five]}, "dark"?: {the same keys, for dark mode}, "fontFamily"?: "...", "radius"?: number} over OpenBot's own design, every colour a hex such as "#1f6feb": colours chosen for the subject, as the artifacts guide says.`
 ].join(" ");
 var artifactContentParameter = record(string2(), unknown()).describe(CONTENT_SHAPES);
 var artifactId = string2().min(1).max(64).describe("The artifact's id, as an earlier artifact answer gave it.");
@@ -7138,6 +7138,358 @@ function connectorName(server) {
   return appName(server);
 }
 var SETTINGS_APP = "openbot-settings";
+function settingsAsk(tool, args, target) {
+  const asked = args && typeof args === "object" ? args.action : undefined;
+  switch (tool) {
+    case "update_my_settings":
+      return "change your settings";
+    case "update_my_bot": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const name = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return name ? `change ${name}'s settings` : "change a Bot's settings";
+    }
+    case "update_bot_apps": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      const what = `change what ${bot || "a Bot"} can use`;
+      return app ? `${what} in ${app}` : what;
+    }
+    case "add_custom_mcp": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
+    case "create_bot":
+      return createBotAsk(args, target);
+    case "write_skill":
+      return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
+    case "manage_bot":
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "manage_agents":
+      return manageAgentsAsk(asked, args, target);
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
+    case "share_bot":
+      return shareBotAsk(asked, botNamed(target));
+    case "update_organization_settings":
+      return "change your organization's settings";
+    case "manage_people":
+      return {
+        invite: "invite someone to your organization",
+        change_role: "change someone's role in your organization",
+        remove: "remove someone from your organization",
+        cancel_invitation: "cancel an invitation to your organization"
+      }[String(asked)] ?? "change people in your organization";
+    case "manage_teams":
+      return {
+        create: "create a team",
+        rename: "rename a team",
+        move: "move a team",
+        add_member: "add someone to a team",
+        remove_member: "take someone out of a team",
+        leave: "leave a team",
+        delete: "delete a team"
+      }[String(asked)] ?? "change your organization's teams";
+    case "manage_skills": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return {
+        give_to_bot: `give ${bot || "a Bot"} a skill`,
+        take_from_bot: `take a skill from ${bot || "a Bot"}`,
+        set_bots: "choose which Bots offer a skill",
+        set_teams: "choose which teams can use a skill",
+        delete: "delete a skill",
+        save_for_everyone: "write a skill for everyone"
+      }[String(asked)] ?? "change skills";
+    }
+    case "review_learned_skills":
+      return {
+        approve: "approve and publish a learned skill",
+        reject: "reject a proposed skill",
+        set_sharing: "change who else's Bots use your skills",
+        open_skill: "open a skill to everyone's Bots",
+        close_skill: "keep a skill to your own Bots",
+        ask_to_share: "ask an admin to share a skill",
+        auto_approve: "change how new skills are approved",
+        turn_on_learning: "turn on automatic learning",
+        turn_off_learning: "turn off automatic learning",
+        set_who_approves: "change who approves learned skills",
+        approve_sharing: "share a skill with every Bot",
+        decline_sharing: "decline sharing a skill",
+        learn_now: "look for new skills now"
+      }[String(asked)] ?? "change learned skills";
+    case "manage_memory": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return {
+        update: "change a memory",
+        turn_off: "turn off a memory",
+        turn_on: "turn on a memory",
+        add_source: `let ${bot || "a Bot"} learn from an app`,
+        sync_source: "read a memory source now",
+        remove_source: "remove a memory source",
+        bring_over: "bring your memory over from another assistant"
+      }[String(asked)] ?? "change your memory";
+    }
+    case "manage_approval_rules": {
+      const organization = args && typeof args === "object" ? args.scope === "organization" : false;
+      return {
+        add: organization ? "add organization approval rules" : "add an approval rule",
+        remove: organization ? "remove an organization approval rule" : "remove an approval rule",
+        settings: "change your organization's approval settings",
+        guidance: "change the guidance for auto-review",
+        reset_shared_bot_answers: "make shared Bots ask again",
+        remove_conversation_allow: "turn off something you allowed in a conversation"
+      }[String(asked)] ?? "change approval rules";
+    }
+    case "manage_boundaries": {
+      const mode = args && typeof args === "object" ? args.mode : undefined;
+      return {
+        add: "add a boundary",
+        remove: "remove a boundary",
+        trial_mode: mode === "trial" ? "turn on trial mode for boundaries" : "turn off trial mode for boundaries",
+        network_policy: "change where Bot computers can connect"
+      }[String(asked)] ?? "change your organization's boundaries";
+    }
+    case "manage_my_connections": {
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
+        const change = target && typeof target === "object" ? target.change : undefined;
+        const name = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name ? `sign ${name} out of a site` : "sign a Bot out of a site";
+        return name ? `reset ${name}'s browser` : "reset a Bot's browser";
+      }
+      return {
+        disconnect_app: "disconnect one of your apps",
+        disconnect_account: "disconnect one of your accounts",
+        default_account: "change which account your Bots use",
+        remove_ai: "remove your own AI",
+        default_ai: "change your default AI",
+        revoke_api_key: "revoke an API key",
+        revoke_vault_key: "remove a key from your Vault",
+        delete_saved_login: "delete a saved login",
+        disconnect_browser: "disconnect a browser from the Recorder",
+        revoke_folder: "take a folder back from a Bot",
+        stop_folders: "stop every Bot reading your folders",
+        clear_my_browser: "clear your OpenBot browser",
+        check_key: "check that an app's key still works"
+      }[String(asked)] ?? "change what you've connected";
+    }
+    case "manage_my_membership":
+      return {
+        accept_invitation: "join an organization",
+        decline_invitation: "decline an invitation",
+        leave_organization: "leave this organization",
+        create_organization: "make a new organization"
+      }[String(asked)] ?? "change which organizations you're in";
+    case "create_my_windows_computer":
+      return "create your Windows computer";
+    case "manage_chief_of_staff":
+      return {
+        set_up: "set up your Chief of Staff",
+        change_coverage: "change which Bots your Chief of Staff hears from",
+        change_instructions: "change your Chief of Staff's instructions",
+        reset_instructions: "reset your Chief of Staff's instructions"
+      }[String(asked)] ?? "change your Chief of Staff";
+    case "manage_tasks_list":
+      return {
+        mark_done: "mark a task done",
+        keep_open: "keep a task open",
+        reopen: "reopen a task",
+        retry: "try a task again",
+        stop: "stop a task"
+      }[String(asked)] ?? "change your Tasks list";
+    case "manage_morning_brief":
+      return "change your morning brief";
+    case "manage_enterprise_history":
+      return {
+        sync_now: "sync enterprise history now",
+        pause: "pause the hourly enterprise history sync",
+        resume: "resume the hourly enterprise history sync",
+        disconnect: "disconnect enterprise history"
+      }[String(asked)] ?? "change your organization's enterprise history";
+    case "manage_conversation":
+      return {
+        rename: "rename a conversation",
+        pin: "pin a conversation to the top of your list",
+        unpin: "unpin a conversation",
+        delete: "delete a conversation",
+        add_person: "add someone to a group conversation",
+        remove_person: "take someone out of a group conversation",
+        leave: "leave a group conversation"
+      }[String(asked)] ?? "change your conversations";
+    case "manage_shared_conversation":
+      return {
+        start: "start a shared conversation",
+        add_person: "add someone to a shared conversation",
+        remove_person: "take someone out of a shared conversation",
+        add_bot: "add a Bot to a shared conversation",
+        remove_bot: "take a Bot out of a shared conversation",
+        stop: "stop a Bot's turn",
+        answer: "answer a Bot's question",
+        approve: "decide what a Bot asked to do"
+      }[String(asked)] ?? "change a shared conversation";
+    case "manage_app_for_org":
+      return {
+        approve_request: "approve a request for an app",
+        dismiss_request: "dismiss a request for an app",
+        withdraw_request: "withdraw your request for an app",
+        owner_grants: "change who can give an app to a Bot",
+        every_bot: "change whether every Bot gets an app",
+        account_mode: "change whose account an app uses",
+        turn_off: "turn an app off for everyone",
+        component_bots: "change which Bots can display a component",
+        save_component: "save a draft of a component",
+        publish_component: "publish or unpublish a component",
+        team_grants: "change which teams get an app"
+      }[String(asked)] ?? "change your organization's apps";
+    case "manage_organization":
+      return {
+        rename: "rename your organization",
+        default_ai: "change your organization's default AI",
+        revoke_key: "revoke one of your organization's keys",
+        reset_computer: "reset a computer",
+        update_computer: "update a computer",
+        stop_person_computers: "stop someone's computers"
+      }[String(asked)] ?? "change your organization";
+    default:
+      return;
+  }
+}
+function routinesAsk(tool, target) {
+  const subject = target && typeof target === "object" ? target.change?.subject : undefined;
+  const name = typeof subject?.name === "string" && subject.name.trim() ? `“${subject.name.trim()}”` : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
+    case "update_trigger":
+      return name ? `change a trigger on the goal ${name}` : "change a goal's trigger";
+    case "disconnect_github_events":
+      return name ? `stop ${name} sending events to your goals` : "stop a repository sending events to your goals";
+    default:
+      return;
+  }
+}
+function botNamed(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+function manageAgentsAsk(asked, args, target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const name = typeof change?.before?.name === "string" ? change.before.name.trim() : "";
+  const agent = name ? `the agent ${name}` : "an agent";
+  const visibility = args && typeof args === "object" ? args.visibility : undefined;
+  switch (asked) {
+    case "change":
+      return visibility === "public" ? `share ${agent} with everyone's Bots` : `change ${agent}`;
+    case "delete":
+      return `remove ${agent}`;
+    case "set_delegation": {
+      const bot = botNamed(target);
+      return `change which agents ${bot || "a Bot"} works with`;
+    }
+    default:
+      return "change your agents";
+  }
+}
+function templateNamed(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+function manageBotAsk(action, name, template = "") {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "from_template":
+      return template ? `make a new Bot from the ${template} template` : "make a new Bot from a template";
+    case "pause":
+      return `pause ${bot} for you`;
+    case "resume":
+      return `start ${bot} again for you`;
+    case "pin":
+      return `pin ${bot} to your Bots list`;
+    case "unpin":
+      return `unpin ${bot} from your Bots list`;
+    case "hide":
+      return `hide ${bot} from your Bots list`;
+    case "unhide":
+      return `put ${bot} back on your Bots list`;
+    case "duplicate":
+      return `make your own copy of ${bot}`;
+    case "reset":
+      return `reset ${bot}`;
+    case "delete":
+      return `delete ${bot}`;
+    case "allow_handoff":
+      return `let ${bot} hand work to another Bot`;
+    case "stop_handoff":
+      return `stop ${bot} handing work to another Bot`;
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    case "stop_handed_work":
+      return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
+    case "restore_computer":
+      return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    default:
+      return `change ${bot}`;
+  }
+}
+function createBotAsk(args, target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const previewed = change?.after?.bot?.name;
+  const asked = args && typeof args === "object" ? args.name : undefined;
+  const name = typeof previewed === "string" && previewed.trim() ? previewed.trim() : typeof asked === "string" ? asked.trim() : "";
+  return name ? `make a new Bot, ${name}` : "make a new Bot";
+}
+function writeSkillAsk(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const slug = typeof change?.after?.skill?.slug === "string" ? change.after.skill.slug.trim().replace(/^\//, "") : "";
+  if (!slug || !change?.before || !("skill" in change.before))
+    return "write a skill";
+  return change.before.skill ? `change your skill /${slug}` : `write a new skill, /${slug}`;
+}
+function saveCodeAsk(args, target) {
+  const plan = target && typeof target === "object" ? target.change?.after : undefined;
+  const asked = args && typeof args === "object" ? args : {};
+  const branch = typeof plan?.branch === "string" && plan.branch.trim() ? plan.branch.trim() : typeof asked.branch === "string" ? asked.branch.trim() : "";
+  const replaces = plan ? Boolean(plan.replaces) : asked.replaceHistory === true;
+  const where = branch ? `save code to ${branch} on GitHub` : "save code to GitHub";
+  return replaces ? `${where}, replacing ${branch ? "its" : "a branch's"} history` : where;
+}
+function shareBotAsk(action, name) {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "publish":
+      return `publish ${bot}`;
+    case "unpublish":
+      return `stop sharing ${bot}`;
+    case "assign":
+      return `pin ${bot} on a team's Bots lists`;
+    case "unassign":
+      return `stop pinning ${bot} on a team's Bots lists`;
+    default:
+      return `change who can use ${bot}`;
+  }
+}
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -10394,6 +10746,7 @@ export {
   readLiveCheckIn,
   readToolName,
   researchRoleOfToolName,
+  routinesAsk,
   sayClock,
   sayDay,
   sayMoment,
@@ -10402,6 +10755,7 @@ export {
   sayTimeOfDay,
   scheduleChoiceLabel,
   scheduleZoneNamed,
+  settingsAsk,
   unbreakable,
   withoutOpenBotNotes,
   zoneName

@@ -4820,8 +4820,9 @@ components:
         steps:
           type: array
           maxItems: 100
-          description: In a shared conversation, the tools a finished turn used, in
-            order.
+          description: >-
+            In a shared conversation or a group, the tools a Bot's turn used,
+            in order, each with what it was given and what it answered.
           items:
             $ref: '#/components/schemas/ConversationStep'
     TurnOrigin:
@@ -6035,13 +6036,36 @@ components:
             createConversation's startedFrom named it.
     ConversationStep:
       type: object
-      description: One tool a Bot's turn used.
+      description: >-
+        One tool a Bot's turn used, with what the Bot gave it and what it
+        answered, so a client draws it as it draws that tool in a conversation
+        with one Bot: a chart, a card, a file. id, arguments and result are
+        absent on a step a server older than them saved; a client draws that
+        step by its name alone.
       required:
         - name
       properties:
         name:
           type: string
           description: The tool's name.
+        id:
+          type: string
+          description: The tool call's id, as the run's TOOL_CALL events name it.
+        arguments:
+          type: string
+          description: >-
+            What the Bot gave the tool, as the JSON it wrote. Cut when it is
+            longer than 16,000 characters (see cut).
+        result:
+          type: string
+          description: >-
+            What the tool answered, as the Bot read it. Absent while it has no
+            answer. Cut when it is longer than 16,000 characters (see cut).
+        cut:
+          type: boolean
+          description: >-
+            True when arguments or result was too long to keep whole and was
+            cut. A client draws a cut step as its plain line, never as its card.
     CreateConversationJoinTokenRequest:
       type: object
       additionalProperties: false

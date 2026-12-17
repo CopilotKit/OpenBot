@@ -1,24 +1,18 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { windowServerKeepsSurfaces } from "../../tests/support/macos-webkit";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { steadyBox } from "../../tests/support/steady-box";
-import { browserBuild } from "./browser-bundle";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

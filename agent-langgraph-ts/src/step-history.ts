@@ -179,12 +179,12 @@ export function keptStep(
 
 /**
  * A message the graph added, as AG-UI carries it, for the snapshot a run ends with after a try that
- * broke mid-call (`brokeMidCall`): its words as they streamed, Claude's progress updates included
- * where the run asked for them, so the snapshot keeps the lines the person saw.
+ * broke mid-call (`brokeMidCall`): its words as they streamed. Claude's progress updates are not its
+ * words: they went out as reasoning messages of their own, which a snapshot that carries no reasoning
+ * leaves where they are (AG-UI).
  */
 export function asAgui(
   message: BaseMessage,
-  progressUpdates: boolean,
   model: BaseChatModel,
 ): Message | undefined {
   const type = message.getType();
@@ -197,7 +197,7 @@ export function asAgui(
       id: ai.id ?? randomUUID(),
       role: "assistant",
       ...(reasoning ? { encryptedValue: reasoning } : {}),
-      content: progressUpdates ? progressWords(ai.content) : ai.text,
+      content: ai.text,
       ...(calls.length
         ? {
             toolCalls: calls.map((call) => {

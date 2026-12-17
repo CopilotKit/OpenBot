@@ -5,6 +5,7 @@ import {
 } from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconX } from "@/components/icons";
+import { DesktopDownloadBanner } from "@/components/layout/desktop-download-banner";
 import { NewVersionBanner } from "@/components/layout/new-version-banner";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,9 @@ import { queryClient } from "@/query-client";
  * out, through reloads and restarts, because the app keeps it.
  *
  * Without a Desktop update to offer, in a browser too, it is the page's own new-version bar
- * (`NewVersionBanner`), so one bar at a time says what to update.
+ * (`NewVersionBanner`), so one bar at a time says what to update; or, on a test build of Desktop
+ * that can't update itself and is behind this OpenBot, a bar with Download
+ * (`DesktopDownloadBanner`).
  *
  * The same bar as the self-host one, so it reads as OpenBot's own, and packed from the left for the
  * same reason: CopilotKit's dev inspector floats over the top-right corner on localhost.
@@ -38,9 +41,17 @@ export function UpdateBanner() {
   const install = useMutation(installAppUpdateMutationOptions(queryClient));
 
   const version = offer.data?.version;
-  // No Desktop update to offer: the page's own, when the OpenBot serves a newer one. Never both,
-  // since Update and restart loads the page again too.
-  if (!version) return offer.isLoading ? null : <NewVersionBanner />;
+  // No Desktop update to offer: on a test build that can't update itself and is behind this
+  // OpenBot, Download; otherwise the page's own bar, when the OpenBot serves a newer one. Never two
+  // at once, since Update and restart loads the page again too.
+  if (!version) {
+    if (offer.isLoading) return null;
+    return offer.data ? (
+      <DesktopDownloadBanner offer={offer.data} />
+    ) : (
+      <NewVersionBanner />
+    );
+  }
   const progress = offer.data?.installing ?? null;
   const movesFirst = offer.data?.movesFirst;
   const busy = updateUnderWay(install.isPending, progress, movesFirst);

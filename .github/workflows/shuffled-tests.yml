@@ -115,6 +115,8 @@ jobs:
             echo '```'
             echo
             echo "Or this whole run: start Shuffled tests by hand, on this commit's branch, with seed \`$SEED\`."
+            echo
+            echo "Or only the files that failed, in this order, in a second: add seed \`$SEED\` and those files to \`tests/shuffled-replays.test.ts\` and run that file. The pull request that fixes a red shard adds them there, and every pull request replays them from then on."
           } >> "$GITHUB_STEP_SUMMARY"
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile

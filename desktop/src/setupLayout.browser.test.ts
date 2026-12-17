@@ -1,9 +1,17 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { describe, expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AGENT_ORB_CSS } from "../../shared/agent-orb";
 import { BOOKING_CALENDAR_ORIGIN } from "../../shared/openbot-for-business";
+import {
+  closedWithItsTest,
+  setDefaultTimeout,
+  test,
+} from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import { sharedChromium } from "../../tests/support/shared-browser";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   type Box,
@@ -22,9 +30,6 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { expectSettled } from "../../tests/support/settled-read";
-import { steadyBox } from "../../tests/support/steady-box";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -2360,11 +2365,13 @@ describe.concurrent.skipIf(!asked)(
           engine === "webkit"
             ? browser
             : await sharedChromium(
-                () =>
-                  chromium.launch({
-                    channel: "chromium",
-                    args: ["--enable-blink-features=PasswordReveal"],
-                  }),
+                async () =>
+                  closedWithItsTest(
+                    await chromium.launch({
+                      channel: "chromium",
+                      args: ["--enable-blink-features=PasswordReveal"],
+                    }),
+                  ),
                 "chromium-password-reveal",
               );
         const page = await drawn.newPage({
@@ -2590,11 +2597,13 @@ describe.concurrent.skipIf(!asked)(
     test("at 1000x700, the background row and the providers hold still as the page's scrollbar comes and goes", async () => {
       // Its own browser for the scrollbars, launched once and never closed (see sharedChromium).
       const drawn = await sharedChromium(
-        () =>
-          chromium.launch({
-            channel: "chromium",
-            ignoreDefaultArgs: ["--hide-scrollbars"],
-          }),
+        async () =>
+          closedWithItsTest(
+            await chromium.launch({
+              channel: "chromium",
+              ignoreDefaultArgs: ["--hide-scrollbars"],
+            }),
+          ),
         "chromium-scrollbars",
       );
       const page = await drawn.newPage({

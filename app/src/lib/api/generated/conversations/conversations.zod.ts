@@ -2495,13 +2495,39 @@ export const ListConversationMessagesResponse = zod.object({
             zod
               .object({
                 name: zod.string().describe("The tool's name."),
+                id: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "The tool call's id, as the run's TOOL_CALL events name it.",
+                  ),
+                arguments: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "What the Bot gave the tool, as the JSON it wrote. Cut when it is longer than 16,000 characters (see cut).",
+                  ),
+                result: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "What the tool answered, as the Bot read it. Absent while it has no answer. Cut when it is longer than 16,000 characters (see cut).",
+                  ),
+                cut: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "True when arguments or result was too long to keep whole and was cut. A client draws a cut step as its plain line, never as its card.",
+                  ),
               })
-              .describe("One tool a Bot's turn used."),
+              .describe(
+                "One tool a Bot's turn used, with what the Bot gave it and what it answered, so a client draws it as it draws that tool in a conversation with one Bot: a chart, a card, a file. id, arguments and result are absent on a step a server older than them saved; a client draws that step by its name alone.",
+              ),
           )
           .max(listConversationMessagesResponseMessagesItemStepsMax)
           .optional()
           .describe(
-            "In a shared conversation, the tools a finished turn used, in order.",
+            "In a shared conversation or a group, the tools a Bot's turn used, in order, each with what it was given and what it answered.",
           ),
       })
       .describe(

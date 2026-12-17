@@ -129,8 +129,9 @@ permissions:
 concurrency:
   group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
-  # main, dispatch) never cancel, and every commit on main keeps its own run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # main, dispatch) never cancel, and every commit on main keeps its own run. A reopen or a re-run
+  # on the same commit waits for the run in progress (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,

@@ -5305,14 +5305,68 @@ pub fn wait_until_healthy(
 pub enum NotReady {
     /// It refused to start (`SERVER_REFUSED_TO_START`), and this is the sentence it said.
     Refused(String),
-    /// It did not answer before the wait ended: which port was not answering.
-    NotAnswering(String),
+    /// It did not answer before the wait ended: which port was not answering, and what its last
+    /// health check got, by kind.
+    NotAnswering(String, ServerWait),
+}
+
+impl NotReady {
+    /// What the wait last got, by kind only: the usage data's reason a Start's server never got
+    /// ready, where the words stay on this computer.
+    pub fn server_wait(&self) -> ServerWait {
+        match self {
+            NotReady::Refused(_) => ServerWait::Refused,
+            NotReady::NotAnswering(_, wait) => *wait,
+        }
+    }
 }
 
 impl std::fmt::Display for NotReady {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NotReady::Refused(said) | NotReady::NotAnswering(said) => f.write_str(said),
+            NotReady::Refused(said) | NotReady::NotAnswering(said, _) => f.write_str(said),
+        }
+    }
+}
+
+/**
+What a Start's wait for OpenBot's server last got, from a closed list: whether anything listened on
+the API's port, whether it answered, and with what. The server's log, which says why, stays on the
+computer. Seen on Windows: a server that never got healthy after OpenBot's Podman machine restarted
+reached the usage data as "timed out" and nothing more, which cannot tell a server that never
+listened from one that answered "not ready" for three minutes.
+*/
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerWait {
+    /// Nothing listened on the API's port: the server was not up, or kept restarting.
+    NotListening,
+    /// Something listened and did not answer in time.
+    NoAnswer,
+    /// The server answered its health check with an error status: up, and not ready.
+    ErrorStatus,
+    /// The API answered and the app did not.
+    AppNotAnswering,
+    /// The server refused to start (`SERVER_REFUSED_TO_START`).
+    Refused,
+}
+
+impl ServerWait {
+    pub const ALL: [Self; 5] = [
+        Self::NotListening,
+        Self::NoAnswer,
+        Self::ErrorStatus,
+        Self::AppNotAnswering,
+        Self::Refused,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotListening => "not_listening",
+            Self::NoAnswer => "no_answer",
+            Self::ErrorStatus => "error_status",
+            Self::AppNotAnswering => "app_not_answering",
+            Self::Refused => "refused",
         }
     }
 }
@@ -5341,14 +5395,22 @@ pub fn wait_until_healthy_saying(
         .default_headers(crate::client_version::headers())
         .build()
         .map_err(|error| {
-            NotReady::NotAnswering(format!("could not ask OpenBot's services: {error}"))
+            NotReady::NotAnswering(
+                format!("could not ask OpenBot's services: {error}"),
+                ServerWait::NoAnswer,
+            )
         })?;
     let mut api_up = false;
+    // Until the API is first asked, nothing is known to listen.
+    let mut api_got = ServerWait::NotListening;
 
     while std::time::Instant::now() < deadline && keep_going() {
         // An earlier API success is no longer sufficient when the app becomes ready later.
         let api = health_answer(&client, ready.api, "/health");
         api_up = api.is_ok();
+        if let Err((_, got)) = &api {
+            api_got = *got;
+        }
         let app = api_up.then(|| health_answer(&client, ready.app, "/health"));
         let answer = format!(
             "API {}; app {}",
@@ -5393,34 +5455,76 @@ pub fn wait_until_healthy_saying(
         "stopped by Stop or Quit".to_string()
     };
     say(waited.ended(std::time::Instant::now(), &why));
-    Err(NotReady::NotAnswering(failed))
+    let got = if api_up {
+        ServerWait::AppNotAnswering
+    } else {
+        api_got
+    };
+    Err(NotReady::NotAnswering(failed, got))
 }
 
 /// What `port` answered at `path` on either loopback: the address that answered, or what each
-/// one said instead (its HTTP status, or the error that kept it from answering).
+/// one said instead (its HTTP status, or the error that kept it from answering), with the most
+/// telling of those by kind: an answer, then something listening, then nothing.
 fn health_answer(
     client: &reqwest::blocking::Client,
     port: u16,
     path: &str,
-) -> Result<String, String> {
+) -> Result<String, (String, ServerWait)> {
     let mut said = Vec::new();
+    let mut got = ServerWait::NotListening;
+    let telling = |kind: ServerWait| match kind {
+        ServerWait::ErrorStatus => 2,
+        ServerWait::NoAnswer => 1,
+        _ => 0,
+    };
     for host in LOOPBACKS {
         let url = format!("http://{host}:{port}{path}");
-        match client.get(&url).send() {
+        let (line, kind) = match client.get(&url).send() {
             Ok(response) if response.status().is_success() => {
                 return Ok(format!("http://{host}:{port}"))
             }
-            Ok(response) => said.push(format!("{url} answered {}", response.status())),
-            Err(error) => said.push(format!("{url}: {}", deepest_cause(&error))),
+            Ok(response) => (
+                format!("{url} answered {}", response.status()),
+                ServerWait::ErrorStatus,
+            ),
+            Err(error) => (
+                format!("{url}: {}", deepest_cause(&error)),
+                if connection_refused(&error) {
+                    ServerWait::NotListening
+                } else {
+                    ServerWait::NoAnswer
+                },
+            ),
+        };
+        said.push(line);
+        if telling(kind) > telling(got) {
+            got = kind;
         }
     }
-    Err(said.join(", "))
+    Err((said.join(", "), got))
 }
 
-fn answer_said(answer: &Result<String, String>) -> String {
+/// Whether nothing listened: the connection was refused, as the system says it, anywhere in the
+/// error's causes.
+fn connection_refused(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(now) = cause {
+        if now
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        {
+            return true;
+        }
+        cause = now.source();
+    }
+    false
+}
+
+fn answer_said(answer: &Result<String, (String, ServerWait)>) -> String {
     match answer {
         Ok(base) => format!("answering on {base}"),
-        Err(said) => format!("not answering ({said})"),
+        Err((said, _)) => format!("not answering ({said})"),
     }
 }
 
@@ -14000,9 +14104,13 @@ fn main() {
             &mut || None,
             &mut |line| lines.push(line),
         );
+        // The server answered, with an error: up, and not ready, which is what the usage data says.
         assert_eq!(
             result.unwrap_err(),
-            NotReady::NotAnswering(format!("the API is not answering on port {port}."))
+            NotReady::NotAnswering(
+                format!("the API is not answering on port {port}."),
+                ServerWait::ErrorStatus
+            )
         );
         let what = format!("[wait] OpenBot's services, GET /health on port {port} (API)");
         let first = &lines[0];
@@ -14156,10 +14264,12 @@ fn main() {
             &mut refusal(SERVER_RESTARTING_1),
             &mut |_| {},
         );
+        // Nothing listens on port 1: the usage data says so, not merely that the wait ran out.
         assert_eq!(
             result,
             Err(NotReady::NotAnswering(
-                "the API is not answering on port 1.".to_owned()
+                "the API is not answering on port 1.".to_owned(),
+                ServerWait::NotListening
             ))
         );
         assert!(started.elapsed() >= std::time::Duration::from_secs(2));
@@ -14295,7 +14405,8 @@ fn main() {
             assert_eq!(
                 result,
                 Err(NotReady::NotAnswering(
-                    "the API is not answering on port 1.".to_owned()
+                    "the API is not answering on port 1.".to_owned(),
+                    ServerWait::NotListening
                 )),
                 "{address:?}"
             );

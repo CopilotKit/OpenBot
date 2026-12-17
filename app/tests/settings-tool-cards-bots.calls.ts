@@ -35,6 +35,8 @@ export type Change = {
 
 export type Scene =
   | "manage"
+  /** Pin, hide and pause done, each answered without the Bot's state, as a server before it did. */
+  | "manage-no-state"
   | "reset"
   | "handoff"
   | "sharing"
@@ -424,6 +426,16 @@ const ran = (call: Omit<Call, "state" | "result">): Call => ({
 });
 
 export const CALLS: Call[] = [
+  ...(["pin", "hide", "pause"] as const).map((action) =>
+    ran({
+      id: `call-${action}-no-state`,
+      scene: "manage-no-state",
+      ask: `${action} Scout.`,
+      tool: "manage_bot",
+      args: { action },
+      output: { kind: "bot", action, bot: SCOUT, screen: scoutPage },
+    }),
+  ),
   {
     id: "call-pin-waiting",
     scene: "manage",

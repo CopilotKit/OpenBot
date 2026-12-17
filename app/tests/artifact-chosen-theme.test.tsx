@@ -200,3 +200,25 @@ test("text on a dark brand fill in dark mode is the scheme's light text, not a d
   expect(fill.toLowerCase()).toBe("#142d46");
   expect(contrastRatio(text, fill)).toBeGreaterThanOrEqual(10);
 });
+
+/*
+ * THE BRAND COLOUR DRAWN AS INK READS ON THE SLIDE. The same deck's icons, step arrows and stat
+ * callouts drew its navy on the dark slides and all but vanished. What draws the brand colour as ink
+ * takes its nearest shade that reads at 3:1 on every surface, in light and in dark; the fill stays
+ * the person's navy.
+ */
+test.each([false, true])(
+  "the brand colour drawn as ink reads on every surface of the deck (dark app: %p)",
+  (dark) => {
+    if (dark) document.documentElement.classList.add("dark");
+    const scope = drawnSlides(financeDeck(FINANCE))[1]?.closest<HTMLElement>(
+      '[data-slot="artifact-theme"]',
+    );
+    const read = (name: string) => scope?.style.getPropertyValue(name) ?? "";
+    expect(read("--primary").toLowerCase()).toBe("#142d46");
+    for (const surface of ["--background", "--card", "--muted"])
+      expect(
+        contrastRatio(read("--artifact-primary-ink"), read(surface)),
+      ).toBeGreaterThanOrEqual(3);
+  },
+);

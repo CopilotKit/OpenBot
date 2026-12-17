@@ -68,7 +68,7 @@ export interface ConversationMessage {
   /** In a shared conversation, on a Bot's reply, the person who asked the Bot: the only one who may stop the turn or answer what it waits on. */
   askedBy?: string;
   /**
-   * In a shared conversation, the tools a finished turn used, in order.
+   * In a shared conversation or a group, the tools a Bot's turn used, in order, each with what it was given and what it answered.
    * @maxItems 100
    */
   steps?: ConversationStep[];

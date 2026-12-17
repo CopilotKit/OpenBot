@@ -55,6 +55,7 @@ import {
   onRenewed,
   renewOnce,
 } from "../../../src/renewal";
+import { unseen } from "../../../src/shared-copy/unread";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
@@ -359,10 +360,8 @@ export default function Conversations() {
             seed: bot?.avatarSeed ?? id,
           };
         });
-        const unread =
-          Boolean(item.lastMessageAt) &&
-          (!item.lastReadAt ||
-            (item.lastMessageAt ?? "") > (item.lastReadAt ?? ""));
+        // The one rule every app keeps (shared-copy/unread.ts); the conversation open beside the list never is.
+        const unread = !(wide && item.id === open) && unseen(item);
         return (
           <ConversationRow
             name={item.name}

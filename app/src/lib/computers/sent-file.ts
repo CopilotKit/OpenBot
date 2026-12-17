@@ -1,4 +1,4 @@
-import { acceptedFileTypeOf } from "@openbot/shared/attachments";
+import { acceptedFileTypeOf, attachmentUrl } from "@openbot/shared/attachments";
 
 /**
  * A file a Bot sent from its computer into the conversation, as its tool call's answer carries it.
@@ -35,7 +35,10 @@ export function sentFileOf(answer: unknown): SentFile | null {
     typeof mimeType !== "string" ||
     typeof sizeBytes !== "number" ||
     !Number.isFinite(sizeBytes) ||
-    typeof url !== "string"
+    typeof url !== "string" ||
+    // Only this OpenBot's stored form: the card draws the picture from it at once, so an address
+    // on another host in an answer would load with no click (lib/web-resources.ts).
+    !url.startsWith(attachmentUrl(""))
   )
     return null;
   return { attachmentId, name, mimeType, sizeBytes, url };

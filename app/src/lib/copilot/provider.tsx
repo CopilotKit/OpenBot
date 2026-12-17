@@ -36,6 +36,7 @@ import { OrchestrationTools } from "./orchestration-tools";
 import { OwnBrowserTools } from "./own-browser-tools";
 import { PlanTool } from "./plan-tool";
 import { RunPausedTool } from "./run-paused-tool";
+import { SANDBOXED_FRAME_RENDERERS } from "./sandboxed-frame";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SendFileTool } from "./send-file-tool";
 import { SignInTool } from "./sign-in-tool";
@@ -80,6 +81,9 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
       headers={headers}
       properties={properties}
       {...generativeUiProviderOptions(capabilities?.generativeUi)}
+      // A generated interface is drawn by OpenBot's own frame, which loads no picture from another
+      // host (sandboxed-frame.tsx). Ahead of the SDK's renderer, so it is the one used.
+      renderActivityMessages={SANDBOXED_FRAME_RENDERERS}
       /*
        * Passed only when this deployment actually has the capability, and this is the load-bearing
        * part rather than a tidiness. The SDK reads generative UI as on when EITHER the runtime says

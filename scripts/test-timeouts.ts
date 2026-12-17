@@ -468,8 +468,13 @@ export function timeoutProblems(path: string): string[] {
       : starts.process
         ? "starts a process"
         : "reads a directory tree";
+    // A browser file takes it from the browser test harness, which keeps the limit itself
+    // (tests/support/browser-test.ts; scripts/browser-files.test.ts holds every browser file to it).
+    const from = starts.browser
+      ? 'the browser test harness ("./renderer-crash" in app/tests, tests/support/browser-test.ts elsewhere)'
+      : '"bun:test"';
     problems.push(
-      `${file}: ${does}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from "bun:test", and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
+      `${file}: ${does}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from ${from}, and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
     );
   }
   if (tooShort.length)

@@ -108,6 +108,17 @@ JSON. The first answer is picked to start with; only a click, a number key or th
 another, never the pointer passing over one, and a click lands on the answer it was aimed at even
 when a screen reader or find in page has just moved the conversation to show the card.
 
+A command shows the command itself, whole, and the heading says whose computer it runs on: "Run a
+command on Scout's computer" is the Bot's own computer, never yours. A command in a folder on your
+own computer names the folder.
+
+Under the heading, one sentence says why the card asks, in plain words: which kind of action it is,
+which rule asks, or that Auto-review checked it against your request and your rules and wants you
+to confirm it. Auto-review's own reasoning is written for a model, so it isn't on the card. OpenBot
+keeps it with its record of the decision. Auto-review reads your message as you wrote it: your words, with
+each file you attached named. It never gets a file's contents, so a picture you attached can't
+stop it from reading your question.
+
 Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
 card show as they happen, with no reload, for any Bot.
 
