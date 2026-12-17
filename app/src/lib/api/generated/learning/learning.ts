@@ -28,6 +28,7 @@ import type {
   BotLearned,
   BotLearnedForbiddenResponse,
   BotLearnedSkill,
+  BotLearnedSkillNameTakenResponse,
   BotLearnedSkillNotFoundResponse,
   BotLearnedUnavailableResponse,
   BotNotFoundResponse,
@@ -80,6 +81,7 @@ import type {
   ListPersonalLearningProposalsParams,
   ListPublishedSkillsParams,
   ListSkillSharingRequestsParams,
+  MoveBotLearnedSkillHeaders,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PersonForbiddenResponse,
@@ -8088,6 +8090,170 @@ export const useForgetBotLearnedSkill = <
 > => {
   return useMutation(
     getForgetBotLearnedSkillMutationOptions(options),
+    queryClient,
+  );
+};
+export const getMoveBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/global/${encodeURIComponent(String(skillName))}/move-to-determined`;
+};
+
+/**
+ * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Move a learned skill to determined/
+ */
+export const moveBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+  headers: MoveBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getMoveBotLearnedSkillUrl(organizationId, botId, skillName),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getMoveBotLearnedSkillMutationKey = () =>
+  ["moveBotLearnedSkill"] as const;
+
+export const getMoveBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotLearnedForbiddenResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    TError,
+    MoveBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMoveBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    MoveBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, skillName, headers } = props ?? {};
+
+    return moveBotLearnedSkill(
+      organizationId,
+      botId,
+      skillName,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MoveBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>
+>;
+
+export type MoveBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotLearnedForbiddenResponse
+  | BotLearnedSkillNotFoundResponse
+  | BotLearnedSkillNameTakenResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type MoveBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  skillName: string;
+  headers: MoveBotLearnedSkillHeaders;
+};
+
+/**
+ * @summary Move a learned skill to determined/
+ */
+export const useMoveBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotLearnedForbiddenResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+      TError,
+      MoveBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getMoveBotLearnedSkillMutationOptions(options),
     queryClient,
   );
 };

@@ -1707,6 +1707,45 @@ export const getForgetBotLearnedSkillMockHandler = (
     options,
   );
 };
+
+export const getMoveBotLearnedSkillMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            botId: string;
+            skillName: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    botId: string;
+    skillName: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/global/:skillName/move-to-determined",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          botId: string;
+          skillName: string;
+        }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getLearningMock = () => [
   getGetLearningSettingsMockHandler(),
   getUpdateLearningSettingsMockHandler(),
@@ -1744,4 +1783,5 @@ export const getLearningMock = () => [
   getGetBotLearnedSkillMockHandler(),
   getEditBotLearnedSkillMockHandler(),
   getForgetBotLearnedSkillMockHandler(),
+  getMoveBotLearnedSkillMockHandler(),
 ];

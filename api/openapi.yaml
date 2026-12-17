@@ -27831,6 +27831,48 @@ paths:
           $ref: '#/components/responses/BotLearnedUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/global/{skillName}/move-to-determined:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/LearnedSkillName'
+    post:
+      tags:
+        - Learning
+      operationId: moveBotLearnedSkill
+      summary: Move a learned skill to determined/
+      description: 'Make one of the Bot''s own learned skills a skill people wrote: it is written into the Bot''s `determined/` folder as it reaches the Bot now (OpenBot''s edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot''s next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - learning:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Moved.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotLearnedForbidden'
+        '404':
+          $ref: '#/components/responses/BotLearnedSkillNotFound'
+        '409':
+          $ref: '#/components/responses/BotLearnedSkillNameTaken'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/memories:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -71995,6 +72037,27 @@ components:
                 detail: This skill doesn't exist.
                 code: LEARNED_SKILL_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotLearnedSkillNameTaken:
+      description: The Bot's `determined/` folder already has a skill by that name (`DETERMINED_SKILL_EXISTS`), or the request's Idempotency-Key was used for a different request (`IDEMPOTENCY_CONFLICT`).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            taken:
+              value:
+                type: https://open.bot/errors/determined-skill-exists
+                title: A skill by that name exists.
+                status: 409
+                detail: This Bot already has a skill called Score deal risk in determined/. Rename one first.
+                code: DETERMINED_SKILL_EXISTS
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
