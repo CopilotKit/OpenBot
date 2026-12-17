@@ -100,6 +100,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "mcp.call_rejected": "Use an app",
   "mcp.call_failed": "Use an app",
   "mcp.callback_refused": "Use an app",
+  // A change a Bot admin's test of a routine counted as done without sending it.
+  "mcp.call_simulated": "Try an app in a routine test",
   // Said as what it is for: an app's sign-in, set up or read back. Admin hovers for the stored name.
   "mcp.oauth_client_registered": "Set up an app's sign-in",
   "mcp.oauth_client_read_failed": "Check an app's sign-in",
@@ -126,6 +128,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "app_access.owner_revoked": "Take an app from a Bot",
   "plugin.grants_translated": "Choose a Bot's actions from a description",
   "plugin.grants_changed": "Change a Bot's actions in an app",
+  // Bot admin's levels for an app's actions on one Bot: Allowed, Ask first or Off.
+  "bot.action_levels_changed": "Change what a Bot may do in an app",
   "computer.action_allowed": "Use the computer",
   "computer.action_refused": "Use the computer",
   "computer.action_failed": "Use the computer",
@@ -221,6 +225,14 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.access_revoked": "Stop sharing a Bot",
   "bot_admin.routine_paused": "Pause a Bot's routine or trigger",
   "bot_admin.routine_resumed": "Resume a Bot's routine or trigger",
+  // Bot admin's routine builder: a routine drafted from a description, changed, tested now, or made
+  // to start from an app event.
+  "bot_admin.routine_drafted": "Draft a Bot's routine",
+  "bot_admin.routine_changed": "Change a Bot's routine",
+  "bot_admin.routine_tested": "Test a Bot's routine",
+  "bot_admin.routine_trigger_made": "Start a Bot's routine from an app event",
+  // A Bot's monthly spend limit, set, changed or removed by an admin.
+  "bot.spend_limit_changed": "Change a Bot's spend limit",
   // Bot Admin sharing: a Bot's Share conversations and Share learning, and one person's or team's level.
   "bot.sharing_changed": "Change what a Bot shares",
   "bot.principal_sharing_changed": "Change what a Bot shares with someone",
@@ -380,6 +392,10 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
+  // A skill in a Bot's learned folder, from Bot admin: edited, forgotten, or kept as the Bot's own.
+  "learning.learned_skill_edited": "Edit a learned skill",
+  "learning.learned_skill_forgotten": "Forget a learned skill",
+  "learning.learned_skill_moved": "Keep a learned skill as a Bot's own",
   "artifact.shared": "Share an artifact",
   "artifact.unshared": "Stop sharing an artifact",
   "artifact.visibility_changed": "Change who an artifact is open to",
