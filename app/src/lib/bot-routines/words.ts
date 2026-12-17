@@ -42,17 +42,46 @@ export function kindLabel(
   }
 }
 
-/** The first letter lowered, for a phrase that goes mid-sentence. Names and acronyms keep theirs. */
-function midSentence(text: string): string {
+/**
+ * Words that open a phrase and are never a name, so they can go mid-sentence in lower case. Any
+ * other first word keeps its capital: it may be an app ("Gmail needs reconnecting"), a person or a
+ * product, and lowering it misspells it.
+ */
+const NEVER_A_NAME = new Set([
+  "a",
+  "an",
+  "the",
+  "it",
+  "it's",
+  "its",
+  "this",
+  "that",
+  "these",
+  "those",
+  "there",
+  "no",
+  "nothing",
+  "not",
+  "someone",
+  "somebody",
+  "anyone",
+  "every",
+  "each",
+  "any",
+]);
+
+/** Whether a phrase starts with a word that may go in lower case mid-sentence. */
+function opensLower(phrase: string): boolean {
+  const first = phrase.split(/\s+/, 1)[0] ?? "";
+  return NEVER_A_NAME.has(first.toLowerCase().replace(/[’]/g, "'"));
+}
+
+/** A phrase that goes mid-sentence: its end stop dropped, and its first word lowered only where that is safe. */
+export function midSentence(text: string): string {
   const trimmed = text.trim().replace(/[.\s]+$/, "");
-  if (trimmed.length < 2) return trimmed.toLowerCase();
-  // "GitHub sends…", "PR opened": a second capital means a name, so it stays as written.
-  if (
-    trimmed[1] === trimmed[1]?.toUpperCase() &&
-    /[A-Z]/.test(trimmed[1] ?? "")
-  )
-    return trimmed;
-  return trimmed[0]?.toLowerCase() + trimmed.slice(1);
+  return opensLower(trimmed)
+    ? (trimmed[0]?.toLowerCase() ?? "") + trimmed.slice(1)
+    : trimmed;
 }
 
 /** What a trigger or a wake-up does when its event arrives, where it says nothing of its own. */
@@ -107,9 +136,15 @@ export function nextWords(iso: string, timeZone?: string): string {
   return `${day}, ${time}`;
 }
 
-/** A run's own reason, as the end of a sentence: "the condition was no". */
+/**
+ * A run's own reason after its day: ", the condition was no" as the prototype says it, or
+ * " · Gmail needs reconnecting" where the reason opens with a name, which a comma would run on into.
+ */
 function reasonTail(why: string | null): string {
-  return why ? `, ${midSentence(why)}` : "";
+  if (!why) return "";
+  return opensLower(why.trim())
+    ? `, ${midSentence(why)}`
+    : ` · ${midSentence(why)}`;
 }
 
 /** How the newest run went, in the status line's words. */

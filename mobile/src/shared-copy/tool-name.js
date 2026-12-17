@@ -6128,7 +6128,7 @@ var CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
   'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "background"?: "default" | "muted" | "primary" | "inverse", "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html" | "cards" | "diagram", ...}. Cards: {"type": "cards", "style"?: "grid" | "steps" | "compare", "items": [{"icon"?: "<name>", "title": "...", "text"?: "...", "tag"?: "...", "highlight"?: true}]}; a diagram: {"type": "diagram", "style": "rings" | "funnel", "items": [{"label": "...", "text"?: "..."}]}; bullets take "style"?: "list" | "chips".',
-  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. For bar, line, area and pie widgets, use one column key (a string) for "x" and a nonempty array of column keys for "y", even for one series. For example, {"x":"month","y":["sales"]}. Keep valid axes unchanged when correcting a chart. A metric uses "value". Progress uses "x", "value" and "target".',
   'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
   'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
@@ -7277,6 +7277,21 @@ function settingsAsk(tool, args, target) {
       }[String(asked)] ?? "change your Tasks list";
     case "manage_morning_brief":
       return "change your morning brief";
+    case "raise_held_back_item":
+      return "raise what your Chief of Staff held back";
+    case "manage_event_wake_ups":
+      return {
+        add: "add an event that wakes a proactive check",
+        change: "change an event that wakes a proactive check",
+        remove: "stop an event waking a proactive check"
+      }[String(asked)] ?? "change the events that wake a proactive check";
+    case "manage_bot_routines": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        pause: `pause a routine or trigger on ${bot}`,
+        resume: `turn on a routine or trigger on ${bot}`
+      }[String(asked)] ?? `change ${bot}'s routines and triggers`;
+    }
     case "manage_enterprise_history":
       return {
         sync_now: "sync enterprise history now",

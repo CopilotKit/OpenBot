@@ -104,7 +104,7 @@ test("every routine, goal and trigger of the Bot is listed in the prototype's wo
   expect(within(routine).getByText("Routine")).toBeTruthy();
   expect(
     within(routine).getByText(
-      "Every Monday at 8:00 AM: write the weekly review: new, slipped and at-risk deals.",
+      "Every Monday at 8:00 AM: Write the weekly review: new, slipped and at-risk deals.",
     ),
   ).toBeTruthy();
   expect(

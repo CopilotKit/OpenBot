@@ -25,6 +25,7 @@ export const PAUSE_CHANGE = {
   before: { item: ROUTINE },
   after: { item: PAUSED },
   changes: [{ label: "State", before: "On", after: "Paused" }],
+  bot: { id: BOT, name: "Sales desk" },
 };
 
 export type Call = {
