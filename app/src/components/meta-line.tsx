@@ -12,14 +12,28 @@ import { cn } from "@/lib/utils";
  */
 export function MetaLine({
   children,
+  parts: given,
   className,
   ...rest
 }: {
-  children: ReactNode;
+  /** The parts as children, in order. */
+  children?: ReactNode;
+  /** Or as a list built elsewhere, such as a row's `meta`, which needs no keys. */
+  parts?: readonly ReactNode[];
   className?: string;
 } & React.HTMLAttributes<HTMLDivElement>) {
   // toArray already leaves out null, undefined and booleans; an empty string is nothing too.
-  const parts = Children.toArray(children).filter((part) => part !== "");
+  const parts = (
+    given
+      ? given.filter(
+          (part) =>
+            part !== null &&
+            part !== undefined &&
+            typeof part !== "boolean" &&
+            part !== "",
+        )
+      : Children.toArray(children)
+  ).filter((part) => part !== "");
   if (parts.length === 0) return null;
   return (
     <div

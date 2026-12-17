@@ -28,6 +28,7 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
+import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -450,7 +451,7 @@ const MAC =
  * heading with the Bot's reason under it, and one box to answer in with Send in its corner. ⌘↵ or
  * Ctrl↵ sends; Escape or the close button puts it away with nothing sent.
  */
-function AnswerDialog({
+export function AnswerDialog({
   question,
   open,
   onOpenChange,
@@ -479,9 +480,10 @@ function AnswerDialog({
         <DialogHeader className="gap-3">
           <div className="flex items-center gap-2 text-muted-foreground text-xs">
             <BotOrb name={name} seed={bot?.avatarSeed || asker} size={20} />
-            <span className="font-medium text-foreground">{name}</span>
-            <span aria-hidden>·</span>
-            <span>asked {relativeTime(question.createdAt)}</span>
+            <MetaLine className="flex-1">
+              <span className="font-medium text-foreground">{name}</span>
+              <span>asked {relativeTime(question.createdAt)}</span>
+            </MetaLine>
           </div>
           <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
             {question.question}

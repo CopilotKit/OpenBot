@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { danglingSeparators } from "./dangling-separators";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -405,7 +406,7 @@ async function styled(page: Page, key: string): Promise<void> {
  * of it, or a card wider than the conversation's column. A diff's own lines scroll inside it.
  */
 async function measured(page: Page) {
-  return page.evaluate(() => {
+  const seen = await page.evaluate(() => {
     const inside = (rect: DOMRect) =>
       rect.left >= -0.5 && rect.right <= innerWidth + 0.5;
     const shown = (element: Element) => {
@@ -484,39 +485,6 @@ async function measured(page: Page) {
         scroller.scrollLeft = 0;
       }
     }
-    // A line of facts joined by "·" never starts or ends a line with one: each separator in sight has
-    // a fact of its line to its left.
-    // Any "·" drawn as a separator, a MetaLine's or one written by hand, so a line built the old way
-    // fails here too.
-    const dangling: string[] = [];
-    const separators = [...document.querySelectorAll("[aria-hidden]")].filter(
-      (element) => element.textContent?.trim() === "·",
-    );
-    for (const separator of separators) {
-      const at = separator.getBoundingClientRect();
-      if (at.width === 0) continue;
-      const line =
-        separator.closest("[data-meta-line]") ?? separator.parentElement;
-      if (!line) continue;
-      // A MetaLine hides the separator that starts a line, outside its box.
-      if (
-        separator.closest("[data-meta-line]") &&
-        at.right <= line.getBoundingClientRect().left + 0.5
-      )
-        continue;
-      const facts = [...line.querySelectorAll("*")]
-        .filter(
-          (element) =>
-            element.children.length === 0 &&
-            (element.textContent?.trim() ?? "") !== "" &&
-            element.textContent?.trim() !== "·",
-        )
-        .map((element) => element.getBoundingClientRect())
-        .filter((rect) => rect.top < at.bottom && rect.bottom > at.top);
-      const before = facts.some((rect) => rect.right <= at.left + 0.5);
-      const after = facts.some((rect) => rect.left >= at.right - 0.5);
-      if (!before || !after) dangling.push(line.textContent?.trim() ?? "");
-    }
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
@@ -525,9 +493,9 @@ async function measured(page: Page) {
       spilling: [...new Set(spilling)],
       outside,
       unscrollable,
-      dangling: [...new Set(dangling)],
     };
   });
+  return { ...seen, dangling: await page.evaluate(danglingSeparators) };
 }
 
 describe.skipIf(!asked)(
