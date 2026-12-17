@@ -288,6 +288,38 @@ describe("cached-tool's tool.sh", () => {
     expect(runs(got.outputs.path as string)).toBe("pinned-tool-ran");
   });
 
+  test("a toolchain is opened whole, and only its bin folder goes on the PATH (Go's go/bin)", async () => {
+    const got = await install(
+      {
+        NAME: "mytool",
+        VERSION: "2.1.0",
+        URL: url("mytool.tar.gz"),
+        SHA256: sha256(FILES["mytool.tar.gz"] as Uint8Array),
+        EXTRACT: "pkg",
+        BIN: "bin",
+      },
+      "toolchain",
+    );
+    expect(got.code, got.log).toBe(0);
+    expect(got.outputs.path?.endsWith("/pkg")).toBe(true);
+    expect(got.outputs.dir?.endsWith("/pkg/bin")).toBe(true);
+    expect(got.onPath).toBe(got.outputs.dir);
+    expect(runs(join(got.onPath, "mytool"))).toBe("pinned-tool-ran");
+    const missing = await install(
+      {
+        NAME: "mytool",
+        VERSION: "2.2.0",
+        URL: url("mytool.tar.gz"),
+        SHA256: sha256(FILES["mytool.tar.gz"] as Uint8Array),
+        EXTRACT: "pkg",
+        BIN: "nope",
+      },
+      "toolchain-missing-bin",
+    );
+    expect(missing.code).not.toBe(0);
+    expect(missing.onPath).toBe("");
+  });
+
   test("a second version beside the PATH's own is installed and left off the PATH", async () => {
     const got = await install(
       { ...bare, VERSION: "1.0.0", ON_PATH: "false" },
