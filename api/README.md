@@ -53,6 +53,7 @@ not touch the same lines:
 | `proactivity-activity.yaml` | Proactivity activity and usage: every look a person's Bots and Chief of Staff took, what woke it, what it read, how it ended and its cost; what the Chief of Staff held back, and Raise anyway; looks used by Bot and by what woke them |
 | `bot-admin-routines.yaml` | Bot Admin: one Bot's routines, goals, check-ins, goal triggers and event wake-ups, whoever set them up, with pause, resume and run history |
 | `bot-admin-folders.yaml` | Bot admin's folders: the Org library admins curate, each person's own My bots, the folders inside both, and where each Bot sits |
+| `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
 | `import-sync.yaml` | Enterprise history sync: an organization's Claude Enterprise or ChatGPT Enterprise history kept in step every hour with an admin's key; connecting, pausing, resuming, syncing now and disconnecting |
 
 An area file holds its operations under `paths`, and under `components` the schemas, parameters,
