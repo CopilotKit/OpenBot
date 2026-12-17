@@ -13,6 +13,7 @@ import { approvalPhrase } from "../../shared/tool-name";
 test("every settings tool with an approval body has a title of its own, never its name on OpenBot settings", () => {
   const tools = settingsToolsWithApprovalBodies();
   expect(tools).toContain("manage_bot_routines");
+  expect(tools).toContain("build_bot_routine");
   const named = tools.filter((tool) =>
     /OpenBot settings|_/.test(
       approvalPhrase({

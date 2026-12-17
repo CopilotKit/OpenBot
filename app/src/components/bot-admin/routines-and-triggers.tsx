@@ -1,5 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
+import {
+  PostsInMenu,
+  TestRoutineButton,
+} from "@/components/bot-admin/routine-controls";
+import {
+  DraftNote,
+  RoutineTestResult,
+} from "@/components/bot-admin/routine-test-result";
 import {
   IconBolt,
   IconChevronDown,
@@ -27,17 +35,30 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { BotRoutineItemKind } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { setBotRoutineOnMutationOptions } from "@/lib/bot-routines/mutations";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import {
+  draftBotRoutineMutationOptions,
+  setBotRoutineOnMutationOptions,
+} from "@/lib/bot-routines/mutations";
+import {
+  type BotRoutineDetailRecord,
   type BotRoutineRecord,
+  botRoutineDetailQueryOptions,
   botRoutineRunsQueryOptions,
   botRoutinesQueryOptions,
+  botRoutineTestQueryOptions,
   requestKind,
 } from "@/lib/bot-routines/queries";
+import {
+  destinationWords,
+  NOT_ROUTINE,
+  RUNS_AS_BOT,
+} from "@/lib/bot-routines/test-words";
 import {
   kindLabel,
   lastRunNeedsLook,
@@ -56,11 +77,39 @@ import { queryClient } from "@/query-client";
  * Bot Admin's list of everything that starts one Bot on its own: its routines, goals, proactive
  * checks, goal triggers and event wake-ups, whoever set each up, with the author named. Each row
  * says what it does in one sentence and where it stands in one line, switches on and off at once,
- * and opens to its details and its run history. Creating one, and Test, are not here.
+ * and opens to its details and its run history.
+ *
+ * Where Bot Admin is on, a box at the top drafts a routine from a description, paused; a routine
+ * opens to what it does, which Bot it runs as and where it posts (with Change); and Test runs it now,
+ * as you, after a warning that its writes to apps are real unless simulated, with the result shown
+ * only to you. Switching it on is its switch.
  *
  * Drawn inside the Bot page's Routines & triggers tab, which only shows where Bot Admin is on.
  */
 export function BotRoutinesAndTriggers({ botId }: { botId: string }) {
+  // Drafting, Test and where a routine posts are Bot Admin's, drawn only once the server says it
+  // offers Bot Admin here (closed while unsure).
+  const botAdmin = useBotAdmin();
+  const [drafted, setDrafted] = useState<string | null>(null);
+  return (
+    <>
+      {botAdmin ? (
+        <RoutineComposer botId={botId} onDrafted={setDrafted} />
+      ) : null}
+      <RoutineList botAdmin={botAdmin} botId={botId} drafted={drafted} />
+    </>
+  );
+}
+
+function RoutineList({
+  botId,
+  botAdmin,
+  drafted,
+}: {
+  botId: string;
+  botAdmin: boolean;
+  drafted: string | null;
+}) {
   const items = useQuery(botRoutinesQueryOptions(botId));
   const me = useQuery(currentUserQueryOptions());
   // Pending renders nothing: "Nothing yet" would otherwise flash for the read.
@@ -73,10 +122,10 @@ export function BotRoutinesAndTriggers({ botId }: { botId: string }) {
     );
   if (items.data.length === 0)
     return (
-      // The prototype's line points at the box above that describes a new one, which comes with
-      // creating routines here; until then it says where they show.
       <PageEmpty icon={IconRepeat} title="Nothing yet">
-        Routines and triggers anyone sets up for this Bot show here.
+        {botAdmin
+          ? "Describe a routine or trigger above in plain words."
+          : "Routines and triggers anyone sets up for this Bot show here."}
       </PageEmpty>
     );
   return (
@@ -85,13 +134,96 @@ export function BotRoutinesAndTriggers({ botId }: { botId: string }) {
         <div key={`${item.kind}:${item.id}`}>
           {index > 0 ? <Separator /> : null}
           <RoutineOrTriggerRow
+            botAdmin={botAdmin}
             botId={botId}
+            // A routine just drafted opens at once, so its Test is right there.
+            initiallyOpen={item.kind === "routine" && item.id === drafted}
             item={item}
             mine={item.createdBy.id === me.data?.id}
           />
         </div>
       ))}
     </PageRows>
+  );
+}
+
+/**
+ * The box at the top: describe a routine in plain words, and the Bot drafts it, paused. Nothing is
+ * made from a description that leaves out what a routine needs, or isn't one: the answer says what to
+ * change, under the box, and the words stay to be fixed.
+ */
+function RoutineComposer({
+  botId,
+  onDrafted,
+}: {
+  botId: string;
+  onDrafted: (routineId: string) => void;
+}) {
+  const [description, setDescription] = useState("");
+  const draft = useMutation(draftBotRoutineMutationOptions(queryClient));
+  const inputId = useId();
+  const saidId = useId();
+  const reading = draft.data;
+  const said = draft.error
+    ? failureSaid(draft.error)
+    : !reading || reading.outcome === "drafted"
+      ? null
+      : reading.outcome === "notRoutine"
+        ? NOT_ROUTINE
+        : (reading.detail ?? NOT_ROUTINE);
+  return (
+    <form
+      className="flex flex-col gap-2"
+      data-routine-composer=""
+      onSubmit={(event) => {
+        event.preventDefault();
+        const words = description.trim();
+        if (!words || draft.isPending) return;
+        draft.mutate(
+          { botId, description: words },
+          {
+            onSuccess: (answer) => {
+              if (answer.outcome !== "drafted" || !answer.routine) return;
+              setDescription("");
+              onDrafted(answer.routine.item.id);
+            },
+          },
+        );
+      }}
+    >
+      <div className="flex gap-2">
+        <label className="sr-only" htmlFor={inputId}>
+          Describe a routine or trigger
+        </label>
+        <Input
+          aria-describedby={said ? saidId : undefined}
+          aria-invalid={said ? true : undefined}
+          className="min-w-0 flex-1"
+          disabled={draft.isPending}
+          id={inputId}
+          maxLength={2000}
+          onChange={(event) => {
+            setDescription(event.target.value);
+            if (draft.data || draft.error) draft.reset();
+          }}
+          placeholder="Describe it, e.g. Every weekday at 9, summarize deals that changed overnight"
+          value={description}
+        />
+        <Button disabled={draft.isPending || !description.trim()} type="submit">
+          {draft.isPending ? "Creating…" : "Create"}
+        </Button>
+      </div>
+      {said ? (
+        <p
+          className="text-muted-foreground text-sm"
+          data-draft-outcome={draft.error ? "error" : reading?.outcome}
+          id={saidId}
+          role="alert"
+        >
+          {said}
+        </p>
+      ) : null}
+    </form>
   );
 }
 
@@ -137,20 +269,41 @@ function useSwitch(botId: string, item: BotRoutineRecord) {
 
 function RoutineOrTriggerRow({
   botId,
+  botAdmin,
+  initiallyOpen,
   item,
   mine,
 }: {
   botId: string;
+  botAdmin: boolean;
+  initiallyOpen: boolean;
   item: BotRoutineRecord;
   mine: boolean;
 }) {
   const control = useSwitch(botId, item);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const detailsId = useId();
   const line = statusLine(item);
   const needsLook = lastRunNeedsLook(item);
+  // A routine opens to its whole detail where Bot Admin can test and change it. The read waits for
+  // the row to open, and a routine just drafted already has it.
+  const isRoutine = botAdmin && item.kind === "routine";
+  const detail = useQuery({
+    ...botRoutineDetailQueryOptions(botId, item.id),
+    enabled: isRoutine && open,
+  });
+  const [testId, setTestId] = useState<string | null>(null);
+  const shownTestId = testId ?? detail.data?.lastTest?.id ?? null;
+  // A draft until it is switched on, as the row says it, or its detail where the row doesn't.
+  const isDraft =
+    botAdmin && (item.draft ?? (isRoutine && detail.data?.draft === true));
+  const posts =
+    isRoutine && detail.data
+      ? detail.data.destination.words
+      : postsInWords(item, mine);
   return (
     <Item
+      data-item-draft={isDraft ? "" : undefined}
       data-item-kind={item.kind}
       data-item-state={control.on ? "on" : item.state}
       size="sm"
@@ -168,6 +321,18 @@ function RoutineOrTriggerRow({
         </ItemDescription>
       </ItemContent>
       <ItemActions className="flex-wrap justify-end">
+        {isRoutine ? (
+          <TestRoutineButton
+            botId={botId}
+            name={item.name}
+            onStarted={(test) => {
+              setTestId(test.id);
+              setOpen(true);
+            }}
+            routineId={item.id}
+            tested={shownTestId !== null}
+          />
+        ) : null}
         {control.shown ? (
           <Switch
             aria-label={`${control.on ? "Pause" : "Turn on"} ${item.name}`}
@@ -193,8 +358,13 @@ function RoutineOrTriggerRow({
           />
         </Button>
       </ItemActions>
+      {isDraft ? (
+        <ItemFooter className="pl-11">
+          <DraftNote className="w-full" />
+        </ItemFooter>
+      ) : null}
       <ItemFooter className="flex-wrap justify-start gap-1.5 pl-11">
-        <Chip>{postsInWords(item, mine)}</Chip>
+        <Chip>{posts}</Chip>
         <Chip>
           {mine ? "Set up by you" : `Set up by ${item.createdBy.name}`}
         </Chip>
@@ -215,34 +385,89 @@ function RoutineOrTriggerRow({
           </p>
         </ItemFooter>
       ) : null}
+      {isRoutine && shownTestId ? (
+        <ItemFooter className="block pl-11">
+          <TestResult botId={botId} routineId={item.id} testId={shownTestId} />
+        </ItemFooter>
+      ) : null}
       {open ? (
         <ItemFooter className="block pl-11" id={detailsId}>
-          <Details botId={botId} item={item} kind={control.kind} mine={mine} />
+          <Details
+            botId={botId}
+            detail={isRoutine ? (detail.data ?? null) : null}
+            detailError={isRoutine ? detail.error : null}
+            item={item}
+            kind={control.kind}
+            mine={mine}
+          />
         </ItemFooter>
       ) : null}
     </Item>
   );
 }
 
+/** A test followed to its end: read again while it runs or waits on you. */
+function TestResult({
+  botId,
+  routineId,
+  testId,
+}: {
+  botId: string;
+  routineId: string;
+  testId: string;
+}) {
+  const test = useQuery(botRoutineTestQueryOptions(botId, routineId, testId));
+  if (test.data) return <RoutineTestResult test={test.data} />;
+  if (test.error)
+    return (
+      <p className="text-destructive text-xs" role="alert">
+        {failureSaid(test.error)}
+      </p>
+    );
+  return null;
+}
+
 /** The prototype's detail rows, then the status line and the run history. */
 function Details({
   botId,
+  detail,
+  detailError,
   item,
   kind,
   mine,
 }: {
   botId: string;
+  /** A routine's whole detail, where Bot Admin opens one; null for any other item, or while it loads. */
+  detail: BotRoutineDetailRecord | null;
+  detailError: Error | null;
   item: BotRoutineRecord;
   kind: BotRoutineItemKind | null;
   mine: boolean;
 }) {
-  const rows: [string, string][] = [
+  const does = detail?.instruction || item.does;
+  const rows: [string, ReactNode][] = [
     [startsOnEvent(item) ? "When" : "Runs", item.when],
     ...(item.onlyIf ? [["Only if", item.onlyIf] as [string, string]] : []),
-    ...(item.does ? [["Then", item.does] as [string, string]] : []),
+    ...(does ? [["Then", does] as [string, string]] : []),
     ...(item.partOf ? [["Part of", item.partOf.name] as [string, string]] : []),
+    ...(detail ? [["Bot", RUNS_AS_BOT] as [string, string]] : []),
     ["Set up by", mine ? "You" : item.createdBy.name],
-    ["Posts in", postsInWords(item, mine).replace(/^Posts in /, "")],
+    [
+      "Posts in",
+      detail ? (
+        <span
+          className="flex flex-wrap items-center justify-between gap-2"
+          key="posts-in"
+        >
+          <span className="min-w-0 break-words" data-posts-in="">
+            {destinationWords(detail)}
+          </span>
+          <PostsInMenu botId={botId} routine={detail} />
+        </span>
+      ) : (
+        postsInWords(item, mine).replace(/^Posts in /, "")
+      ),
+    ],
   ];
   return (
     <div className="flex flex-col gap-3 pt-1">
@@ -254,6 +479,11 @@ function Details({
           </div>
         ))}
       </dl>
+      {detailError ? (
+        <p className="text-destructive text-xs" role="alert">
+          {failureSaid(detailError)}
+        </p>
+      ) : null}
       {kind ? (
         <section aria-label={`Run history of ${item.name}`}>
           <h4 className="mb-1.5 font-medium text-xs">Run history</h4>

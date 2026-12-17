@@ -92,6 +92,7 @@ export function botRoutineOf(value: unknown): BotRoutineRecord | null {
         : null,
     nextRunAt: orNull(value.nextRunAt),
     canResume: value.canResume !== false,
+    ...(value.draft === true ? { draft: true } : {}),
   } as BotRoutineRecord;
 }
 
