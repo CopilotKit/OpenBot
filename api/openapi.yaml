@@ -67355,7 +67355,7 @@ components:
                 type: https://open.bot/errors/bot-admin-off
                 title: Bot Admin isn't on here.
                 status: 403
-                detail: Bot Admin isn't on for this organization.
+                detail: Bot Admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false
