@@ -332,6 +332,36 @@ test("Remove names the AI sign-ins that removing the person ends", async () => {
   expect(writes).toEqual([]);
 });
 
+/**
+ * Claude publishes no way for another app to end a sign-in, so removing somebody ends their Claude
+ * sign-in in OpenBot only. The question says so, and that they can end it at Claude.
+ */
+test("Remove says a Claude sign-in ends in OpenBot only", async () => {
+  severalOrganizations = true;
+  aiSignIns = { sam: ["anthropic", "openai", "xai"], lee: ["anthropic"] };
+  const view = await draw();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove Sam Ortiz" }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Remove Sam Ortiz from Acme Freight?",
+  });
+  expect(within(dialog).getByTestId("ai-sign-ins-ending").textContent).toBe(
+    "Their ChatGPT and Grok sign-ins for Acme Freight will end. Their Claude sign-in ends in OpenBot only. They can end it at Claude themselves.",
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(view.getByRole("button", { name: "Remove lee@acme.test" }));
+  const asked = await view.findByRole("dialog", {
+    name: "Remove lee@acme.test from Acme Freight?",
+  });
+  expect(within(asked).getByTestId("ai-sign-ins-ending").textContent).toBe(
+    "Their Claude sign-in for Acme Freight ends in OpenBot only. They can end it at Claude themselves.",
+  );
+  expect(writes).toEqual([]);
+});
+
 test("a server that doesn't list AI sign-ins leaves the question as it was", async () => {
   const view = await draw();
   fireEvent.click(

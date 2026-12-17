@@ -244,7 +244,7 @@ describe.skipIf(!asked)(
               );
               expect(seen.text).not.toContain("their own organization");
               expect(seen.text).toContain(
-                "Their Claude, ChatGPT, and Grok sign-ins for Acme Freight will end.",
+                "Their ChatGPT and Grok sign-ins for Acme Freight will end. Their Claude sign-in ends in OpenBot only. They can end it at Claude themselves.",
               );
             }
             await page.close();

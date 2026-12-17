@@ -415,11 +415,13 @@ days. Once the provider confirms, or OpenBot gives up, nothing of the sign-in is
 
 A sign-in an admin makes for the organization is their own ChatGPT, Claude or Grok account, so it
 ends when they leave. Before an admin removes somebody in Admin → People, the question names the
-sign-ins that removing them ends, such as "Their ChatGPT sign-in for Acme will end."
+sign-ins that removing them ends, such as "Their ChatGPT sign-in for Acme will end." A Claude
+sign-in is named as ending in OpenBot only, since the person ends it at Claude themselves.
 
-Claude doesn't offer a way for another app to end a sign-in, so OpenBot can only delete its own
-copy. To end it on Claude's side too, open claude.ai, go to Settings → Claude Code and remove the
-token with the trash can icon, or sign out of all sessions there.
+Claude doesn't publish a way for another app to end a sign-in, so for Claude OpenBot only deletes its
+own copy, and asks Claude nothing. To end it on Claude's side too, open claude.ai, go to Settings →
+Claude Code and remove the token with the trash can icon, or sign out of all sessions there
+([Claude's help](https://support.claude.com/en/articles/10310342)).
 
 The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → AI providers.
 Its key can be set there too, or added by an admin in Admin → Vault as a credential of type Model,
