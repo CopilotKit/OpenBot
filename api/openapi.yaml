@@ -6281,7 +6281,7 @@ paths:
         - Models
       operationId: getModelCatalogue
       summary: Read the models Bots can run on
-      description: 'Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot''s model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization''s: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller''s teams'': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can''t be read, the catalogue holds the deployment''s own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection.'
+      description: 'Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot''s model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization''s: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller''s teams'': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can''t be read, the catalogue holds the deployment''s own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation''s Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -6290,6 +6290,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/ModelCatalogueView'
+        - $ref: '#/components/parameters/ModelCatalogueConversation'
       responses:
         '200':
           description: The models Bots can run on.
@@ -6375,7 +6376,7 @@ paths:
         - Models
       operationId: replaceModelChoice
       summary: Choose the model for a conversation
-      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on.
+      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed.
       security:
         - webSession: []
         - appOAuth:
@@ -37120,6 +37121,17 @@ components:
         maxLength: 256
         pattern: \S
       example: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+    ModelCatalogueConversation:
+      name: conversation
+      in: query
+      required: false
+      description: One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     SignInId:
       name: signInId
       in: path
@@ -66336,7 +66348,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ModelChoiceForbidden:
-      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots.
+      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -66363,6 +66375,17 @@ components:
                 status: 403
                 detail: Choosing a model is turned off. Ask an admin to turn it on.
                 code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            botNotAllowed:
+              value:
+                type: https://open.bot/errors/bot-model-not-allowed
+                title: This Bot doesn't allow that model.
+                status: 403
+                detail: Deal Desk doesn't allow that model. Pick another one, or ask one of its Bot admins to allow it.
+                code: BOT_MODEL_NOT_ALLOWED
                 category: permission
                 retryable: false
                 requestId: req_example
