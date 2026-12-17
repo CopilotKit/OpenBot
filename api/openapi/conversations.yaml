@@ -3524,11 +3524,9 @@ paths:
       summary: Record what the caller did on a step of onboarding
       description: >-
         Tell OpenBot what the caller did on a step of onboarding, in the
-        organization they are onboarding in, so the steps where people stop,
-        go back or run into trouble can be counted. Every step is shown when
-        it comes on screen and left when the person leaves it; each step also
-        reports its own moments and failures, with the facts `properties`
-        names. On Your AI (`ai`), viewed is sent once each time its list of
+        organization they are onboarding in, so the steps where people stop
+        can be counted. Today the one step is Your AI (`ai`), where a person
+        connects the AI their Bots run on: viewed once each time its list of
         providers is shown, and provider_clicked each time they choose a
         provider there, with the way they connect when it is known. Whether
         the AI then connected is not sent from here: OpenBot counts that
@@ -3562,10 +3560,6 @@ paths:
                 $ref: '#/components/examples/OnboardingAiViewed'
               providerClicked:
                 $ref: '#/components/examples/OnboardingAiProviderClicked'
-              stepLeft:
-                $ref: '#/components/examples/OnboardingStepLeft'
-              appPressed:
-                $ref: '#/components/examples/OnboardingAppPressed'
       responses:
         '204':
           description: >-
@@ -4428,72 +4422,25 @@ components:
       required:
         - step
         - action
+        - connects
       properties:
         step:
           type: string
           enum:
             - ai
-            - terms
-            - welcome
-            - about
-            - apps
-            - preferences
-            - business
-            - task
           description: >-
-            The step: terms for the terms of service, welcome for Welcome,
-            about for About you, ai for Your AI (where the person connects the
-            AI their Bots run on), apps for Your apps, preferences for Your
-            preferences, business for OpenBot for Business, task for the first
-            task.
+            The step: ai for Your AI, where the person connects the AI their
+            Bots run on.
         action:
           type: string
           enum:
             - viewed
             - provider_clicked
-            - shown
-            - left
-            - failed
-            - get_started
-            - agreed
-            - saved
-            - scope_chosen
-            - connect_failed
-            - skipped
-            - add_more
-            - change
-            - listed
-            - app_pressed
-            - app_connected
-            - sign_in_blocked
-            - vigilant_changed
-            - notifications_allowed
-            - notifications_blocked
-            - demo_opened
-            - demo_booked
-            - calendar_failed
-            - calendar_closed
-            - not_now
-            - booking_page_opened
-            - sent
           description: >-
-            What happened on the step. On every step: shown when it came on
-            screen, left when the person left it, failed when something on it
-            went wrong (`reason` says what). On the terms: get_started and
-            agreed. On About you: saved. On Your AI: viewed when its list of
-            providers was shown, once each time the person comes to the step;
-            provider_clicked when they chose a provider in it, and again when
-            they then chose how to connect it; scope_chosen, connect_failed,
-            skipped (Skip for now), add_more and change. A viewed report names
-            no provider; a provider_clicked report must; only Your AI's
-            reports name one. On Your apps: listed, app_pressed, app_connected
-            and sign_in_blocked. On Your preferences: vigilant_changed,
-            notifications_allowed and notifications_blocked. On OpenBot for
-            Business: demo_opened, demo_booked, calendar_failed,
-            calendar_closed, not_now and booking_page_opened. On the first
-            task: sent.
-        properties:
-          $ref: '#/components/schemas/OnboardingEventProperties'
+            viewed when the step's list of providers was shown, once each time
+            the person comes to the step. provider_clicked when they chose a
+            provider in it, and again when they then chose how to connect it.
+            A viewed report names no provider; a provider_clicked report must.
         connects:
           type: string
           enum:
@@ -4503,166 +4450,11 @@ components:
           description: >-
             Whose AI the step connects: organization for the organization's,
             set by an owner or admin for everyone; personal for the person's
-            own; desktop for OpenBot Desktop's on this computer. Sent on Your
-            AI's reports; left out elsewhere.
+            own; desktop for OpenBot Desktop's on this computer.
         provider:
           $ref: './model-connections.yaml#/components/schemas/AiConnectionProvider'
         login:
           $ref: './model-connections.yaml#/components/schemas/AiConnectionLogin'
-    OnboardingEventProperties:
-      type: object
-      additionalProperties: false
-      description: >-
-        The facts of an onboarding report, each sent only where it applies.
-        Never a name, an address, a key or anything the person typed.
-      properties:
-        onboardingAttemptId:
-          type: string
-          format: uuid
-          description: An opaque ID shared by the reports from one onboarding attempt.
-        onboardingVersion:
-          type: string
-          pattern: '^split_v[1-9][0-9]{0,2}$'
-          description: The version of the onboarding flow.
-        resumed:
-          type: boolean
-          description: On the first step shown when the wizard reopens with saved progress.
-        runId:
-          type: string
-          format: uuid
-          description: On task sent, the ID reserved for the run that will send the first message.
-        position:
-          type: integer
-          minimum: 1
-          maximum: 50
-          description: On shown, where the step sits in this person's steps.
-        total:
-          type: integer
-          minimum: 1
-          maximum: 50
-          description: On shown, how many steps this person has.
-        edition:
-          type: string
-          enum:
-            - team
-            - personal
-          description: On shown, this OpenBot's edition.
-        role:
-          type: string
-          enum:
-            - owner
-            - admin
-            - member
-          description: On shown, the person's role in the organization.
-        inDesktop:
-          type: boolean
-          description: On shown, whether onboarding runs in OpenBot Desktop's window.
-        returning:
-          type: boolean
-          description: >-
-            On shown, whether the person finished onboarding before and is
-            here only to connect an AI.
-        way:
-          type: string
-          enum:
-            - continue
-            - back
-            - browser
-            - finish
-          description: >-
-            On left, how: the step's Continue (or Skip for now), its Back, the
-            browser's own back or forward, or out of onboarding.
-        secondsOnStep:
-          type: integer
-          minimum: 0
-          maximum: 86400
-          description: On left, how long the step was on screen.
-        reason:
-          type: string
-          enum:
-            - load_failed
-            - agree_failed
-            - save_failed
-            - complete_failed
-            - sign_in_failed
-            - code_refused
-            - wrong_page_pasted
-            - connect_failed
-            - add_failed
-            - needs_key
-            - vigilant_failed
-            - notifications_failed
-          description: On failed and connect_failed, what went wrong.
-        status:
-          type: integer
-          minimum: 100
-          maximum: 599
-          description: On connect_failed, the HTTP status OpenBot answered with, where it answered.
-        updated:
-          type: boolean
-          description: >-
-            On the terms' shown, whether these are new terms after the person
-            agreed to an earlier version.
-        nameChanged:
-          type: boolean
-          description: On About you's saved, whether the person changed their name.
-        organizationRenamed:
-          type: boolean
-          description: On About you's saved, whether the organization was renamed.
-        scope:
-          type: string
-          enum:
-            - personal
-            - organization
-          description: On Your AI's scope_chosen, who the connection is for.
-        count:
-          type: integer
-          minimum: 0
-          maximum: 100
-          description: On Your apps' listed, how many apps the step offered.
-        app:
-          type: string
-          pattern: '^[a-z0-9][a-z0-9_.:-]{0,63}$'
-          description: >-
-            On Your apps' reports, the app's key, such as gmail or
-            googlecalendar.
-        added:
-          type: boolean
-          description: >-
-            On Your apps' app_pressed, whether the app was already added to
-            OpenBot.
-        "on":
-          type: boolean
-          description: On Your preferences' vigilant_changed, whether Extra vigilant is now on.
-        source:
-          type: string
-          enum:
-            - suggestion
-            - typed
-          description: On the first task's sent, whether it was a suggestion or typed.
-        suggestionsOffered:
-          type: integer
-          minimum: 0
-          maximum: 10
-          description: On the first task's sent, how many suggestions were offered.
-        suggestion:
-          type: string
-          pattern: '^[a-z0-9][a-z0-9_.:-]{0,63}$'
-          description: >-
-            On the first task's sent, the suggestion started, in OpenBot's own
-            words for it, such as triage_my_inbox.
-        suggestionIndex:
-          type: integer
-          minimum: 0
-          maximum: 9
-          description: On the first task's sent, the suggestion's place in the list.
-        wordCount:
-          type: integer
-          minimum: 0
-          maximum: 10000
-          description: >-
-            On the first task's sent, how many words were typed. Only the
-            count: never the words.
     DesktopInstallation:
       type: object
       description: >-
@@ -7310,12 +7102,6 @@ components:
     OnboardingAiProviderClicked:
       summary: "The caller chose Anthropic on Your AI, and to connect it with an API key."
       value: {"step": "ai", "action": "provider_clicked", "connects": "personal", "provider": "anthropic", "login": "api-key"}
-    OnboardingStepLeft:
-      summary: "The caller pressed Back on About you after 42 seconds."
-      value: {"step": "about", "action": "left", "properties": {"way": "back", "secondsOnStep": 42}}
-    OnboardingAppPressed:
-      summary: "The caller pressed Gmail on Your apps, which was not added yet."
-      value: {"step": "apps", "action": "app_pressed", "properties": {"app": "gmail", "added": false}}
     AppErrorBoundary:
       summary: "An error the web app's error screen caught."
       value: {"source": "error_boundary", "type": "TypeError", "message": "Cannot read properties of undefined (reading 'title')", "stack": "TypeError: Cannot read properties of undefined (reading 'title')\n    at BotCard (/assets/route-app-secondary.js:12:345)", "surface": "web", "appVersion": "1.1.0-rc.2", "route": "/bots/$botId", "pageLanguage": "ja", "pageTranslated": true, "browserLanguage": "ja-JP", "browserName": "Chrome", "browserVersion": "141", "osName": "Windows", "osVersion": "11"}

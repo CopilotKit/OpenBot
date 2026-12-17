@@ -3,7 +3,7 @@
  */
 
 /**
- * Whose AI the step connects: organization for the organization's, set by an owner or admin for everyone; personal for the person's own; desktop for OpenBot Desktop's on this computer. Sent on Your AI's reports; left out elsewhere.
+ * Whose AI the step connects: organization for the organization's, set by an owner or admin for everyone; personal for the person's own; desktop for OpenBot Desktop's on this computer.
  */
 export type OnboardingEventConnects =
   (typeof OnboardingEventConnects)[keyof typeof OnboardingEventConnects];
