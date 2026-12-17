@@ -844,6 +844,35 @@ You can also ask your Bot, for example "How is the Deal Desk Bot used this week?
 with a link to the screen. It changes nothing, and it shows usage only in a conversation of your
 own, never one other people read.
 
+## Set a Bot's monthly spend limit, in Bot Admin
+
+Where Bot Admin is on, a Bot's **Overview** shows **Spend this month**: what the Bot has spent since
+the first of the month, against its monthly limit ("$44.20 of $50.00"), with a bar. The bar turns
+amber past 85% of the limit, and red at the limit. Spend is estimated the same way as on the Activity
+tab, at each model's list price. Months are calendar months in UTC, and the spend counts from nothing
+again at 00:00 UTC on the first.
+
+At the limit, the Bot starts nothing new until the first of next month, or until an admin raises the
+limit: no new conversation or message, and none of its routines, proactive checks, goals or triggers.
+A person who writes to it is told why and when it can start again. A reply already running finishes,
+so a month can end a little over the limit.
+
+Only your organization's admins set, change or remove a limit:
+
+1. Open Bot Admin and choose the Bot.
+2. On its **Overview**, open **Spend this month**.
+3. Type the most it may spend in a month, in US dollars (at least $1), and press **Save**. To take
+   the limit away, press **Remove limit**.
+
+The Bot's owner and its Bot admins see the limit and the spend, and can't change them. Every change is
+on the audit trail, with the limit before and after. When you move or duplicate a Bot, its limit goes
+with it.
+
+You can also ask your Bot, for example "How much has Deal Desk spent this month?". As an admin you
+can ask it to set or raise a limit ("Raise Deal Desk's limit to $150"); it asks you first on an
+approval card every time, showing the limit before and after. Somebody who isn't an admin is told at
+once that only admins can change it, and is never shown a card.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
