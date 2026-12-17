@@ -4,12 +4,12 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A person whose Bot was taken away mid-conversation is told so, in a real browser.
@@ -376,16 +376,31 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
 
             await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
             // In place, never a toast: which Bot, why and who to ask, where she would have written.
-            const notice = page.locator('[data-slot="lost-bot"]');
+            const notice = page
+              .getByRole("status")
+              .filter({ hasText: "Pipeline Bot isn't available to you" });
+            await expectSettled(() => notice.count()).toBe(1);
             await expectSettled(() => notice.getAttribute("data-reason")).toBe(
               "unshared",
             );
             await expectSettled(() => notice.textContent()).toContain(
               LOST.sentence,
             );
+            // Over the box to write in, not in the messages.
+            const writeIn = await page
+              .getByRole("textbox", { name: "Message" })
+              .boundingBox();
+            const said = await notice.boundingBox();
+            expect(
+              Boolean(said && writeIn && said.y + said.height <= writeIn.y),
+            ).toBe(true);
+            // No toast, and nothing left to press to send to a Bot that can't answer.
             await expectSettled(() =>
               page.locator("[data-sonner-toast], [data-slot=toast]").count(),
             ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Send message" }).isDisabled(),
+            ).toBe(true);
             await expectSettled(() =>
               page
                 .getByRole("textbox", { name: "Message" })
