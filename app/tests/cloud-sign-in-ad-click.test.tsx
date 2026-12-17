@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import {
   CLOUD_SIGN_IN_ACTION,
@@ -16,6 +16,7 @@ import {
   keepSignUpClick,
   keptClickDeps,
   keptSignUpClick,
+  keptSignUpClickUntil,
   SIGN_UP_ATTRIBUTION_BUDGET,
   SIGN_UP_ATTRIBUTION_FIELDS,
   signUpClickApart,
@@ -254,7 +255,7 @@ test("the gate takes the click as the visitor's address carried it, not as the r
   });
   // The fragment the router kept stays; ft_hutk is taken from the address too, to be taken off.
   expect(
-    withSignUpAttributionAsSent(`/?ft_gclid=%22x%22&ft_hutk=${HUTK}#top`, {
+    withSignUpAttributionAsSent(`/?ft_gclid=%221e3%22&ft_hutk=${HUTK}#top`, {
       pathname: "/",
       search: `?ft_gclid=1e3&ft_hutk=${HUTK}`,
     }),
@@ -292,6 +293,13 @@ test("an address that hasn't caught up with a navigation to the same path with a
       search: "?ask=1.0&ft_gclid=X",
     }),
   ).toBe("/chat?ask=%221.0%22&ft_gclid=X");
+  // The same page with another click (the router's is newer): another page, its click not this one's.
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=old&ft_gclid=NEW", {
+      pathname: "/chat",
+      search: "?ask=old&ft_gclid=OLD",
+    }),
+  ).toBe("/chat?ask=old&ft_gclid=NEW");
   // The same rest, but a click the router's own address doesn't have: another page.
   expect(
     withSignUpAttributionAsSent("/chat?ask=old", {
@@ -548,7 +556,7 @@ test("a click value a browser leaves bare on its address (a backslash) is writte
   // Values otherwise as the address carried them: a `+` is a space, `%2B` a plus, a bare name empty.
   expect(
     withSignUpAttributionAsSent(
-      "/chat?ft_utm_campaign=%22x%22&ft_utm_term=1&ft_gclid",
+      "/chat?ft_utm_campaign=Spring%20Sale%202027!&ft_utm_term=ai%2Bagents&ft_gclid=",
       {
         pathname: "/chat",
         search:
@@ -674,4 +682,90 @@ test("a click over its budget on the sign-in's address is fitted as open.bot fit
   expect(written(crowded ?? {})).toBeLessThanOrEqual(
     SIGN_UP_ATTRIBUTION_BUDGET,
   );
+});
+
+test("a page whose address fits with the origin but whose path is longer than a ?next= takes is parked, never dropped", () => {
+  // Home with 2,000 characters in its box and a short click: the click comes off, the rest is 2,006.
+  const ask = "a".repeat(2000);
+  const { next, resumeUrl } = gate(`/?ask=${ask}&ft_utm_campaign=spring-sale`);
+  expect(next).toMatch(new RegExp(`^/\\?${PARKED_PARAM}=[0-9a-f]+$`));
+  expect(handedOn(signInLink(resumeUrl))).toEqual({
+    ft_utm_campaign: "spring-sale",
+  });
+  const before = `${window.location.pathname}${window.location.search}`;
+  try {
+    window.history.replaceState(null, "", next ?? "/");
+    restoreParkedReturn();
+    expect(window.location.search).toBe(`?ask=${ask}`);
+  } finally {
+    window.history.replaceState(null, "", before);
+  }
+  // A page with no click at the same length: parked too (it was dropped before, landing on home).
+  expect(fittedReturnPath(`/?ask=${"b".repeat(2001)}`, ORIGIN)).toMatch(
+    new RegExp(`^/\\?${PARKED_PARAM}=[0-9a-f]+$`),
+  );
+  expect(fittedReturnPath("/?ask=short", ORIGIN)).toBe("/?ask=short");
+});
+
+test("a kept click ends with its hour on a screen left open: the link is drawn again without it, and a click past it sends none", async () => {
+  const now = keptClickDeps.now;
+  try {
+    // Kept 50 ms short of its hour.
+    keptClickDeps.now = () => Date.now() - 60 * 60_000 + 50;
+    keepSignUpClick(ORIGIN, { ft_gclid: "Kept" });
+    keptClickDeps.now = now;
+    expect(keptSignUpClickUntil(ORIGIN)?.until).toBeLessThan(Date.now() + 60);
+    const { getByRole } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CloudSignIn resumeUrl={ORIGIN} />
+      </QueryClientProvider>,
+    );
+    const link = () => getByRole("link", { name: CLOUD_SIGN_IN_ACTION });
+    expect(link().getAttribute("href")).toContain("ft_gclid=Kept");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+    expect(link().getAttribute("href")).not.toContain("ft_gclid");
+  } finally {
+    keptClickDeps.now = now;
+  }
+  cleanup();
+  // At use: a middle-click or a right-click after the hour takes the address that holds then.
+  for (const use of [
+    (link: HTMLElement) =>
+      fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 })),
+    (link: HTMLElement) => fireEvent.contextMenu(link),
+  ]) {
+    cleanup();
+    keepSignUpClick(ORIGIN, { ft_gclid: "Kept" });
+    const { getByRole } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CloudSignIn resumeUrl={ORIGIN} />
+      </QueryClientProvider>,
+    );
+    const link = getByRole("link", { name: CLOUD_SIGN_IN_ACTION });
+    expect(link.getAttribute("href")).toContain("ft_gclid=Kept");
+    try {
+      keptClickDeps.now = () => Date.now() + 60 * 60_000 + 1;
+      use(link);
+      expect(link.getAttribute("href")).not.toContain("ft_gclid");
+    } finally {
+      keptClickDeps.now = now;
+    }
+  }
+});
+
+test("the hosted sign-in's whole address stays inside an 8 KiB request line at the worst the app allows", () => {
+  // The longest return address, every character of it a percent-escape (each grows when encoded again).
+  const returnTo =
+    `${ORIGIN}/?q=${"%E4".repeat((2048 - ORIGIN.length - 4) / 3)}`.slice(
+      0,
+      2048,
+    );
+  expect(returnTo.length).toBeLessThanOrEqual(2048);
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ...LONG_CLICK, ft_landing_path: `/${"中".repeat(500)}`, ft_referrer_host: "中".repeat(512), ft_first_seen_at: "中".repeat(512), ft_download_id: "中".repeat(64), ft_fbclid: "F".repeat(256) })}`,
+  );
+  const address = hostedSignInAddress(returnTo, undefined, attribution);
+  // "GET " + address + " HTTP/1.1"
+  expect(4 + address.length + 9).toBeLessThanOrEqual(8192);
+  expect(attribution?.ft_gclid).toBe("Test_Click-1");
 });

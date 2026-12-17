@@ -16,7 +16,7 @@
  * joined to the origin this code was given. Anything else is no return address at all, and the
  * person lands on home as they always did.
  */
-import { fittedReturn } from "./return-address";
+import { fittedReturn, MAX_RETURN_PATH_LENGTH } from "./return-address";
 
 /**
  * The route that resumes a flow. This deployment's own, on its own origin. OpenBot Desktop's window
@@ -47,11 +47,8 @@ export function verifierPathFor(flowId: string | undefined): string | null {
     : null;
 }
 
-/**
- * Longer than any page's path in this app once a long query is parked (`fittedReturn`). Whether it
- * fits with the origin in front is {@link resumeUrlFor}'s to decide.
- */
-export const MAX_RETURN_PATH_LENGTH = 2000;
+/** The longest `?next=` taken, as `fittedReturnPath` fits it (`return-address.ts`). */
+export { MAX_RETURN_PATH_LENGTH } from "./return-address";
 
 /** A character a browser drops or rewrites inside an address: `/\t/evil.test` opens `//evil.test`. */
 function unsafeInPath(path: string): boolean {

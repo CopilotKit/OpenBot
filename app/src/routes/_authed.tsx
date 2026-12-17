@@ -39,6 +39,7 @@ import {
 import {
   type AuthenticatedUser,
   authKeys,
+  authProvidersQueryOptions,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
@@ -168,6 +169,22 @@ export const Route = createFileRoute("/_authed")({
   ),
 });
 
+/**
+ * Whether this OpenBot signs people in through OpenBot Cloud's hosted sign-in, as the sign-in screen
+ * reads it (`authProvidersQueryOptions`, which the screen loads next anyway). Only there does an ad
+ * click go anywhere; a server that can't say reads as not.
+ */
+async function signsInThroughCloud(queryClient: QueryClient): Promise<boolean> {
+  try {
+    return (
+      (await queryClient.ensureQueryData(authProvidersQueryOptions()))
+        .hosted === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function guard({ context, location, preload }: GuardArgs) {
   /*
    * Embedded, a person who signed out here is refused before anybody is read: a session a renewal
@@ -239,7 +256,7 @@ async function guard({ context, location, preload }: GuardArgs) {
       next = invitationIn(location.pathname)
         ? undefined
         : signInReturnPath(location.href);
-    else {
+    else if (await signsInThroughCloud(context.queryClient)) {
       const landing = invitationIn(location.pathname)
         ? undefined
         : signUpClickApart(
@@ -258,6 +275,11 @@ async function guard({ context, location, preload }: GuardArgs) {
         landing?.attribution,
       );
     }
+    // Any other OpenBot: the page as it was, nothing of an ad click read or kept.
+    else
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(fittedReturnPath(location.href));
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
   // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.

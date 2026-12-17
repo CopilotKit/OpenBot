@@ -255,29 +255,16 @@ export function withSignUpAttributionAsSent(
   const ours = pairsOf(queryAt === -1 ? "" : beforeHash.slice(queryAt));
   const kept = ours.filter(({ name }) => !CLICK_NAMES.has(name));
   /*
-   * The same page only when the router's own query reads the same as the address's: the rest of it
-   * reads the same to the router (its rewrite reads back as what it read), and it names the same
-   * click fields. An address that hasn't caught up with a navigation to the same path with another
-   * query is another page, and its click is not this one's.
+   * The same page only when the router's own query, click included, reads the same as the
+   * address's does to the router (its rewrite reads back as what it read). An address that hasn't
+   * caught up with a navigation to the same path with another query, or another click, is another
+   * page, and its click is not this one's.
    */
   const read = (pairs: { pair: string }[]) =>
     JSON.stringify(
       parseSearchText(`?${pairs.map(({ pair }) => pair).join("&")}`),
     );
-  const clickNames = (pairs: { name: string }[]) =>
-    [
-      ...new Set(
-        pairs.map(({ name }) => name).filter((name) => CLICK_NAMES.has(name)),
-      ),
-    ]
-      .sort()
-      .join("&");
-  if (
-    read(kept) !==
-      read(fromAddress.filter(({ name }) => !CLICK_NAMES.has(name))) ||
-    clickNames(ours) !== clickNames(sent)
-  )
-    return href;
+  if (read(ours) !== read(fromAddress)) return href;
   /*
    * Each click pair's value as the address carried it, written again percent-encoded: a browser
    * leaves some characters bare on its address (a backslash), which no return path may carry.
@@ -416,6 +403,13 @@ export function keepSignUpClick(
 export function keptSignUpClick(
   returnTo: string,
 ): SignUpAttribution | undefined {
+  return keptSignUpClickUntil(returnTo)?.attribution;
+}
+
+/** {@link keptSignUpClick}, with the moment it ends (ms since the epoch, as `keptClickDeps.now`). */
+export function keptSignUpClickUntil(
+  returnTo: string,
+): { attribution: SignUpAttribution; until: number } | undefined {
   let kept: Partial<KeptClick> | null = null;
   try {
     const value = keptClickDeps.storage()?.getItem(KEPT_CLICK_KEY) ?? null;
@@ -434,7 +428,7 @@ export function keptSignUpClick(
     return undefined;
   // Only the 15 fields, within their bounds, whatever else the tab's storage holds.
   const stored = kept.attribution as Record<string, unknown>;
-  return attributionIn({
+  const attribution = attributionIn({
     get: (name) => {
       const value = Object.hasOwn(stored, name) ? stored[name] : undefined;
       // A half of a character pair alone can't be written on an address.
@@ -443,6 +437,9 @@ export function keptSignUpClick(
         : null;
     },
   });
+  return attribution
+    ? { attribution, until: kept.at + KEPT_CLICK_TTL_MS }
+    : undefined;
 }
 
 const LONE_SURROGATE =

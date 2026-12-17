@@ -886,6 +886,33 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
          * A click kept for a sign-in that happened elsewhere (a middle-click, another tab) ends as
          * soon as somebody is signed in here, so no later sign-in in this tab is handed it.
          */
+        /*
+         * Home with 2,000 characters in its box and a short click: once the click is off, the rest
+         * is longer than a `?next=` takes though it fits with the origin. It is parked, so the box
+         * comes back with every word and the click still goes.
+         */
+        test(`hosted: home with 2,000 characters in its box and a short click comes back with its words and hands the click on, in ${engine}`, async () => {
+          const ask = "a".repeat(2000);
+          await withBrowser(
+            way,
+            engine,
+            `/?ask=${ask}&ft_utm_campaign=spring-sale`,
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await home(page);
+              await page.locator("[data-app-ask]").waitFor();
+              await expectSettled(() =>
+                page.locator("[data-app-ask]").textContent(),
+              ).toBe(ask);
+              expect(Object.fromEntries(sentFields(servers))).toEqual({
+                ft_utm_campaign: "spring-sale",
+              });
+              expect(noClickOn(page.url())).toEqual([]);
+            },
+          );
+        }, 90_000);
+
         test(`hosted: a signed-in visit forgets a kept click, in ${engine}`, async () => {
           await withBrowser(
             way,
@@ -953,6 +980,30 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             );
           }, 90_000);
       }
+
+      if (way === "better-auth")
+        /*
+         * An OpenBot a company runs itself signs nobody in through OpenBot Cloud, so an ad click is
+         * neither taken off nor kept: a long landing is parked whole and comes back as it was.
+         */
+        test(`better-auth: a long landing with ft_ fields comes back whole and nothing of it is kept, in ${engine}`, async () => {
+          const tag = "春季促销人工智能代理".repeat(15);
+          const landing = `/settings/api-keys?from=x&${new URLSearchParams({ ft_utm_source: tag, ft_utm_medium: tag, ft_gclid: "Test_Click-1" })}`;
+          await withBrowser(way, engine, landing, async (page, servers) => {
+            await page.waitForURL(`${servers.origin}/sign**`);
+            expect(
+              await page.evaluate(() =>
+                sessionStorage.getItem("openbot-sign-up-click"),
+              ),
+            ).toBeNull();
+            await signIn(page, way);
+            await apiKeysPage(page);
+            const at = new URL(page.url());
+            expect(at.searchParams.get("from")).toBe("x");
+            expect(at.searchParams.get("ft_utm_source")).toBe(tag);
+            expect(at.searchParams.get("ft_gclid")).toBe("Test_Click-1");
+          });
+        }, 90_000);
 
       test(`${way}: home opened signed out lands on home, as before, in ${engine}`, async () => {
         await withBrowser(way, engine, "/", async (page, servers) => {
