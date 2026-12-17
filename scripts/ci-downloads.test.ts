@@ -278,9 +278,9 @@ function githubScriptProblems(path: string, text: string): string[] {
 
 /**
  * EVERY GITHUB API CALL GOES THROUGH ONE OF THE TWO RETRIES: scripts/gh.sh (GH in scripts/gh.ts)
- * for `gh`, scripts/fetch-retry.ts for HTTP. On 17 Dec 2026 the backend's Guards sweep died on
- * "gh api graphql failed: unexpected end of JSON input" (run 50154794448): GitHub cut a GraphQL
- * answer short, and the sweep's own loop around gh.sh tried only a 5xx or a timeout. The rules above
+ * for `gh`, scripts/fetch-retry.ts for HTTP. On 17 Dec 2026 a Guards sweep that shares these rules
+ * died on "gh api graphql failed: unexpected end of JSON input": GitHub cut a GraphQL answer short,
+ * and the sweep's own loop around gh.sh tried only a 5xx or a timeout. The rules above
  * let a gh call pass on a `# retried:` or `# not a download:` line, or a generic `retry`, none of
  * which knows a rate limit's wait or an answer cut short; and they read only CI's own folders. So,
  * in every workflow, action and script outside the product's sources (tests and their fakes
@@ -1056,15 +1056,15 @@ fs.writeFileSync(process.env.RUNNER_TEMP + "/x.env", "x=1\\n");`;
             bash -c 'gh api "$LIST" --paginate \\
               > "$RUNNER_TEMP/installers.tsv"'`,
       ],
-      // The backend's scripts/staging-green.ts: gh in a loop of its own, excused by a mark.
+      // gh in a loop of its own, excused by a mark.
       [
-        "scripts/staging-green.ts",
+        "scripts/x.ts",
         `    // retried: this loop, a 5xx three times and a rate limit waited out within its budget.
     const result = Bun.spawnSync(["gh", "api", path], {`,
       ],
-      // The backend's server/scripts/goal-events-live.ts.
+      // A live check's own fetch of GitHub's API.
       [
-        "server/scripts/goal-events-live.ts",
+        "scripts/x.ts",
         // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
         "  const response = await fetch(`https://api.github.com${path}`, {",
       ],

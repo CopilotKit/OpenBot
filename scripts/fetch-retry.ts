@@ -171,8 +171,8 @@ function headersOf(headers: Headers): Record<string, string> {
  * A good answer whose body is JSON, read whole and parsed here, inside the retry, so one cut short
  * is a blip tried again rather than a caller's `await response.json()` failing after the retry is
  * over. GitHub's servers have closed connections before an answer ended (GraphQL, 26 Jul 2026:
- * "Requests that failed generally succeeded when retried", githubstatus.com), and the backend's
- * Guards sweep died on one (gh's "unexpected end of JSON input", 17 Dec 2026). `whole` is the answer
+ * "Requests that failed generally succeeded when retried", githubstatus.com), and a Guards sweep
+ * that shares these rules died on one (gh's "unexpected end of JSON input", 17 Dec 2026). `whole` is the answer
  * as it came, its body already read and known to parse; `why` says what was wrong with it.
  */
 async function readJson(

@@ -135,7 +135,8 @@ done
 # gh, reading it as JSON (always for `api graphql`, and for --jq), says "unexpected end of JSON
 # input", or "invalid character ... looking for beginning of value" for a proxy's HTML page. GitHub's
 # status page on such a cut (GraphQL, 26 Jul 2026): "Requests that failed generally succeeded when
-# retried". The backend's Guards sweep died on the first of those words, unretried, on 17 Dec 2026.
+# retried". A Guards sweep that shares these rules died on the first of those words, unretried, on
+# 17 Dec 2026.
 transient() {
   grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error' "$err"
 }

@@ -2,9 +2,9 @@
  * An answer GitHub cuts short is a blip, ridden out by both retries every CI call to GitHub goes
  * through: scripts/gh.sh (run with the real gh CLI) and fetchWithRetry (scripts/fetch-retry.ts).
  *
- * FOUND ON MAIN, 17 Dec 2026 (the backend's Guards sweep, run 50154794448): `gh api graphql` failed
- * with gh's "unexpected end of JSON input", GitHub having closed the answer before its JSON ended,
- * and gh.sh's words for a blip didn't include it, so the job died on its first try. GitHub's own
+ * FOUND, 17 Dec 2026 (a Guards sweep in a repository that shares these rules): `gh api graphql`
+ * failed with gh's "unexpected end of JSON input", GitHub having closed the answer before its JSON
+ * ended, and gh.sh's words for a blip didn't include it, so the job died on its first try. GitHub's own
  * status page on such cuts (GraphQL, 26 Jul 2026): "Requests that failed generally succeeded when
  * retried".
  *
@@ -123,7 +123,7 @@ function closesEarly(cuts: number) {
 }
 
 const QUERY =
-  'query=query { repository(owner: "CopilotKit", name: "openbot-backend") { pullRequests(first: 50) { nodes { number } } } }';
+  'query=query { repository(owner: "CopilotKit", name: "OpenBot") { pullRequests(first: 50) { nodes { number } } } }';
 
 /** gh.sh as a step runs it: a process of its own (the stand-in answers in this one, so not sync). */
 async function ghSh(env: Record<string, string>, ...args: string[]) {
