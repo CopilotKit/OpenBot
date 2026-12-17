@@ -325,8 +325,8 @@ fn welcome_page_address(id: &str) -> Option<reqwest::Url> {
 }
 
 /// Whether this build opens the welcome page at all: a release build that Tauri doesn't run in
-/// development mode, or a debug build an end-to-end test runs (`OPENBOT_DESKTOP_TEST_BROWSER`). A
-/// test, only for an app that asked.
+/// development mode and that isn't an internal build, or a debug build an end-to-end test runs
+/// (`OPENBOT_DESKTOP_TEST_BROWSER`). A test, only for an app that asked.
 fn opens_the_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     if cfg!(test) {
         return opens_the_welcome_page_in_test(app);
@@ -335,17 +335,26 @@ fn opens_the_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool 
         cfg!(debug_assertions),
         tauri::is_dev(),
         std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER").is_some(),
+        openbot_desktop_lib::app_update::internal(&app.package_info().version),
     )
 }
 
 /// `opens_the_welcome_page` for a build: `debug` (Rust debug assertions), `development` (Tauri's
-/// development mode, `tauri::is_dev`: any `tauri dev` run, `--release` too), and `test_browser` (an
-/// end-to-end test's browser, which only a debug build reads).
-fn build_opens_the_welcome_page(debug: bool, development: bool, test_browser: bool) -> bool {
+/// development mode, `tauri::is_dev`: any `tauri dev` run, `--release` too), `test_browser` (an
+/// end-to-end test's browser, which only a debug build reads), and `internal` (an internal build,
+/// `X.Y.Z-internal.…`, which internal-build.yml makes for staff: `app_update::internal`). Stable
+/// releases and public candidates (`-rc.N`, `-beta.N`) open it; an internal build never does, so
+/// no staff install counts as a release install.
+fn build_opens_the_welcome_page(
+    debug: bool,
+    development: bool,
+    test_browser: bool,
+    internal: bool,
+) -> bool {
     if debug {
         test_browser
     } else {
-        !development
+        !development && !internal
     }
 }
 
@@ -2216,22 +2225,45 @@ mod tests {
     #[test]
     fn a_development_run_opens_no_welcome_page_even_optimized() {
         use super::build_opens_the_welcome_page as opens;
-        assert!(opens(false, false, false), "a release build");
-        assert!(!opens(false, true, false), "tauri dev --release");
+        assert!(opens(false, false, false, false), "a release build");
+        assert!(!opens(false, true, false, false), "tauri dev --release");
         assert!(
-            !opens(false, true, true),
+            !opens(false, true, true, false),
             "tauri dev --release, a test browser set"
         );
-        assert!(!opens(true, true, false), "tauri dev");
-        assert!(!opens(true, false, false), "a debug build");
+        assert!(!opens(true, true, false, false), "tauri dev");
+        assert!(!opens(true, false, false, false), "a debug build");
         assert!(
-            opens(true, true, true),
+            opens(true, true, true, false),
             "tauri dev, an end-to-end test's browser"
         );
         assert!(
-            opens(true, false, true),
+            opens(true, false, true, false),
             "a debug build, an end-to-end test's browser"
         );
+    }
+
+    /// An internal build (internal-build.yml, `X.Y.Z-internal.…`) is staff's: it opens no welcome
+    /// page, so it never counts as a release install. A stable release and a public candidate do.
+    #[test]
+    fn an_internal_build_opens_no_welcome_page() {
+        use super::build_opens_the_welcome_page as opens;
+        let version = |v: &str| semver::Version::parse(v).unwrap();
+        for (built, internal) in [
+            ("1.2.25", false),
+            ("1.2.25-rc.1", false),
+            ("1.2.25-beta.2", false),
+            ("1.2.26-internal.860.g4400ba1c2d3e", true),
+            ("1.2.25-rc.1.internal.12.g4400ba1c2d3e", true),
+        ] {
+            let is_internal = openbot_desktop_lib::app_update::internal(&version(built));
+            assert_eq!(is_internal, internal, "{built}");
+            assert_eq!(
+                opens(false, false, false, is_internal),
+                !internal,
+                "a release build of {built}"
+            );
+        }
     }
 
     /// `OPENBOT_RELEASE_REPOSITORY` set but empty is not OpenBot's own repository, so that build
