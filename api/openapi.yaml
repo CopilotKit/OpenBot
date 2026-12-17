@@ -36457,6 +36457,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotComplianceExport'
+              examples:
+                file:
+                  $ref: '#/components/examples/BotComplianceExportExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -83396,3 +83399,46 @@ components:
               outputTokens: 212
               firstTokenMs: 640
               answer: hidden
+    BotComplianceExportExample:
+      value:
+        kind: openbot.bot_compliance_export
+        version: 1
+        exportedAt: '2026-12-16T13:02:11.000Z'
+        exportedBy:
+          id: user_maya
+          name: Maya Chen
+        organizationId: org_acme
+        bot:
+          id: deal-desk
+          name: Deal Desk
+          ownerId: user_maya
+        retention:
+          auditDays: 365
+          conversationDays: 90
+        auditLog:
+          - id: conv_run_8f2c
+            kind: conversation
+            eventType: bot_conversation.started
+            at: '2026-12-16T12:41:03.000Z'
+            actor:
+              type: person
+              id: user_omar
+              name: Omar Haddad
+            runId: run_8f2c
+            conversation:
+              threadId: thread_19ab
+              shared: false
+              ownerName: null
+            details: {}
+        truncated: false
+        personalLearned:
+          - person:
+              id: user_omar
+              name: Omar Haddad
+            items:
+              - id: mem_41c2
+                kind: memory
+                text: Prefers renewal quotes in euros.
+                createdAt: '2026-12-02T09:14:00.000Z'
+                updatedAt: '2026-12-02T09:14:00.000Z'
+                enabled: true
