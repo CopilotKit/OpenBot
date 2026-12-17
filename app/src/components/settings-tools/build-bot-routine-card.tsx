@@ -244,7 +244,12 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
       </ItemContent>
       <ItemFooter className="flex-wrap justify-start gap-1.5">
         {routine.destination.words ? (
-          <Badge data-posts-in="" variant="outline">
+          // The server's words, of any length: they wrap in the narrow chat column, never clip.
+          <Badge
+            className="h-auto max-w-full whitespace-normal text-left"
+            data-posts-in=""
+            variant="outline"
+          >
             {routine.destination.words}
           </Badge>
         ) : null}

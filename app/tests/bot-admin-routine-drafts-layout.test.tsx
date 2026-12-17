@@ -394,6 +394,23 @@ async function measured(page: Page) {
         ? [card.textContent?.trim().slice(0, 40) ?? "card"]
         : [];
     });
+    /*
+     * A badge holds the server's words, of any length, and clips what doesn't fit: found at 390px,
+     * "A new conversation for each event, titled from the event" was cut off at the card's edge.
+     */
+    const clipped = [...document.querySelectorAll("[data-slot=badge]")]
+      .filter(shown)
+      .filter((badge) => {
+        if (badge.scrollWidth > badge.clientWidth + 1) return true;
+        // Or wider than the row it sits in, which cuts it off at its edge.
+        const row = badge.parentElement?.closest("[data-slot=item]");
+        if (!row) return false;
+        return (
+          badge.getBoundingClientRect().right >
+          row.getBoundingClientRect().right + 0.5
+        );
+      })
+      .map((badge) => badge.textContent?.trim() ?? "badge");
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
@@ -401,6 +418,7 @@ async function measured(page: Page) {
       cut,
       overlapping,
       outside,
+      clipped,
     };
   });
 }
@@ -432,6 +450,7 @@ describe.skipIf(!asked)("Bot Admin's routine drafts, and their card", () => {
                 cut: [],
                 overlapping: [],
                 outside: [],
+                clipped: [],
               });
               const drawn = {
                 "routine-drafts-cards": CALLS,
