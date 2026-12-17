@@ -1516,6 +1516,10 @@ pub enum EventData {
         cli_step: Option<CliStep>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli_step_reason: Option<CliStepReason>,
+        /// For a Start whose server never got ready: what the wait for it last got, from a closed
+        /// list (`stack::ServerWait`). The server's log stays on the computer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_wait: Option<crate::stack::ServerWait>,
     },
     Activated,
     SetupAbandoned {
@@ -2758,7 +2762,8 @@ pub fn schema_json() -> serde_json::Value {
                 "exit_code": "option_i64",
                 "cause": crate::setup_cause::SetupCause::ALL.map(crate::setup_cause::SetupCause::as_str),
                 "cli_step": CLI_STEPS,
-                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str)
+                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str),
+                "server_wait": crate::stack::ServerWait::ALL.map(crate::stack::ServerWait::as_str)
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -3801,6 +3806,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Install,
@@ -3815,6 +3821,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::OutOfMemory),
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Connect,
@@ -3829,6 +3836,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::ProxyFailed),
                 cli_step: Some(CliStep::named("image-download")),
                 cli_step_reason: Some(CliStepReason::Exit),
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Account,
@@ -3854,6 +3862,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::Activated,
             EventData::SetupAbandoned { step: Step::Ask },

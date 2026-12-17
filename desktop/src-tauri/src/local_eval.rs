@@ -3310,11 +3310,36 @@ const INHERITED: &[&str] = &[
  */
 static ENGINE: std::sync::Mutex<Option<crate::engine::Address>> = std::sync::Mutex::new(None);
 
+/// Told the engine each time the app settles on it (`when_engine_used`).
+type EngineUsed = Box<dyn Fn(crate::engine::Engine) + Send + Sync>;
+static ENGINE_USED: std::sync::Mutex<Option<EngineUsed>> = std::sync::Mutex::new(None);
+
 /// Run the CLI on the engine OpenBot runs on.
 pub fn use_engine(address: &crate::engine::Address) {
     *ENGINE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(address.clone());
+    if let Some(tell) = ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        tell(address.engine);
+    }
+}
+
+/**
+`tell` is given the engine every time the app settles on one (`use_engine`): setup's engine check,
+Start, the relaunch that started a stopped machine, and the CLI's own first call. Every way the app
+finds its engine passes through `use_engine`, so whatever must know the engine (the usage data's
+engine, for one) learns it here rather than at each of them. Seen on Windows: a relaunch started
+OpenBot's stopped Podman machine without the check that recorded the engine, and every event after
+it said no engine at all.
+*/
+pub fn when_engine_used(tell: impl Fn(crate::engine::Engine) + Send + Sync + 'static) {
+    *ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(tell));
 }
 
 /// Whether the app has said which engine OpenBot runs on.
