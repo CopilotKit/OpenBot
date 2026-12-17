@@ -32,6 +32,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { covered, needs } from "./checkout-needs";
 
 // It starts git and bun (scripts/test-timeouts.ts).
 setDefaultTimeout(30_000);
@@ -156,6 +157,39 @@ ${sparse
     expect(problems(checkout("main", "server/drizzle/*.sql"), "data")).toEqual(
       [],
     );
+  });
+});
+
+describe("pull requests behind main still carry the lists their workflows wrote", () => {
+  // main-is-green.yml and release-freeze-check.yml as every pull request opened before 17 Dec 2026
+  // has them: lists written in the workflow, for main's scripts. Such a pull request runs its own
+  // copy until it catches up with main, so main's two scripts build from these lists alone.
+  const OLD_LISTS: Record<string, string[]> = {
+    "scripts/main-is-green.ts": [
+      "scripts/main-is-green.ts",
+      "scripts/gh.ts",
+      "scripts/gh.sh",
+    ],
+    "scripts/release-freeze.ts": [
+      "scripts/release-freeze.ts",
+      "scripts/release-images.ts",
+      "scripts/fetch-retry.ts",
+      "scripts/release-files.sh",
+      "scripts/pull-image.sh",
+      "scripts/retry.sh",
+      "scripts/gh.ts",
+      "scripts/gh.sh",
+      "docs/cosign.pub",
+    ],
+  };
+
+  test("main's main is green and release freeze scripts need nothing those lists leave out", () => {
+    const missing = Object.entries(OLD_LISTS).flatMap(([script, list]) =>
+      needs(script)
+        .filter((file) => !covered(file, list))
+        .map((file) => `${script} needs ${file}`),
+    );
+    expect(missing).toEqual([]);
   });
 });
 

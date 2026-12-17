@@ -44,7 +44,24 @@ import { readFileSync } from "node:fs";
 import { rateLimitWait } from "./fetch-retry";
 import { GH, RATE_LIMITED } from "./gh";
 import { NotPublished, published } from "./release-images";
-import { isNewer, newest } from "./run-order";
+
+// The newer of two runs: created later, or in the same second, the higher id (the rule in
+// scripts/run-order.ts). Written here, not imported: a pull request behind main runs this file from
+// main with its own workflow's list of files, which names no run-order.ts
+// (scripts/workflow-script-commit.test.ts).
+const isNewer = (
+  a: { created_at?: string | null; id?: number | null },
+  b: { created_at?: string | null; id?: number | null },
+) =>
+  (Date.parse(a.created_at ?? "") || 0) -
+    (Date.parse(b.created_at ?? "") || 0) || (a.id ?? 0) - (b.id ?? 0) > 0;
+const newest = <T extends { created_at?: string | null; id?: number | null }>(
+  runs: T[],
+): T | undefined =>
+  runs.reduce<T | undefined>(
+    (best, run) => (!best || isNewer(run, best) ? run : best),
+    undefined,
+  );
 
 // The one rule for a rate limit's wait, kept in scripts/fetch-retry.ts with the `fetch` side's.
 export { rateLimitWait };

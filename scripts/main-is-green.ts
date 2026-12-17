@@ -40,7 +40,21 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { GH, RATE_LIMITED } from "./gh";
-import { isNewer, newerFirst } from "./run-order";
+
+// Newer first: created later, or in the same second, the higher id (the rule in
+// scripts/run-order.ts). Written here, not imported: a pull request behind main runs this file from
+// main with its own workflow's list of files, which names no run-order.ts, and other repositories
+// fetch it alone (scripts/workflow-script-commit.test.ts).
+const newerFirst = (
+  a: { created_at?: string | null; id?: number | null },
+  b: { created_at?: string | null; id?: number | null },
+) =>
+  (Date.parse(b.created_at ?? "") || 0) -
+    (Date.parse(a.created_at ?? "") || 0) || (b.id ?? 0) - (a.id ?? 0);
+const isNewer = (
+  a: { created_at?: string | null; id?: number | null },
+  b: { created_at?: string | null; id?: number | null },
+) => newerFirst(a, b) < 0;
 
 export const CHECK_NAME = "main is green";
 export const CHECK_WORKFLOW = "main-is-green.yml";
