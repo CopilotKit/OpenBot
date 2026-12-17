@@ -173,6 +173,51 @@ export const ListBotsResponse = zod.object({
         canManage: zod
           .boolean()
           .describe("Whether the caller may change and delete it."),
+        viewerAccess: zod
+          .object({
+            role: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+              ),
+            canEdit: zod
+              .boolean()
+              .describe("Whether the caller may change what the Bot does."),
+            canDelete: zod
+              .boolean()
+              .describe("Whether the caller may delete the Bot."),
+            canShare: zod
+              .boolean()
+              .describe(
+                "Whether the caller may share the Bot with people and teams.",
+              ),
+            canManageAccess: zod
+              .boolean()
+              .describe(
+                "Whether the caller may change roles and the conversation and learning sharing.",
+              ),
+            canTransferOwnership: zod
+              .boolean()
+              .describe(
+                "Whether the caller may give the Bot to someone else as its owner.",
+              ),
+            canSeeAudit: zod
+              .boolean()
+              .describe(
+                "Whether the caller may read the Bot's audit log and traces.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+          ),
         mine: zod
           .boolean()
           .describe(
@@ -540,6 +585,51 @@ export const CreateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -748,6 +838,51 @@ export const GetBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1097,6 +1232,51 @@ export const UpdateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1472,6 +1652,51 @@ export const ReadBotsResponse = zod.object({
         canManage: zod
           .boolean()
           .describe("Whether the caller may change and delete it."),
+        viewerAccess: zod
+          .object({
+            role: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+              ),
+            canEdit: zod
+              .boolean()
+              .describe("Whether the caller may change what the Bot does."),
+            canDelete: zod
+              .boolean()
+              .describe("Whether the caller may delete the Bot."),
+            canShare: zod
+              .boolean()
+              .describe(
+                "Whether the caller may share the Bot with people and teams.",
+              ),
+            canManageAccess: zod
+              .boolean()
+              .describe(
+                "Whether the caller may change roles and the conversation and learning sharing.",
+              ),
+            canTransferOwnership: zod
+              .boolean()
+              .describe(
+                "Whether the caller may give the Bot to someone else as its owner.",
+              ),
+            canSeeAudit: zod
+              .boolean()
+              .describe(
+                "Whether the caller may read the Bot's audit log and traces.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+          ),
         mine: zod
           .boolean()
           .describe(
@@ -1695,6 +1920,51 @@ export const DuplicateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1915,6 +2185,51 @@ export const HideBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2135,6 +2450,51 @@ export const UnhideBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2355,6 +2715,51 @@ export const PinBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2575,6 +2980,51 @@ export const UnpinBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2837,6 +3287,51 @@ export const RevokeBotCallbackTokenResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -3057,6 +3552,51 @@ export const RemoveBotKeyResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(

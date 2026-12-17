@@ -1946,6 +1946,13 @@ components:
         canManage:
           type: boolean
           description: Whether the caller may change and delete it.
+        viewerAccess:
+          $ref: './bot-admin-access.yaml#/components/schemas/BotViewerAccess'
+          description: >-
+            The caller's role on the Bot and what Bot Admin lets them do with
+            it. Only where getDeployment's botAdmin is true, on getBot; absent
+            everywhere else and from a server older than this field, where a
+            client reads canManage alone.
         mine:
           type: boolean
           description: >-
