@@ -11,6 +11,7 @@ import {
   IconFile,
   IconFolder,
 } from "@/components/icons";
+import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { FileTreeRoot } from "./file-tree";
 
@@ -42,7 +43,7 @@ export function InstructionsSkillsTab({
     return false;
   };
   return (
-    <div className="flex min-h-[32rem] flex-wrap overflow-hidden rounded-xl border bg-card">
+    <Card className="flex min-h-[32rem] flex-wrap overflow-hidden">
       <nav
         aria-label="Instructions and skills"
         className="flex flex-1 basis-52 flex-col gap-px border-r sm:max-w-64 bg-muted/40 p-2"
@@ -122,6 +123,6 @@ export function InstructionsSkillsTab({
       <div className="flex min-w-0 flex-[999_1_24rem] flex-col gap-3 px-5 py-4">
         {open && openRoot ? openRoot.renderFile(open) : null}
       </div>
-    </div>
+    </Card>
   );
 }
