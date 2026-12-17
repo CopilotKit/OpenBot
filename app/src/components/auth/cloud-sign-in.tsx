@@ -10,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import {
+  forgetSignUpClick,
   hostedSignInAddress,
+  keptSignUpClick,
   withoutSignUpAttribution,
 } from "@/lib/auth/hosted";
 import {
@@ -109,7 +111,20 @@ export function CloudSignIn({
   const [goingElsewhere, setGoingElsewhere] = useState(false);
   // The ad click a visitor landed with goes to the hosted sign-in on its own, and they land back
   // without it (`withoutSignUpAttribution`).
-  const { returnTo, attribution } = withoutSignUpAttribution(resumeUrl);
+  const fromAddress = withoutSignUpAttribution(resumeUrl);
+  /*
+   * A landing too long to carry left its click in this tab for this return address instead
+   * (`keptSignUpClick`). Read once, as the screen is first drawn, and only read: it is forgotten
+   * when the button is used, so a second try still carries it.
+   */
+  const [kept] = useState(() => ({
+    resumeUrl,
+    attribution: keptSignUpClick(resumeUrl),
+  }));
+  const { returnTo } = fromAddress;
+  const attribution =
+    fromAddress.attribution ??
+    (kept.resumeUrl === resumeUrl ? kept.attribution : undefined);
   return (
     <div className="flex w-full flex-col">
       {/*
@@ -128,6 +143,8 @@ export function CloudSignIn({
         href={hostedSignInAddress(returnTo, undefined, attribution)}
         onClick={(event) => {
           setOpening(true);
+          // The click goes with this link's address; none waits in the tab after it.
+          forgetSignUpClick();
           /*
            * Inside OpenBot Desktop's window on this OpenBot's own address, the person signs in in
            * their own browser, and Desktop brings the window back signed in. A desktop app from

@@ -3,19 +3,30 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { StrictMode } from "react";
 import {
   CLOUD_SIGN_IN_ACTION,
   CloudSignIn,
 } from "@/components/auth/cloud-sign-in";
 import {
+  forgetSignUpClick,
   HOSTED_SIGN_IN_PATH,
   hostedSignInAddress,
+  keepSignUpClick,
+  keptClickDeps,
+  keptSignUpClick,
   SIGN_UP_ATTRIBUTION_FIELDS,
+  signUpClickApart,
   withoutSignUpAttribution,
   withSignUpAttributionAsSent,
 } from "@/lib/auth/hosted";
-import { resumeUrlFor } from "@/lib/auth/resume";
+import { resumeUrlFor, signInReturnPath } from "@/lib/auth/resume";
+import {
+  fittedReturnPath,
+  PARKED_PARAM,
+  restoreParkedReturn,
+} from "@/lib/auth/return-address";
 
 /**
  * A visitor from an ad, on OpenBot Cloud's sign-in screen. open.bot's link brings them to this app
@@ -80,16 +91,22 @@ beforeAll(() => {
   if (!GlobalRegistrator.isRegistered)
     GlobalRegistrator.register({ url: `${ORIGIN}/sign` });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetSignUpClick();
+});
 afterAll(async () => {
   if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 });
 
-function signInLink(resumeUrl: string) {
-  const { getByRole } = render(
+function signInLink(resumeUrl: string, strict = false) {
+  const screen = (
     <QueryClientProvider client={new QueryClient()}>
       <CloudSignIn resumeUrl={resumeUrl} />
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  const { getByRole } = render(
+    strict ? <StrictMode>{screen}</StrictMode> : screen,
   );
   const link = getByRole("link", { name: CLOUD_SIGN_IN_ACTION });
   return new URL(link.getAttribute("href") ?? "", ORIGIN);
@@ -302,4 +319,195 @@ test("no click: the link is exactly what it was", () => {
   expect(withoutSignUpAttribution("not an address")).toEqual({
     returnTo: "not an address",
   });
+});
+
+/*
+ * A LANDING TOO LONG TO CARRY: five campaign tags of 150 Chinese characters (the website's own cap)
+ * are 6,845 characters once encoded, past the 2,048 any return address may be. The gate takes the
+ * click off first and keeps it in the tab for the sign-in screen; only the rest of the page is
+ * parked, so the person lands back with no ft_ pair, and the hosted sign-in gets the click.
+ */
+const CHINESE_TAG = "春季促销人工智能代理".repeat(15);
+const LONG_CLICK = {
+  ft_utm_source: CHINESE_TAG,
+  ft_utm_medium: CHINESE_TAG,
+  ft_utm_campaign: CHINESE_TAG,
+  ft_utm_term: CHINESE_TAG,
+  ft_utm_content: CHINESE_TAG,
+  ft_gclid: "Test_Click-1",
+};
+/** What the gate does with a landing, as `_authed.tsx` does it, on this test's origin. */
+function gate(landing: string) {
+  const apart = signUpClickApart(landing, ORIGIN);
+  const next = signInReturnPath(fittedReturnPath(apart.path, ORIGIN));
+  keepSignUpClick(resumeUrlFor(ORIGIN, undefined, next), apart.attribution);
+  return { next, resumeUrl: resumeUrlFor(ORIGIN, undefined, next) };
+}
+
+test("a landing too long to carry: the gate takes the click off, bounded, and only the rest of the page goes on", () => {
+  expect(CHINESE_TAG).toHaveLength(150);
+  const landing = `/chat?ask=hello&${new URLSearchParams({ ...LONG_CLICK, ft_hutk: HUTK, ft_download_id: "d".repeat(65) })}#top`;
+  expect(landing.length).toBeGreaterThan(6800);
+  const apart = signUpClickApart(landing, ORIGIN);
+  expect(apart.path).toBe("/chat?ask=hello#top");
+  // Every tag whole (150 is under the 2,048 a tag may be), the click id, and nothing over its bound.
+  expect(apart.attribution).toEqual(LONG_CLICK);
+  // One 2,000-character tag: whole; one of 3,000: cut to 2,048; home left with nothing.
+  expect(
+    signUpClickApart(`/?ft_utm_term=${"t".repeat(2000)}&ft_gclid=G`, ORIGIN),
+  ).toEqual({
+    path: "/",
+    attribution: { ft_utm_term: "t".repeat(2000), ft_gclid: "G" },
+  });
+  expect(
+    signUpClickApart(`/?ft_utm_term=${"t".repeat(3000)}`, ORIGIN).attribution,
+  ).toEqual({ ft_utm_term: "t".repeat(2048) });
+  // A path a `?next=` won't take (over 2,000) though the address fits with the origin: taken off too.
+  const justOver = `/?ft_gclid=G&ft_utm_term=${"t".repeat(1980)}`;
+  expect(justOver.length).toBeGreaterThan(2000);
+  expect(`${ORIGIN}${justOver}`.length).toBeLessThanOrEqual(2048);
+  expect(signUpClickApart(justOver, ORIGIN).path).toBe("/");
+  // Only a visitor cookie on a long landing: it comes off, and nothing is kept.
+  expect(
+    signUpClickApart(`/chat?ask=${"a".repeat(2100)}&ft_hutk=${HUTK}`, ORIGIN),
+  ).toEqual({ path: `/chat?ask=${"a".repeat(2100)}` });
+});
+
+test("a landing short enough to carry keeps its click on the address, exactly as before", () => {
+  for (const landing of [
+    `/?${query()}`,
+    `/chat?ask=hi&${query()}#top`,
+    "/chat?ask=hi",
+  ])
+    expect(signUpClickApart(landing, ORIGIN)).toEqual({ path: landing });
+  // A long landing with no click is the parked query's alone.
+  const long = `/chat?ask=${"a".repeat(2100)}`;
+  expect(signUpClickApart(long, ORIGIN)).toEqual({ path: long });
+});
+
+test("through the gate and the sign-in screen: the hosted sign-in gets the long landing's click, and the person comes back to the page with no ft_ pair", () => {
+  // A long query of its own too, so the rest of the page is parked.
+  const ask = "a".repeat(2100);
+  const landing = `/chat?ask=${ask}&${new URLSearchParams({ ...LONG_CLICK, ft_hutk: HUTK })}`;
+  const { next, resumeUrl } = gate(landing);
+  // The page goes as its path with the rest of its query parked; the click is not in it.
+  expect(next).toMatch(new RegExp(`^/chat\\?${PARKED_PARAM}=[0-9a-f]+$`));
+  const href = signInLink(resumeUrl);
+  expect(handedOn(href)).toEqual(LONG_CLICK);
+  expect(href.toString().includes(HUTK)).toBe(false);
+  expect(href.searchParams.get("returnTo")).toBe(`${ORIGIN}${next}`);
+  // Back from the sign-in on that address: the parked query comes back, and no ft_ pair with it.
+  const before = `${window.location.pathname}${window.location.search}`;
+  try {
+    window.history.replaceState(null, "", next ?? "/");
+    restoreParkedReturn();
+    expect(window.location.pathname).toBe("/chat");
+    expect(window.location.search).toBe(`?ask=${ask}`);
+    expect(window.location.search.includes("ft_")).toBe(false);
+  } finally {
+    window.history.replaceState(null, "", before);
+  }
+});
+
+test("home landed with only a click too long to carry: the sign-in returns to the origin and still gets the click", () => {
+  const { next, resumeUrl } = gate(
+    `/?ft_utm_term=${"t".repeat(2000)}&ft_gclid=G`,
+  );
+  expect(next).toBeUndefined();
+  expect(resumeUrl).toBe(ORIGIN);
+  const href = signInLink(resumeUrl);
+  expect(handedOn(href)).toEqual({
+    ft_utm_term: "t".repeat(2000),
+    ft_gclid: "G",
+  });
+  expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
+});
+
+test("a kept click goes only to the sign-in returning where it was kept for, and only within the hour", () => {
+  keepSignUpClick(`${ORIGIN}/chat`, { ft_gclid: "G" });
+  expect(handedOn(signInLink(`${ORIGIN}/settings`))).toEqual({});
+  cleanup();
+  expect(handedOn(signInLink(`${ORIGIN}/chat`))).toEqual({ ft_gclid: "G" });
+  // Reading it is all a screen does: it stays for the button.
+  expect(keptSignUpClick(`${ORIGIN}/chat`)).toEqual({ ft_gclid: "G" });
+  const now = keptClickDeps.now;
+  try {
+    keptClickDeps.now = () => Date.now() + 60 * 60_000 + 1;
+    expect(keptSignUpClick(`${ORIGIN}/chat`)).toBeUndefined();
+  } finally {
+    keptClickDeps.now = now;
+  }
+  // The gate's next visit with no long click forgets it.
+  keepSignUpClick(`${ORIGIN}/other`, undefined);
+  expect(keptSignUpClick(`${ORIGIN}/chat`)).toBeUndefined();
+});
+
+test("a click on the address wins over a kept one, and a kept one is read without being used up, even drawn twice", () => {
+  keepSignUpClick(ORIGIN, { ft_gclid: "Kept" });
+  expect(
+    signInLink(
+      resumeUrlFor(ORIGIN, undefined, `/?${query()}`),
+    ).searchParams.get("ft_gclid"),
+  ).toBe(CLICK.ft_gclid);
+  cleanup();
+  // StrictMode draws the screen twice: the click is still there to hand on.
+  expect(handedOn(signInLink(ORIGIN, true))).toEqual({ ft_gclid: "Kept" });
+  expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "Kept" });
+});
+
+test("the button forgets the kept click as it goes, and a second try still carries it", () => {
+  keepSignUpClick(ORIGIN, { ft_gclid: "Kept" });
+  const { getByRole } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CloudSignIn resumeUrl={ORIGIN} />
+    </QueryClientProvider>,
+  );
+  const link = getByRole("link", { name: CLOUD_SIGN_IN_ACTION });
+  // The test stays on this page: the browser would leave for the hosted sign-in.
+  const stay = (event: Event) => event.preventDefault();
+  document.addEventListener("click", stay);
+  try {
+    fireEvent.click(link);
+  } finally {
+    document.removeEventListener("click", stay);
+  }
+  expect(keptSignUpClick(ORIGIN)).toBeUndefined();
+  const again = getByRole("link", { name: /sign/i });
+  expect(
+    new URL(again.getAttribute("href") ?? "", ORIGIN).searchParams.get(
+      "ft_gclid",
+    ),
+  ).toBe("Kept");
+});
+
+test("a kept click holds only the 15 fields, within their bounds, whatever else the tab's storage says", () => {
+  const storage = keptClickDeps.storage();
+  storage?.setItem(
+    "openbot-sign-up-click",
+    JSON.stringify({
+      returnTo: ORIGIN,
+      at: Date.now(),
+      attribution: {
+        ft_gclid: "G",
+        ft_hutk: HUTK,
+        returnTo: "https://evil.test",
+        ft_fbclid: 42,
+        ft_download_id: "d".repeat(65),
+      },
+    }),
+  );
+  expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "G" });
+  for (const broken of ["not json", "null", '{"returnTo":1}'])
+    storage?.setItem("openbot-sign-up-click", broken);
+  expect(keptSignUpClick(ORIGIN)).toBeUndefined();
+  // No storage at all: nothing kept, nothing read, nothing thrown.
+  const real = keptClickDeps.storage;
+  try {
+    keptClickDeps.storage = () => null;
+    keepSignUpClick(ORIGIN, { ft_gclid: "G" });
+    expect(keptSignUpClick(ORIGIN)).toBeUndefined();
+    forgetSignUpClick();
+  } finally {
+    keptClickDeps.storage = real;
+  }
 });

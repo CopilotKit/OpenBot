@@ -51,7 +51,7 @@ export function verifierPathFor(flowId: string | undefined): string | null {
  * Longer than any page's path in this app once a long query is parked (`fittedReturn`). Whether it
  * fits with the origin in front is {@link resumeUrlFor}'s to decide.
  */
-const MAX_RETURN_PATH_LENGTH = 2000;
+export const MAX_RETURN_PATH_LENGTH = 2000;
 
 /** A character a browser drops or rewrites inside an address: `/\t/evil.test` opens `//evil.test`. */
 function unsafeInPath(path: string): boolean {

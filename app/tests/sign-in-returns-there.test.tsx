@@ -740,6 +740,141 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             },
           );
         }, 90_000);
+
+        /*
+         * A landing too long to carry: five campaign tags at the website's own 150-character cap in
+         * Chinese are 6,845 characters once encoded. The gate takes the click off before it parks
+         * anything and keeps it in the tab for the sign-in screen: the hosted sign-in gets every
+         * field, and the person lands back with no ft_ pair. Before, the whole query was parked: the
+         * sign-in got no click and the person came back with all of it, ft_hutk included.
+         */
+        const chineseTag = "春季促销人工智能代理".repeat(15);
+        const longClick = {
+          ft_utm_source: chineseTag,
+          ft_utm_medium: chineseTag,
+          ft_utm_campaign: chineseTag,
+          ft_utm_term: chineseTag,
+          ft_utm_content: chineseTag,
+          ft_gclid: "Test_Click-1",
+        };
+        const sentFields = (servers: FakeServers) =>
+          (servers.signInQueries[0]
+            ? [...servers.signInQueries[0]]
+            : []
+          ).filter(([name]) => name !== "returnTo");
+        const noClickOn = (address: string) =>
+          [...new URL(address).searchParams.keys()].filter(
+            (name) => name.startsWith("ft_") || name === "openbot-return",
+          );
+        test(`hosted: five 150-character Chinese campaign tags, too long to carry, reach the sign-in whole and the page comes back without them, in ${engine}`, async () => {
+          const landing = `/settings/api-keys?from=hello%20there&${new URLSearchParams({ ...longClick, ft_hutk: "0123456789abcdef0123456789abcdef" })}`;
+          expect(landing.length).toBeGreaterThan(6800);
+          await withBrowser(way, engine, landing, async (page, servers) => {
+            await page.waitForURL(`${servers.origin}/sign**`);
+            await signIn(page, way);
+            await apiKeysPage(page);
+            expect(Object.fromEntries(sentFields(servers))).toEqual(longClick);
+            expect(sentFields(servers)).toHaveLength(6);
+            // The rest of the page, as the router wrote it, and nothing else.
+            expect(servers.asked).toHaveLength(1);
+            const returnTo = new URL(servers.asked[0] ?? "");
+            expect(returnTo.pathname).toBe("/settings/api-keys");
+            expect([...returnTo.searchParams]).toEqual([
+              ["from", "hello there"],
+            ]);
+            expect(new URL(page.url()).searchParams.get("from")).toBe(
+              "hello there",
+            );
+            expect(noClickOn(page.url())).toEqual([]);
+          });
+        }, 90_000);
+
+        test(`hosted: home with long words and a click too long to carry: the words come back through a short return address, the click goes to the sign-in, no ft_ pair comes back, in ${engine}`, async () => {
+          // 300 characters, 2,700 once encoded: too long to carry on its own (the test's server refused 1,000 with the tags).
+          const ask = "请把上周的销售数据整理成表格并发给团队"
+            .repeat(20)
+            .slice(0, 300);
+          await withBrowser(
+            way,
+            engine,
+            `/?ask=${encodeURIComponent(ask)}&${new URLSearchParams({ ...longClick, ft_hutk: "0123456789abcdef0123456789abcdef" })}`,
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await home(page);
+              await page.locator("[data-app-ask]").waitFor();
+              await expectSettled(() =>
+                page.locator("[data-app-ask]").textContent(),
+              ).toBe(ask);
+              expect(Object.fromEntries(sentFields(servers))).toEqual(
+                longClick,
+              );
+              expect(servers.asked[0]).toMatch(
+                new RegExp(
+                  `^${servers.origin}/\\?openbot-return=[0-9a-f]{18}$`,
+                ),
+              );
+              expect(new URL(page.url()).searchParams.get("ask")).toBe(ask);
+              expect(noClickOn(page.url())).toEqual([]);
+            },
+          );
+        }, 90_000);
+
+        test(`hosted: one 2,000-character campaign tag reaches the sign-in whole, in ${engine}`, async () => {
+          const tag = "spring-sale-".repeat(170).slice(0, 2000);
+          await withBrowser(
+            way,
+            engine,
+            `/?ft_utm_term=${tag}&ft_gclid=Test_Click-1`,
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await home(page);
+              expect(Object.fromEntries(sentFields(servers))).toEqual({
+                ft_utm_term: tag,
+                ft_gclid: "Test_Click-1",
+              });
+              expect(servers.asked).toEqual([servers.origin]);
+              expect(noClickOn(page.url())).toEqual([]);
+            },
+          );
+        }, 90_000);
+
+        /*
+         * Signed in on a page that came with a click, then signed out, then a navigation inside the
+         * app to the same page with another query: that visit hands the sign-in no click (the
+         * browser's address may still show the old page as the gate reads it).
+         */
+        for (const viewTransition of [false, true])
+          test(`hosted: a navigation to the same page with another query after a click landing hands on no stale click${viewTransition ? ", with a view transition" : ""}, in ${engine}`, async () => {
+            await withBrowser(
+              way,
+              engine,
+              "/settings/api-keys?ft_gclid=OLD&ft_utm_campaign=120212345678901234&ft_hutk=H",
+              async (page, servers) => {
+                await apiKeysPage(page);
+                await page.context().clearCookies();
+                await page.evaluate(async (viewTransition) => {
+                  // biome-ignore lint/suspicious/noExplicitAny: the app's router, as the page holds it
+                  const router: any = (self as any).__TSR_ROUTER__;
+                  router.options.context.queryClient.clear();
+                  await router.navigate({
+                    to: "/settings/api-keys",
+                    search: { from: "new" },
+                    viewTransition,
+                  });
+                }, viewTransition);
+                await page.waitForURL(`${servers.origin}/sign**`);
+                await signIn(page, way);
+                await apiKeysPage(page);
+                expect(sentFields(servers)).toEqual([]);
+                expect(servers.asked).toEqual([
+                  `${servers.origin}/settings/api-keys?from=new`,
+                ]);
+              },
+              true,
+            );
+          }, 90_000);
       }
 
       test(`${way}: home opened signed out lands on home, as before, in ${engine}`, async () => {

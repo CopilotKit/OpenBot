@@ -1,6 +1,9 @@
 /** A hosted OpenBot's sign-in: with the person's account with OpenBot by CopilotKit. */
 
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { parseSearchText } from "@/lib/search-text";
+import { MAX_RETURN_PATH_LENGTH } from "./resume";
+import { RETURN_ADDRESS_MAX } from "./return-address";
 
 /** Where a hosted OpenBot's sign-in starts: the server sends the browser on to that sign-in and back. */
 export const HOSTED_SIGN_IN_PATH = "/api/auth/hosted/sign-in";
@@ -190,6 +193,158 @@ export function withSignUpAttributionAsSent(
 }
 
 /**
+ * The click's fields in `params`, each within the server's bound for it, never a reason for the
+ * sign-in to fail: a campaign tag is cut to it, any other field over it is left out. A name given
+ * twice: its first value. Undefined when none is left.
+ */
+function attributionIn(params: {
+  get(name: string): string | null;
+}): SignUpAttribution | undefined {
+  const attribution: SignUpAttribution = {};
+  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
+    const value = params.get(name);
+    if (typeof value !== "string" || value.length === 0) continue;
+    const max = SIGN_UP_ATTRIBUTION_MAX[name];
+    if (name.startsWith("ft_utm_")) attribution[name] = cutTo(value, max);
+    else if (value.length <= max) attribution[name] = value;
+  }
+  return Object.keys(attribution).length > 0 ? attribution : undefined;
+}
+
+/**
+ * A LANDING TOO LONG TO CARRY. The signed-in gate carries the page a visitor opened to the sign-in
+ * screen (`?next=`), and a page too long for that goes as its path, its query parked in this tab
+ * until sign-in brings them back (`fittedReturnPath`). An ad click can make a landing that long on
+ * its own: five campaign tags of 150 non-Latin characters are 6,845 characters once encoded. Parked
+ * with the rest, the click would never reach the hosted sign-in, and would come back on the address
+ * after it. So the gate takes the click off such a landing first (`signUpClickApart`), and it waits
+ * in this tab (`keepSignUpClick`) for the sign-in screen, which hands it on as its own
+ * (`keptSignUpClick`). A landing short enough to carry keeps its click on `?next=`, as before.
+ */
+const KEPT_CLICK_KEY = "openbot-sign-up-click";
+/** How long a kept click waits: as long as a parked query (a sign-in can take a while, with an email code). */
+const KEPT_CLICK_TTL_MS = 60 * 60_000;
+
+type KeptClick = {
+  returnTo: string;
+  attribution: SignUpAttribution;
+  at: number;
+};
+
+/** What the page does, kept here so a test can stand in for the browser. */
+export const keptClickDeps = {
+  now: () => Date.now(),
+  storage: (): Storage | null => {
+    try {
+      return sessionStore();
+    } catch {
+      return null;
+    }
+  },
+};
+
+/**
+ * `path` (a page on this app, path, query and fragment, as the gate has it) without the ad click,
+ * and the click apart within the server's bounds, when `path` is too long to carry to the sign-in
+ * screen whole (longer than `RETURN_ADDRESS_MAX` on `origin`, or than a `?next=` takes). Any other
+ * path comes back as it was, its click on it. The visitor cookie (`ft_hutk`) comes off with the
+ * rest and is never kept.
+ */
+export function signUpClickApart(
+  path: string,
+  origin: string,
+): { path: string; attribution?: SignUpAttribution } {
+  // Not a path (a gate run with no address): as it was, for the gate's own rules to judge.
+  if (typeof path !== "string") return { path };
+  let url: URL;
+  try {
+    url = new URL(path, origin);
+  } catch {
+    return { path };
+  }
+  if (
+    path.length <= MAX_RETURN_PATH_LENGTH &&
+    url.href.length <= RETURN_ADDRESS_MAX
+  )
+    return { path };
+  const pairs = pairsOf(url.search);
+  if (!pairs.some(({ name }) => CLICK_NAMES.has(name))) return { path };
+  // The rest of the query as it was written, never re-encoded.
+  const rest = pairs
+    .filter(({ name }) => !CLICK_NAMES.has(name))
+    .map(({ pair }) => pair);
+  const without = `${url.pathname}${rest.length > 0 ? `?${rest.join("&")}` : ""}${url.hash}`;
+  const attribution = attributionIn(url.searchParams);
+  return attribution ? { path: without, attribution } : { path: without };
+}
+
+/**
+ * Keeps `attribution` in this tab for the sign-in screen whose return address is `returnTo`, or,
+ * with none, forgets any click kept before: the gate calls it on every visit it sends to sign in, so
+ * a click never outlives the landing it came with. Where there is no storage, the click is lost,
+ * never the sign-in.
+ */
+export function keepSignUpClick(
+  returnTo: string,
+  attribution: SignUpAttribution | undefined,
+): void {
+  const storage = keptClickDeps.storage();
+  if (!storage) return;
+  try {
+    if (!attribution) {
+      storage.removeItem(KEPT_CLICK_KEY);
+      return;
+    }
+    const kept: KeptClick = { returnTo, attribution, at: keptClickDeps.now() };
+    storage.setItem(KEPT_CLICK_KEY, JSON.stringify(kept));
+  } catch {
+    // Full, or refused: the click is lost, the sign-in is not.
+  }
+}
+
+/**
+ * The click the gate kept for a sign-in screen returning to `returnTo`, or undefined: none, another
+ * return address, or older than an hour. Only reads, so a screen drawn twice reads it twice.
+ */
+export function keptSignUpClick(
+  returnTo: string,
+): SignUpAttribution | undefined {
+  let kept: Partial<KeptClick> | null = null;
+  try {
+    const value = keptClickDeps.storage()?.getItem(KEPT_CLICK_KEY) ?? null;
+    kept = value === null ? null : (JSON.parse(value) as Partial<KeptClick>);
+  } catch {
+    return undefined;
+  }
+  if (
+    !kept ||
+    kept.returnTo !== returnTo ||
+    typeof kept.at !== "number" ||
+    keptClickDeps.now() - kept.at > KEPT_CLICK_TTL_MS ||
+    typeof kept.attribution !== "object" ||
+    kept.attribution === null
+  )
+    return undefined;
+  // Only the 15 fields, within their bounds, whatever else the tab's storage holds.
+  const stored = kept.attribution as Record<string, unknown>;
+  return attributionIn({
+    get: (name) => {
+      const value = Object.hasOwn(stored, name) ? stored[name] : undefined;
+      return typeof value === "string" ? value : null;
+    },
+  });
+}
+
+/** Forgets the click kept in this tab: it has gone with the sign-in. */
+export function forgetSignUpClick(): void {
+  try {
+    keptClickDeps.storage()?.removeItem(KEPT_CLICK_KEY);
+  } catch {
+    // Refused: it ends with its hour.
+  }
+}
+
+/**
  * The page sign-in brings the person back to, without the ad click its query carried, and the click
  * apart, for `hostedSignInAddress`. A visitor from an ad lands on this OpenBot with the click on the
  * address, and the signed-in gate carries that address to the sign-in screen (`?next=`): so the click
@@ -210,17 +365,7 @@ export function withoutSignUpAttribution(resumeUrl: string): {
   // Nothing of the click on it: the address exactly as it was.
   if (!pairs.some(({ name }) => CLICK_NAMES.has(name)))
     return { returnTo: resumeUrl };
-  const attribution: SignUpAttribution = {};
-  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
-    // A name given twice: its first value.
-    const value = url.searchParams.get(name);
-    if (value === null || value.length === 0) continue;
-    const max = SIGN_UP_ATTRIBUTION_MAX[name];
-    // Within the server's bound for the field, never a reason for the sign-in to fail: a campaign
-    // tag is cut to it, any other field over it is left out.
-    if (name.startsWith("ft_utm_")) attribution[name] = cutTo(value, max);
-    else if (value.length <= max) attribution[name] = value;
-  }
+  const attribution = attributionIn(url.searchParams);
   // HubSpot's visitor cookie is taken off with the rest and never handed on: anybody can put one on
   // a link. The rest of the query stays as it was written, never re-encoded (as `restoreParkedReturn`).
   const rest = pairs
@@ -233,7 +378,5 @@ export function withoutSignUpAttribution(resumeUrl: string): {
       ? url.origin
       : `${url.origin}${url.pathname}${search}${url.hash}`;
   // Taken off even when none of it is handed on (only a visitor cookie, say, or only values too long).
-  return Object.keys(attribution).length > 0
-    ? { returnTo, attribution }
-    : { returnTo };
+  return attribution ? { returnTo, attribution } : { returnTo };
 }

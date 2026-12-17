@@ -26,7 +26,11 @@ import { ResumeAccountDeletion } from "../components/settings/delete-account";
 import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
-import { withSignUpAttributionAsSent } from "../lib/auth/hosted";
+import {
+  keepSignUpClick,
+  signUpClickApart,
+  withSignUpAttributionAsSent,
+} from "../lib/auth/hosted";
 import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
@@ -38,7 +42,7 @@ import {
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
-import { signInReturnPath } from "../lib/auth/resume";
+import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
@@ -229,19 +233,30 @@ async function guard({ context, location, preload }: GuardArgs) {
      * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
      * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
      */
-    const next = invitationIn(location.pathname)
-      ? undefined
-      : signInReturnPath(
-          preload
-            ? location.href
-            : fittedReturnPath(
-                // An ad click goes as the visitor's address carried it, not as the router rewrote it.
-                withSignUpAttributionAsSent(
-                  location.href,
-                  typeof window === "undefined" ? undefined : window.location,
-                ),
-              ),
-        );
+    let next: string | undefined;
+    if (preload)
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(location.href);
+    else {
+      const landing = invitationIn(location.pathname)
+        ? undefined
+        : signUpClickApart(
+            // An ad click goes as the visitor's address carried it, not as the router rewrote it.
+            withSignUpAttributionAsSent(location.href, window.location),
+            window.location.origin,
+          );
+      next = landing && signInReturnPath(fittedReturnPath(landing.path));
+      /*
+       * The click of a landing too long to carry waits in this tab for the sign-in screen returning
+       * to exactly this page (`keepSignUpClick`), not parked with the rest of its query; any other
+       * visit sent here forgets one kept before.
+       */
+      keepSignUpClick(
+        resumeUrlFor(window.location.origin, undefined, next),
+        landing?.attribution,
+      );
+    }
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
   /*
