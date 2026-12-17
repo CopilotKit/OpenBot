@@ -51,7 +51,8 @@ and the new, and this repository's change follows.
   server change has landed.
 - **From a fork,** the check is red until a maintainer has read the change and runs it.
 - **Never get around it** with an admin merge. App code the server doesn't serve breaks every server
-  change that follows until the server catches up.
+  change that follows until the server catches up. Nobody can: its ruleset has an empty bypass list,
+  admins included, and CI fails on `main` if that ever changes (`scripts/required-checks.ts`).
 
 ## The release note goes in the description, not in CHANGELOG.md
 
