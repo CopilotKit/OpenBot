@@ -85,7 +85,13 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
     _ = listener.Close()
     stopConnection := context.AfterFunc(ctx, func() { _ = connection.Close() })
     defer stopConnection()
-    return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve))
+    linked := func() error {
+        if _, err := fmt.Fprintln(out, "LINKED"); err != nil {
+            return fmt.Errorf("signal verified QEMU link: %w", err)
+        }
+        return nil
+    }
+    return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve, linked))
 }
 
 func readControl(ctx context.Context, control io.Reader, expected chan<- int, admitted chan<- struct{}) error {

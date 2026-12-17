@@ -41,7 +41,7 @@ var (
     gatewayV6 = netip.MustParseAddr("2001:db8:1::1")
 )
 
-func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, dial dialDestination, resolve dnsResolver) error {
+func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, dial dialDestination, resolve dnsResolver, linked func() error) error {
     ctx, cancel := context.WithCancel(ctx)
     defer cancel()
     endpoint := channel.New(maxSessions, maxFrame, tcpip.LinkAddress(gatewayMAC))
@@ -80,6 +80,12 @@ func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, d
         forwardTCP(ctx, request, dial, resolve)
     })
     network.SetTransportProtocolHandler(tcp.ProtocolNumber, forwarder.HandlePacket)
+    if err := linked(); err != nil {
+        cancel()
+        network.Close()
+        network.Wait()
+        return err
+    }
 
     writeResult := make(chan error, 1)
     go func() {
