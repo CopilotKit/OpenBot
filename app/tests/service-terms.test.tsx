@@ -1280,9 +1280,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
             await expectSettled(() =>
               provider(name).locator("[data-provider-letter]").count(),
             ).toBe(1);
-            expect(await provider(name).locator("img[data-mark]").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              provider(name).locator("img[data-mark]").count(),
+            ).toBe(0);
           }
           await provider("Any OpenAI-compatible endpoint")
             .locator(".icon-cloud")
@@ -1311,8 +1311,8 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await expectSettled(() =>
             preview.locator("[data-provider-letter]").count(),
           ).toBe(2);
-          expect(
-            await preview.locator('img[data-mark="Google Gemini"]').count(),
+          await expectSettled(() =>
+            preview.locator('img[data-mark="Google Gemini"]').count(),
           ).toBe(0);
           await shoot(page, "ai-connected-preview", engine, theme, WIDE);
         } finally {
