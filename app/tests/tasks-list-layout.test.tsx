@@ -10,7 +10,6 @@ import type {
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
-import { expectSettled } from "../../tests/support/settled-read";
 import { approvalInboxResponse } from "./approvals-api";
 import {
   bundle,
@@ -29,6 +28,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists, pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Tasks list's screens outside the Chief of Staff's own Tasks tab, read whole at a phone's width,
@@ -397,60 +397,62 @@ async function cut(page: Page, selector: string) {
 const themes = shots ? THEMES : (["light"] as const);
 
 describe.skipIf(!asked)("the Tasks list's screens", () => {
-  /*
-   * The Bots page's Needs you strip is gone: what needs the person is the Needs you sheet, opened
-   * from its row at the top of Conversations, over whatever page is open. Read whole at each width:
-   * its count and Now badge, what a Bot is stopped on first, then what the Bots found, and no row
-   * wider than the sheet.
-   */
   for (const width of WIDTHS)
-    test(`the Needs you sheet lists what waits, in two groups, and fits at ${width}px`, async () => {
+    test(`the Bots page's Needs you strip opens Tasks and fits at ${width}px`, async () => {
       for (const theme of themes) {
         const page = await open("/bots", theme, width, (page) =>
-          page.getByRole("heading", { level: 1, name: "Bots" }).waitFor(),
+          page
+            .getByRole("link", { name: "3 things need you. Open Tasks" })
+            .waitFor(),
         );
         try {
-          await page.evaluate(() =>
-            (window as unknown as { openNeedsYou: () => void }).openNeedsYou(),
+          const strip = page.getByRole("link", {
+            name: "3 things need you. Open Tasks",
+          });
+          await expectSettled(() => strip.getAttribute("href")).toBe(
+            "/chief-of-staff/tasks",
           );
-          const sheet = page.locator("[data-needs-you-panel]");
-          await sheet.waitFor();
-          await expectSettled(() => sheet.getByText("1 now").isVisible()).toBe(
+          await expectSettled(() => strip.getByText("1 now").isVisible()).toBe(
             true,
           );
-          await expectSettled(() =>
-            sheet
-              .locator("section")
-              .evaluateAll((groups) =>
-                groups.map((group) => group.getAttribute("aria-label")),
-              ),
-          ).toEqual(["Waiting on you", "Found by your Bots"]);
-          await expectSettled(() =>
-            sheet.locator("[data-slot=task-list-entry]").count(),
-          ).toBe(3);
-          // No row runs past the sheet's edge, at a phone's width either.
+          expect(await measured(page)).toEqual({
+            sideways: false,
+            cut: [],
+            dialogInside: true,
+          });
+          // The count and the Now badge are read whole; only the names under them may be cut.
           expect(
-            await sheet.evaluate((panel) => {
-              const edge = panel.getBoundingClientRect().right;
-              return [
-                ...panel.querySelectorAll<HTMLElement>(
-                  "[data-slot=task-list-entry]",
-                ),
-              ]
-                .filter((row) => row.getBoundingClientRect().right > edge + 0.5)
-                .map((row) => row.textContent?.trim() ?? "");
-            }),
+            await cut(page, "[data-needs-you-strip] [data-slot=item-title]"),
           ).toEqual([]);
+          /*
+           * FOUND IN THIS TEST'S SCREENSHOTS at 1440: the names ran to two clamped lines and cut
+           * "and 1 more" to "and 1…". How many more is said whole, on the strip, at every width.
+           * And then: two names shared the line, a long first one cut the second away, and the
+           * line read one name and "and 1 more" under "3 things need you". It names one now, so
+           * the name you see and "and N more" add up to the headline.
+           */
+          const names = await strip
+            .locator("[data-slot=item-description] .truncate")
+            .count();
+          expect(names).toBe(1);
+          const rest = strip.getByText("· and 2 more");
+          await expectSettled(() => rest.isVisible()).toBe(true);
           expect(
-            await page.evaluate(
-              () =>
-                document.documentElement.scrollWidth <=
-                document.documentElement.clientWidth,
-            ),
+            await rest.evaluate((element) => {
+              const rect = element.getBoundingClientRect();
+              const box = (
+                element.closest("[data-slot=item-description]") as HTMLElement
+              ).getBoundingClientRect();
+              return (
+                rect.right <= box.right + 0.5 &&
+                rect.bottom <= box.bottom + 0.5 &&
+                element.scrollWidth <= element.clientWidth + 1
+              );
+            }),
           ).toBe(true);
           await shoot(
             page,
-            `tasks-list-needs-you-sheet-${engine}-${theme}-${width}`,
+            `tasks-list-bots-strip-${engine}-${theme}-${width}`,
           );
         } finally {
           await page.close();

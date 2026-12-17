@@ -1049,9 +1049,9 @@ test("a Bot's row is filled only on hover, not for being where the page is", asy
     name: botLink("Invoice Review"),
   });
   const row = bot.closest("[data-slot=bot-row]") as HTMLElement;
-  expect(bot.className.split(/\s+/)).not.toContain("bg-sidebar-accent");
-  expect(row.className.split(/\s+/)).not.toContain("bg-sidebar-accent");
-  expect(row.className.split(/\s+/)).toContain("hover:bg-sidebar-accent");
+  expect(bot.className.split(/\s+/)).not.toContain("bg-foreground/5");
+  expect(row.className.split(/\s+/)).not.toContain("bg-foreground/5");
+  expect(row.className.split(/\s+/)).toContain("hover:bg-foreground/5");
 });
 
 test("right-clicking a Bot offers its page, Manage", async () => {

@@ -4,9 +4,8 @@ import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /**
- * The Chief of Staff's address. Its page is its conversation's own, which this opens in place once it
- * is known (`ChiefOfStaffChatTab`); the conversation page adds what needs the person, Look now, its
- * settings and the links to All tasks and Made (`in-conversation.tsx`).
+ * The Chief of Staff's page, on its first tab, Chat: its conversation. One click from anywhere, as
+ * the main menu's first entry. Tasks and Made are the tabs beside it, each an address of its own.
  */
 export const Route = createFileRoute("/_authed/_app/chief-of-staff/")({
   loader: ({ context }) =>

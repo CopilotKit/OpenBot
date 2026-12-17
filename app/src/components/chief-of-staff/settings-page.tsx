@@ -61,7 +61,7 @@ import {
 } from "./coverage-rows";
 import { MorningBriefRow } from "./morning-brief-row";
 import { ProactivityOffNotice } from "./off-notice";
-import { lookWhen, StatusLine, WHAT_IT_DOES } from "./page-frame";
+import { lookWhen, WHAT_IT_DOES } from "./page-frame";
 import { looksLine } from "./schedule";
 import { ChooseBotRow, PauseRow } from "./sees-more";
 
@@ -138,13 +138,7 @@ export function ChiefOfStaffSettingsPage() {
     <PageShell
       className={WHOLE_ROWS}
       backButton={BACK_TO_PAGE}
-      description={
-        <>
-          How your Chief of Staff looks, which Bots it covers and how it reaches
-          you.
-          {chief ? <StatusLine chief={chief} /> : null}
-        </>
-      }
+      description="How your Chief of Staff looks, which Bots it covers and how it reaches you."
       learnMore={WHAT_IT_DOES}
       title="Chief of Staff settings"
     >

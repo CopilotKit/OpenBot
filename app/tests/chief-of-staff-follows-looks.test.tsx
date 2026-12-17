@@ -37,9 +37,9 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { applyHint } from "@/lib/live/apply-hints";
 import {
-  HINT_KINDS,
   type HintKind,
   hinted,
+  HINT_KINDS,
   noteKindsSent,
 } from "@/lib/live/hinted";
 import {
@@ -49,7 +49,6 @@ import {
 import { proactivityPauseQueryOptions } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
-import { Route as SettingsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.index";
 import { Route as TasksRoute } from "@/routes/_authed/_app/chief-of-staff.tasks";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
@@ -77,14 +76,6 @@ import { settleReactWork } from "./settle-react-work";
  * socket as it now does, and what is on screen moves with no reload.
  */
 
-const usageWindow = {
-  from: "2026-12-11T00:00:00.000Z",
-  to: "2026-12-11T23:59:59.000Z",
-  looks: 1,
-  checkedNotWoken: 0,
-  byBot: [],
-  byWake: [],
-};
 const ORG = "default";
 const BASE = `${ORGANIZATION_PATH}/people/me/chief-of-staff`;
 const PERSON = `${ORGANIZATION_PATH}/people/me`;
@@ -229,13 +220,7 @@ const serve = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path === `${PERSON}/proactivity/activity`)
     return NativeResponse.json({ looks: server.looks, nextCursor: null });
   if (path === `${PERSON}/proactivity/usage`)
-    return NativeResponse.json({
-      looksPerDay: 24,
-      timeZone: "UTC",
-      // The whole answer the spec promises: the Settings page reads today's and the week's looks.
-      today: usageWindow,
-      week: usageWindow,
-    });
+    return NativeResponse.json({ looksPerDay: 24, timeZone: "UTC" });
   if (path === `${BASE}/closed-items`)
     return NativeResponse.json({ items: [], nextCursor: null });
   if (path === PREFERENCES_PATH)
@@ -308,7 +293,6 @@ async function drawn(at: string) {
     routeTree: root.addChildren([
       route("/chief-of-staff", () => <p>Chat tab</p>),
       route("/chief-of-staff/tasks", TasksRoute.options.component),
-      route("/chief-of-staff/settings", SettingsRoute.options.component),
       route(
         "/chief-of-staff/settings/activity",
         ActivityRoute.options.component,
@@ -339,15 +323,9 @@ function lookEnds(socket: ServerSocket) {
 const statusOf = (view: ReturnType<typeof render>) =>
   view.container.querySelector("[data-slot=chief-of-staff-status]");
 
-/*
- * The status line is under its Settings' sentence now: its page is its conversation, whose header has
- * Look now and no status line. A look running when Settings opens, then ending on the server.
- */
-test("a look ending moves the status line on its Settings, with no reload", async () => {
-  server.hasLooked = true;
-  server.lastRun = { startedAt, outcome: "running", itemsRaised: 0, why: null };
-  server.looks = [look("running")];
-  const { view, socket } = await drawn("/chief-of-staff/settings");
+test("the first look ending moves the header's status line, with no reload", async () => {
+  const { view, socket } = await drawn("/chief-of-staff/tasks");
+  // Its first look runs as the page opens: the status line says it is looking.
   await waitFor(() =>
     expect(statusOf(view)?.getAttribute("data-last-look")).toBe("running"),
   );
