@@ -103,7 +103,17 @@ function groupMessageOf(
     ...(message.consent === undefined ? {} : { consent: message.consent }),
     ...(message.runId ? { runId: message.runId } : {}),
     ...(message.steps?.length
-      ? { steps: message.steps.map((step) => ({ name: step.name })) }
+      ? {
+          steps: message.steps.map((step) => ({
+            name: step.name,
+            ...(step.id ? { id: step.id } : {}),
+            ...(step.arguments === undefined
+              ? {}
+              : { arguments: step.arguments }),
+            ...(step.result === undefined ? {} : { result: step.result }),
+            ...(step.cut ? { cut: true as const } : {}),
+          })),
+        }
       : {}),
     ...(message.files?.length
       ? {
@@ -118,6 +128,16 @@ function groupMessageOf(
       : {}),
   };
 }
+
+/** One tool call a Bot's line made, as the API answers it (`ConversationStep`). */
+export type GroupStep = {
+  name: string;
+  id?: string;
+  arguments?: string;
+  result?: string;
+  /** Its arguments or answer were too long to keep whole: drawn as its plain line, never its card. */
+  cut?: true;
+};
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
 export type GroupMessage = {
@@ -156,8 +176,11 @@ export type GroupMessage = {
   sending?: true;
   /** A shared conversation's Bot line once it has started: the run it is, to follow it live. */
   runId?: string;
-  /** The tools a shared conversation's Bot line used, by name, in order. */
-  steps?: { name: string }[];
+  /**
+   * The tools a Bot's line used, in order, with each call's id, arguments and answer, drawn as a
+   * conversation of one draws them (`BotTurnSteps`). An older server sends the names alone.
+   */
+  steps?: GroupStep[];
 };
 export type GroupPerson = {
   userId: string;

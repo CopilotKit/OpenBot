@@ -336,7 +336,9 @@ describe("a Bot's line", () => {
     ];
     for (const event of events) reply = applyRunEvent(reply, event);
     expect(reply.text).toBe("Hello");
-    expect(reply.steps).toEqual([{ id: "t1", name: "web_search", done: true }]);
+    expect(reply.steps).toEqual([
+      { id: "t1", name: "web_search", done: true, arguments: "" },
+    ]);
     expect(reply.ended).toBe("finished");
     expect(shownText("Hel", reply)).toBe("Hello");
     expect(shownText("Hello there", reply)).toBe("Hello there");
