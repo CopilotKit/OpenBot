@@ -177,9 +177,9 @@ card says it waited too long, and **Continue without it** lets it go on without 
   as one that trashes mail by changing its labels (`GMAIL_BATCH_MODIFY_MESSAGES` with the `TRASH`
   label). Turn on Auto-review or Extra vigilant, or add a rule, to cover it.
 
-## A Bot's connectors (Bot Admin)
+## A Bot's connectors (Bot admin)
 
-Where your organization has Bot Admin, each Bot has a **Connectors** tab: every app the Bot uses,
+Where your organization has Bot admin, each Bot has a **Connectors** tab: every app the Bot uses,
 one row each. A row shows the app, what it is, how many of its actions are on and how many ask first
 ("4 of 5 actions on, 1 ask first"), and whose account it acts in: **Each person's own account**, or
 **Shared account, set up by** whoever connected it.
@@ -195,6 +195,11 @@ an admin can change levels; everyone else who can use the Bot sees them.
 
 **Defaults.** An app added to a Bot starts with reads and ordinary changes Allowed; sending,
 sharing, posting, paying, and changing sign-in or security settings Ask first; and deleting Off.
+
+**Bots you already had keep what they did.** On a Bot from before Bot admin, nothing changes until
+somebody sets a level: an action the Bot was given stays Allowed, and one it wasn't stays Off. Such
+an action reads "Not set on this Bot yet, so it works as before". Where that differs from the
+default, its level menu offers **Reset to default**, which sets the level a newly added app gets.
 
 **The organization's setting wins.** Where an admin set an action to Ask first or Off for every Bot,
 that level holds on this Bot too. The action shows it with a lock and "Set by your admin for every

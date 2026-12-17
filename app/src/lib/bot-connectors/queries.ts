@@ -13,7 +13,7 @@ import type {
 import { organizationId } from "@/lib/api/request";
 
 /**
- * A Bot's connectors (Bot Admin): each app it uses, with one level per action (Allowed, Ask first or
+ * A Bot's connectors (Bot admin): each app it uses, with one level per action (Allowed, Ask first or
  * Off), read through the API's generated client.
  */
 
@@ -103,4 +103,13 @@ export function accountInWords(
       : "Shared account";
   if (account.mode === "none") return "No account needed";
   return "Each person's own account";
+}
+
+/**
+ * Whether "Reset to default" changes anything for an action: its level isn't already the one a newly
+ * added app would get. An action nobody set (`chosen` false) carries on from before Bot admin, so it
+ * can differ from its default; one already at its default has nothing to reset.
+ */
+export function resettable(action: BotConnectorAction): boolean {
+  return levelOf(action.level) !== levelOf(action.defaultLevel);
 }

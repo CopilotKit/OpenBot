@@ -9,7 +9,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
- * Bot Admin's connector cards in a real browser: `set_bot_connector_levels` and `add_bot_connector`,
+ * Bot admin's connector cards in a real browser: `set_bot_connector_levels` and `add_bot_connector`,
  * done, running, refused and failed, and waiting on the person as their approval cards, beside the
  * Connectors tab they change. Drawn by the call's name and result as the transcript draws them.
  *
@@ -190,6 +190,8 @@ type Drawn = {
   /** Each level row: the action, and its level before and after. */
   levels: { action: string; before: string | null; after: string | null }[];
   link: string | null;
+  /** The card's reason line (why it was refused or failed), where it has one. */
+  reason: string | null;
   inside: boolean;
 };
 
@@ -216,6 +218,10 @@ function read(page: Page): Promise<Record<string, Drawn>> {
         link:
           card.querySelector("a[data-screen-link]")?.getAttribute("href") ??
           null,
+        reason:
+          card
+            .querySelector('[role="status"], [role="alert"]')
+            ?.textContent?.trim() || null,
         inside: box.left >= 0 && box.right <= innerWidth + 0.5,
       };
     }
@@ -223,7 +229,7 @@ function read(page: Page): Promise<Record<string, Drawn>> {
   }) as Promise<Record<string, Drawn>>;
 }
 
-describe.skipIf(!asked)("Bot Admin's connector cards", () => {
+describe.skipIf(!asked)("Bot admin's connector cards", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [
@@ -276,12 +282,16 @@ describe.skipIf(!asked)("Bot Admin's connector cards", () => {
               levels: [],
               link: null,
             });
-            for (const part of ["levels-refused", "add-refused"])
+            // Refused before any change was worked out (the server checks first): the card says
+            // so, with the server's reason, and offers nothing to open.
+            for (const part of ["levels-refused", "add-refused"]) {
               expect(cards[part]).toMatchObject({
                 state: "refused",
                 levels: [],
                 link: null,
               });
+              expect(cards[part]?.reason).toBeTruthy();
+            }
             expect(cards["levels-failed"]).toMatchObject({
               state: "failed",
               link: null,

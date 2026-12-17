@@ -5,9 +5,9 @@ import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
- * A Bot's Connectors (Bot Admin): each app it uses, with one level per action, and its own computer.
- * Only where the server offers Bot Admin (`useBotAdmin`); anywhere else the address leads to the
- * Bot's page. Bot Admin's Bot page mounts the same `ConnectorsTab` as its Connectors tab.
+ * A Bot's Connectors (Bot admin): each app it uses, with one level per action, and its own computer.
+ * Only where the server offers Bot admin (`useBotAdmin`); anywhere else the address leads to the
+ * Bot's page. Bot admin's Bot page mounts the same `ConnectorsTab` as its Connectors tab.
  *
  * `?open=` is an app to show open, as after Add connector.
  */

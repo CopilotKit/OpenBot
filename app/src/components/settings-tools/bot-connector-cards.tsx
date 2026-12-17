@@ -24,7 +24,7 @@ import { actionName, botNamed } from "./update-bot-apps-card";
 import { AskedList } from "./update-my-settings-card";
 
 /**
- * The chat cards for Bot Admin's connector tools, drawn as the Connectors tab draws a connector: the
+ * The chat cards for Bot admin's connector tools, drawn as the Connectors tab draws a connector: the
  * app's mark, its name, how many actions are on, whose account it acts in, then each action that
  * moved, its level before and after as the tab's own level badges. Live, on the approval card, and
  * after a reload from what the tool answered.

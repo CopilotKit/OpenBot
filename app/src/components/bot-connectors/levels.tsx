@@ -4,8 +4,10 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { statusInk } from "@/components/ui/status-tint";
@@ -49,12 +51,18 @@ export function LevelMenu({
   level,
   disabled,
   onPick,
+  resetTo,
 }: {
   /** The action's name in words, for the control's accessible name. */
   name: string;
   level: ActionLevel;
   disabled?: boolean;
-  onPick: (level: ActionLevel) => void;
+  onPick: (level: ActionLevel | "default") => void;
+  /**
+   * The level a newly added app gives this action, where it differs from the one it has now: the
+   * menu then offers "Reset to default" under the three levels. Absent where it would change nothing.
+   */
+  resetTo?: ActionLevel;
 }) {
   return (
     <DropdownMenu>
@@ -97,6 +105,23 @@ export function LevelMenu({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {resetTo ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="items-start py-1.5"
+              data-reset
+              onClick={() => onPick("default")}
+            >
+              <span className="flex flex-col">
+                <span>Reset to default</span>
+                <span className="text-muted-foreground text-xs">
+                  {LEVELS[resetTo].label}, as for a newly added app.
+                </span>
+              </span>
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

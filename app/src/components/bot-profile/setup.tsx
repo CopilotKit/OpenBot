@@ -274,8 +274,8 @@ export function IsolatedRow({
   onSave: (isolated: boolean) => Promise<unknown>;
   /**
    * The row's title, and the sentence it says wherever the switch does what it says (on and
-   * working, or off and free to turn on): Bot Admin's Connectors tab names the same switch "Private
-   * computer for this bot". Every other case keeps its own sentence (withdrawn, gone, unavailable).
+   * working, or off and free to turn on): Bot admin's Connectors tab names the same switch "Private
+   * computer for this Bot". Every other case keeps its own sentence (withdrawn, gone, unavailable).
    */
   words?: { title: string; description: string };
 }) {

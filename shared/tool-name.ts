@@ -424,7 +424,7 @@ export function settingsAsk(
     }
     case "set_bot_connector_levels":
     case "add_bot_connector": {
-      // Bot Admin's Connectors: the Bot by the name its preview gives (`change.bot`), the app by
+      // Bot admin's Connectors: the Bot by the name its preview gives (`change.bot`), the app by
       // the key the call names ("change what Deal Desk can do in Gmail", "add Slack to Deal Desk").
       const change =
         target && typeof target === "object"

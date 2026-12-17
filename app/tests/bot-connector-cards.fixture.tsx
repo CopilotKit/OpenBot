@@ -23,7 +23,7 @@ import {
 } from "./bot-connectors-fake";
 
 /**
- * Bot Admin's connector cards, `set_bot_connector_levels` and `add_bot_connector`, in every state a
+ * Bot admin's connector cards, `set_bot_connector_levels` and `add_bot_connector`, in every state a
  * conversation draws them in, beside the Connectors tab they change, as a page of its own for
  * bot-connector-cards.test.tsx to load in a real browser.
  *

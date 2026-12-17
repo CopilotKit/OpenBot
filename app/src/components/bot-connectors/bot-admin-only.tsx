@@ -4,11 +4,11 @@ import type * as React from "react";
 import { botAdminQueryOptions } from "@/lib/deployment/queries";
 
 /**
- * A Bot Admin screen, drawn only where the server offers Bot Admin to this person (slice 0's read,
+ * A Bot admin screen, drawn only where the server offers Bot admin to this person (slice 0's read,
  * the one `useBotAdmin` reads). Nothing while the answer is on its way; anywhere it isn't exactly true
  * (no, an older server, a failed read), the address leads to the Bot's own page, as if the screen
- * didn't exist. A 403 `BOT_ADMIN_OFF` from any Bot Admin request reads it again (query-client.ts), so
- * a screen open when Bot Admin is switched off leaves at once.
+ * didn't exist. A 403 `BOT_ADMIN_OFF` from any Bot admin request reads it again (query-client.ts), so
+ * a screen open when Bot admin is switched off leaves at once.
  */
 export function BotAdminOnly({
   agentId,

@@ -42,6 +42,7 @@ import {
   levelOf,
   lockedBy,
   readsOnly,
+  resettable,
 } from "@/lib/bot-connectors/queries";
 import { failureOf, failureSaid, loadFailure } from "@/lib/load-failure";
 import { toolInWords } from "@/lib/plugins/tool-words";
@@ -56,10 +57,10 @@ export const PRIVATE_COMPUTER = {
 };
 
 /**
- * A Bot's Connectors (Bot Admin): every app it uses, one row each, opening to its actions grouped
+ * A Bot's Connectors (Bot admin): every app it uses, one row each, opening to its actions grouped
  * Read and Write, each with one level (Allowed, Ask first or Off); then the Bot's own computer.
  *
- * Self-contained, so Bot Admin's Bot page mounts it as its Connectors tab (slice 1) and the route
+ * Self-contained, so Bot admin's Bot page mounts it as its Connectors tab (slice 1) and the route
  * `/bots/$agentId/connectors` draws it on its own until then. A level is the server's answer: the
  * row's count and every action's level are drawn from it, never worked out here.
  */
@@ -337,12 +338,17 @@ function ActionRow({
   const pending = update.isPending
     ? update.variables?.levels[0]?.level
     : undefined;
-  const level: ActionLevel =
-    pending && pending !== "default" ? pending : levelOf(action.level);
+  const level: ActionLevel = pending
+    ? levelOf(pending === "default" ? action.defaultLevel : pending)
+    : levelOf(action.level);
+  // Nobody set a level for this action on this Bot: it carries on as it did before Bot admin
+  // (allowed where the Bot was given it, off where not), which is not its default.
+  const carriedOver = !action.chosen && !pending;
   return (
     <div
       className="flex items-start gap-3 py-2"
       data-action={action.action}
+      data-chosen={action.chosen ? "true" : "false"}
       data-level={locked ?? levelOf(action.effectiveLevel)}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -354,6 +360,13 @@ function ActionRow({
           <span className="flex items-center gap-1 text-muted-foreground text-xs">
             <IconLock aria-hidden className="size-3" />
             Set by your admin for every Bot
+          </span>
+        ) : carriedOver ? (
+          <span
+            className="text-muted-foreground text-xs"
+            data-slot="carried-over"
+          >
+            Not set on this Bot yet, so it works as before
           </span>
         ) : null}
         {update.error ? (
@@ -370,6 +383,7 @@ function ActionRow({
             disabled={update.isPending}
             level={level}
             name={label}
+            resetTo={resettable(action) ? levelOf(action.defaultLevel) : undefined}
             onPick={(next) =>
               update.mutate({
                 botId: agentId,

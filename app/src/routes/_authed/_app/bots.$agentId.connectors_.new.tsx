@@ -7,8 +7,8 @@ import { agentQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
 
 /**
- * Add connector (Bot Admin): an app the organization added, put on this Bot with every action at its
- * default level. Back leads to the Bot's Connectors. Only where the server offers Bot Admin.
+ * Add connector (Bot admin): an app the organization added, put on this Bot with every action at its
+ * default level. Back leads to the Bot's Connectors. Only where the server offers Bot admin.
  */
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/connectors_/new",

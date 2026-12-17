@@ -32,6 +32,7 @@ import { queryClient } from "@/query-client";
 import {
   type ConnectorsState,
   connectorOf,
+  defaultOf,
   FORWARD,
   GMAIL,
   type Level,
@@ -42,7 +43,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A Bot's Connectors (Bot Admin), against the API as the spec gives it: the MSW handlers Orval
+ * A Bot's Connectors (Bot admin), against the API as the spec gives it: the MSW handlers Orval
  * generates beside the client, at the API's own addresses, answering from one stateful server whose
  * Gmail is the whole of Gmail's recorded catalogue (63 actions), not two made-up tools.
  *
@@ -89,8 +90,8 @@ const server = setupServer(
     };
     for (const { action, level } of body.levels) {
       const key = `${params.appId}/${action}`;
-      if (level === "default") delete state.chosen[key];
-      else state.chosen[key] = level;
+      // `default` sets the level a newly added app gets, and the level is then set on this Bot.
+      state.chosen[key] = level === "default" ? defaultOf(action) : level;
     }
     return connectorOf(state, params.appId);
   }),
@@ -267,6 +268,59 @@ test("a level picked from an action's menu is saved, and the row's count follows
   );
 });
 
+test("a Bot from before Bot admin keeps what it did until a level is set, and Reset to default sets the default", async () => {
+  const DELETE = "GMAIL_DELETE_MESSAGE";
+  // The Bot was given deleting mail before Bot admin, so it carries on Allowed, though deleting's
+  // default is Off. Sending was never set either, and is at its default already.
+  state = {
+    apps: [GMAIL],
+    chosen: {},
+    before: { [`${GMAIL}/${DELETE}`]: "allowed" },
+  };
+  expect(defaultOf(DELETE)).toBe("off");
+  const user = userEvent.setup({ document });
+  const { view } = draw(`/bots/deal-desk/connectors?open=${GMAIL}`);
+
+  const remove = await waitFor(() => {
+    const row = actionRow(view.container, DELETE);
+    expect(row).not.toBeNull();
+    return row;
+  });
+  // Its carried-over level, not its default, marked as not set on this Bot.
+  expect(remove.getAttribute("data-level")).toBe("allowed");
+  expect(remove.getAttribute("data-chosen")).toBe("false");
+  expect(remove.querySelector('[data-slot="carried-over"]')).not.toBeNull();
+
+  // Sending is at its default: its menu has nothing to reset.
+  await user.click(within(actionRow(view.container, SEND)).getByRole("button"));
+  await waitFor(() =>
+    expect(
+      document.querySelector('[role="menuitemradio"][data-level="ask"]'),
+    ).not.toBeNull(),
+  );
+  expect(document.querySelector("[data-reset]")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(document.querySelector('[role="menuitemradio"]')).toBeNull(),
+  );
+
+  // Deleting differs from its default: Reset to default is offered, and sets it.
+  await user.click(within(remove).getByRole("button"));
+  const reset = await waitFor(() => {
+    const item = document.querySelector("[data-reset]") as HTMLElement | null;
+    expect(item).not.toBeNull();
+    return item as HTMLElement;
+  });
+  await user.click(reset);
+  await waitFor(() => {
+    const row = actionRow(view.container, DELETE);
+    expect(row.getAttribute("data-level")).toBe("off");
+    expect(row.getAttribute("data-chosen")).toBe("true");
+    expect(row.querySelector('[data-slot="carried-over"]')).toBeNull();
+  });
+  expect(state.chosen[`${GMAIL}/${DELETE}`]).toBe("off");
+});
+
 test("an action the admin closed for every Bot is locked at the admin's level, with no menu", async () => {
   state = { apps: ["composio-gmail"], chosen: {} };
   const { view } = draw("/bots/deal-desk/connectors?open=composio-gmail");
@@ -287,7 +341,7 @@ test("an action the admin closed for every Bot is locked at the admin's level, w
   expect(within(forward).queryByRole("button")).toBeNull();
 });
 
-test("outside Bot Admin, Connectors and Add connector go back to the Bot's page and ask nothing of connectors", async () => {
+test("outside Bot admin, Connectors and Add connector go back to the Bot's page and ask nothing of connectors", async () => {
   for (const offered of [false, undefined]) {
     state = { apps: ["composio-gmail"], chosen: {} };
     botAdmin = offered;
@@ -365,7 +419,7 @@ test("switched off while the screen is open, a 403 BOT_ADMIN_OFF reads the gate 
     }),
   );
 
-  // The server turns Bot Admin off: the next Bot Admin request is refused by its code, and the
+  // The server turns Bot admin off: the next Bot admin request is refused by its code, and the
   // deployment answer now says no. The gate's own read is still fresh, so only the refusal can tell.
   botAdmin = false;
   server.use(

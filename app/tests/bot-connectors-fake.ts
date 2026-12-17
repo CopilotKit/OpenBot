@@ -42,6 +42,12 @@ export const FORWARD = "GMAIL_FORWARD_MESSAGE";
 export type ConnectorsState = {
   apps: string[];
   chosen: Record<string, Level>;
+  /**
+   * Levels carried on from before Bot admin, by ref, for actions nobody has set on this Bot: allowed
+   * where the Bot was given the action, off where it wasn't. An action in neither map is at its
+   * default, as on an app newly added.
+   */
+  before?: Record<string, Level>;
   /** Who connected a shared account, by app. */
   sharedBy?: Record<string, string>;
 };
@@ -52,8 +58,9 @@ export function actionsOf(
 ): BotConnectorAction[] {
   return (CATALOGUES[appId] ?? []).map((entry) => {
     const defaultLevel = defaultOf(entry.slug);
-    const chosen = state.chosen[`${appId}/${entry.slug}`];
-    const level = chosen ?? defaultLevel;
+    const ref = `${appId}/${entry.slug}`;
+    const chosen = state.chosen[ref];
+    const level = chosen ?? state.before?.[ref] ?? defaultLevel;
     const organizationLevel: Level | null =
       entry.slug === FORWARD ? "off" : null;
     return {

@@ -422,9 +422,9 @@ function askWhetherStillMemberWhenRefused(
 }
 
 /**
- * A refusal saying Bot Admin isn't offered here (403 `BOT_ADMIN_OFF`), from any Bot Admin read or
+ * A refusal saying Bot admin isn't offered here (403 `BOT_ADMIN_OFF`), from any Bot admin read or
  * write: the server switched it off while the tab stayed open. Whether it is offered is read again, so
- * every Bot Admin screen and link hides at once rather than at the next minute's read. Known by the
+ * every Bot admin screen and link hides at once rather than at the next minute's read. Known by the
  * refusal's code, never its sentence. Not for that read itself, which never answers with it.
  */
 function askAgainWhetherBotAdminWhenRefused(

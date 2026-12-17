@@ -6,7 +6,7 @@ import {
 import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 
 /**
- * The cards for what a Bot's Connectors tab does (Bot Admin): `set_bot_connector_levels` and
+ * The cards for what a Bot's Connectors tab does (Bot admin): `set_bot_connector_levels` and
  * `add_bot_connector`, drawn as the tab draws a connector.
  */
 export const botConnectorSettingsToolCards: SettingsToolCards = {

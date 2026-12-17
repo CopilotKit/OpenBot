@@ -27,7 +27,7 @@ import { queryClient } from "@/query-client";
 const SEARCH_FROM = 8;
 
 /**
- * Add connector (Bot Admin): the organization's apps this Bot doesn't use yet, one row each with Add.
+ * Add connector (Bot admin): the organization's apps this Bot doesn't use yet, one row each with Add.
  * Adding puts every action at its default level (the server's), then goes back to Connectors with
  * the new app open. Its own screen, not a dialog (`openbot-screen-layout`, Screens, Not Dialogs).
  *
