@@ -140,6 +140,17 @@ export const createBotRoutineTriggerBodyDestinationEventKeyMax = 200;
 export const createBotRoutineTriggerBodyDestinationEventKeyRegExp = new RegExp(
   "\\{[^{}]+\\}",
 );
+export const createBotRoutineTriggerBodyOnlyIfWordsMax = 500;
+
+export const createBotRoutineTriggerBodyOnlyIfWordsRegExp = new RegExp("\\S");
+export const createBotRoutineTriggerBodyOnlyIfRulesItemFieldMax = 200;
+
+export const createBotRoutineTriggerBodyOnlyIfRulesItemFieldRegExp = new RegExp(
+  "^[A-Za-z0-9_$-]+(\\.[A-Za-z0-9_$-]+)*$",
+);
+export const createBotRoutineTriggerBodyOnlyIfRulesItemValueMax = 500;
+
+export const createBotRoutineTriggerBodyOnlyIfRulesMax = 10;
 
 export const CreateBotRoutineTriggerBody = zod.object({
   appId: zod
@@ -199,6 +210,58 @@ export const CreateBotRoutineTriggerBody = zod.object({
         ),
     })
     .optional(),
+  onlyIf: zod
+    .object({
+      words: zod
+        .string()
+        .min(1)
+        .max(createBotRoutineTriggerBodyOnlyIfWordsMax)
+        .regex(createBotRoutineTriggerBodyOnlyIfWordsRegExp)
+        .optional()
+        .describe("The condition in words. Required for bot."),
+      checkedBy: zod
+        .enum(["rule", "bot"])
+        .describe("As BotRoutineOnlyIf's checkedBy."),
+      rules: zod
+        .array(
+          zod.object({
+            field: zod
+              .string()
+              .min(1)
+              .max(createBotRoutineTriggerBodyOnlyIfRulesItemFieldMax)
+              .regex(createBotRoutineTriggerBodyOnlyIfRulesItemFieldRegExp)
+              .describe("As BotRoutineOnlyIfRuleAnswer's field."),
+            operator: zod
+              .enum([
+                "equals",
+                "not_equals",
+                "contains",
+                "not_contains",
+                "starts_with",
+                "is_one_of",
+                "is_not_one_of",
+                "exists",
+                "not_exists",
+              ])
+              .describe("As BotRoutineOnlyIfRuleAnswer's operator."),
+            value: zod
+              .string()
+              .max(createBotRoutineTriggerBodyOnlyIfRulesItemValueMax)
+              .optional()
+              .describe(
+                "As BotRoutineOnlyIfRuleAnswer's value. Required for every operator but exists and not_exists.",
+              ),
+          }),
+        )
+        .min(1)
+        .max(createBotRoutineTriggerBodyOnlyIfRulesMax)
+        .optional()
+        .describe("Required for rule. All of them must match."),
+    })
+    .optional()
+    .describe(
+      "Its Only if condition, checked on each event before its run starts. Left out, every event runs it.",
+    ),
 });
 
 export const createBotRoutineTriggerResponseRoutineTimezoneRegExp = new RegExp(
@@ -212,6 +275,8 @@ export const createBotRoutineTriggerResponseRoutineDestinationTitleTemplateMax =
 export const createBotRoutineTriggerResponseRoutineDestinationEventKeyMax = 200;
 
 export const createBotRoutineTriggerResponseRoutineLastTestOneSimulatedWritesMin = 0;
+
+export const createBotRoutineTriggerResponseRoutineOnlyIfOneRulesMax = 10;
 
 export const CreateBotRoutineTriggerResponse = zod.object({
   routine: zod
@@ -258,7 +323,7 @@ export const CreateBotRoutineTriggerResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.",
+              "The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.",
             ),
           does: zod
             .string()
@@ -471,12 +536,12 @@ export const CreateBotRoutineTriggerResponse = zod.object({
                   answer: zod
                     .string()
                     .describe(
-                      "yes or no, or none when there is no condition, so it always runs. An app reads a value it doesn't know as none.",
+                      "yes or no, or none when there is no condition, so it always runs. failed when the check couldn't answer, so the test didn't run, as a real run wouldn't. On no the test stops there, as a real run is skipped, with status skipped. An app reads a value it doesn't know as none.",
                     ),
                   words: zod
                     .string()
                     .describe(
-                      'The answer in words, such as "Only if: none set, so it ran."',
+                      'The answer in words, such as "Only if: none set, so it ran." or "Only if: no, so a real run would stop here. The subject doesn\'t contain redline."',
                     ),
                 })
                 .describe(
@@ -518,6 +583,63 @@ export const CreateBotRoutineTriggerResponse = zod.object({
         .optional()
         .describe(
           "The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.",
+        ),
+      onlyIf: zod
+        .union([
+          zod
+            .object({
+              words: zod
+                .string()
+                .describe(
+                  'The condition in words, as Bot Admin shows it, such as "The subject contains redline". The person\'s own words, or words made from its rules.',
+                ),
+              checkedBy: zod
+                .string()
+                .describe(
+                  "rule: its rules are checked on the event, all of them must match, and nothing else is asked. bot: the Bot decides, with one quick yes or no that reads only the words and the event, within 5 seconds, before the run and apart from it. An app reads a value it doesn't know as rule.",
+                ),
+              checkedByWords: zod
+                .string()
+                .describe(
+                  'How it is checked, in words, as the Only if row says under the condition, such as "Checked by a rule. Exact, and costs nothing."',
+                ),
+              rules: zod
+                .array(
+                  zod
+                    .object({
+                      field: zod
+                        .string()
+                        .describe(
+                          'The event\'s field, with a dot for a field inside another, such as "subject" or "sender.email".',
+                        ),
+                      operator: zod
+                        .string()
+                        .describe(
+                          "How the field is compared with value, ignoring case. An app reads a value it doesn't know as equals.",
+                        ),
+                      value: zod
+                        .string()
+                        .describe(
+                          "What the field is compared with. For is_one_of and is_not_one_of, the choices separated by commas. Empty for exists and not_exists.",
+                        ),
+                    })
+                    .describe(
+                      "One rule of an Only if condition, as an answer carries it.",
+                    ),
+                )
+                .max(createBotRoutineTriggerResponseRoutineOnlyIfOneRulesMax)
+                .describe(
+                  "For rule, the rules, all of which must match. Empty for bot.",
+                ),
+            })
+            .describe(
+              "A routine's Only if condition. It is checked before each run starts, against the event that started it. When the answer is no, the run is skipped, says why on the run list, and costs no run of the Bot. A check that can't answer fails the run, never runs it.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The routine's Only if condition in full: its words, how it is checked and its rules. Null when it has none, so every event runs it. Absent from a server from before Only if, read as none. item.onlyIf says the same words.",
         ),
     })
     .describe(
