@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
+import { seesActivity } from "@/lib/bot-admin/access";
 import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
 import { loadFailure } from "@/lib/load-failure";
 
@@ -43,16 +44,20 @@ export type BotAdminTab = (typeof BOT_ADMIN_TABS)[number]["id"];
 export function BotAdminBotPage({
   botId,
   tab,
+  width,
   children,
 }: {
   botId: string;
   tab: BotAdminTab;
+  /** Wide for a tab that sets two panes side by side (Instructions & skills). */
+  width?: "wide";
   children: (agent: AgentProfile) => React.ReactNode;
 }) {
   const agent = useBot(botId);
   const bot = agent.data;
   return (
     <PageShell
+      width={width}
       action={
         <div className="flex items-center gap-2">
           {bot ? (
@@ -84,7 +89,11 @@ export function BotAdminBotPage({
       }
       title={bot?.name ?? "Bot"}
     >
-      <BotAdminTabs botId={botId} tab={tab} />
+      <BotAdminTabs
+        activity={bot ? seesActivity(bot) : true}
+        botId={botId}
+        tab={tab}
+      />
       {agent.isPending ? null : agent.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
@@ -132,13 +141,26 @@ function useOwnerLine(agent: AgentProfile): string | undefined {
   return name ? `Owned by ${name}` : undefined;
 }
 
-/** The tabs, drawn as the Bot page's: each a link, so it opens in a new window too. */
-function BotAdminTabs({ botId, tab }: { botId: string; tab: BotAdminTab }) {
+/**
+ * The tabs, drawn as the Bot page's: each a link, so it opens in a new window too. Activity only for
+ * the Bot's owner, its Bot admins and the organization's admins (`seesActivity`).
+ */
+function BotAdminTabs({
+  botId,
+  tab,
+  activity,
+}: {
+  botId: string;
+  tab: BotAdminTab;
+  activity: boolean;
+}) {
   return (
     <nav aria-label="Bot pages" className="-mx-1 overflow-x-auto px-1">
       <Tabs value={tab}>
         <TabsList variant="line">
-          {BOT_ADMIN_TABS.map((one) => (
+          {BOT_ADMIN_TABS.filter(
+            (one) => one.id !== "activity" || activity,
+          ).map((one) => (
             <TabsTrigger
               key={one.id}
               nativeButton={false}

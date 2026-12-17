@@ -1,11 +1,20 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { BotAdminSidebar } from "@/components/bot-admin/bot-admin-sidebar";
+import { BotAdminFrame } from "@/components/bot-admin/layout";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import {
@@ -202,6 +211,62 @@ test("New bot here makes a Bot, puts it in that folder, and hands it over", asyn
       name: "Untitled bot",
     }),
   ).toBeTruthy();
+});
+
+test("a Bot made with New bot here opens on its Sharing tab, private until shared", async () => {
+  const fake = botFoldersServer({
+    botAdmin: true,
+    admin: true,
+    folders: FOLDERS,
+    bots: BOTS,
+  });
+  server.use(...fake.handlers);
+  // Bot admin's own frame, in a router with the pages it can open.
+  const root = createRootRoute({ component: Outlet });
+  const frame = createRoute({
+    getParentRoute: () => root,
+    path: "/bot-admin",
+    component: BotAdminFrame,
+  });
+  const page = (path: string) =>
+    createRoute({
+      getParentRoute: () => frame,
+      path,
+      component: () => <p>page</p>,
+    });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/bot-admin"] }),
+    routeTree: root.addChildren([
+      frame.addChildren([page("/"), page("$botId"), page("$botId/sharing")]),
+    ]),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+
+  await user.click(
+    await view.findByRole("button", { name: ADD("Org library") }),
+  );
+  await user.click(
+    within(await view.findByRole("menu")).getByRole("menuitem", {
+      name: "New bot here",
+    }),
+  );
+
+  // On its Sharing tab: choosing who can use it is the next step (Glean, ChatGPT's workspace agents).
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bot-admin/bot_new_1/sharing"),
+  );
+  // Made private, wherever it was put: the Org library folder gives nobody access.
+  const made = fake.requests.find(
+    (request) =>
+      request.method === "POST" &&
+      request.path === "/api/v2/organizations/default/bots",
+  );
+  expect(made?.body).toMatchObject({ visibility: "private" });
 });
 
 test("an admin's New folder here in the Org library makes the folder and names it in place", async () => {

@@ -16,7 +16,8 @@ import { FileTree } from "./file-tree";
 import { NewSkillForm } from "./new-skill";
 
 const DETERMINED = "determined";
-const INSTRUCTIONS = `${DETERMINED}/INSTRUCTIONS.md`;
+/** INSTRUCTIONS.md's place in the tree, which a link opens with `?file=`. */
+export const INSTRUCTIONS = `${DETERMINED}/INSTRUCTIONS.md`;
 const SKILLS = `${DETERMINED}/skills`;
 
 /** Where a skill's file sits in the tree. */

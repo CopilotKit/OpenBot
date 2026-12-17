@@ -1,8 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotAdminBotPage } from "@/components/bot-admin/bot-page";
-import { SharingSections } from "@/components/bot-profile/sharing";
+import { BotAdminSharingTab } from "@/components/bot-admin/tabs";
 
-/** A Bot's Sharing tab in Bot Admin: who can use it, as its Sharing page draws it today. */
+/**
+ * A Bot's Sharing tab in Bot Admin: who can use it and where it is published, then whether its
+ * conversations and what it learns are shared, and with whom. A new Bot opens here.
+ */
 export const Route = createFileRoute("/_authed/_app/bot-admin/$botId/sharing")({
   component: SharingTab,
 });
@@ -11,7 +14,7 @@ function SharingTab() {
   const { botId } = Route.useParams();
   return (
     <BotAdminBotPage botId={botId} tab="sharing">
-      {(agent) => <SharingSections agent={agent} />}
+      {(agent) => <BotAdminSharingTab agent={agent} />}
     </BotAdminBotPage>
   );
 }

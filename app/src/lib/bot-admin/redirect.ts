@@ -24,6 +24,8 @@ export async function openInBotAdmin(
   queryClient: QueryClient,
   agentId: string,
   to: BotAdminTabPath,
+  /** What the old page's address carried that the tab reads too (`?open=`, `?file=`). */
+  search?: Record<string, string>,
 ): Promise<void> {
   if (!(await botAdminOffered(queryClient))) return;
   let agent: Awaited<ReturnType<typeof readBot>>;
@@ -33,7 +35,13 @@ export async function openInBotAdmin(
     return;
   }
   if (!administers(agent)) return;
-  throw redirect({ to, params: { botId: agentId }, replace: true });
+  // The tabs that take a search name it in their own `validateSearch` (`open`, `file`).
+  throw redirect({
+    to,
+    params: { botId: agentId },
+    replace: true,
+    ...(search ? { search } : {}),
+  } as unknown as Parameters<typeof redirect>[0]);
 }
 
 function readBot(queryClient: QueryClient, agentId: string) {

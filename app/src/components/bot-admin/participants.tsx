@@ -28,7 +28,7 @@ export function participantName(participant: BotAdminParticipant): string {
 
 /**
  * Who a Bot is shared with, as overlapping marks on Bot Admin home: people as circles (their
- * picture or initials, the owner's on the primary color), a team or everyone in the organization
+ * picture or initials, the owner's on the app's blue), a team or everyone in the organization
  * as a rounded square. Past four, a count. Each names its participant on hover.
  */
 export function Participants({
@@ -57,6 +57,7 @@ export function Participants({
               render={
                 <span
                   aria-label={participantName(participant)}
+                  data-participant={participant.role}
                   className={cn(
                     "block ring-2 ring-background",
                     participant.type === "user" ? "rounded-full" : "rounded-md",
@@ -78,7 +79,7 @@ export function Participants({
               render={
                 <span
                   aria-label={`${rest.length} more: ${rest.map(participantName).join(", ")}`}
-                  className="flex size-7 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground text-xs tabular-nums ring-2 ring-background"
+                  className="flex size-7 items-center justify-center rounded-full bg-muted font-medium text-foreground text-xs tabular-nums ring-2 ring-background"
                   role="img"
                 />
               }
@@ -100,13 +101,21 @@ function ParticipantMark({
 }: {
   participant: BotAdminParticipant;
 }) {
+  /*
+   * Every face is opaque, so the one it overlaps never shows through it (the person avatar's own
+   * fill is a tint, drawn for a face standing alone). The owner on the app's blue, as the prototype
+   * draws it, with white initials in light and dark; everybody else on the solid neutral
+   * (muted-foreground, initials on the page's own color), which stands off the page in both themes
+   * where muted, on light, all but vanished into it.
+   */
   if (participant.type === "user")
     return (
       <PersonAvatar
         className={cn(
           "size-7",
-          participant.role === "owner" &&
-            "bg-primary [&_[data-slot=avatar-fallback]]:text-primary-foreground",
+          participant.role === "owner"
+            ? "bg-chart-1 [&_[data-slot=avatar-fallback]]:text-white"
+            : "bg-muted-foreground [&_[data-slot=avatar-fallback]]:text-background",
         )}
         person={{
           name: participant.name,

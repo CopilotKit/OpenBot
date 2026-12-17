@@ -75,7 +75,7 @@ export function allowedModelsSummary(models: BotModelsAnswer): string {
  * to any model the organization and their teams allow, or only the ones ticked. The default model is
  * always allowed. A connected Bot that brings its own model says the list doesn't apply.
  *
- * Self-contained, so slice 1's model popover can host it as it is: it reads and saves on its own.
+ * Self-contained: it reads and saves on its own, in the Overview's Model popover and on Setup.
  */
 export function BotAllowedModels({
   botId,
