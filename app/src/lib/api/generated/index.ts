@@ -12,6 +12,7 @@ export * from "./artifact-sharing/artifact-sharing";
 export * from "./artifacts/artifacts";
 export * from "./audit-events/audit-events";
 export * from "./bot-access/bot-access";
+export * from "./bot-admin-audit/bot-admin-audit";
 export * from "./bot-admin-usage/bot-admin-usage";
 export * from "./bot-grants/bot-grants";
 export * from "./bots/bots";
