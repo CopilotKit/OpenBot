@@ -121,6 +121,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  server.resetHandlers();
   requests.length = 0;
   botAdmin = true;
 });
@@ -352,4 +353,43 @@ test("Add connector lists only apps the Bot doesn't use, adds one, and comes bac
   expect(
     within(row).getAllByRole("button")[0]?.getAttribute("aria-expanded"),
   ).toBe("true");
+});
+
+test("switched off while the screen is open, a 403 BOT_ADMIN_OFF reads the gate again and the screen leaves at once", async () => {
+  state = { apps: [GMAIL], chosen: {} };
+  const user = userEvent.setup({ document });
+  const { view, router } = draw("/bots/deal-desk/connectors");
+  const toggle = await waitFor(() =>
+    within(connectorRow(view.container, GMAIL)).getByRole("button", {
+      expanded: false,
+    }),
+  );
+
+  // The server turns Bot Admin off: the next Bot Admin request is refused by its code, and the
+  // deployment answer now says no. The gate's own read is still fresh, so only the refusal can tell.
+  botAdmin = false;
+  server.use(
+    http.get(
+      "*/api/v2/organizations/:organizationId/bots/:botId/connectors/:appId",
+      () =>
+        HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Forbidden",
+            status: 403,
+            code: "BOT_ADMIN_OFF",
+            detail: "Something else entirely.",
+          },
+          {
+            status: 403,
+            headers: { "content-type": "application/problem+json" },
+          },
+        ),
+    ),
+  );
+  await user.click(toggle);
+  await waitFor(
+    () => expect(router.state.location.pathname).toBe("/bots/deal-desk"),
+    { timeout: 5_000 },
+  );
 });
