@@ -84,18 +84,31 @@ more room. No retry follows it.
 ### Tools that load by name
 
 OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,
-`call_found_tool`, reading back results, the plan, subagents, the guides, the clock, the computer's
-shell and files, the browser's actions, and the cards and forms a Bot draws. It holds the rest of
-its own for your agent too (artifacts, images, memory, messaging and follow-ups, the browser's log,
-research search and fetch), and sends their names in the message about what your agent holds. When
-your Bot holds many app tools, those wait too, found with `search_tools` in a few words of what the
-agent needs. Your agent loads one or more by name with `search_tools` and the query
-`select:NAME` (several at once: `select:A,B`). The answer gives each definition, and your agent
-calls the tool with `call_found_tool`, `{"name": "<tool>", "arguments": {...}}`, in the same reply
-or a later one. The list of tools your endpoint is sent stays the same on every step, so your
-model's provider keeps reading the start of each request from its cache. A call made from a tool's
-name alone, with arguments that don't fit, is answered with what is wrong and how to load the tool.
-Your agent needs nothing to take any of this.
+`call_found_tool`, reading back results, the plan, subagents, the guides, the clock, reading a web
+page by its address (`openbot_web_fetch`), loading a skill (`openbot_load_skill`), asking the
+person, making and editing an artifact, the computer's shell and files, the browser's actions, and
+the cards and forms a Bot draws. It holds the rest of its own for your agent too (the other artifact
+tools, images, memory, messaging and follow-ups, the browser's log, a research app's search and
+fetch), and sends their names in the message about what your agent holds. When your Bot holds many
+app tools, those wait too, found with `search_tools` in a few words of what the agent needs. Your
+agent loads one or more by name with `search_tools` and the query `select:NAME` (several at once:
+`select:A,B`). The answer gives each definition, and your agent calls the tool with
+`call_found_tool`, `{"name": "<tool>", "arguments": {...}}`, in the same reply or a later one. Pass
+the name exactly as the message about what your agent holds gives it: an app's tool by its full
+name, `<app>__<action>` (such as `fernhill-orders__look_up_order`), and OpenBot's own by its bare
+name (such as `manage_bot`). The list of tools your endpoint is sent stays the same on every step,
+so your model's provider keeps reading the start of each request from its cache. A call made from a
+tool's name alone, with arguments that don't fit, is answered with what is wrong and how to load
+the tool. Your agent needs nothing to take any of this.
+
+An agent that runs its own tool loop can instead call OpenBot's tools back over HTTP, without ending
+its run: `POST /api/agent-tools/call` with `{"name", "args", "run"}`, where `run` is the run's
+`openbotRun` (below), and the Bot's callback token in the `x-openbot-agent-token` header. That way
+answers every tool a built-in Bot holds in the same conversation, OpenBot's own (the page read and
+skills included) and the apps', except `search_tools` and `call_found_tool`, which hold what one run
+found and are answered only when your agent ends its run on the call. A call that needs the
+person's approval is refused there, saying so: end your run on that call instead, and OpenBot asks
+them.
 
 An endpoint that can load a tool its provider's own way (OpenAI's tool search, Anthropic's
 `defer_loading` and `tool_reference`) can declare it in the same capabilities:
