@@ -335,6 +335,12 @@ taken as not declared.
 | `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
 | `openbot.clientExecutedTools` | `{"version": 1}` | For an endpoint that hands back every call to OpenBot's tools and never answers one itself (no run through OpenBot's callback, no `TOOL_CALL_RESULT` of its own for them), as AG-UI 1.1's draft asks of every agent: starts each call as soon as its `TOOL_CALL_END` arrives, while your model writes the rest of the step, as OpenBot's own engine's calls start. Approvals, questions to the person and the order of the step's calls work as before, and results come back in the order the calls were made. A call your agent makes back through OpenBot's tool callback on such a run is refused, and nothing runs there. Undeclared, each call starts once the step has ended. |
 
+OpenBot's own engine declares `openbot.toolsOff` and `openbot.clientExecutedTools` at its own
+`GET /capabilities`, and gets nothing from them that your endpoint wouldn't. Its calls start as they
+are written only because it declares `openbot.clientExecutedTools`: it never runs a tool itself, and
+ends each call with `TOOL_CALL_END` the moment its arguments are whole. Declare the same, and keep to
+the same, and your Bot's calls start the same way.
+
 ### What OpenBot puts in `forwardedProps`
 
 | Key | Sent | What it holds |

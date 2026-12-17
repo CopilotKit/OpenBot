@@ -124,7 +124,8 @@ export function createEngine(options: ServerOptions = {}): Server {
     if (path === "/models" && request.method === "GET")
       return planModels(env, response, options.fetch ?? fetch);
     // AG-UI capabilities, where OpenBot reads them (`GET <endpoint>/capabilities`): this engine turns
-    // its own tools off on a step marked so (capabilities.ts).
+    // its own tools off on a step marked so, and hands back every call to OpenBot's tools
+    // (capabilities.ts).
     if (path === "/capabilities" && request.method === "GET")
       return json(response, 200, engineCapabilities());
     if (path !== "/" || request.method !== "POST")
