@@ -20,7 +20,9 @@ pub(super) const RESOURCE: &str = "computer-vm/bin/qemu-egress";
 pub(super) const SOCKET: &str = "carrier.sock";
 const READY: &[u8; 6] = b"READY\n";
 const LINKED: &[u8; 7] = b"LINKED\n";
+const ADMITTED: &[u8; 9] = b"ADMITTED\n";
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+const ADMIT_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 const INTERVAL: Duration = Duration::from_millis(25);
 // Darwin's sockaddr_un.sun_path includes the terminating NUL.
@@ -140,7 +142,28 @@ impl EgressCarrier {
                 "QEMU guest policy admission does not match the registered child.",
             ));
         }
-        self.send("{\"operation\":\"admit\"}\n")?;
+        let result = self.send("{\"operation\":\"admit\"}\n").and_then(|()| {
+            let output = self
+                .child
+                .stdout
+                .as_mut()
+                .ok_or_else(|| io::Error::other("Missing QEMU carrier control output."))?;
+            read_frame(output, ADMITTED, Instant::now() + ADMIT_TIMEOUT)?;
+            if self.child.try_wait()?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "The QEMU carrier exited after confirming admission.",
+                ));
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            let message = match self.stop() {
+                Ok(()) => format!("QEMU carrier admission: {error}"),
+                Err(cleanup) => format!("QEMU carrier admission: {error}. Carrier stop: {cleanup}"),
+            };
+            return Err(io::Error::new(error.kind(), message));
+        }
         self.admitted = true;
         Ok(())
     }
