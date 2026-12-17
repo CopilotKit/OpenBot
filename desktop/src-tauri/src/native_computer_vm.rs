@@ -140,7 +140,7 @@ impl ManagedComputer {
                     "The managed Computer installation identifier is invalid.",
                 ));
             }
-            scratch.seed(token, &instance, guest_recorder.is_some())?;
+            scratch.seed(token, &instance, guest_recorder.is_some(), governed)?;
         }
         let port = free_port()?;
         let mut network =
@@ -520,7 +520,13 @@ impl Scratch {
         Ok(Self(path))
     }
 
-    fn seed(&self, token: &str, instance: &str, recorder: bool) -> Result<(), Problem> {
+    fn seed(
+        &self,
+        token: &str,
+        instance: &str,
+        recorder: bool,
+        governed: bool,
+    ) -> Result<(), Problem> {
         let inputs = self.0.join("inputs");
         create_private(&inputs, false)?;
         let mut environment = Zeroizing::new(format!(
@@ -532,18 +538,42 @@ impl Scratch {
                 GuestRecorderRelay::seed_relay()
             ));
         }
+        let mut write_files = vec![json!({
+            "path": "/etc/openbot-computer/managed.env",
+            "owner": "root:root",
+            "permissions": "0600",
+            "content": &*environment
+        })];
+        let mut start = Vec::new();
+        if recorder && governed {
+            // The sealed policy creates a fresh map per systemd invocation. Register only the
+            // owned relay port after the policy loader and before stock Computer binds it.
+            let key = u32::from(GUEST_PORT)
+                .to_le_bytes()
+                .map(|byte| format!("{byte:02x}"))
+                .join(" ");
+            write_files.push(json!({
+                "path": "/etc/systemd/system/openbot-managed-computer.service.d/30-vnext-recorder.conf",
+                "owner": "root:root",
+                "permissions": "0644",
+                "content": format!(
+                    "[Service]\nExecStartPre=+/usr/sbin/bpftool map update pinned /sys/fs/bpf/openbot-vnext/${{INVOCATION_ID}}/maps/openbot_rec key hex {key} value hex 01 00 00 00\n"
+                )
+            }));
+            start.push(vec!["systemctl", "daemon-reload"]);
+        }
+        start.push(vec![
+            "systemctl",
+            "start",
+            "openbot-managed-computer.service",
+        ]);
         let mut user = private_record(&inputs.join("user-data"))?;
         user.write_all(b"#cloud-config\n").map_err(problem)?;
         serde_json::to_writer(
             &mut user,
             &json!({
-                "write_files": [{
-                    "path": "/etc/openbot-computer/managed.env",
-                    "owner": "root:root",
-                    "permissions": "0600",
-                    "content": &*environment
-                }],
-                "runcmd": [["systemctl", "start", "openbot-managed-computer.service"]]
+                "write_files": write_files,
+                "runcmd": start
             }),
         )
         .map_err(problem)?;
