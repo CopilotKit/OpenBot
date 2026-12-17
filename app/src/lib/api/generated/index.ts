@@ -14,6 +14,7 @@ export * from "./audit-events/audit-events";
 export * from "./bot-access/bot-access";
 export * from "./bot-grants/bot-grants";
 export * from "./bot-routine-drafts/bot-routine-drafts";
+export * from "./bot-routine-events/bot-routine-events";
 export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
 export * from "./bots/bots";
 export * from "./boundaries/boundaries";
