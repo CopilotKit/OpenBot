@@ -82,6 +82,8 @@ export default defineConfig({
           },
           // A bug report's attachment is bytes too.
           downloadBugReportAttachment: { mock: { data: new Blob([]) } },
+          // A file of a Bot's skill, such as a PDF, is bytes as well.
+          downloadBotSkillFile: { mock: { data: new Blob([]) } },
         },
       },
     },

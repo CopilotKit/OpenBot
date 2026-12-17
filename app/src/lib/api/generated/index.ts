@@ -16,6 +16,7 @@ export * from "./bot-admin/bot-admin";
 export * from "./bot-folders/bot-folders";
 export * from "./bot-grants/bot-grants";
 export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
+export * from "./bot-instructions-and-skills/bot-instructions-and-skills";
 export * from "./bots/bots";
 export * from "./boundaries/boundaries";
 export * from "./browsers/browsers";

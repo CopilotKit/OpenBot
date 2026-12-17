@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection.
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
  * @summary Read the models Bots can run on
  */
 
@@ -18,6 +18,12 @@ export const GetModelCatalogueParams = zod.object({
 });
 
 export const getModelCatalogueQueryViewDefault = `offered`;
+export const getModelCatalogueQueryConversationMax = 200;
+
+export const getModelCatalogueQueryConversationRegExp = new RegExp("\\S");
+export const getModelCatalogueQueryBotMax = 200;
+
+export const getModelCatalogueQueryBotRegExp = new RegExp("\\S");
 
 export const GetModelCatalogueQueryParams = zod.object({
   view: zod
@@ -25,6 +31,24 @@ export const GetModelCatalogueQueryParams = zod.object({
     .default(getModelCatalogueQueryViewDefault)
     .describe(
       "offered, the default: the models people may pick, narrowed to the ones an administrator allowed. all: every model the provider or gateway lists, before that narrowing, for an administrator choosing which to allow. Only an administrator may ask for all.",
+    ),
+  conversation: zod
+    .string()
+    .min(1)
+    .max(getModelCatalogueQueryConversationMax)
+    .regex(getModelCatalogueQueryConversationRegExp)
+    .optional()
+    .describe(
+      "One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.",
+    ),
+  bot: zod
+    .string()
+    .min(1)
+    .max(getModelCatalogueQueryBotMax)
+    .regex(getModelCatalogueQueryBotRegExp)
+    .optional()
+    .describe(
+      "A Bot the caller can use, by its id, for the models a conversation not started yet with it may run on, as home's picker offers them once the Bot is chosen. Where Bot Admin is offered and the Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, or for a Bot the caller can't use, the catalogue is answered as without it. With conversation as well, conversation decides.",
     ),
 });
 
@@ -356,7 +380,7 @@ export const GetModelChoiceResponse = zod
   );
 
 /**
- * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on.
+ * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed.
  * @summary Choose the model for a conversation
  */
 
