@@ -31,7 +31,7 @@ export interface BotRoutineTest {
    * @minimum 0
    */
   simulatedWrites: number;
-  /** What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." */
+  /** What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing." */
   input: string;
   /** The routine's Only if condition and its answer for this test. */
   gate: BotRoutineTestGate;

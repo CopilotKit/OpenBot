@@ -241,7 +241,7 @@ export const DraftBotRoutineResponse = zod.object({
           cron: zod
             .string()
             .describe(
-              "The schedule as five cron fields, read in timezone. item.when says it in words.",
+              "The schedule as five cron fields, read in timezone. item.when says it in words. Empty for a routine an app event starts (startedBy), which has no schedule.",
             ),
           timezone: zod
             .stringFormat(
@@ -273,7 +273,7 @@ export const DraftBotRoutineResponse = zod.object({
                 )
                 .nullable()
                 .describe(
-                  "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name and {field} or {field.inner} for a field of the event that started it, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
+                  "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name, {event} for the event that started it in a line, and {field} or {field.inner} for a field of that event, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
                 ),
               eventKey: zod
                 .string()
@@ -334,7 +334,7 @@ export const DraftBotRoutineResponse = zod.object({
                   input: zod
                     .string()
                     .describe(
-                      'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."',
+                      'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."',
                     ),
                   gate: zod
                     .object({
@@ -377,6 +377,25 @@ export const DraftBotRoutineResponse = zod.object({
             ])
             .describe(
               "The caller's own newest test of this routine, or null when they have not tested it.",
+            ),
+          startedBy: zod
+            .union([
+              zod
+                .object({
+                  appId: zod.string(),
+                  appTitle: zod.string(),
+                  logo: zod.string().nullable(),
+                  eventType: zod.string(),
+                  eventName: zod
+                    .string()
+                    .describe('The event in a few words, such as "New email".'),
+                })
+                .describe("The app event that starts a routine."),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.",
             ),
         })
         .describe(
@@ -589,7 +608,7 @@ export const GetBotRoutineResponse = zod.object({
       cron: zod
         .string()
         .describe(
-          "The schedule as five cron fields, read in timezone. item.when says it in words.",
+          "The schedule as five cron fields, read in timezone. item.when says it in words. Empty for a routine an app event starts (startedBy), which has no schedule.",
         ),
       timezone: zod
         .stringFormat(
@@ -619,7 +638,7 @@ export const GetBotRoutineResponse = zod.object({
             .max(getBotRoutineResponseRoutineDestinationTitleTemplateMax)
             .nullable()
             .describe(
-              "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name and {field} or {field.inner} for a field of the event that started it, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
+              "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name, {event} for the event that started it in a line, and {field} or {field.inner} for a field of that event, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
             ),
           eventKey: zod
             .string()
@@ -678,7 +697,7 @@ export const GetBotRoutineResponse = zod.object({
               input: zod
                 .string()
                 .describe(
-                  'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."',
+                  'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."',
                 ),
               gate: zod
                 .object({
@@ -719,6 +738,25 @@ export const GetBotRoutineResponse = zod.object({
         ])
         .describe(
           "The caller's own newest test of this routine, or null when they have not tested it.",
+        ),
+      startedBy: zod
+        .union([
+          zod
+            .object({
+              appId: zod.string(),
+              appTitle: zod.string(),
+              logo: zod.string().nullable(),
+              eventType: zod.string(),
+              eventName: zod
+                .string()
+                .describe('The event in a few words, such as "New email".'),
+            })
+            .describe("The app event that starts a routine."),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.",
         ),
     })
     .describe(
@@ -814,7 +852,9 @@ export const UpdateBotRoutineBody = zod.object({
     .min(updateBotRoutineBodyCronMin)
     .max(updateBotRoutineBodyCronMax)
     .optional()
-    .describe("Five cron fields, at most every 15 minutes."),
+    .describe(
+      "Five cron fields, at most every 15 minutes. Refused for a routine an app event starts, which has no schedule.",
+    ),
   timezone: zod
     .stringFormat("iana-time-zone", updateBotRoutineBodyTimezoneRegExp)
     .min(1)
@@ -1016,7 +1056,7 @@ export const UpdateBotRoutineResponse = zod.object({
       cron: zod
         .string()
         .describe(
-          "The schedule as five cron fields, read in timezone. item.when says it in words.",
+          "The schedule as five cron fields, read in timezone. item.when says it in words. Empty for a routine an app event starts (startedBy), which has no schedule.",
         ),
       timezone: zod
         .stringFormat(
@@ -1046,7 +1086,7 @@ export const UpdateBotRoutineResponse = zod.object({
             .max(updateBotRoutineResponseRoutineDestinationTitleTemplateMax)
             .nullable()
             .describe(
-              "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name and {field} or {field.inner} for a field of the event that started it, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
+              "For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name, {event} for the event that started it in a line, and {field} or {field.inner} for a field of that event, such as \"Deal: {deal.name}\". A field the event doesn't have is left empty. Null for conversation.",
             ),
           eventKey: zod
             .string()
@@ -1107,7 +1147,7 @@ export const UpdateBotRoutineResponse = zod.object({
               input: zod
                 .string()
                 .describe(
-                  'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."',
+                  'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."',
                 ),
               gate: zod
                 .object({
@@ -1148,6 +1188,25 @@ export const UpdateBotRoutineResponse = zod.object({
         ])
         .describe(
           "The caller's own newest test of this routine, or null when they have not tested it.",
+        ),
+      startedBy: zod
+        .union([
+          zod
+            .object({
+              appId: zod.string(),
+              appTitle: zod.string(),
+              logo: zod.string().nullable(),
+              eventType: zod.string(),
+              eventName: zod
+                .string()
+                .describe('The event in a few words, such as "New email".'),
+            })
+            .describe("The app event that starts a routine."),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.",
         ),
     })
     .describe(
@@ -1205,6 +1264,12 @@ export const TestBotRoutineBody = zod.object({
     .describe(
       "real: anything the run writes to an app really happens, as in a real run. simulated: each change to an app counts as done for the test and is never sent; reads are real. Chosen by the person after the warning that a test runs for real, so there is no default.",
     ),
+  event: zod
+    .record(zod.string(), zod.unknown())
+    .optional()
+    .describe(
+      "For a routine an app event starts (startedBy), the sample event to run it with, as the app sends it. Left out, the test uses the newest real item of that kind from the caller's own account of the app, and says so in input; where none can be read, it is refused with what to do. Ignored for a routine on a schedule.",
+    ),
 });
 
 export const testBotRoutineResponseTestSimulatedWritesMin = 0;
@@ -1249,7 +1314,7 @@ export const TestBotRoutineResponse = zod.object({
       input: zod
         .string()
         .describe(
-          'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."',
+          'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."',
         ),
       gate: zod
         .object({
@@ -1371,7 +1436,7 @@ export const GetBotRoutineTestResponse = zod.object({
       input: zod
         .string()
         .describe(
-          'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."',
+          'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."',
         ),
       gate: zod
         .object({
