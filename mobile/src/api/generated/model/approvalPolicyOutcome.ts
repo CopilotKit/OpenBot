@@ -16,6 +16,6 @@ export interface ApprovalPolicyOutcome {
   source: string;
   reason: string;
   kind?: ApprovalActionKind;
-  /** The organization set this kind to ask every time, so the only answers are allow_once and deny. */
+  /** This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person's words. */
   closed?: boolean;
 }

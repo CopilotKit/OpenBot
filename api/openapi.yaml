@@ -45603,7 +45603,7 @@ components:
           $ref: '#/components/schemas/ApprovalActionKind'
         closed:
           type: boolean
-          description: The organization set this kind to ask every time, so the only answers are allow_once and deny.
+          description: 'This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person''s words.'
     ApprovalAction:
       type: object
       description: The action an approval is about.
@@ -76618,7 +76618,7 @@ components:
             notAdmin:
               value:
                 type: https://open.bot/errors/bot-access-forbidden
-                title: You can't change who has this Bot.
+                title: You can't change this Bot.
                 status: 403
                 detail: Only the Bot's owner, its Bot admins and your organization's admins can do that.
                 code: BOT_ACCESS_FORBIDDEN
@@ -76735,7 +76735,7 @@ components:
             notAdmin:
               value:
                 type: https://open.bot/errors/bot-access-forbidden
-                title: You can't change who has this Bot.
+                title: You can't change this Bot.
                 status: 403
                 detail: Only the Bot's owner, its Bot admins and your organization's admins can do that.
                 code: BOT_ACCESS_FORBIDDEN
