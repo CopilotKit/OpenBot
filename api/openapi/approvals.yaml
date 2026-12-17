@@ -3689,6 +3689,13 @@ components:
           description: >-
             When the Bot stops taking an answer. After it, the approval can
             only be denied.
+        afterMessageId:
+          type: string
+          minLength: 1
+          description: >-
+            The conversation's last message when the Bot paused, so a screen
+            draws the pause right after it, answered or not. Missing when the
+            server doesn't know it.
     ApprovalPage:
       type: object
       required: [approvals, nextCursor]

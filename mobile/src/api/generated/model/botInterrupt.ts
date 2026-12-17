@@ -30,4 +30,9 @@ export interface BotInterrupt {
   fieldLabels?: BotInterruptFieldLabels;
   /** When the Bot stops taking an answer. After it, the approval can only be denied. */
   expiresAt?: string;
+  /**
+   * The conversation's last message when the Bot paused, so a screen draws the pause right after it, answered or not. Missing when the server doesn't know it.
+   * @minLength 1
+   */
+  afterMessageId?: string;
 }
