@@ -113,9 +113,8 @@ function boxIn(element: HTMLElement, root: HTMLElement): Box {
 /**
  * Your first task, LAID OUT AS A CONVERSATION FROM THE FIRST FRAME. The starter Bot (the one home
  * offers its starter tasks to: General Assistant on a team OpenBot, the Personal Assistant on
- * OpenBot Desktop) at the top, introduced as a conversation introduces it; "Welcome! Let's create
- * your first task" under it where a message sits; up to three suggestions in one card; and the box
- * for something else at the foot, in the composer's column. No sidebar: that comes with the app.
+ * OpenBot Desktop) at the top, followed by a greeting, a setup recap, up to three suggestions
+ * in one card, and the composer at the foot. The sidebar appears after setup.
  *
  * Every part has its place from the start (`Part`), so nothing already on screen moves when the
  * next comes in, and a part not yet in can't be pressed or reached with Tab.
@@ -363,11 +362,11 @@ export function FirstTaskStep({ finish }: StepProps) {
                   {setup?.rows.length ? (
                     <ActivityRows rows={setup.rows} />
                   ) : null}
-                  <p>Now let's create your first task.</p>
+                  <p>Give me a task and you can follow my work here.</p>
                 </div>
                 <div data-first-task="">
                   <DecisionCard
-                    caption="Or describe a new task below."
+                    caption="Or write a task of your own below."
                     // As wide as the conversation's column, as the message box under it is.
                     className="my-0 max-w-none"
                     error={error}
@@ -382,7 +381,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                       value: task.text,
                       label: task.text,
                     }))}
-                    submitLabel="Continue"
+                    submitLabel="Start task"
                     submitting={busy}
                     title="Pick your first task"
                   />
@@ -440,7 +439,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                     </>
                   }
                   onSubmit={(draft) => go(draft.text)}
-                  placeholder="Describe a new task"
+                  placeholder="What would you like me to do?"
                 />
               </div>
             </Reveal>

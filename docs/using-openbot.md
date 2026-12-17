@@ -15,13 +15,13 @@ set them up. The dashes show your progress through the screens that apply to you
    see the updated agreement on its own.
 2. **Tell us about yourself.** Choose your name and, if you're setting it up, your organization's
    name. If you were invited, you'll see the organization you're joining.
-3. **Your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
+3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
    your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
    installations may offer **Skip for now**.
 4. **Apps.** Connect the available apps you want your Bots to use. An app opens its sign-in in a new
-   tab when possible. You can also connect apps later from Connections.
+   tab when possible. You can also connect accounts later in Apps in the sidebar.
 5. **Preferences.** Turn on **Extra vigilant** to approve changes a Bot makes to your apps, websites
    and files, including routine edits. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
@@ -30,7 +30,7 @@ set them up. The dashes show your progress through the screens that apply to you
    offer, so you can return to it or go to your first task while the calendar is open. You skip
    this offer if your company runs its own OpenBot.
 7. **Your first task.** Your Bot greets you and recaps your setup. Pick a suggestion and press
-   **Continue**, or write and send your own task. OpenBot opens the new conversation with the Bot
+   **Start task**, or write and send your own task. OpenBot opens the new conversation with the Bot
    at work.
 
 When you move between setup screens with the keyboard, focus follows the new screen. On OpenBot

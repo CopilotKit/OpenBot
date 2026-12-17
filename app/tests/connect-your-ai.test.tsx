@@ -2993,9 +2993,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         "no-preference",
       );
       try {
-        await page
-          .getByRole("heading", { name: "Which AI do you already use?" })
-          .waitFor();
+        await page.getByRole("heading", { name: "Choose your AI" }).waitFor();
         await style(page);
         const list = page.locator("[data-ai-provider-list]");
         const scrolls = () =>

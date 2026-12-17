@@ -207,12 +207,12 @@ export function AiOnboardingStep({
           key={summary ? "connected" : "chooser"}
           lead={
             summary
-              ? "Connect another provider or continue with your setup."
-              : "Pick the one you use most. You can add others later."
+              ? canAdd
+                ? "Continue with this setup or add another provider."
+                : "Your Bots can use this connection."
+              : "Start with a provider you already use."
           }
-          title={
-            summary ? "Your AI is connected" : "Which AI do you already use?"
-          }
+          title={summary ? "Your AI is connected" : "Choose your AI"}
         />
         {summary ? (
           <StepReveal className="flex flex-col gap-2" delay={0.1}>

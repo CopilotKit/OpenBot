@@ -145,7 +145,7 @@ async function walk(
         await press(view, "Continue");
         break;
       case "business":
-        await press(view, "Maybe later");
+        await press(view, "Not now");
         break;
       case "task": {
         if (server.state.personalConnections) {
@@ -161,7 +161,7 @@ async function walk(
           expect(recap).toContain("Extra vigilant is on");
         }
         seen.said.task = body?.textContent ?? "";
-        // The decision card's first row is picked; Continue sends it.
+        // Start task sends the decision card's selected suggestion.
         const picked = await waitFor(
           () => {
             const found = view.container.querySelector<HTMLInputElement>(
@@ -172,7 +172,7 @@ async function walk(
           },
           { timeout: 3_000 },
         );
-        const send = view.getByRole("button", { name: "Continue" });
+        const send = view.getByRole("button", { name: "Start task" });
         expect(send.closest("[data-first-task]")).not.toBeNull();
         fireEvent.click(send);
         await waitFor(
@@ -267,6 +267,6 @@ test("OpenBot Desktop: this computer, the name only, Your AI, no learning, OpenB
   ]);
   expect(seen.said.welcome).toContain("this computer");
   expect(seen.said.about).not.toContain("Organization");
-  expect(seen.said.apps).not.toContain("learn from past interactions");
+  expect(seen.said.apps).not.toContain("learn from past work");
   expect(seen.said.task).toContain("Personal Assistant");
 });

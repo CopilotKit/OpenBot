@@ -20,6 +20,8 @@ import { afterTerms } from "@/lib/service-terms/queries";
 import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
+import { approvalPreferencesBody, approvalSettingsBody } from "./approvals-api";
+import { appBody } from "./apps-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -120,6 +122,7 @@ class FakeServer {
   termsReads = 0;
   allowPersonalAi = false;
   personalAiConnection: AiConnection | null = null;
+  apps: ReturnType<typeof appBody>[] = [];
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
 
@@ -225,18 +228,20 @@ class FakeServer {
         json: { capabilities: { customRules: true }, enforced: true },
       };
     if (path === `${ORGANIZATION}/apps`)
-      return { status: 200, json: { apps: [], nextCursor: null } };
+      return { status: 200, json: { apps: this.apps, nextCursor: null } };
     if (path === `${ORGANIZATION}/app-directory`)
       return { status: 200, json: { entries: [], nextCursor: null } };
     if (path === `${ME}/approval-preferences`)
+      return { status: 200, json: approvalPreferencesBody({}) };
+    if (path === `${ORGANIZATION}/approval-settings`)
+      return { status: 200, json: approvalSettingsBody({}) };
+    if (
+      path === `${ME}/approval-rules` ||
+      path === `${ORGANIZATION}/approval-rules`
+    )
       return {
         status: 200,
-        json: {
-          enabled: false,
-          autoReview: false,
-          hostCommands: "ask",
-          effectiveHostCommands: "ask",
-        },
+        json: { approvalRules: [], nextCursor: null },
       };
     if (path === `${ME}/preferences`)
       return {
@@ -1029,6 +1034,42 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 
 describe.skipIf(!asked)("Onboarding after accepting terms", () => {
   for (const engine of engines) {
+    for (const window of [WIDE, PHONE]) {
+      test(`Apps and preferences fit at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        server.apps = ["Gmail", "Slack"].map((title) =>
+          appBody({
+            id: `composio-${title.toLowerCase()}`,
+            title,
+            provenance: "composio",
+            accountMode: "personal",
+          }),
+        );
+        const page = await open(
+          "/onboarding?step=apps",
+          server,
+          engine,
+          "light",
+          window,
+        );
+        try {
+          await heading(page, "Connect your apps");
+          await page.getByRole("button", { name: /^Gmail/ }).waitFor();
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "apps", engine, "light", window);
+          await page.getByRole("button", { name: "Continue" }).click();
+          await heading(page, "Your preferences");
+          await expectSettled(() =>
+            page.getByRole("switch", { name: "Extra vigilant" }).isEnabled(),
+          ).toBe(true);
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "preferences", engine, "light", window);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
     for (const window of [{ width: 1024, height: 640 }, PHONE]) {
       test(`a tall Business calendar has one scroll area at ${window.width}, in ${engine}`, async () => {
         const server = new FakeServer("toAgree");
@@ -1223,7 +1264,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           ).toBe("none");
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "business", engine, theme, window);
-          await page.getByRole("button", { name: "Maybe later" }).click();
+          await page.getByRole("button", { name: "Not now" }).click();
           await page.locator("[data-setup-recap]").waitFor();
           await style(page);
           expect((await measured(page)).sideways).toBe(false);
@@ -1297,6 +1338,13 @@ describe.skipIf(!asked)("The page's Sign out", () => {
                 box.x + box.width <= title.x ||
                 title.x + title.width <= box.x;
               expect(apart).toBe(true);
+              await shoot(
+                page,
+                where === "About you" ? "about" : "welcome",
+                engine,
+                theme,
+                window,
+              );
               // Under OpenBot Desktop's Mac title bar, a press there is the button's, not the strip's.
               await page.evaluate(MAC_TITLE_BAR);
               await page.evaluate(

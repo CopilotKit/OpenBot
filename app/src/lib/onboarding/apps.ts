@@ -6,7 +6,6 @@ import {
   type CatalogueItem,
   catalogueQueryOptions,
 } from "@/lib/apps/queries";
-import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 
 /**
@@ -166,11 +165,11 @@ export function appsSentence({
   proactive: boolean;
 }) {
   const clauses = [
-    "create routines",
-    ...(memory ? ["learn from past interactions"] : []),
-    ...(proactive ? ["do proactive work on your behalf"] : []),
+    "run routines",
+    ...(memory ? ["learn from past work"] : []),
+    ...(proactive ? ["watch your apps for updates"] : []),
   ];
   const last = clauses.pop();
   const listed = clauses.length ? `${clauses.join(", ")} and ${last}` : last;
-  return `${appConfig.brand.productName}'s Bots can ${listed}.`;
+  return `Your Bots can ${listed}.`;
 }

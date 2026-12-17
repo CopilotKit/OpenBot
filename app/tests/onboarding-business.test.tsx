@@ -15,13 +15,11 @@ import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * OpenBot for Business: one card, the light across its top and what it adds under it, with Maybe
- * later and Book a demo. Book a demo opens the booking calendar in place of the card; there Not now
- * is the way on until a call is booked, when it reads Continue. A calendar that can't load brings
- * the card back with Book a call, which opens the business page in a new tab.
+ * Book a demo opens the calendar beside the offer. Not now moves on from either state. After
+ * booking, Continue moves on. If the calendar fails, Open booking page opens it in a new tab.
  */
 
-/** Book a call opens the OpenBot for Business page, with its booking calendar. */
+/** Open booking page opens the OpenBot for Business page, with its booking calendar. */
 const OPENBOT_FOR_BUSINESS = "https://open.bot/business";
 /** The calendar Book a demo embeds, as onboarding asks for it. */
 const BOOKING_CALENDAR =
@@ -84,7 +82,7 @@ async function arrive() {
     level: 1,
     name: "Bring OpenBot to your organization",
   });
-  await view.findByRole("button", { name: "Maybe later" });
+  await view.findByRole("button", { name: "Not now" });
   return view;
 }
 
@@ -104,8 +102,8 @@ test("the Business offer keeps the workspace with the prism behind it", async ()
   )?.parentElement;
   expect(light?.getAttribute("aria-hidden")).toBe("true");
   expect(card.textContent).toContain("OpenBot for Business");
-  await view.findByText(/Run OpenBot on your own servers/);
-  expect(buttons(view)).toEqual(["Back", "Maybe later", "Book a demo"]);
+  await view.findByText(/Run OpenBot on your own infrastructure/);
+  expect(buttons(view)).toEqual(["Back", "Not now", "Book a demo"]);
   expect(view.container.querySelector("iframe")).toBeNull();
 });
 
@@ -155,13 +153,13 @@ test("Back from booking returns to the Business offer", async () => {
       "[data-workspace-preview] [data-business-art]",
     ),
   ).not.toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Maybe later" }));
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
   await atStep(view, "task");
 });
 
-test("Maybe later moves on without opening anything", async () => {
+test("Not now moves on without opening anything", async () => {
   const view = await arrive();
-  fireEvent.click(view.getByRole("button", { name: "Maybe later" }));
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
   await atStep(view, "task");
   expect(opened).toEqual([]);
 });
@@ -187,20 +185,20 @@ test("a booking made in the calendar turns Not now into Continue", async () => {
   await atStep(view, "task");
 });
 
-test("a calendar that can't load brings the card back with Book a call, which opens the business page in a new tab and moves on", async () => {
+test("a calendar that can't load brings the card back with Open booking page, which opens the business page in a new tab and moves on", async () => {
   const view = await arrive();
   fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
   fireEvent.error(await calendar(view));
   await view.findByText(
-    "Couldn't load the calendar. Book a call opens it in your browser.",
+    "Couldn't load the calendar. Open the booking page in your browser.",
   );
   expect(view.container.querySelector("iframe")).toBeNull();
   expect(view.container.querySelector("[data-business-offer]")).not.toBeNull();
-  expect(buttons(view)).toEqual(["Back", "Maybe later", "Book a call"]);
+  expect(buttons(view)).toEqual(["Back", "Not now", "Open booking page"]);
   expect(document.activeElement).toBe(
-    view.getByRole("button", { name: "Book a call" }),
+    view.getByRole("button", { name: "Open booking page" }),
   );
-  fireEvent.click(view.getByRole("button", { name: "Book a call" }));
+  fireEvent.click(view.getByRole("button", { name: "Open booking page" }));
   expect(opened).toEqual([
     [OPENBOT_FOR_BUSINESS, "_blank", "noopener,noreferrer"],
   ]);

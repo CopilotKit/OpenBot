@@ -61,8 +61,8 @@ export function AppsStep({ next, back }: StepProps) {
         <StepHeading
           lead={
             apps.data?.length === 1
-              ? "Add it now or later in Connections."
-              : "Bots work where you already do. Add a few now, or connect more anytime."
+              ? "Give your Bots access to this app now or later in Apps."
+              : "Give your Bots access to the accounts you choose. Connect more anytime in Apps."
           }
           title="Connect your apps"
         />
@@ -208,7 +208,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
       ) : null}
       {connect.needsKey ? (
         <p className="text-muted-foreground text-sm">
-          {app.title} needs a key. Add it later in Connections.
+          {app.title} needs a key. Add it later in Apps.
         </p>
       ) : null}
       {failure ? <p className="text-destructive text-sm">{failure}</p> : null}

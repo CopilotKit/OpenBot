@@ -7,21 +7,21 @@ import { StepContinue, StepHeading, StepReveal } from "./step-content";
 const examples = [
   {
     Icon: IconInbox,
-    title: "Hand off the busywork",
+    title: "Hand off everyday tasks",
     description:
-      "Sort your inbox, prepare for meetings, or follow up on open work.",
+      "Ask a Bot to sort your inbox, prepare a meeting brief, or draft a follow-up.",
   },
   {
     Icon: IconApps,
-    title: "Works in your apps",
+    title: "Work in the apps you know",
     description:
-      "Connect apps like Gmail, Google Calendar, Slack and Notion, along with the AI you use.",
+      "Connect apps like Gmail, Google Calendar, Slack, and Notion so Bots can work on your behalf.",
   },
   {
     Icon: IconClock,
-    title: "Keeps going without you",
+    title: "Stay in control",
     description:
-      "Bots can run on a schedule and check with you when they need your approval.",
+      "See what your Bot did and review actions that need your approval.",
   },
 ];
 
@@ -38,7 +38,7 @@ export function WelcomeContent({
     <div className="flex flex-col gap-8">
       <StepHeading
         large
-        lead="Bots that do the busywork in the apps you already use."
+        lead="Give a Bot a task and follow its work in the same conversation."
         title={`Welcome to ${appConfig.brand.productName}`}
       />
       <ul className="flex flex-col gap-4">

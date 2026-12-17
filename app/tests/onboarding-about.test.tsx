@@ -76,9 +76,7 @@ test("the heading, and the name filled in from the person", async () => {
     level: 1,
     name: "Tell us about yourself",
   });
-  expect(title.parentElement?.textContent).toContain(
-    "the organization you're joining",
-  );
+  expect(title.parentElement?.textContent).toContain("in this organization");
   expect((await nameField(view)).value).toBe("Maya Lopez");
 });
 

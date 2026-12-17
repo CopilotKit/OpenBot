@@ -112,8 +112,8 @@ export function AboutStep({ next, back }: StepProps) {
           lead={
             team
               ? editable
-                ? "This is your organization in OpenBot. You can invite people later."
-                : "Add your name to the organization you're joining."
+                ? "Name your organization. You can invite people later."
+                : "Choose the name your Bots will use in this organization."
               : "Choose the name your Bots will use."
           }
           title="Tell us about yourself"

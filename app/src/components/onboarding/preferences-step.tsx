@@ -35,7 +35,7 @@ const BLOCKED =
   "This browser blocked notifications. Allow them in its site settings, then turn them on in Settings.";
 
 /**
- * Your preferences. "What about your preferences?", then a switch for each of: Extra vigilant, the
+ * Your preferences, with a switch for each of: Extra vigilant, the
  * same switch as Settings → Approvals, where the person may set their own rules (`vigilant`); and
  * notifications, where this browser can show them (`notifications`). Both off at first. Then
  * Continue. The route skips the step when neither is there.
@@ -50,7 +50,7 @@ export function PreferencesStep({
     <Stage>
       <div className="flex flex-col gap-6">
         <StepHeading
-          lead="Choose when Bots should check with you. You can change these in Settings."
+          lead="Choose how to stay in the loop. You can change this in Settings."
           title="Your preferences"
         />
         <div className="flex flex-col gap-3">

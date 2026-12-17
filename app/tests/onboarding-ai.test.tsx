@@ -15,7 +15,7 @@ import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Your AI: "Which AI do you already use?", then the providers.
+ * Your AI: "Choose your AI", then the providers.
  * An owner or admin connects the organization's AI for everyone, or only their own; a member their
  * own; OpenBot Desktop for this computer. Only OpenBot Cloud holds someone here until an AI is
  * connected; anywhere else the button reads "Skip for now" until one is.
@@ -44,7 +44,7 @@ afterEach(() => {
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 });
 
-const SENTENCE = "Which AI do you already use?";
+const SENTENCE = "Choose your AI";
 
 const chooser = (view: OnboardingView) =>
   waitFor(() => {

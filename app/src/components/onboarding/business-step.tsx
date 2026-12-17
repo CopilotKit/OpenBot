@@ -106,7 +106,7 @@ export function BusinessStep({ next, back }: StepProps) {
           </p>
           <StepHeading
             title={`Bring ${PRODUCT} to your organization`}
-            lead="Give everyone a Bot and manage how they work."
+            lead="Give people Bots that work in their apps, with policies you set."
           />
         </div>
         <StepReveal
@@ -114,14 +114,14 @@ export function BusinessStep({ next, back }: StepProps) {
           delay={0.12}
         >
           <ul className="list-disc space-y-2 pl-5 text-sm">
-            <li>Run {PRODUCT} on your own servers.</li>
-            <li>Use Bots in Slack and Microsoft Teams.</li>
-            <li>Manage access and review audit logs.</li>
+            <li>Run {PRODUCT} on your own infrastructure.</li>
+            <li>Get early access to Bots in Slack and Microsoft Teams.</li>
+            <li>Set access rules, require approvals, and review audit logs.</li>
           </ul>
         </StepReveal>
         {offer === "failed" && (
           <p className="text-sm text-muted-foreground" role="status">
-            Couldn't load the calendar. Book a call opens it in your browser.
+            Couldn't load the calendar. Open the booking page in your browser.
           </p>
         )}
         <StepReveal className="flex flex-wrap gap-2" delay={0.24}>
@@ -154,7 +154,7 @@ export function BusinessStep({ next, back }: StepProps) {
                 </Button>
               )}
               <Button onClick={next} variant="ghost">
-                Maybe later
+                Not now
               </Button>
               <Button
                 ref={actionButton}
@@ -167,7 +167,7 @@ export function BusinessStep({ next, back }: StepProps) {
                   }
                 }}
               >
-                {offer === "failed" ? "Book a call" : "Book a demo"}
+                {offer === "failed" ? "Open booking page" : "Book a demo"}
               </Button>
             </>
           )}

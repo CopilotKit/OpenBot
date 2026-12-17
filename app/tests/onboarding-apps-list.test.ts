@@ -134,12 +134,12 @@ test("the most used list names ten apps", () => {
 
 test("the sentence names memory only where there is memory, and proactive work only where it is on", () => {
   const full = appsSentence({ memory: true, proactive: true });
-  expect(full).toContain("learn from past interactions");
-  expect(full).toContain("proactive work on your behalf");
+  expect(full).toContain("learn from past work");
+  expect(full).toContain("watch your apps for updates");
   const desktop = appsSentence({ memory: false, proactive: true });
-  expect(desktop).not.toContain("learn from past interactions");
+  expect(desktop).not.toContain("learn from past work");
   expect(desktop).toContain("routines");
   const plain = appsSentence({ memory: false, proactive: false });
-  expect(plain).not.toContain("proactive");
-  expect(plain).toContain("create routines");
+  expect(plain).not.toContain("watch your apps");
+  expect(plain).toContain("run routines");
 });

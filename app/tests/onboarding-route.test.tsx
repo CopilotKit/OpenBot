@@ -338,7 +338,7 @@ test("the first task finishes onboarding and opens the app", async () => {
       name: "Research the latest news in my industry and summarize it",
     }),
   );
-  fireEvent.click(view.getByRole("button", { name: "Continue" }));
+  fireEvent.click(view.getByRole("button", { name: "Start task" }));
   await view.findByText("Home");
   expect(server.completions).toBe(1);
 });
