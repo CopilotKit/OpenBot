@@ -103,25 +103,52 @@ an app an administrator gave the Bot that its owner had connected; the screens s
 ### Roles on a Bot (Bot Admin)
 
 Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
-testing, off everywhere else), a Bot can be shared with a person or a team in one of two roles:
+testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
+and teams in one of two roles:
 
-| Role          | What it can do                                                                  |
-| ------------- | ------------------------------------------------------------------------------- |
-| **User**      | Chat with the Bot.                                                              |
-| **Bot admin** | Also change what the Bot does, and share it with others as a User or Bot admin. |
+| Who           | Chats with it | Changes it (instructions, apps, routines, model, sharing) | Deletes it | Gives it to a new owner |
+| ------------- | ------------- | --------------------------------------------------------- | ---------- | ----------------------- |
+| **User**      | Yes           | No                                                        | No         | No                      |
+| **Bot admin** | Yes           | Yes                                                       | No         | No                      |
+| Owner         | Yes           | Yes                                                       | Yes        | Yes                     |
+| An admin of the organization | Yes | Yes                                                | Yes        | Yes                     |
 
-The Bot's owner keeps full access, and an organization's administrators can do everything a Bot
-admin can on every Bot. Only the owner or an administrator deletes a Bot; a Bot admin never does.
+The owner keeps full access, and their row is locked. A Bot that comes with OpenBot can't be changed,
+deleted or given away by anybody.
 
 A person's role is the highest that reaches them: owning the Bot, being named, a team they're in, a
-Team Bot publication or assignment, or a Bot open to everyone (each of the last three gives User).
-The Bot's access (`/api/v2/organizations/{organizationId}/bots/{botId}/access`) lists who it is
-shared with; its `check` answers what one person can do and every way it reaches them.
+Team Bot publication or assignment, or a Bot open to everyone (each of the last three gives User). A
+team's role follows who is in the team today. Folders never give access. The Bot's access
+(`/api/v2/organizations/{organizationId}/bots/{botId}/access`) lists who it is shared with; its
+`check` answers what one person can do and every way it reaches them.
 
-Ask any Bot to share a Bot, to stop sharing it, or who has it (`manage_bot_access`). Sharing and
-stopping show a card with the role before and after and ask every time, and a routine can't do
-either. A Bot connected over AG-UI is shared and answered exactly as a built-in one. Where Bot Admin
-isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots are shared as above.
+**Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, find a person or a team in **Add
+people or teams**, choose **User** or **Bot admin**, and press **Share**. Each row's menu changes the
+role, and **Remove access** takes it away. People outside your organization never appear. The line
+under the heading counts who it's shared with ("1 team, 3 people").
+
+**Check someone's access.** Under **Check someone's access**, pick a person. Each way they reach the
+Bot is listed with where it comes from (**Owner**, **Team member** or **Shared directly**) and what it
+gives them, then the result, where the most permissive wins. If nothing reaches them, it says "This
+Bot isn't shared with them."
+
+**Give a Bot a new owner.** On the owner's row, **Change owner** makes someone else in the
+organization the owner. Only the owner or an admin can. The old owner stays on as a Bot admin. A team
+can't own a Bot.
+
+**When an owner leaves.** When an owner is removed from the organization, the Bots of theirs that
+other people use pass to the admin who removed them (for a removal by the directory, the
+organization's owner, otherwise its first admin). A Bot only they used stays theirs, and comes back
+with them if they are restored.
+
+Every change of who a Bot is shared with and every change of owner is on the audit log
+(`bot.access_granted`, `bot.access_revoked`, `bot.owner_transferred`).
+
+Ask any Bot to share a Bot, to stop sharing it, who has it, or to give it a new owner
+(`manage_bot_access`). Each change shows a card with the role or owner before and after and asks every
+time, and a routine can't make one. A Bot connected over AG-UI is shared and answered exactly as a
+built-in one. Where Bot Admin isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots
+are shared as above.
 
 ## Conversations
 
