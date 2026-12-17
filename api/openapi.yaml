@@ -38166,6 +38166,49 @@ components:
         - admin
         - member
       description: 'The person''s role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn''t know as a member.'
+    LostBot:
+      type: object
+      description: 'A Bot the person can no longer use: which one, why, and who to ask. Sent where something of theirs depends on it, such as a conversation with it or what it raised, so the screen can say so in place.'
+      required:
+        - botId
+        - botName
+        - ownerName
+        - reason
+        - sentence
+      properties:
+        botId:
+          type: string
+          description: The Bot's id.
+        botName:
+          type: string
+          description: The Bot's name, as the person knew it.
+        ownerName:
+          type:
+            - string
+            - 'null'
+          description: The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.
+        reason:
+          type: string
+          x-extensible-enum:
+            - unshared
+            - deleted
+          description: 'Why the person can''t use it. unshared: it isn''t shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn''t know as unshared, and shows the sentence.'
+        sentence:
+          type: string
+          description: What happened and what to do, in one or two sentences for the person.
+          example: Sales Bot isn't shared with you any more. Ask Dana Lee to share it with you again.
+    LostBotItems:
+      description: Items a Bot raised for the person that are off their list because they can no longer use that Bot, and how many.
+      allOf:
+        - $ref: '#/components/schemas/LostBot'
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: integer
+              minimum: 1
+              description: How many of the person's open items it raised.
     NoticeId:
       type: string
       minLength: 1
@@ -41661,6 +41704,9 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        unavailableBot:
+          $ref: '#/components/schemas/LostBot'
+          description: 'Present when the caller can no longer use the conversation''s Bot: it isn''t shared with them any more, or it was deleted. They can still read the conversation, and the Bot can''t reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.'
     ConversationResponse:
       type: object
       required:
@@ -48147,6 +48193,9 @@ components:
           description: Why none was queued, in one sentence for the person. Present when skipped, and with `look`.
         look:
           $ref: '#/components/schemas/CheckInRunLook'
+        unavailable:
+          $ref: '#/components/schemas/LostBot'
+          description: The Bot the person can no longer use, when that is why it was skipped. Its sentence is `why`.
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -48307,6 +48356,11 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+        unavailable:
+          type: array
+          description: Open items left off the list because the person can no longer use the Bot that would work on them, one entry per Bot. Present only when there are any, on the first page.
+          items:
+            $ref: '#/components/schemas/LostBotItems'
     CheckInItemResponse:
       type: object
       required:
@@ -62283,7 +62337,8 @@ components:
         - handoff_stalled
         - run_failed
         - connection_broken
-      description: 'What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.'
+        - bot_unavailable
+      description: 'What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off; a Bot whose checks the person had on isn''t theirs to use any more (unshared or deleted), with which Bot, why and who to ask in `detail`. An app that doesn''t know a kind shows the fact by its title and detail.'
     ChiefOfStaffInFlightFact:
       type: object
       description: One thing in flight in OpenBot that may need the person.
@@ -63234,6 +63289,11 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+        unavailable:
+          type: array
+          description: Items left off Needs you because the person can no longer use the Bot that would work on them, one entry per Bot. Present only when there are any, on the first page.
+          items:
+            $ref: '#/components/schemas/LostBotItems'
     PausedRunChoice:
       type: string
       enum:
