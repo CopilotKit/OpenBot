@@ -16,7 +16,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [API versions and compatibility](api-versioning.md): what counts as breaking, deprecation, the 12-month support window, minimum app versions, the launcher contract, the security floor, and what CI stops.
 - [Bots](coworkers.md): durable Bot profiles, conversations, visibility, deletion, and external AG-UI registration.
 - [Connect your agent's framework](agent-frameworks.md): the few lines a LangGraph, Pydantic AI, Mastra, CrewAI, Claude Agent SDK, Agno, CopilotKit, AWS Strands or A2A agent needs so its model is told the Bot's role and tool guidance.
-- [Approvals](approvals.md): which actions a Bot asks before, the order that decides it, what an admin can close, and a Bot's Connectors in Bot admin (Allowed, Ask first or Off per action).
+- [Approvals](approvals.md): which actions a Bot asks before, the order that decides it, what an admin can close, a Bot's Connectors in Bot admin (Allowed, Ask first or Off per action), and app requests.
 - [Routines](routines.md): the one list of routines, goals and proactive checks, how the server fires them, and who they run as.
 - [Automatic Learning](automatic-learning.md): which Bots contribute conversations to a Learning container, and receive its published skills.
 - [Public-web research](web-research.md): search and page reading through Parallel, Exa or Firecrawl.

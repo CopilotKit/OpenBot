@@ -22,6 +22,10 @@ import {
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
 import {
+  botAppRequestSettingsApprovalBodies,
+  botAppRequestSettingsToolCards,
+} from "./settings-tool-cards-bot-app-requests";
+import {
   botConnectorSettingsApprovalBodies,
   botConnectorSettingsToolCards,
 } from "./settings-tool-cards-bot-connectors";
@@ -131,6 +135,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botDeterminedSettingsToolCards,
   ...botSharingSettingsToolCards,
   ...botConnectorSettingsToolCards,
+  ...botAppRequestSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
@@ -161,6 +166,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...botDeterminedSettingsApprovalBodies,
   ...botSharingSettingsApprovalBodies,
   ...botConnectorSettingsApprovalBodies,
+  ...botAppRequestSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */

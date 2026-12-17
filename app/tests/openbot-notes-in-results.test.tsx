@@ -303,6 +303,62 @@ const GITHUB_SOURCE = {
   webhookAddress: "https://openbot.example.test/api/events/github/source",
 };
 
+/** Bot Admin's app requests: the list, an approval and a decline, as the server answers them. */
+function appRequestAnswers(): { tool: string; result: string }[] {
+  const bot = { id: "bot-ledger", name: "Ledger" };
+  const group = (status: string, appId: string, appTitle: string) => ({
+    bot,
+    appId,
+    appTitle,
+    logo: null,
+    kind: "enable",
+    actions: [],
+    status,
+    requesters: [
+      {
+        requestId: `request-${appId}`,
+        person: { id: "u-omar", name: "Omar Haddad", email: "omar@x.test" },
+        note: "For the renewal pipeline.",
+        urgent: false,
+        askedAt: "2026-12-14T10:00:00.000Z",
+      },
+    ],
+    askedAt: "2026-12-14T10:00:00.000Z",
+    urgent: false,
+    decidedBy:
+      status === "waiting" ? null : { id: "u-a", name: "Ana", email: null },
+    decidedAt: status === "waiting" ? null : "2026-12-15T10:00:00.000Z",
+    decisionNote: status === "declined" ? "Use Confluence instead." : null,
+    requestersTold: status !== "waiting",
+    canApprove: status === "waiting",
+    canDecline: status === "waiting",
+    approveRefusal: null,
+  });
+  return [
+    {
+      tool: "list_bot_app_requests",
+      result: JSON.stringify({
+        waiting: [group("waiting", "salesforce", "Salesforce")],
+        waitingTotal: 1,
+        handled: [group("declined", "notion", "Notion")],
+      }),
+    },
+    {
+      tool: "approve_bot_app_request",
+      result: ran({
+        bot,
+        group: group("approved", "salesforce", "Salesforce"),
+        enabled: true,
+        granted: ["salesforce/SALESFORCE_CREATE_LEAD"],
+      }),
+    },
+    {
+      tool: "decline_bot_app_request",
+      result: ran({ bot, group: group("declined", "notion", "Notion") }),
+    },
+  ];
+}
+
 const MORE_ANSWERS: { tool: string; result: string }[] = [
   // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
   { tool: "manage_shared_conversation", result: ADDED_RESULT },
@@ -511,6 +567,7 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
       },
     }),
   },
+  ...appRequestAnswers(),
   {
     tool: "add_custom_mcp",
     result: ran({

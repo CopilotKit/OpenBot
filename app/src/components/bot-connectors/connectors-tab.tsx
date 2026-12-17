@@ -45,6 +45,7 @@ import {
 import { failureOf, failureSaid, loadFailure } from "@/lib/load-failure";
 import { toolInWords } from "@/lib/plugins/tool-words";
 import { queryClient } from "@/query-client";
+import { BotAppRequestsSection } from "./app-requests";
 import { LevelBadge, LevelMenu } from "./levels";
 
 /** Atai's words for the Bot's own computer, on the switch that drives `Bot.isolated`. */
@@ -56,7 +57,8 @@ export const PRIVATE_COMPUTER = {
 
 /**
  * A Bot's Connectors (Bot admin): every app it uses, one row each, opening to its actions grouped
- * Read and Write, each with one level (Allowed, Ask first or Off); then the Bot's own computer.
+ * Read and Write, each with one level (Allowed, Ask first or Off); then the apps people asked for
+ * it from chat; then the Bot's own computer.
  *
  * Self-contained, so Bot admin's Bot page mounts it as its Connectors tab (slice 1) and the route
  * `/bots/$agentId/connectors` draws it on its own until then. A level is the server's answer: the
@@ -127,6 +129,8 @@ export function ConnectorsTab({
           </PageRows>
         )}
       </PageSection>
+      {/* What people asked for from chat, for those who may review it (the server says who). */}
+      {agent.canManage ? <BotAppRequestsSection botId={agent.id} /> : null}
       <PageSection title="Computer">
         <PageRows>
           <PrivateComputerRow agent={agent} />

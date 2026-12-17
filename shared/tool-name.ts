@@ -442,6 +442,24 @@ export function settingsAsk(
       const what = `change what ${bot || "a Bot"} can do`;
       return app ? `${what} in ${app}` : what;
     }
+    case "approve_bot_app_request":
+    case "decline_bot_app_request": {
+      // Bot admin's app requests: the Bot by the name its preview gives (`change.bot`), the app by
+      // the key the call names ("approve Salesforce for Deal Desk", "decline Notion for Deal Desk").
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const key =
+        args && typeof args === "object"
+          ? (args as { app?: unknown }).app
+          : undefined;
+      const app = typeof key === "string" && key.trim() ? appName(key) : "";
+      const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
+      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+    }
     case "add_custom_mcp": {
       // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
       const change =
