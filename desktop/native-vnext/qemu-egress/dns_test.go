@@ -15,6 +15,7 @@ func TestDNSPreservesAddressSetForGuestPolicy(t *testing.T) {
             addresses := []netip.Addr{
                 netip.MustParseAddr("198.51.100.11"), netip.MustParseAddr("169.254.169.254"),
                 netip.MustParseAddr("2001:db8:2::57"), netip.MustParseAddr("fd00:ec2::254"),
+                netip.MustParseAddr("::ffff:198.51.100.199"),
             }
             resolve := func(_ context.Context, name string) ([]netip.Addr, error) {
                 if name != "policy.example.test." {
@@ -26,15 +27,23 @@ func TestDNSPreservesAddressSetForGuestPolicy(t *testing.T) {
             if err := reply.Unpack(answerDNS(context.Background(), query, dnsMaxUDP, resolve)); err != nil {
                 t.Fatal(err)
             }
-            if !reply.Response || reply.ID != 42 || reply.RCode != dnsmessage.RCodeSuccess || len(reply.Answers) != 2 {
+            expectedCount := 2
+            if family == dnsmessage.TypeAAAA {
+                expectedCount = 3
+            }
+            if !reply.Response || reply.ID != 42 || reply.RCode != dnsmessage.RCodeSuccess || len(reply.Answers) != expectedCount {
                 t.Fatalf("unexpected DNS reply: %+v", reply)
             }
             if family == dnsmessage.TypeA {
                 if got := reply.Answers[1].Body.(*dnsmessage.AResource).A; got != addresses[1].As4() {
                     t.Fatalf("stock policy would lose address %v", addresses[1])
                 }
-            } else if got := reply.Answers[1].Body.(*dnsmessage.AAAAResource).AAAA; got != addresses[3].As16() {
-                t.Fatalf("stock policy would lose address %v", addresses[3])
+            } else {
+                for index, expected := range addresses[2:] {
+                    if got := reply.Answers[index].Body.(*dnsmessage.AAAAResource).AAAA; got != expected.As16() {
+                        t.Fatalf("stock policy would lose address %v", expected)
+                    }
+                }
             }
         })
     }

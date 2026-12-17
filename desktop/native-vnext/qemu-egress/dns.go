@@ -168,11 +168,11 @@ func answerDNS(ctx context.Context, packet []byte, limit int, resolve dnsResolve
                 // Stock Computer applies its policy to the complete returned set.
                 // Keep the original order and do not silently drop special IPs.
                 var body dnsmessage.ResourceBody
-                switch ip := address.Unmap(); {
-                case question.Type == dnsmessage.TypeA && ip.Is4():
-                    body = &dnsmessage.AResource{A: ip.As4()}
-                case question.Type == dnsmessage.TypeAAAA && ip.Is6():
-                    body = &dnsmessage.AAAAResource{AAAA: ip.As16()}
+                switch {
+                case question.Type == dnsmessage.TypeA && address.Is4():
+                    body = &dnsmessage.AResource{A: address.As4()}
+                case question.Type == dnsmessage.TypeAAAA && address.Is6():
+                    body = &dnsmessage.AAAAResource{AAAA: address.As16()}
                 default:
                     continue
                 }
