@@ -58,6 +58,7 @@ export type OnboardingState = {
   user: {
     email: string;
     name: string | null;
+    image?: string;
     needsName: boolean;
     role: "owner" | "admin" | "member";
     step: number;
@@ -291,6 +292,7 @@ export function serveOnboarding(
         id: "person-1",
         email: state.user.email,
         name: state.user.name,
+        image: state.user.image,
         needsName: state.user.needsName,
         role: state.user.role,
         onboarding: {

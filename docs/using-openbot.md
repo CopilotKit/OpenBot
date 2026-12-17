@@ -7,8 +7,8 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 ## Your first time in OpenBot
 
 The first time you sign in, OpenBot shows how Bots can work in your apps. On a wide window, the
-preview beside setup shows your organization, connections and preferences as you set them up. The
-dashes show your progress through the screens that apply to you.
+preview beside setup shows your name and avatar, organization, connections and preferences as you
+set them up. The dashes show your progress through the screens that apply to you.
 
 1. **Welcome.** See examples of work Bots can do, then press **Get started**. On OpenBot Cloud,
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you

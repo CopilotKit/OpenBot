@@ -145,5 +145,8 @@ export function useSetupActivity(
       label: "Notifications are on",
     });
   }
-  return { identity: { name, organization }, rows: uniqueActivity(rows) };
+  return {
+    identity: { name, organization, avatarUrl: user?.image },
+    rows: uniqueActivity(rows),
+  };
 }

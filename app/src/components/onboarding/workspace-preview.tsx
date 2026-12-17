@@ -1,5 +1,6 @@
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
-import { IconPlug } from "@/components/icons";
+import { type Icon, IconApps, IconBrain } from "@/components/icons";
+import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { ProviderTile } from "@/components/settings/ai-connection-chooser";
 import { Card } from "@/components/ui/card";
@@ -71,9 +72,10 @@ export function WorkspacePreview({
   const apps = example
     ? exampleApps
     : rows.filter((row) => row.id.startsWith("app:") && row.sidebarName);
+  const name = identity?.name?.trim();
   return (
     <div
-      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-muted pt-6 pl-8 xl:pl-10"
+      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-muted bg-linear-to-bl from-muted to-sidebar pt-6 pl-8 xl:pl-10"
       data-workspace-preview=""
     >
       <p className="pr-24 text-sm text-muted-foreground">
@@ -116,7 +118,7 @@ export function WorkspacePreview({
                   ))}
                 </ul>
               ) : (
-                <EmptyConnection>Your AI</EmptyConnection>
+                <EmptyConnection icon={IconBrain}>Your AI</EmptyConnection>
               )}
             </div>
             <div className="space-y-2">
@@ -136,11 +138,23 @@ export function WorkspacePreview({
                   ))}
                 </ul>
               ) : (
-                <EmptyConnection>Your first app</EmptyConnection>
+                <EmptyConnection icon={IconApps}>
+                  Your first app
+                </EmptyConnection>
               )}
             </div>
-            {identity?.name && (
-              <span className="mt-auto truncate text-sm">{identity.name}</span>
+            {name && (
+              <div className="mt-auto flex items-center gap-2 text-sm">
+                <PersonAvatar
+                  className="size-7"
+                  person={{
+                    name,
+                    email: "",
+                    image: identity?.avatarUrl ?? null,
+                  }}
+                />
+                <span className="truncate">{name}</span>
+              </div>
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-5">
@@ -153,10 +167,16 @@ export function WorkspacePreview({
   );
 }
 
-function EmptyConnection({ children }: { children: string }) {
+function EmptyConnection({
+  children,
+  icon: Icon,
+}: {
+  children: string;
+  icon: Icon;
+}) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <IconPlug className="size-4" />
+      <Icon aria-hidden className="size-4 shrink-0" />
       {children}
     </p>
   );

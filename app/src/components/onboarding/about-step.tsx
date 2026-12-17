@@ -98,7 +98,11 @@ export function AboutStep({ next, back }: StepProps) {
     <Stage
       panel={
         <WorkspacePreview
-          identity={{ name, organization: team ? organization : undefined }}
+          identity={{
+            name,
+            organization: team ? organization : undefined,
+            avatarUrl: user?.image,
+          }}
           rows={setup?.rows}
         />
       }

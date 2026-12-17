@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
@@ -100,12 +100,29 @@ test("a name still to be given, or one that is the email, starts empty", async (
 test("what is typed shows in the preview at once", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=about");
-  await typeInto(await nameField(view), "Maya L. Lopez");
+  await typeInto(await nameField(view), "Ari Lopez");
   await typeInto(await organizationField(view), "Acme Labs");
   const shown = await card(view);
-  expect(shown.textContent).toContain("Maya L. Lopez");
+  const preview = within(shown);
+  const person = preview.getByText("Ari Lopez").parentElement;
+  expect(person?.querySelector('[aria-hidden="true"]')?.textContent).toBe("AL");
+  expect(
+    preview.getByText("Your AI").querySelector(".icon-brain"),
+  ).not.toBeNull();
+  expect(
+    preview.getByText("Your first app").querySelector(".icon-apps"),
+  ).not.toBeNull();
   expect(shown.textContent).toContain("Acme Labs");
   expect(shown.textContent).not.toContain("maya@example.com");
+});
+
+test("the preview uses the profile image beside the person's name when available", async () => {
+  const image = "/maya.png";
+  serveOnboarding("cloud-owner", { user: { image } });
+  const view = openOnboarding("/onboarding?step=about");
+  const preview = within(await card(view));
+  const person = preview.getByText("Maya Lopez").parentElement;
+  expect(person?.querySelector("img")?.getAttribute("src")).toBe(image);
 });
 
 test("an owner's organization can be renamed, and Continue saves it once", async () => {
