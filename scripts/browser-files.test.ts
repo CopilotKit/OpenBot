@@ -79,6 +79,49 @@ describe("each real-browser job's files, found in this tree", () => {
     }
   });
 
+  test("every job's file runs its tests on the harness's clock: `test` and `setDefaultTimeout` from it, never from bun:test", () => {
+    // FOUND ON 16 December 2026 (main run 49897857435): a browser test bun ended for its time left a
+    // Playwright wait running, which failed its whole file later as "Unhandled error between tests".
+    // tests/support/browser-test.ts (and renderer-crash.ts, built on it) keeps every test's limit
+    // itself and gives bun more, so bun's clock never ends a browser test first, and closes what the
+    // test had open when its time is up. A file on bun's own `test`, or whose default limit is set
+    // with bun's `setDefaultTimeout`, which the harness cannot read, is back on bun's clock.
+    const EXEMPT: Record<string, string> = {
+      "app/tests/renderer-crash.test.ts":
+        "proves the harness, by running its fixtures in processes of their own",
+    };
+    // The browser extension's tests are left on bun's own `test`: that extension is not worked on.
+    const leftAsTheyAre = (file: string) => file.startsWith("extension/");
+    const names = (source: string, from: RegExp) =>
+      [...source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";/gm)]
+        .filter(([, , path]) => from.test(path ?? ""))
+        .flatMap(([, list]) => (list ?? "").split(","))
+        .map((name) => name.trim().split(/\s+as\s+/)[0])
+        .filter(Boolean);
+    const checked = BROWSER_JOBS.flatMap(fromRoot).filter(
+      (file) => !(file in EXEMPT) && !leftAsTheyAre(file),
+    );
+    expect(checked.length).toBeGreaterThan(300);
+    for (const file of checked) {
+      const source = read(file) ?? "";
+      expect({
+        file,
+        fromBun: names(source, /^bun:test$/).filter((name) =>
+          ["test", "it", "setDefaultTimeout"].includes(name ?? ""),
+        ),
+        harnessTest: names(
+          source,
+          /(^|\/)(renderer-crash|tests\/support\/browser-test)$/,
+        ).includes("test"),
+      }).toEqual({ file, fromBun: [], harnessTest: true });
+    }
+    // Each exemption is a file a job runs.
+    const all = BROWSER_JOBS.flatMap(fromRoot);
+    expect(Object.keys(EXEMPT).filter((file) => !all.includes(file))).toEqual(
+      [],
+    );
+  });
+
   test("Chromium only holds files that are here and could choose their engines, so it only shrinks", () => {
     for (const file of CHROMIUM_ONLY) {
       expect({ file, job: browserJobOf(file, read) }).toEqual({

@@ -1,5 +1,6 @@
 import { beforeAll } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import { closedWithItsTest } from "../../tests/support/browser-test";
 import { sharedChromium } from "../../tests/support/shared-browser";
 
 /*
@@ -215,10 +216,16 @@ export function withSetupWindow() {
     // The CI job installs full Chromium without the headless shell. `OPENBOT_APP_ENGINE=webkit` is
     // for a look in the engine the Mac window draws with, on a machine that has it installed.
     // Never closed: the browser test files of a run share it (see sharedChromium).
+    // Every context it makes is closed when its test runs out of time (closedWithItsTest).
     browser =
       process.env.OPENBOT_APP_ENGINE === "webkit"
-        ? await sharedChromium(() => playwright.webkit.launch(), "webkit")
-        : await sharedChromium(() => chromium.launch({ channel: "chromium" }));
+        ? await sharedChromium(
+            async () => closedWithItsTest(await playwright.webkit.launch()),
+            "webkit",
+          )
+        : await sharedChromium(async () =>
+            closedWithItsTest(await chromium.launch({ channel: "chromium" })),
+          );
     // bun gives a hook 5 s. Two builds and a browser launch can take longer on a busy machine, and
     // a hook that runs out of time skips the file's tests while it still runs.
   }, 120_000);
