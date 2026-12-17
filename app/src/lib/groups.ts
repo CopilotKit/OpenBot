@@ -18,6 +18,7 @@ import {
   removeConversationMember,
   respondToConversationQuestion,
   sendConversationMessage,
+  sharePrivateAnswer,
   stopConversationTurn,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
@@ -102,6 +103,20 @@ function groupMessageOf(
       : { answeredBy: message.answeredBy }),
     ...(message.consent === undefined ? {} : { consent: message.consent }),
     ...(message.runId ? { runId: message.runId } : {}),
+    ...(message.private
+      ? {
+          private: {
+            personId: message.private.personId,
+            state: message.private.state,
+            ...(message.private.apps?.length
+              ? { apps: [...message.private.apps] }
+              : {}),
+            ...(message.private.connectApp
+              ? { connectApp: { ...message.private.connectApp } }
+              : {}),
+          },
+        }
+      : {}),
     ...(message.steps?.length
       ? { steps: message.steps.map((step) => ({ name: step.name })) }
       : {}),
@@ -158,6 +173,20 @@ export type GroupMessage = {
   runId?: string;
   /** The tools a shared conversation's Bot line used, by name, in order. */
   steps?: { name: string }[];
+  /**
+   * A Bot's reply from one person's own apps (their own inbox, say), in a shared conversation: theirs
+   * alone until they share it. For anyone else the server sends no words, only whose it is and
+   * whether it was kept or shared.
+   */
+  private?: {
+    personId: string;
+    /** `held`, `kept` or `shared`; the list can grow, and an unknown state is drawn as held. */
+    state: string;
+    /** The apps it used, by name, as everyone may see them. */
+    apps?: string[];
+    /** The app the person still has to connect, sent to them alone. */
+    connectApp?: { appId: string; title: string };
+  };
 };
 export type GroupPerson = {
   userId: string;
@@ -892,6 +921,48 @@ export function stopTurnMutationOptions(
       }
     },
     onSettled: () => settleShared(queryClient, channelId),
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/**
+ * Share with the chat, or Keep to me, on an answer from the person's own apps: theirs to decide,
+ * and only theirs (the server refuses anyone else, CONVERSATION_ONLY_ASKER). The line the server
+ * answers is written into the transcript at once, so the buttons go as the press lands.
+ */
+export function sharePrivateAnswerMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      messageId: string;
+      decision: "share" | "keep";
+    }): Promise<GroupMessage> =>
+      groupMessageOf(
+        channelId,
+        await sharePrivateAnswer(
+          organizationId(),
+          channelId,
+          variables.messageId,
+          { decision: variables.decision },
+          once(),
+          { fallback: "That answer could not be shared." },
+        ),
+      ),
+    onSuccess: (line) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (held) =>
+          held && {
+            ...held,
+            messages: held.messages.map((message) =>
+              message.id === line.id ? line : message,
+            ),
+          },
+      );
+      inBackground(settleShared(queryClient, channelId));
+    },
     onError: (error) => noteSharedRefusal(queryClient, error),
   });
 }

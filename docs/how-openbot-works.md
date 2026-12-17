@@ -159,7 +159,7 @@ work: the chat keeps its history and takes on the project's instructions and fil
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
 the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
 saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own. Shared conversations are offered to some people only, as the
+suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered to some people only, as the
 person who runs your OpenBot chooses, and an admin can turn them off for the whole organization
 (below). If you don't see them, they aren't offered to you yet, or your organization turned them
 off. Only people they're offered to can be in one.
@@ -187,6 +187,15 @@ off. Only people they're offered to can be in one.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
+- **Your own apps, where your organization has Bot admin.** There, a Bot in a shared conversation
+  can use your own apps for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+  your own account, never the account of whoever started the conversation or owns the Bot, and
+  whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
+  this**; everyone else sees only that the Bot is checking your own apps. Press **Share with the
+  chat** to show it to everyone, or **Keep to me** to keep it, and they're told you kept it. If you
+  haven't connected that app, you get a card to connect your own account, which only you see. What
+  the Bot asks you while it works, and what it asks before changing anything, waits for you alone.
+  Only you can share your answer: no Bot can share it for you.
 - **People and Bots.** Press the number of people at the top to open **People in this conversation**,
   with everyone in it and then its Bots. To add someone, type in **Add a person or a Bot**, choose
   them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
