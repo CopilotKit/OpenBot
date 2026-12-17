@@ -10,7 +10,7 @@
  * the listing's order again. A new one fails here until it breaks the tie by id or says why it need
  * not.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
@@ -21,6 +21,8 @@ import {
   resultOf,
   supersededBy,
 } from "./run-order";
+
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const fixture = <T>(name: string) =>

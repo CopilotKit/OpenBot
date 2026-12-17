@@ -14,7 +14,8 @@
         "scripts/gh.ts",
         "scripts/gh.sh",
         "scripts/release-images.ts",
-        "scripts/fetch-retry.ts"
+        "scripts/fetch-retry.ts",
+        "scripts/run-order.ts"
       ]
     },
     {
@@ -25,7 +26,12 @@
         "bun scripts/main-is-green.ts check <pull request>",
         "bun scripts/main-is-green.ts sweep"
       ],
-      "files": ["scripts/main-is-green.ts", "scripts/gh.ts", "scripts/gh.sh"]
+      "files": [
+        "scripts/main-is-green.ts",
+        "scripts/gh.ts",
+        "scripts/gh.sh",
+        "scripts/run-order.ts"
+      ]
     },
     {
       "name": "stop-run",
