@@ -550,7 +550,7 @@ components:
                 type: https://open.bot/errors/licence-unavailable
                 title: There's no licence to show here.
                 status: 404
-                detail: This OpenBot doesn't run on a CopilotKit licence.
+                detail: This OpenBot doesn't run on a licence.
                 code: LICENCE_UNAVAILABLE
                 category: not_found
                 retryable: false
