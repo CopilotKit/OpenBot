@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Bot's `determined/` folder already has a skill by that name (`DETERMINED_SKILL_EXISTS`), or the request's Idempotency-Key was used for a different request (`IDEMPOTENCY_CONFLICT`).
+ * The Bot's `determined/` folder already has a skill by that name (`DETERMINED_SKILL_EXISTS`), or the request's Idempotency-Key was used for a different request (`IDEMPOTENCY_KEY_CONFLICT`), as IdempotencyConflict says.
  */
 export type BotLearnedSkillNameTakenResponse = Problem;
