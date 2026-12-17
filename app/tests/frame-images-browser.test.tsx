@@ -129,6 +129,7 @@ const server = asked
     })
   : undefined;
 const ORIGIN = `http://127.0.0.1:${server?.port}`;
+// test-server-binding: the name localhost on purpose, another host to the browser.
 const ELSEWHERE = `http://localhost:${server?.port}`;
 
 beforeAll(async () => {
