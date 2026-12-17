@@ -277,6 +277,7 @@ export * from "./botResetCounts";
 export * from "./botResetRequest";
 export * from "./botResponse";
 export * from "./botRoleDescription";
+export * from "./botRoutineItemKind";
 export * from "./botSharedApp";
 export * from "./botSharedUse";
 export * from "./botsRead";
