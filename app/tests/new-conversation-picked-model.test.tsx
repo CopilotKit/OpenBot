@@ -76,15 +76,12 @@ const bot = (id: string, name: string, runsOnOpenBotModel: boolean) => ({
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel,
-  packageBotId: null as string | null,
+  packageBotId: null,
   defaultModel: null,
 });
 
 /** A Bot on OpenBot's own model: it takes the pick. The default Bot. */
-const TERRA = {
-  ...bot("terra-bot", "Terra Bot", true),
-  packageBotId: "general-assistant" as string | null,
-};
+const TERRA = bot("terra-bot", "Terra Bot", true);
 /** A Bot connected from outside OpenBot: it picks its own model. */
 const OUTSIDE = bot("outside-bot", "Outside Bot", false);
 const ROSTER = [TERRA, OUTSIDE];
@@ -186,10 +183,7 @@ const PLANS = {
 };
 type Connection = typeof CHATGPT_PLAN;
 /** Built into OpenBot, with no default model of its own: the run takes the person's pick. */
-const GENERAL = {
-  ...bot("general-assistant", "General Assistant", true),
-  packageBotId: "general-assistant" as string | null,
-};
+const GENERAL = bot("general-assistant", "General Assistant", true);
 /** A Bot whose owner set its default model, GPT-6.2 Astra, on a ChatGPT plan. */
 const ASTRA_BOT = {
   ...bot("astra-bot", "Astra Bot", true),
@@ -617,7 +611,6 @@ async function open(
     phone = false,
     mode = "all",
     plans = false,
-    answers,
   }: {
     theme?: Theme;
     width?: number;
@@ -627,8 +620,6 @@ async function open(
     mode?: "all" | "simplified";
     /** A ChatGPT plan and a Claude plan, and the Bots General Assistant and Astra Bot (`PLANS`). */
     plans?: boolean;
-    /** The Bot that is the person's own General Assistant, where an untagged message goes. */
-    answers?: typeof TERRA | typeof ASTRA_BOT;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -639,12 +630,7 @@ async function open(
   trails.set(id, trail);
   catalogue = plans ? PLANS : CATALOGUE;
   roster = plans ? [GENERAL, ASTRA_BOT] : ROSTER;
-  routeTo = answers ?? (plans ? GENERAL : TERRA);
-  if (answers)
-    roster = roster.map((one) => ({
-      ...one,
-      packageBotId: one.id === answers.id ? "general-assistant" : null,
-    }));
+  routeTo = plans ? GENERAL : TERRA;
   const page = await browser.newPage({
     ...(phone
       ? phones.get(engine)
@@ -691,7 +677,7 @@ describe.skipIf(!asked)(
   "a model picked in a new conversation with nobody in To:",
   () => {
     for (const engine of engines) {
-      test(`is saved with the conversation of the person's own General Assistant, before it runs (${engine})`, async () => {
+      test(`is saved with the conversation of the Bot OpenBot picks, before it runs (${engine})`, async () => {
         const page = await open(engine, "/channel/new");
         try {
           await still(page);
@@ -714,7 +700,8 @@ describe.skipIf(!asked)(
             pick: { model: "gpt-6.1-terra", effort: "xhigh" },
           });
           // Saved after the conversation was made and before its first message ran.
-          expect(trail.slice(0, 3)).toEqual([
+          expect(trail.slice(0, 4)).toEqual([
+            "route",
             "create",
             "save gpt-6.1-terra xhigh",
             "run",
@@ -784,7 +771,8 @@ describe.skipIf(!asked)(
             botId: TERRA.id,
             pick: { model: "gpt-6.1-terra", effort: "xhigh" },
           });
-          expect(trail.slice(0, 3)).toEqual([
+          expect(trail.slice(0, 4)).toEqual([
+            "route",
             "create",
             "save gpt-6.1-terra xhigh",
             "run",
@@ -795,9 +783,10 @@ describe.skipIf(!asked)(
       }, 60_000);
 
       test(`is not saved for a Bot that picks its own model, and says so (${engine})`, async () => {
-        const page = await open(engine, "/channel/new", { answers: OUTSIDE });
+        const page = await open(engine, "/channel/new");
         try {
           await still(page);
+          routeTo = OUTSIDE;
           await pickTerraExtraHigh(page);
           await send(page);
           await page
@@ -876,12 +865,10 @@ describe.skipIf(!asked)(
         }, 60_000);
 
       test(`a pick that isn't the Bot's default runs over it, and the conversation shows it (${engine})`, async () => {
-        const page = await open(engine, "/channel/new", {
-          plans: true,
-          answers: ASTRA_BOT,
-        });
+        const page = await open(engine, "/channel/new", { plans: true });
         try {
           await still(page);
+          routeTo = ASTRA_BOT;
           // The default model, at a harder effort than its own.
           await picker(page, "GPT-6.2 Sol, thinking: Low").click();
           await page.getByRole("option", { name: "High", exact: true }).click();
@@ -903,12 +890,10 @@ describe.skipIf(!asked)(
       }, 60_000);
 
       test(`untouched, a new message runs on the Bot's own default, and says so (${engine})`, async () => {
-        const page = await open(engine, "/channel/new", {
-          plans: true,
-          answers: ASTRA_BOT,
-        });
+        const page = await open(engine, "/channel/new", { plans: true });
         try {
           await still(page);
+          routeTo = ASTRA_BOT;
           await send(page);
           await page.waitForURL(/\/channel\/conversation-\d+$/);
           const id = new URL(page.url()).pathname.split("/").pop() ?? "";

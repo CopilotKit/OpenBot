@@ -81,11 +81,9 @@ const bot: AgentProfile = {
   mine: true,
   name: "Terra Bot",
   roleDescription: "Answers on OpenBot's model.",
-  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
-  packageBotId: "general-assistant",
   title: "Analyst",
-  visibility: "private",
+  visibility: "public",
   id: BOT,
   runsOnOpenBotModel: false,
 };

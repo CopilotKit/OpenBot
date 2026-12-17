@@ -53,7 +53,6 @@ import {
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "./ai-connection-list";
-import { PersonalPlanNotice } from "./personal-plan-notice";
 
 /**
  * Settings → AI providers: the AI providers OpenBot's Bots run on and how OpenBot signs in to each, one
@@ -105,7 +104,6 @@ export function AiModelSection({
             title: organizationWide ? "Organization's AI" : "AI providers",
           })}
     >
-      {list.data ? <PersonalPlanNotice editable list={list.data} /> : null}
       {list.data && list.data.connections.length > 0 ? (
         <AiConnectionRows
           list={list.data}

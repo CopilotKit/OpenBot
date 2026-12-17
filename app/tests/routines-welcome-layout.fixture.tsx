@@ -49,8 +49,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
   if (path === ME_PATH) return Response.json(meBody({ user: { id: "u1" } }));
   if (path === PREFERENCES_PATH) return Response.json({ proactive: "on" });
-  // A sentence that names nobody goes to Scout, the person's own General Assistant, who can't read
-  // it as a routine. The app picks Scout itself; a released app asked the route.
+  // A sentence that names nobody goes to Scout, who can't read it as a routine.
   if (path === ROUTE_PATH && init?.method === "POST")
     return Response.json({
       botId: "scout",
@@ -64,13 +63,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const bots = answerBotsList(input, init, {
     visible: [
       { id: "atlas", name: "Atlas", avatarSeed: "atlas", mine: true },
-      {
-        id: "scout",
-        name: "Scout",
-        avatarSeed: "scout",
-        mine: true,
-        packageBotId: "general-assistant",
-      },
+      { id: "scout", name: "Scout", avatarSeed: "scout", mine: true },
     ],
     hidden: [],
   });

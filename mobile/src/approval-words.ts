@@ -12,7 +12,7 @@
  * tests/approval-words.test.ts holds each copy to the original. Apart from the screen so it is
  * testable without React Native.
  */
-import { APPROVAL_CHOICES, choiceWords } from "./shared-copy/approval-choices";
+import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
 import {
   formatDateTime,
   routinesAsk,
@@ -33,8 +33,6 @@ export type ApprovalActionWords = {
     behaviour?: string;
     reason?: string;
     closed?: boolean;
-    /** A link the Bot found: the website "Allow all for this website" allows in this conversation. */
-    site?: string;
   };
 };
 
@@ -227,21 +225,9 @@ export function handsOff(action: ApprovalActionWords): boolean {
  */
 export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
   if (handsOff(action)) return ["handled", "deny"];
-  return ["allow_once", ...standingChoices(action), "deny"];
-}
-
-/**
- * The standing answers a request takes beside Allow once and Deny. A link the Bot found is allowed by
- * its website, as "Allow all for this website", where the server names one, and never always. A copy
- * of shared/standing-rule.ts `standingChoices`.
- */
-export function standingChoices(
-  action: ApprovalActionWords,
-): ("allow_conversation" | "allow_always")[] {
-  if (!offersStandingRule(action)) return [];
-  if (action.policy?.source === "link")
-    return action.policy.site ? ["allow_conversation"] : [];
-  return ["allow_conversation", "allow_always"];
+  return offersStandingRule(action)
+    ? ["allow_once", "allow_conversation", "allow_always", "deny"]
+    : ["allow_once", "deny"];
 }
 
 /** An answer's name on this request: Deny reads "Don't do it" on a hand-off, as on the web app. */
@@ -251,15 +237,7 @@ export function decisionLabel(
 ): string {
   return handsOff(action) && choice === "deny"
     ? "Don't do it"
-    : choiceWords(choice, action.policy?.site).label;
-}
-
-/** What an answer does on this request: a link's website is named, as on the web card. */
-export function decisionDescription(
-  action: ApprovalActionWords,
-  choice: PhoneDecision,
-): string {
-  return choiceWords(choice, action.policy?.site).description;
+    : DECISION_LABELS[choice];
 }
 
 /** Under the request's title: why it asks, or for a hand-off, that it is the person's to do. */

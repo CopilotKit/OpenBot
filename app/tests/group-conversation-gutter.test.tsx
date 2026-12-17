@@ -61,13 +61,11 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  // The person's own General Assistant: where a message nobody was named for goes.
-  packageBotId: "general-assistant" as string | null,
+  packageBotId: null,
 };
 
 const OTHER_BOT = {
   ...BOT,
-  packageBotId: null,
   id: "moon-bot",
   name: "Moon Reader",
   title: "Almanac keeper",

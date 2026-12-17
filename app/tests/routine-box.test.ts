@@ -9,6 +9,7 @@ import {
   lineForMade,
   lineForReadError,
   lineForReading,
+  lineForRoutingRefusal,
   lineForUndo,
   lineForWriteError,
 } from "../src/lib/routines/box";
@@ -293,6 +294,19 @@ describe("lineForUndo", () => {
       kind: "removed",
       botId: "b1",
       text: "Removed.",
+    });
+  });
+});
+
+describe("lineForRoutingRefusal", () => {
+  test("is a refusal with the message and nothing to fix", () => {
+    expect(
+      lineForRoutingRefusal("Two Bots are called Ada. Pick one.", "b1"),
+    ).toEqual({
+      kind: "refused",
+      botId: "b1",
+      text: "Two Bots are called Ada. Pick one.",
+      fix: null,
     });
   });
 });

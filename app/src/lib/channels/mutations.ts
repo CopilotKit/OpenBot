@@ -14,10 +14,6 @@ import {
   signalConversationBusy,
   updateConversation,
 } from "@/lib/api/generated/conversations/conversations";
-import type {
-  CreateConversationRequestRun,
-  FirstRunStart,
-} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
@@ -83,26 +79,17 @@ function patchRows(
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (
-      variables:
-        | string[]
-        | { agentIds: string[]; run?: CreateConversationRequestRun },
-    ): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
-      // With its first run, when the start flow built one to go with it (`lib/copilot/first-run.ts`).
-      const { agentIds, run } = Array.isArray(variables)
-        ? { agentIds: variables, run: undefined }
-        : variables;
+    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
       const made = await createConversation(
         organizationId(),
-        { botIds: agentIds, ...(run ? { run } : {}) },
+        { botIds: agentIds },
         once(),
         { fallback: "Couldn't start a conversation." },
       );
-      const channel = channelOf(made.conversation);
-      return made.run ? { ...channel, firstRun: made.run } : channel;
+      return channelOf(made.conversation);
     },
     // The conversation as the server made it, so its screen opens on it without asking again.
-    onSuccess: ({ firstRun: _heldForItsScreen, ...channel }) => {
+    onSuccess: (channel) => {
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         // The new conversation is at the top: the roster's first page is read, not every page.

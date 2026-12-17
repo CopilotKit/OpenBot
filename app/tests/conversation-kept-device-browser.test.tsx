@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +14,6 @@ import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
 
 /**
@@ -535,15 +535,11 @@ function keptOnDevice(page: Page): Promise<Record<string, string>> {
   }, DATABASE);
 }
 
-/**
- * Once this browser's copy of a conversation holds `text`, and the index lists that copy. The app
- * writes the copy, then the index after it, in one queue (kept-transcripts.ts): a test that starts
- * counting writes once the copy is there would otherwise count the index's write still on its way.
- */
+/** Once this browser's copy of a conversation holds `text`. */
 async function keptHolds(page: Page, key: string, text: string) {
   // Looked at in the page until it does; a copy never written meets the test's own timeout.
   await page.waitForFunction(
-    async ([name, key, text, indexKey]) => {
+    async ([name, key, text]) => {
       const database = await new Promise<IDBDatabase | null>((resolve) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => resolve(request.result);
@@ -553,32 +549,18 @@ async function keptHolds(page: Page, key: string, text: string) {
         database?.close();
         return false;
       }
-      const store = database.transaction("reads").objectStore("reads");
-      const read = (one: string) =>
-        new Promise<unknown>((resolve) => {
-          const request = store.get(one);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => resolve(undefined);
-        });
-      const [value, index] = await Promise.all([read(key), read(indexKey)]);
+      const value = await new Promise<unknown>((resolve) => {
+        const request = database
+          .transaction("reads")
+          .objectStore("reads")
+          .get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(undefined);
+      });
       database.close();
-      if (typeof value !== "string" || !value.includes(text)) return false;
-      if (typeof index !== "string") return false;
-      // The index's entry for this copy, measured as the copy now is (`characters`).
-      const threadId = key.split(":").pop();
-      const entries = (
-        JSON.parse(index) as {
-          entries?: { threadId?: string; characters?: number }[];
-        }
-      ).entries;
-      return (
-        entries?.some(
-          (entry) =>
-            entry.threadId === threadId && entry.characters === value.length,
-        ) === true
-      );
+      return typeof value === "string" && value.includes(text);
     },
-    [DATABASE, key, text, INDEX_KEY] as const,
+    [DATABASE, key, text] as const,
     { polling: 250, timeout: 30_000 },
   );
 }

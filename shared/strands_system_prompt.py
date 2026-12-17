@@ -125,7 +125,7 @@ def _is_question(message: Any) -> bool:
     """A user turn the person wrote, as the library builds it: not a turn of tool results, and not
     a note OpenBot added in the person's role (shared/app_note.py). The library's turns keep no id
     or metadata, so a note is known by its words, in `<system-reminder>` tags; `conversation_rows`
-    counts the run's turns the same way, so the two line up."""
+    counts the thread's turns the same way, so the two line up."""
     content = message.get("content") if isinstance(message, dict) else None
     return (
         message.get("role") == "user"

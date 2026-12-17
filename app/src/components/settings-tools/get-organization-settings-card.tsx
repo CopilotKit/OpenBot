@@ -1,4 +1,3 @@
-import { MODE_LABELS } from "@/components/approvals/ask-first-copy";
 import { HOST_LABELS } from "@/components/approvals/rules";
 import { IconBuilding } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
@@ -39,11 +38,6 @@ type Output = {
     personalRulesAllowed?: boolean;
     hostCommandsCap?: string;
     closedKinds?: { kind?: string; policy?: string }[];
-    /** Members' mode until they choose one. Missing from a server without approval modes. */
-    defaultMode?: string;
-    defaultModeSetByAdmin?: boolean;
-    /** Whether members may use Auto. Missing from a server without approval modes. */
-    autoModeAvailable?: boolean;
   } | null;
 };
 
@@ -166,23 +160,6 @@ export function GetOrganizationSettingsCard({
       ) : null}
       {read.approvals ? (
         <SettingsSection title="Approvals">
-          {typeof read.approvals.autoModeAvailable === "boolean" ? (
-            <>
-              <SettingsRow label="Let members use Auto mode">
-                {onOff(read.approvals.autoModeAvailable)}
-              </SettingsRow>
-              <SettingsRow label="Default mode for members">
-                {
-                  MODE_LABELS[
-                    read.approvals.autoModeAvailable &&
-                    read.approvals.defaultMode === "auto"
-                      ? "auto"
-                      : "manual"
-                  ]
-                }
-              </SettingsRow>
-            </>
-          ) : null}
           <SettingsRow label="Require auto-review for everyone">
             {onOff(read.approvals.autoReviewEnforced)}
           </SettingsRow>

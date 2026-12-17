@@ -81,11 +81,9 @@ const bot: AgentProfile = {
   mine: true,
   name: "Terra Bot",
   roleDescription: "Answers on OpenBot's model.",
-  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
-  packageBotId: "general-assistant",
   title: "Analyst",
-  visibility: "private",
+  visibility: "public",
   id: BOT,
   runsOnOpenBotModel: true,
 };
@@ -357,7 +355,7 @@ async function pickTerraExtraHigh(
   ).toBeTruthy();
 }
 
-test("a model picked on the home composer is saved with the default Bot's conversation before it runs", async () => {
+test("a model picked on the home composer is saved with the routed Bot's conversation before it runs", async () => {
   const view = renderHome();
   const user = userEvent.setup({ document });
 
@@ -369,8 +367,8 @@ test("a model picked on the home composer is saved with the default Bot's conver
   await user.keyboard("Summarise the quarter.{Enter}");
 
   await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
-  // No routing request first: the default Bot is picked in the app.
-  expect(trail.slice(0, 3)).toEqual([
+  expect(trail.slice(0, 4)).toEqual([
+    "route",
     "create",
     "save gpt-6.1-terra xhigh",
     "run",
@@ -392,8 +390,8 @@ test("a routed Bot set to hand work to agents takes the pick, as a Bot that does
   await user.keyboard("Plan the launch.{Enter}");
 
   await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
-  // No routing request first: the default Bot is picked in the app.
-  expect(trail.slice(0, 3)).toEqual([
+  expect(trail.slice(0, 4)).toEqual([
+    "route",
     "create",
     "save gpt-6.1-terra xhigh",
     "run",

@@ -312,10 +312,9 @@ test("a coding turn folds only its reads and searches, and keeps every change an
     "Ran a command",
   ]);
   // A lone read keeps its own line; the two listings fold into one. Neither worked, but the Bot
-  // went on and ran the program, so the line counts no issue (`recoveredSteps`), and says what was
-  // tried, never that 2 directories were listed (`countedSteps`).
+  // went on and ran the program, so the line counts no issue (`recoveredSteps`).
   expect(view.getByText("Read 39 lines")).toBeTruthy();
-  expect(view.getByText("Tried to list 2 directories")).toBeTruthy();
+  expect(view.getByText("Listed 2 directories")).toBeTruthy();
   expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
 });
 

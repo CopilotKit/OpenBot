@@ -280,12 +280,9 @@ export function AdminChangeDetails({
   icon,
   made = true,
   headline = false,
-  changed,
 }: {
   result: ChangeView;
   icon: ComponentType<{ className?: string }>;
-  /** A change a tool draws its own way, after the rows and before who it reaches. */
-  changed?: ReactNode;
   /** False for a change that wasn't made: the labels say what it would have done. */
   made?: boolean;
   /** Say the change in a sentence first, for the approval card, whose title names only the tool. */
@@ -306,7 +303,6 @@ export function AdminChangeDetails({
           <ChangeRows changes={result.changes} icon={icon} />
         </div>
       ) : null}
-      {changed}
       {result.affected.summary ? (
         <div>
           <CardLabel>
@@ -335,10 +331,7 @@ export function AdminChangeCard({
   message,
   result,
   footer,
-  changed,
 }: {
-  /** A change the tool draws its own way, after the rows and before who it reaches. */
-  changed?: ReactNode;
   title: string;
   caption: string;
   icon: ComponentType<{ className?: string }>;
@@ -401,7 +394,6 @@ export function AdminChangeCard({
         ) : null}
         {result ? (
           <AdminChangeDetails
-            changed={changed}
             icon={rowIcon ?? Icon}
             made={state === "done"}
             result={result}

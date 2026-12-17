@@ -189,7 +189,7 @@ function regions(page: Page) {
       return { top, bottom, left, right };
     };
     const hint = [...document.querySelectorAll("p")].find((p) =>
-      p.textContent?.endsWith("Type @ to choose."),
+      p.textContent?.startsWith("OpenBot picks the right Bot"),
     );
     return {
       notice: rect(document.querySelector('[role="alert"]')),

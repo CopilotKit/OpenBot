@@ -182,12 +182,11 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
   expect(
     await view.findByText("Shared Agent", {}, HOME_FIND_TIMEOUT),
   ).toBeTruthy();
-  // Names the default Bot only while `fallback` is set, which the retained roster still supplies —
-  // the direct evidence that the composer is not the disabled, nothing-to-send-to state its alert
-  // describes.
+  // Only renders while `fallback` is set, which the retained roster still supplies — the direct
+  // evidence that the composer is not the disabled, nothing-to-send-to state its alert describes.
   expect(
     await view.findByText(
-      "Shared Agent answers.",
+      "OpenBot picks the right Bot.",
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),
@@ -258,7 +257,7 @@ test("on the personal edition, an empty Explore Bots says nothing about sharing"
   // The composer has a Bot to send to: Home has drawn with the roster loaded.
   expect(
     await view.findByText(
-      "Mine Agent answers.",
+      "OpenBot picks the right Bot.",
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),

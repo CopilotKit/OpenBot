@@ -84,9 +84,6 @@ const bot: AgentProfile = {
   visibility: "private",
   id: BOT,
   packageBotId: BOT,
-  // The personal edition's starter carries its instructions: that is how a message nobody was
-  // named for finds it.
-  instructions: "",
   runsOnOpenBotModel: true,
 };
 
