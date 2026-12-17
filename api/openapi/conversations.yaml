@@ -6280,9 +6280,13 @@ components:
             sees the wait and is refused with 403 CONVERSATION_ONLY_ASKER.
         question:
           description: With kind question, the question, as listQuestions gives it.
+            Absent for anyone but askedFor when the Bot is working privately
+            with their own apps (a reply whose private is set).
           $ref: './approvals.yaml#/components/schemas/Question'
         approval:
           description: With kind approval, the approval, as listApprovals gives it.
+            Absent for anyone but askedFor when the Bot is working privately
+            with their own apps (a reply whose private is set).
           $ref: './approvals.yaml#/components/schemas/Approval'
     ConversationWaitPage:
       type: object
