@@ -346,9 +346,10 @@
       "cache_read": ["cache_read_input_tokens"],
       "cache_write": ["cache_creation_input_tokens"],
       "output_parts": ["output_tokens"],
-      "reasoning": null,
+      "reasoning": "output_tokens_details.thinking_tokens",
       "sources": [
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': input_tokens is 'Number of input tokens that were not read from or used to create a cache'; total_input_tokens = cache_read_input_tokens + cache_creation_input_tokens + input_tokens (read 2026-12-12)"
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': input_tokens is 'Number of input tokens that were not read from or used to create a cache'; total_input_tokens = cache_read_input_tokens + cache_creation_input_tokens + input_tokens (read 2026-12-12)",
+        "platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost: thinking is billed as output whatever the display, and usage.output_tokens_details.thinking_tokens says how much of output_tokens was thinking (read 2026-12-16); seen live on claude-opus-5-5 the same day, on the final message_delta of a stream with adaptive thinking"
       ]
     },
     "openai_chat": {
