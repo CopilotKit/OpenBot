@@ -1273,9 +1273,17 @@ export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
  * the gateway compacted only on the Messages and Responses APIs, so a Bot on Chat Completions had no
  * compaction near the window and none on a provider's "too long" refusal.
  *
- * A wire not named here (Responses for a rule that summarizes, Gemini's or Bedrock's own) is sent as
- * it came: an engine behind the gateway keeps its room's hard cap there, the last resort that keeps
- * every request under the model's window.
+ * On the Responses API a rule that summarizes compacts with the same summary, in the Responses API's
+ * shape: Grok on xAI's Responses API (the `xai-api` row, Claude Code's rule) and any caller speaking
+ * it for a model whose rule summarizes. xAI offers a compaction endpoint of its own
+ * (`/v1/responses/compact`, docs.grok.com, read 17 Dec 2026), but Codex turns remote compaction on
+ * only for OpenAI and Azure and summarizes on every other provider, xAI included
+ * (codex-rs/model-provider/src/capabilities.rs, read 17 Dec 2026), and Claude Code and opencode always
+ * summarize. FOUND IN THE HARNESS ROUND, 17 Dec 2026: Grok on xAI's Responses API was the last route
+ * the gateway didn't compact, so its run kept the room's hard cap.
+ *
+ * A wire not named here (Gemini's or Bedrock's own) is sent as it came: an engine behind the gateway
+ * keeps its room's hard cap there, the last resort that keeps every request under the model's window.
  */
 export const GATEWAY_COMPACTION_ON: Readonly<
   Record<Compaction, Readonly<Partial<Record<Wire, Compaction>>>>
@@ -1283,6 +1291,7 @@ export const GATEWAY_COMPACTION_ON: Readonly<
   same_prefix_summary: {
     "anthropic.messages": "same_prefix_summary",
     "openai.chat": "same_prefix_summary",
+    "openai.responses": "same_prefix_summary",
   },
   openai_server: {
     "openai.responses": "openai_server",
