@@ -770,6 +770,36 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## See how a Bot is used, in Bot Admin
+
+Where Bot Admin is on, a Bot's page has an **Activity** tab. It shows how the Bot was used over the
+last 7, 30 or 90 days (30 at first; change it with the **Showing** menu), each number beside the same
+number of days before ("+18% vs the 30 days before"):
+
+- **Conversations**: the conversations the Bot ran in.
+- **People using it**: the people it ran for, and how many may use it ("of 62 with access").
+- **Runs**: each time it worked, and how many of them failed ("3 failed").
+- **Routine and trigger runs**: the runs its routines, proactive checks and goals started, and the
+  events that reached it but didn't meet their condition ("4 skipped by their condition").
+- **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
+  to ("Mostly Claude Sonnet 4.5"). It is an estimate: what a provider bills can differ, and a model
+  with no known price adds nothing.
+
+Under them, a bar for each day's conversations, and **Most active**: the five people who had the
+most conversations with it. Days are UTC. Bot Admin home shows the same for every Bot together over
+the last 30 days: how many Bots there are and how many ran, their conversations and estimated spend,
+and the people using any Bot out of everyone in the organization ("of 62 in the workspace").
+
+The Activity tab and Bot Admin home show counts and names only. A Bot admin never sees what anybody
+wrote or what the Bot answered: not a message, not a conversation's title, not a file. An
+organization admin sees every Bot's Activity and Bot Admin home; a Bot's owner and its Bot admins
+see that Bot's Activity (see "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md)).
+
+You can also ask your Bot, for example "How is the Deal Desk Bot used this week?" or, as an admin,
+"How are our Bots used this month?". It answers with the same numbers as a card in the conversation,
+with a link to the screen. It changes nothing, and it shows usage only in a conversation of your
+own, never one other people read.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own

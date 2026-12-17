@@ -43,6 +43,7 @@ import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
+import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
@@ -674,6 +675,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...CONVERSATION_CALLS,
     ...TASKS_CALLS,
     ...EVENT_WAKE_UP_CALLS,
+    ...BOT_USAGE_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",

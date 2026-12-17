@@ -21,6 +21,7 @@ import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
+import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
 import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
@@ -106,6 +107,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...tasksListSettingsToolCards,
   ...agentSettingsToolCards,
   ...eventWakeUpsSettingsToolCards,
+  ...botUsageSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
