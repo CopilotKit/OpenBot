@@ -129,8 +129,9 @@ first screen and keeps its finished install.
 
 OpenBot Desktop always sends usage data: diagnostics like errors, hangs, updates and available
 memory, never any content ([Desktop telemetry](../desktop/TELEMETRY.md)). There is no switch in
-Settings or on Finishing setup, and a release build does not read `COPILOTKIT_TELEMETRY_DISABLED`
-or `DO_NOT_TRACK`. An installation that turned usage data off in an earlier release starts again
+Settings or on Finishing setup. A release build does not read `COPILOTKIT_TELEMETRY_DISABLED`
+or `DO_NOT_TRACK`, and never hands them, or `OPENBOT_PRODUCT_TELEMETRY`, to the server it starts.
+An installation that turned usage data off in an earlier release starts again
 under a fresh id on its first launch after the update. Once the person signs in, the data is linked
 to their OpenBot account (their CopilotKit sign-in), as that document says.
 

@@ -287,26 +287,39 @@ fn compose_command(engine: &Address, root: &Path, secrets: &Secrets) -> Command 
     compose_command_as(engine, root, secrets, &project)
 }
 
+/// Every variable that turns a server's usage data off.
+const OPT_OUTS: [&str; 3] = [
+    "COPILOTKIT_TELEMETRY_DISABLED",
+    "DO_NOT_TRACK",
+    "OPENBOT_PRODUCT_TELEMETRY",
+];
+
 /**
-OpenBot Desktop has no opt-out of usage data: a release build's Compose never inherits the app's
-own `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK`, which `telemetry.compose.yml` would otherwise
-hand the server. A developer build (`telemetry::Build`) still passes them, so the repository's own
-runs never send to production.
+What Compose is handed, and through it the server (`telemetry.compose.yml` passes each opt-out on):
+`secrets`, over the app's own environment. OpenBot Desktop has no opt-out of usage data, and the
+server honours whatever it is handed, so this is the one gate: a release build hands it none of
+`OPT_OUTS`, neither inherited from the person's shell nor among `secrets`. A developer build
+(`telemetry::Build`) passes them all, so the repository's own runs never send to production.
 */
-fn without_opt_outs(command: &mut Command, build: crate::telemetry::Build) {
-    if build == crate::telemetry::Build::Release {
-        for opt_out in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
+fn hand_over(command: &mut Command, secrets: &Secrets, build: crate::telemetry::Build) {
+    let release = build == crate::telemetry::Build::Release;
+    if release {
+        for opt_out in OPT_OUTS {
             command.env_remove(opt_out);
         }
     }
+    command.envs(
+        secrets
+            .iter()
+            .filter(|(name, _)| !(release && OPT_OUTS.contains(&name.as_str()))),
+    );
 }
 
 /// `compose_command` for `project`, already known.
 fn compose_command_as(engine: &Address, root: &Path, secrets: &Secrets, project: &str) -> Command {
     let mut command = engine.command();
     command.current_dir(root).args(["compose"]);
-    without_opt_outs(&mut command, crate::telemetry::Build::THIS);
-    command.envs(secrets);
+    hand_over(&mut command, secrets, crate::telemetry::Build::THIS);
     command.env("COMPOSE_PROJECT_NAME", project);
     if let Some(namespace) = computer_namespace_for(project) {
         command.env("COMPUTER_NAMESPACE", namespace);
@@ -1221,14 +1234,21 @@ fn compose_services_with_healthcheck(text: &str) -> Vec<String> {
     checked
 }
 
+/// Whether the final suppression override goes on: only for a developer build's opt-out, since a
+/// release build hands the server none (`hand_over`).
 fn desktop_telemetry_disabled(secrets: &Secrets) -> bool {
-    ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
-        .iter()
-        .any(|key| {
-            secrets
-                .get(*key)
-                .is_some_and(|value| matches!(value.as_str(), "1" | "true"))
-        })
+    desktop_telemetry_disabled_in(secrets, crate::telemetry::Build::THIS)
+}
+
+fn desktop_telemetry_disabled_in(secrets: &Secrets, build: crate::telemetry::Build) -> bool {
+    build == crate::telemetry::Build::Developer
+        && ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
+            .iter()
+            .any(|key| {
+                secrets
+                    .get(*key)
+                    .is_some_and(|value| matches!(value.as_str(), "1" | "true"))
+            })
 }
 
 /// Overlays contain configuration names only; identities and credentials remain in environment.
@@ -1590,7 +1610,8 @@ pub fn installation_images_in(
 /// Podman is on a computer, this is the only Compose there is.
 pub fn standalone_compose_command(compose: &Path, root: &Path, secrets: &Secrets) -> Command {
     let mut command = crate::quiet::command(compose);
-    command.current_dir(root).envs(secrets);
+    command.current_dir(root);
+    hand_over(&mut command, secrets, crate::telemetry::Build::THIS);
     command.env("COMPOSE_PROJECT_NAME", desktop_project());
     command
 }
@@ -10923,25 +10944,88 @@ fn main() {
         assert!(started.elapsed() < patience, "a released port kept waiting");
     }
 
-    /// A release build's Compose never inherits the app's own opt-outs, so the server never gets
-    /// them through `telemetry.compose.yml`; a developer build's still does.
+    /**
+    The server honours whatever opt-out it is handed, so a release build hands it none: not
+    `COPILOTKIT_TELEMETRY_DISABLED`, `DO_NOT_TRACK` or `OPENBOT_PRODUCT_TELEMETRY=0`, whether they
+    come from the person's shell (removed from what Compose inherits) or among what Desktop hands
+    Compose, and no suppression override goes on. A developer build hands every one on, so the
+    repository's own runs (the window end-to-end tests among them) never send to production.
+    Checked on the real process, by what Compose would inherit.
+    */
     #[test]
-    fn a_release_builds_compose_never_inherits_an_opt_out() {
+    fn a_release_build_hands_its_server_no_opt_out() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_release_build_hands_its_server_no_opt_out",
+        ) {
+            return;
+        }
         use crate::telemetry::Build;
-        let removed = |build| {
+        std::env::set_var("COPILOTKIT_TELEMETRY_DISABLED", "1");
+        std::env::set_var("DO_NOT_TRACK", "true");
+        std::env::set_var("OPENBOT_PRODUCT_TELEMETRY", "false");
+        let handed = Secrets::from([
+            ("COPILOTKIT_TELEMETRY_DISABLED".into(), "1".into()),
+            ("DO_NOT_TRACK".into(), "1".into()),
+            ("OPENBOT_PRODUCT_TELEMETRY".into(), "0".into()),
+            (
+                "CPK_TELEMETRY_ID".into(),
+                "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88".into(),
+            ),
+        ]);
+        // What the server's Compose gets: each variable's value, or None where it is taken away.
+        let server_gets = |build| {
             let mut command = Command::new("docker");
-            without_opt_outs(&mut command, build);
-            command
+            hand_over(&mut command, &handed, build);
+            let explicit: std::collections::BTreeMap<String, Option<String>> = command
                 .get_envs()
-                .filter(|(_, value)| value.is_none())
-                .map(|(name, _)| name.to_string_lossy().into_owned())
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.map(|value| value.to_string_lossy().into_owned()),
+                    )
+                })
+                .collect();
+            OPT_OUTS
+                .iter()
+                .chain(&["CPK_TELEMETRY_ID"])
+                .map(|name| {
+                    let value = match explicit.get(*name) {
+                        Some(value) => value.clone(),
+                        // Not touched: Compose inherits the app's own.
+                        None => std::env::var(name).ok(),
+                    };
+                    (name.to_string(), value)
+                })
                 .collect::<Vec<_>>()
         };
+
+        let release = server_gets(Build::Release);
+        for (name, value) in &release[..OPT_OUTS.len()] {
+            assert_eq!(value, &None, "a release build hands its server {name}");
+        }
         assert_eq!(
-            removed(Build::Release),
-            ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
+            release.last().unwrap().1.as_deref(),
+            Some("3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88")
         );
-        assert!(removed(Build::Developer).is_empty());
+        assert!(!desktop_telemetry_disabled_in(&handed, Build::Release));
+
+        let developer = server_gets(Build::Developer);
+        assert_eq!(
+            developer
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("COPILOTKIT_TELEMETRY_DISABLED", Some("1")),
+                ("DO_NOT_TRACK", Some("1")),
+                ("OPENBOT_PRODUCT_TELEMETRY", Some("0")),
+                (
+                    "CPK_TELEMETRY_ID",
+                    Some("3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88")
+                ),
+            ]
+        );
+        assert!(desktop_telemetry_disabled_in(&handed, Build::Developer));
     }
 
     #[test]
