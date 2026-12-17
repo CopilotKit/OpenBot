@@ -173,24 +173,41 @@ export function withSignUpAttributionAsSent(
   const fromAddress = pairsOf(address.search);
   const sent = fromAddress.filter(({ name }) => CLICK_NAMES.has(name));
   if (sent.length === 0) return href;
-  const kept = pairsOf(queryAt === -1 ? "" : beforeHash.slice(queryAt)).filter(
-    ({ name }) => !CLICK_NAMES.has(name),
-  );
+  const ours = pairsOf(queryAt === -1 ? "" : beforeHash.slice(queryAt));
+  const kept = ours.filter(({ name }) => !CLICK_NAMES.has(name));
   /*
-   * The same page only when the rest of its query reads the same to the router as the router's own
-   * (its rewrite reads back as what it read): an address that hasn't caught up with a navigation to
-   * the same path with another query is another page, and its click is not this one's.
+   * The same page only when the router's own query reads the same as the address's: the rest of it
+   * reads the same to the router (its rewrite reads back as what it read), and it names the same
+   * click fields. An address that hasn't caught up with a navigation to the same path with another
+   * query is another page, and its click is not this one's.
    */
   const read = (pairs: { pair: string }[]) =>
     JSON.stringify(
       parseSearchText(`?${pairs.map(({ pair }) => pair).join("&")}`),
     );
+  const clickNames = (pairs: { name: string }[]) =>
+    [
+      ...new Set(
+        pairs.map(({ name }) => name).filter((name) => CLICK_NAMES.has(name)),
+      ),
+    ]
+      .sort()
+      .join("&");
   if (
     read(kept) !==
-    read(fromAddress.filter(({ name }) => !CLICK_NAMES.has(name)))
+      read(fromAddress.filter(({ name }) => !CLICK_NAMES.has(name))) ||
+    clickNames(ours) !== clickNames(sent)
   )
     return href;
-  return `${path}?${[...kept, ...sent].map(({ pair }) => pair).join("&")}${hash}`;
+  /*
+   * Each click pair's value as the address carried it, written again percent-encoded: a browser
+   * leaves some characters bare on its address (a backslash), which no return path may carry.
+   */
+  const written = sent.map(({ pair }) => {
+    const [name = "", value = ""] = [...new URLSearchParams(pair)][0] ?? [];
+    return `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
+  });
+  return `${path}?${[...kept.map(({ pair }) => pair), ...written].join("&")}${hash}`;
 }
 
 /**
@@ -220,7 +237,8 @@ function attributionIn(params: {
  * with the rest, the click would never reach the hosted sign-in, and would come back on the address
  * after it. So the gate takes the click off such a landing first (`signUpClickApart`), and it waits
  * in this tab (`keepSignUpClick`) for the sign-in screen, which hands it on as its own
- * (`keptSignUpClick`). A landing short enough to carry keeps its click on `?next=`, as before.
+ * (`keptSignUpClick`), until somebody is signed in (`forgetSignUpClick`) or an hour has passed. A
+ * landing short enough to carry keeps its click on `?next=`, as before.
  */
 const KEPT_CLICK_KEY = "openbot-sign-up-click";
 /** How long a kept click waits: as long as a parked query (a sign-in can take a while, with an email code). */
@@ -292,10 +310,9 @@ export function keepSignUpClick(
   const storage = keptClickDeps.storage();
   if (!storage) return;
   try {
-    if (!attribution) {
-      storage.removeItem(KEPT_CLICK_KEY);
-      return;
-    }
+    // Gone first, so a click that can't be kept never leaves an older one in its place.
+    storage.removeItem(KEPT_CLICK_KEY);
+    if (!attribution) return;
     const kept: KeptClick = { returnTo, attribution, at: keptClickDeps.now() };
     storage.setItem(KEPT_CLICK_KEY, JSON.stringify(kept));
   } catch {
@@ -305,7 +322,8 @@ export function keepSignUpClick(
 
 /**
  * The click the gate kept for a sign-in screen returning to `returnTo`, or undefined: none, another
- * return address, or older than an hour. Only reads, so a screen drawn twice reads it twice.
+ * return address, or older than an hour. Only reads, so a screen drawn twice, or opened again with
+ * Back, reads it again.
  */
 export function keptSignUpClick(
   returnTo: string,
@@ -331,12 +349,18 @@ export function keptSignUpClick(
   return attributionIn({
     get: (name) => {
       const value = Object.hasOwn(stored, name) ? stored[name] : undefined;
-      return typeof value === "string" ? value : null;
+      // A half of a character pair alone can't be written on an address.
+      return typeof value === "string" && !LONE_SURROGATE.test(value)
+        ? value
+        : null;
     },
   });
 }
 
-/** Forgets the click kept in this tab: it has gone with the sign-in. */
+const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** Forgets the click kept in this tab: somebody is signed in, so it has gone with the sign-in. */
 export function forgetSignUpClick(): void {
   try {
     keptClickDeps.storage()?.removeItem(KEPT_CLICK_KEY);

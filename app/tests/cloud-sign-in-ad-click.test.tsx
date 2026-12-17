@@ -253,7 +253,7 @@ test("the gate takes the click as the visitor's address carried it, not as the r
   });
   // The fragment the router kept stays; ft_hutk is taken from the address too, to be taken off.
   expect(
-    withSignUpAttributionAsSent("/?ft_gclid=%22x%22#top", {
+    withSignUpAttributionAsSent(`/?ft_gclid=%22x%22&ft_hutk=${HUTK}#top`, {
       pathname: "/",
       search: `?ft_gclid=1e3&ft_hutk=${HUTK}`,
     }),
@@ -286,14 +286,27 @@ test("an address that hasn't caught up with a navigation to the same path with a
   ).toBe("/chat?ask=new&from=x");
   // The same names with values the router rewrote: the same page.
   expect(
-    withSignUpAttributionAsSent("/chat?ask=%221.0%22", {
+    withSignUpAttributionAsSent("/chat?ask=%221.0%22&ft_gclid=X", {
       pathname: "/chat",
       search: "?ask=1.0&ft_gclid=X",
     }),
   ).toBe("/chat?ask=%221.0%22&ft_gclid=X");
+  // The same rest, but a click the router's own address doesn't have: another page.
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=old", {
+      pathname: "/chat",
+      search: "?ask=old&ft_gclid=X",
+    }),
+  ).toBe("/chat?ask=old");
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=old&ft_gclid=X", {
+      pathname: "/chat",
+      search: "?ask=old&ft_gclid=X&ft_utm_source=s",
+    }),
+  ).toBe("/chat?ask=old&ft_gclid=X");
 });
 
-test("with no browser address to read (a test's or a server's gate), the gate's address is as the router wrote it", () => {
+test("with no browser address to read, the address is as the router wrote it", () => {
   expect(withSignUpAttributionAsSent("/?ft_gclid=%22x%22", undefined)).toBe(
     "/?ft_gclid=%22x%22",
   );
@@ -455,29 +468,74 @@ test("a click on the address wins over a kept one, and a kept one is read withou
   expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "Kept" });
 });
 
-test("the button forgets the kept click as it goes, and a second try still carries it", () => {
+test("the button leaves the kept click for Back and a second try; only a signed-in visit or the hour ends it", () => {
   keepSignUpClick(ORIGIN, { ft_gclid: "Kept" });
   const { getByRole } = render(
     <QueryClientProvider client={new QueryClient()}>
       <CloudSignIn resumeUrl={ORIGIN} />
     </QueryClientProvider>,
   );
-  const link = getByRole("link", { name: CLOUD_SIGN_IN_ACTION });
   // The test stays on this page: the browser would leave for the hosted sign-in.
   const stay = (event: Event) => event.preventDefault();
   document.addEventListener("click", stay);
   try {
-    fireEvent.click(link);
+    fireEvent.click(getByRole("link", { name: CLOUD_SIGN_IN_ACTION }));
   } finally {
     document.removeEventListener("click", stay);
   }
+  expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "Kept" });
+  // What the signed-in gate calls.
+  forgetSignUpClick();
   expect(keptSignUpClick(ORIGIN)).toBeUndefined();
-  const again = getByRole("link", { name: /sign/i });
+  cleanup();
+  expect(handedOn(signInLink(ORIGIN))).toEqual({});
+});
+
+test("a click that can't be kept never leaves an older one in its place", () => {
+  keepSignUpClick(`${ORIGIN}/chat`, { ft_gclid: "FIRST" });
+  const storage = keptClickDeps.storage();
+  if (!storage) throw new Error("no storage");
+  const real = keptClickDeps.storage;
+  try {
+    // Full: every write refused, removing still allowed.
+    keptClickDeps.storage = () =>
+      ({
+        getItem: (key: string) => storage.getItem(key),
+        removeItem: (key: string) => storage.removeItem(key),
+        setItem: () => {
+          throw new DOMException("full", "QuotaExceededError");
+        },
+      }) as unknown as Storage;
+    keepSignUpClick(`${ORIGIN}/chat`, { ft_gclid: "SECOND" });
+    expect(keptSignUpClick(`${ORIGIN}/chat`)).toBeUndefined();
+  } finally {
+    keptClickDeps.storage = real;
+  }
+});
+
+test("a click value a browser leaves bare on its address (a backslash) is written again percent-encoded, so the page and the click both go on", () => {
+  const asSent = withSignUpAttributionAsSent(
+    "/settings/api-keys?from=x&ft_utm_term=a%5Cb&ft_gclid=G",
+    {
+      pathname: "/settings/api-keys",
+      search: "?from=x&ft_utm_term=a\\b&ft_gclid=G",
+    },
+  );
+  expect(asSent).toBe("/settings/api-keys?from=x&ft_utm_term=a%5Cb&ft_gclid=G");
+  expect(signInReturnPath(asSent)).toBe(asSent);
+  // Values otherwise as the address carried them: a `+` is a space, `%2B` a plus, a bare name empty.
   expect(
-    new URL(again.getAttribute("href") ?? "", ORIGIN).searchParams.get(
-      "ft_gclid",
+    withSignUpAttributionAsSent(
+      "/chat?ft_utm_campaign=%22x%22&ft_utm_term=1&ft_gclid",
+      {
+        pathname: "/chat",
+        search:
+          "?ft_utm_campaign=Spring+Sale+2027%21&ft_utm_term=ai%2Bagents&ft_gclid",
+      },
     ),
-  ).toBe("Kept");
+  ).toBe(
+    "/chat?ft_utm_campaign=Spring%20Sale%202027!&ft_utm_term=ai%2Bagents&ft_gclid=",
+  );
 });
 
 test("a kept click holds only the 15 fields, within their bounds, whatever else the tab's storage says", () => {
@@ -497,9 +555,21 @@ test("a kept click holds only the 15 fields, within their bounds, whatever else 
     }),
   );
   expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "G" });
-  for (const broken of ["not json", "null", '{"returnTo":1}'])
+  for (const broken of ["not json", "null", '{"returnTo":1}']) {
     storage?.setItem("openbot-sign-up-click", broken);
-  expect(keptSignUpClick(ORIGIN)).toBeUndefined();
+    expect(keptSignUpClick(ORIGIN)).toBeUndefined();
+  }
+  // Half of a character pair alone (only a hand-edited storage holds one): left out, never thrown on.
+  storage?.setItem(
+    "openbot-sign-up-click",
+    JSON.stringify({
+      returnTo: ORIGIN,
+      at: Date.now(),
+      attribution: { ft_gclid: "G", ft_utm_term: "a\uD800b" },
+    }),
+  );
+  expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "G" });
+  expect(() => signInLink(ORIGIN)).not.toThrow();
   // No storage at all: nothing kept, nothing read, nothing thrown.
   const real = keptClickDeps.storage;
   try {

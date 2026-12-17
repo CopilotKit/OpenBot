@@ -841,9 +841,68 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
         }, 90_000);
 
         /*
+         * A browser leaves a backslash bare on its address. The click's values are written again
+         * percent-encoded, so the page and the click both go on; a bare one would make the whole
+         * return path unsafe and land the person on home with nothing handed on.
+         */
+        test(`hosted: a click value with a backslash reaches the sign-in, and the page they opened comes back, in ${engine}`, async () => {
+          await withBrowser(
+            way,
+            engine,
+            "/settings/api-keys?from=x&ft_utm_term=a\\b&ft_gclid=Test_Click-1",
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await apiKeysPage(page);
+              expect(Object.fromEntries(sentFields(servers))).toEqual({
+                ft_utm_term: "a\\b",
+                ft_gclid: "Test_Click-1",
+              });
+              expect(new URL(page.url()).searchParams.get("from")).toBe("x");
+              expect(noClickOn(page.url())).toEqual([]);
+            },
+          );
+        }, 90_000);
+
+        /*
+         * A click kept for a sign-in that happened elsewhere (a middle-click, another tab) ends as
+         * soon as somebody is signed in here, so no later sign-in in this tab is handed it.
+         */
+        test(`hosted: a signed-in visit forgets a kept click, in ${engine}`, async () => {
+          await withBrowser(
+            way,
+            engine,
+            "/settings/api-keys",
+            async (page) => {
+              await apiKeysPage(page);
+              const kept = await page.evaluate(async () => {
+                sessionStorage.setItem(
+                  "openbot-sign-up-click",
+                  JSON.stringify({
+                    returnTo: location.origin,
+                    attribution: { ft_gclid: "Kept" },
+                    at: Date.now(),
+                  }),
+                );
+                // biome-ignore lint/suspicious/noExplicitAny: the app's router, as the page holds it
+                const router: any = (self as any).__TSR_ROUTER__;
+                await router.navigate({
+                  to: "/settings/api-keys",
+                  search: { from: "again" },
+                });
+                return sessionStorage.getItem("openbot-sign-up-click");
+              });
+              expect(kept).toBeNull();
+            },
+            true,
+          );
+        }, 90_000);
+
+        /*
          * Signed in on a page that came with a click, then signed out, then a navigation inside the
-         * app to the same page with another query: that visit hands the sign-in no click (the
-         * browser's address may still show the old page as the gate reads it).
+         * app to the same page with another query: that visit hands the sign-in no click. Today the
+         * router updates the address before the gate reads it, so this holds even without the
+         * gate's same-page check; it guards that order, and the unit test pins an address that lags.
          */
         for (const viewTransition of [false, true])
           test(`hosted: a navigation to the same page with another query after a click landing hands on no stale click${viewTransition ? ", with a view transition" : ""}, in ${engine}`, async () => {

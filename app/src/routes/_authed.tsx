@@ -27,6 +27,7 @@ import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
+  forgetSignUpClick,
   keepSignUpClick,
   signUpClickApart,
   withSignUpAttributionAsSent,
@@ -259,6 +260,8 @@ async function guard({ context, location, preload }: GuardArgs) {
     }
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
+  // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
+  if (!preload) forgetSignUpClick();
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
