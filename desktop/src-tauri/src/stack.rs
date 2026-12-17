@@ -1069,6 +1069,8 @@ const DESKTOP_TELEMETRY_FILE: &str = ".openbot-desktop-telemetry.yml";
 const DESKTOP_TELEMETRY: &str = include_str!("../telemetry.compose.yml");
 const DESKTOP_TELEMETRY_DISABLED_FILE: &str = ".openbot-desktop-telemetry-disabled.yml";
 const DESKTOP_TELEMETRY_DISABLED: &str = include_str!("../telemetry-disabled.compose.yml");
+const DESKTOP_TELEMETRY_ALWAYS_ON_FILE: &str = ".openbot-desktop-telemetry-always-on.yml";
+const DESKTOP_TELEMETRY_ALWAYS_ON: &str = include_str!("../telemetry-always-on.compose.yml");
 
 /**
 The release's health-check timing for an engine that runs `start_interval`: checks at boot speed
@@ -1361,7 +1363,7 @@ fn compose_start_command(
                 }
             }
         }
-        // Desktop defaults precede user overrides, so a server-level opt-out is preserved.
+        // Desktop defaults precede user overrides; the final override below decides the opt-outs.
         if index == 0 && desktop_telemetry {
             if let Err(error) = append_compose_overlay(
                 &mut command,
@@ -1387,22 +1389,45 @@ fn compose_start_command(
             append_compose_overlay(&mut command, root, file, contents)?;
         }
     }
-    // Last, so the native opt-out wins over any override. Optional like the rest of telemetry: a
-    // file that cannot be written is logged, and OpenBot starts.
-    if desktop_telemetry && desktop_telemetry_disabled(secrets) {
-        if let Err(error) = append_compose_overlay(
-            &mut command,
-            root,
-            DESKTOP_TELEMETRY_DISABLED_FILE,
-            DESKTOP_TELEMETRY_DISABLED,
-        ) {
+    // Last, so it wins over the installation's .env and any override. Optional like the rest of
+    // telemetry: a file that cannot be written is logged, and OpenBot starts.
+    if let Some((file, contents)) =
+        final_telemetry_overlay(desktop_telemetry, secrets, crate::telemetry::Build::THIS)
+    {
+        if let Err(error) = append_compose_overlay(&mut command, root, file, contents) {
             log::warn!(
-                "[telemetry] Compose opt-out override unavailable; starting without it: {}",
+                "[telemetry] Compose override {file} unavailable; starting without it: {}",
                 error.detail.as_deref().unwrap_or(&error.said)
             );
         }
     }
     Ok(command)
+}
+
+/**
+The override that goes on last, over the installation's `.env` (the server's `env_file`) and any
+Compose override file, for Desktop's own server (`desktop_telemetry`). A release build has no
+opt-out: its override sets each of `OPT_OUTS` blank, which the server takes as unset, so a line
+hand-written into `.env` or an override file turns nothing off. A developer build launched with an
+opt-out makes the opt-out win instead; otherwise it adds nothing, and an override's opt-out holds.
+*/
+fn final_telemetry_overlay(
+    desktop_telemetry: bool,
+    secrets: &Secrets,
+    build: crate::telemetry::Build,
+) -> Option<(&'static str, &'static str)> {
+    if !desktop_telemetry {
+        None
+    } else if build == crate::telemetry::Build::Release {
+        Some((
+            DESKTOP_TELEMETRY_ALWAYS_ON_FILE,
+            DESKTOP_TELEMETRY_ALWAYS_ON,
+        ))
+    } else if desktop_telemetry_disabled_in(secrets, build) {
+        Some((DESKTOP_TELEMETRY_DISABLED_FILE, DESKTOP_TELEMETRY_DISABLED))
+    } else {
+        None
+    }
 }
 
 /// The services a Compose file defines: the keys one level under its top-level `services:`.
@@ -11008,6 +11033,22 @@ fn main() {
             Some("3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88")
         );
         assert!(!desktop_telemetry_disabled_in(&handed, Build::Release));
+        // Nor from a line in the installation's `.env` or a Compose override file: a release
+        // build's last override sets every opt-out blank, over both (`tests/compose.test.ts`
+        // merges it with a real Compose).
+        let (file, contents) =
+            final_telemetry_overlay(true, &handed, Build::Release).expect("a last override");
+        assert_eq!(file, DESKTOP_TELEMETRY_ALWAYS_ON_FILE);
+        for name in OPT_OUTS {
+            assert!(
+                contents.contains(&format!("\n      {name}: \"\"\n")),
+                "{name} is blank in {contents}"
+            );
+        }
+        assert_eq!(
+            final_telemetry_overlay(false, &handed, Build::Release),
+            None
+        );
 
         let developer = server_gets(Build::Developer);
         assert_eq!(
@@ -11026,6 +11067,14 @@ fn main() {
             ]
         );
         assert!(desktop_telemetry_disabled_in(&handed, Build::Developer));
+        assert_eq!(
+            final_telemetry_overlay(true, &handed, Build::Developer).map(|(file, _)| file),
+            Some(DESKTOP_TELEMETRY_DISABLED_FILE)
+        );
+        assert_eq!(
+            final_telemetry_overlay(true, &Secrets::new(), Build::Developer),
+            None
+        );
     }
 
     #[test]
