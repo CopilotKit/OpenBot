@@ -176,11 +176,29 @@ const formPause = pause("pause-form", {
   // The message the run ended on when the Bot paused: the card is drawn right after it.
   afterMessageId: "a3",
 });
-const confirmPause = pause("pause-confirm", {
-  id: "int_confirm",
-  reason: "confirmation",
-  message: "Archive last quarter's drafts once the report is out?",
-});
+const confirmPause = pause(
+  "pause-confirm",
+  {
+    id: "int_confirm",
+    reason: "confirmation",
+    message: "Archive last quarter's drafts once the report is out?",
+  },
+  {
+    // What the Bot sent with its question, as the server puts it on the action's arguments.
+    args: {
+      value: {
+        steps: [
+          { description: "Move the Q3 drafts to Archive", status: "enabled" },
+          {
+            description: "Keep the final report where it is",
+            status: "enabled",
+          },
+          { description: "Tell the board it's done", status: "disabled" },
+        ],
+      },
+    },
+  },
+);
 const latePause = pause("pause-late", {
   id: "int_late",
   reason: "confirmation",
@@ -529,6 +547,13 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
             const form = page.getByRole("form", { name: "Which report?" });
             await form.waitFor({ timeout: 15_000 });
             await expectSettled(() => cards(page).count()).toBe(2);
+            // The steps the Bot sent are on the yes or no's card, a line each.
+            expect(
+              await page
+                .locator('[data-slot="action-details"] dd')
+                .first()
+                .innerText(),
+            ).toContain("Move the Q3 drafts to Archive (enabled)");
             await styled(page);
             await shoot(page, `pause-2-form-and-confirm-${name}`);
             expect(await scrollsSideways(page)).toBe(false);
@@ -638,6 +663,10 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
               name: "Answer: Which report?",
             });
             await answer.waitFor({ timeout: 15_000 });
+            // And on its Needs you row, where a tool's arguments show.
+            await page
+              .getByLabel("What the Bot sent")
+              .waitFor({ timeout: 15_000 });
             await styled(page);
             await shoot(page, `pause-7-needs-you-${name}`);
             expect(await scrollsSideways(page)).toBe(false);

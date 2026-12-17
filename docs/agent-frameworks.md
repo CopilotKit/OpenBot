@@ -492,7 +492,11 @@ A deny, or Don't answer, resumes with `status: "cancelled"`. A reason of your ow
 What the card shows comes from you:
 
 - `message`: what you ask, in your words.
-- `metadata.title` and `metadata.description`: the card's heading and the line under it.
+- `metadata.title` and `metadata.description`: the card's heading and the line under it. With no
+  title, the heading is your `message`, and with neither, "<Bot> paused to ask you".
+- What else you sent with the question, such as the value of a LangGraph `interrupt(value)` (the
+  steps you propose, the plan you ask about): the card shows it as labelled lines, a list of records
+  one line each, never as JSON.
 - `responseSchema`: a JSON Schema object of flat fields, the same set MCP elicitation's forms take:
   `string` (with `enum` for a choice, `maxLength`, and `format` `email`, `uri` or `date`), `number`,
   `integer` (with `minimum` and `maximum`), `boolean`, and an `array` of `enum` strings for several

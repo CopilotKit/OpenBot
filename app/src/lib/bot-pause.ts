@@ -1,4 +1,8 @@
-import { connectorName, readToolName } from "@openbot/shared/tool-name";
+import {
+  connectorName,
+  pausePhrase,
+  readToolName,
+} from "@openbot/shared/tool-name";
 import { z } from "zod";
 import type { BotInterrupt } from "@/lib/api/generated/model";
 import type { ApprovalDecision, ApprovalRequest } from "@/lib/approvals";
@@ -501,25 +505,22 @@ export function pauseChoices(
 }
 
 /**
- * A pause's heading, in the Bot's words where it gave them: its title, then, for a tool call, the
- * tool as its steps name it ("Send report", "Create comment on Notion"), then what it asked.
+ * A pause's heading, by the rule the server titles it with (`pausePhrase`): its title, then what it
+ * asked, then "<Bot> paused to ask you". A tool call's with no title is the tool as its steps name it
+ * ("Send report", "Create comment on Notion").
  */
 export function pauseTitle(
   request: Pick<ApprovalRequest, "interrupt" | "action">,
   botName: string,
 ): string {
   const pause = request.interrupt;
-  const title = pause?.title?.trim();
-  if (title) return title;
-  if (pause && isToolCallPause(request)) {
+  if (pause && isToolCallPause(request) && !pause.title?.trim()) {
     const named = readToolName(request.action.toolRef);
     return named.detail
       ? `${named.label} on ${connectorName(named.detail)}`
       : named.label;
   }
-  const message = pause?.message?.trim();
-  if (message && message.length <= 120) return message;
-  return `${botName} asks before it goes on`;
+  return pausePhrase(pause, botName);
 }
 
 /**
@@ -541,4 +542,33 @@ export function pauseSaid(
   if (description && description !== title && description !== message)
     lines.push(description);
   return lines;
+}
+
+/**
+ * What a Bot sent with a pause that isn't about a tool call (the steps it proposes, the plan it
+ * asks about), for the card's detail lines (`ActionDetails`): the server puts it on
+ * `action.args.value` (an older LangGraph pause's value read from its JSON), masked and cut short,
+ * in whatever shape the Bot sent. A value that isn't an object is shown under "Details", and a field
+ * that only repeats the heading or a line the card already says is left out. Undefined when there is
+ * nothing more to show, and for a tool call, whose arguments the card shows as any tool approval's.
+ */
+export function pauseArgs(
+  request: Pick<ApprovalRequest, "interrupt" | "action">,
+  title: string,
+): Record<string, unknown> | undefined {
+  if (!request.interrupt || isToolCallPause(request)) return;
+  const held: unknown = request.action.args;
+  const args: unknown =
+    held && typeof held === "object" && !Array.isArray(held) && "value" in held
+      ? held.value
+      : held;
+  if (args === undefined || args === null || args === "") return;
+  if (typeof args !== "object" || Array.isArray(args)) return { details: args };
+  const shown = new Set([title.trim(), ...pauseSaid(request, title)]);
+  const rest = Object.fromEntries(
+    Object.entries(args).filter(
+      ([, value]) => !(typeof value === "string" && shown.has(value.trim())),
+    ),
+  );
+  return Object.keys(rest).length > 0 ? rest : undefined;
 }

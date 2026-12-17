@@ -453,6 +453,43 @@ test("a confirmation is a yes or no on the Bot's question: Allow once and Deny",
   expect(decided[0]?.body).toEqual({ decision: "allow_once" });
 });
 
+test("what the Bot sent with its question is on the card, a line per step, never as JSON", async () => {
+  reset();
+  const plan = {
+    id: "int_plan",
+    reason: "input_required",
+    message: "Shall I go ahead with these steps?",
+  };
+  interrupts = [held(plan.id, "input_required", "pause-plan")];
+  requests = [
+    pauseApproval("pause-plan", plan, {
+      // As the server sends it: what the Bot paused with, as `value` on the action's arguments.
+      args: {
+        value: {
+          message: "Shall I go ahead with these steps?",
+          steps: [
+            { description: "Pick a date", status: "enabled" },
+            { description: "Book the room", status: "enabled" },
+            { description: "Send the invites", status: "disabled" },
+          ],
+        },
+      },
+    }),
+  ];
+  const view = mounting();
+  const card = await cardIn(view);
+  const details = card.getByRole("definition");
+  expect(details.textContent).toBe(
+    "Pick a date (enabled)\nBook the room (enabled)\nSend the invites (disabled)",
+  );
+  expect(card.getByRole("term").textContent).toBe("Steps");
+  // The question is said once, as the Bot's words, not again as a detail.
+  expect(card.getAllByText("Shall I go ahead with these steps?")).toHaveLength(
+    1,
+  );
+  expect(card.queryByText(/[{}[\]"]/)).toBeNull();
+});
+
 test("a pause about one of the Bot's tool calls is that call's approval card, with the policy's answers", async () => {
   reset();
   messages = [ask, called];

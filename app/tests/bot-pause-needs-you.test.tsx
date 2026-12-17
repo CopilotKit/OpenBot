@@ -225,6 +225,42 @@ test("a pause past its time offers only Deny on its row", async () => {
   );
 });
 
+/** A pause with the steps the Bot proposed, as the server puts them on the action's arguments. */
+const plan = pause(
+  "pause-plan",
+  {
+    id: "int_plan",
+    reason: "confirmation",
+    message: "Shall I go ahead with these steps?",
+  },
+  {
+    args: {
+      value: {
+        steps: [
+          { description: "Pick a date", status: "enabled" },
+          { description: "Book the room", status: "enabled" },
+        ],
+      },
+    },
+  },
+);
+const STEPS = "Pick a date (enabled)\nBook the room (enabled)";
+
+test("what the Bot sent with its question is on its row, as a tool's arguments are", async () => {
+  for (const screen of [
+    () => <BotNeedsYou agentId="finance-agent" />,
+    () => <WaitingForYou />,
+  ]) {
+    requests = [plan];
+    serving();
+    const { view } = draw(screen);
+    const details = await view.findByLabelText("What the Bot sent");
+    expect(details.querySelector("dt")?.textContent).toBe("Steps");
+    expect(details.querySelector("dd")?.textContent).toBe(STEPS);
+    cleanup();
+  }
+});
+
 test("the list of what waits names the Bot and its question, answered the same way", async () => {
   requests = [confirmation, question];
   serving();

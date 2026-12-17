@@ -65,6 +65,7 @@ import {
   pauseOf,
   pauseProblems,
   pauseResponse,
+  pauseArgs,
   pauseSaid,
   pauseTitle,
 } from "@/lib/bot-pause";
@@ -297,7 +298,9 @@ export function InlineApproval({
   const whose = own && own !== GONE_BOT ? own : "the Bot";
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
   const titleOf = useAppTitleOf((lookup) =>
-    request ? approvalPhrase(request.action, whose, lookup) : "",
+    request
+      ? approvalPhrase(request.action, whose, lookup, request.interrupt)
+      : "",
   );
   const title = !request
     ? ""
@@ -369,9 +372,12 @@ export function InlineApproval({
             {line}
           </p>
         ))}
+        {/* A tool call's arguments, or what the Bot sent with any other pause: never as JSON. */}
         {isToolCallPause(request) ? (
           <ActionDetails args={request.action.args} />
-        ) : null}
+        ) : (
+          <ActionDetails args={pauseArgs(request, heading)} />
+        )}
         {form ? (
           <BotPauseForm
             disabled={decision.isPending}

@@ -74,6 +74,7 @@ import {
 import {
   isToolCallPause,
   pauseChoices,
+  pauseArgs,
   pauseSaid,
   pauseTitle,
 } from "@/lib/bot-pause";
@@ -169,9 +170,12 @@ function QuestionRow({
 function ApprovalDetails({
   action,
   className,
+  label = "What it would send",
 }: {
   action: WaitingRequest["action"];
   className?: string;
+  /** The list's name: what the lines are. A Bot's pause lists what it sent with its question. */
+  label?: string;
 }) {
   if (shareOf(action))
     return (
@@ -212,7 +216,7 @@ function ApprovalDetails({
   if (details.length === 0) return null;
   return (
     <dl
-      aria-label="What it would send"
+      aria-label={label}
       className={cn(
         "max-h-52 space-y-1 overflow-auto rounded bg-muted p-3 text-xs",
         className,
@@ -786,21 +790,42 @@ function AnswerInConversation({
   );
 }
 
-/** What a Bot said with its pause, a line each, for a row that has room for it. */
-function PauseDetails({ request }: { request: WaitingRequest }) {
+/**
+ * What a Bot said with its pause, a line each, for a row that has room for it, and what it sent
+ * with it (`pauseArgs`) in the same lines a tool's arguments show in. `said` false leaves out the
+ * words, for a row that shows them already.
+ */
+function PauseDetails({
+  request,
+  said = true,
+}: {
+  request: WaitingRequest;
+  said?: boolean;
+}) {
   const botName = useBotNames();
   const title = pauseTitle(request, botName(request.action.botId));
   if (request.interrupt && isToolCallPause(request))
     return <ApprovalDetails action={request.action} />;
-  const lines = pauseSaid(request, title);
-  if (lines.length === 0) return null;
+  const lines = said ? pauseSaid(request, title) : [];
+  const args = pauseArgs(request, title);
+  if (lines.length === 0 && !args) return null;
   return (
-    <div className="flex flex-col gap-1 text-sm" data-slot="bot-pause-said">
-      {lines.map((line) => (
-        <p className="whitespace-pre-wrap break-words" key={line}>
-          {line}
-        </p>
-      ))}
+    <div className="flex flex-col gap-2">
+      {lines.length > 0 ? (
+        <div className="flex flex-col gap-1 text-sm" data-slot="bot-pause-said">
+          {lines.map((line) => (
+            <p className="whitespace-pre-wrap break-words" key={line}>
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {args ? (
+        <ApprovalDetails
+          action={{ ...request.action, args, target: null }}
+          label="What the Bot sent"
+        />
+      ) : null}
     </div>
   );
 }
@@ -835,14 +860,16 @@ function PauseBoardRow({ request }: { request: WaitingRequest }) {
   const botName = useBotNames();
   const title = pauseTitle(request, botName(request.action.botId));
   const tool = isToolCallPause(request);
+  // What the Bot sent with its question shows open, as a tool's arguments do.
+  const sent = tool || pauseArgs(request, title) !== undefined;
   return (
     <BoardRow
       actions={<PauseAnswers request={request} />}
       detail={tool ? null : (pauseSaid(request, title)[0] ?? null)}
       icon={tool ? <IconHandStop /> : <IconMessageQuestion />}
       meta={[requestReason(request)]}
-      more={tool ? <PauseDetails request={request} /> : undefined}
-      open={tool}
+      more={sent ? <PauseDetails request={request} said={false} /> : undefined}
+      open={sent}
       title={title}
       waiting
       wholeDetail
