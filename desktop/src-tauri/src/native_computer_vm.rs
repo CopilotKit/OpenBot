@@ -205,6 +205,31 @@ impl ManagedComputer {
         format!("http://127.0.0.1:{}", self.listener.as_ref().unwrap().port)
     }
 
+    pub(super) fn prove(&self, token: &str) -> Result<(), Problem> {
+        if !self
+            .listener
+            .as_ref()
+            .and_then(|listener| listener.worker.as_ref())
+            .is_some_and(|worker| !worker.is_finished())
+        {
+            return Err(unavailable(
+                "The managed Computer listener is no longer accepting connections.",
+            ));
+        }
+        let mut child = self
+            .child
+            .lock()
+            .map_err(|_| unavailable("Computer ownership was interrupted."))?;
+        let status = check_access(&mut child, Some(token))
+            .map_err(|error| unavailable(error.detail.unwrap_or(error.said)))?;
+        if status != 404 {
+            return Err(unavailable(format!(
+                "The owned Computer probe returned HTTP {status} instead of 404."
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
         if self.stopped {
             return Ok(());
@@ -223,8 +248,7 @@ impl ManagedComputer {
                     .map_err(problem)?
             {
                 child.stop().map_err(problem)?;
-                self.stopped = true;
-                return Err(problem("The managed Computer required an immediate stop."));
+                log::warn!("[stop] the managed Computer required an immediate stop");
             }
         }
         self.stopped = true;
@@ -518,23 +542,29 @@ fn check_access(child: &mut OwnedChild, token: Option<&str>) -> Result<u16, Prob
 
 struct ComputerListener {
     port: u16,
+    _reservation: TcpListener,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
 impl ComputerListener {
     fn start(child: Arc<Mutex<OwnedChild>>) -> Result<Self, Problem> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(problem)?;
-        let port = listener.local_addr().map_err(problem)?.port();
-        listener.set_nonblocking(true).map_err(problem)?;
+        let reservation = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(problem)?;
+        let port = reservation.local_addr().map_err(problem)?.port();
+        reservation.set_nonblocking(true).map_err(problem)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(problem)?;
+        // The owner keeps the address reserved even if the accept worker exits.
+        let listener = {
+            let _entered = runtime.enter();
+            tokio::net::TcpListener::from_std(reservation.try_clone().map_err(problem)?)
+                .map_err(problem)?
+        };
         let (stop, mut stopped) = oneshot::channel();
         let worker = thread::Builder::new().name("native-computer-listener".into()).spawn(move || {
             runtime.block_on(async move {
-                let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
                 let mut connections = JoinSet::new();
                 loop {
                     tokio::select! {
@@ -566,6 +596,7 @@ impl ComputerListener {
         }).map_err(problem)?;
         Ok(Self {
             port,
+            _reservation: reservation,
             stop: Some(stop),
             worker: Some(worker),
         })
@@ -588,6 +619,48 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not start its owned managed Computer.",
         detail.to_string(),
     )
+}
+
+fn unavailable(detail: impl Into<String>) -> Problem {
+    Problem::with(
+        "The managed Computer is unavailable. Stop OpenBot and start it again.",
+        detail,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn power_down_fixture_guest(monitor: &Path) {
+    Qmp::connect(monitor)
+        .unwrap()
+        .command("system_powerdown", json!({}))
+        .unwrap();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a built native OpenBot bundle"]
+fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
+    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile = Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
+    let installation = Scratch::new().unwrap();
+    let mut computer = ManagedComputer::launch(&profile, &installation.0, &random_hex()).unwrap();
+    let listener = computer.listener.as_mut().unwrap();
+    let address = (Ipv4Addr::LOCALHOST, listener.port);
+    listener.stop.take().unwrap().send(()).unwrap();
+    listener.worker.take().unwrap().join().unwrap();
+
+    // Only check socket ownership. The test never accepts or sends traffic on this port.
+    let reserved =
+        TcpListener::bind(address).is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse);
+    println!("managed Computer broker retained after accept worker exit: {reserved}");
+    computer.stop().unwrap();
+    assert!(TcpListener::bind(address).is_ok());
+    assert!(
+        reserved,
+        "the accept worker released the owner's reserved port"
+    );
 }
 
 #[cfg(test)]

@@ -205,6 +205,7 @@ impl OpenBot {
     }
 
     pub(super) fn prove(&mut self) -> Result<(), Problem> {
+        self.computer.prove()?;
         let mut server = self.server.lock().unwrap();
         let denied = status(&mut server, BOTS, None)?;
         let authorized = status(&mut server, BOTS, Some(&self.install_token))?;
@@ -533,6 +534,14 @@ impl Computer {
             token: computer_token,
             service: ComputerService::Transport(computer),
         })
+    }
+
+    fn prove(&self) -> Result<(), Problem> {
+        match &self.service {
+            ComputerService::Managed(computer) => computer.prove(&self.token),
+            #[cfg(test)]
+            ComputerService::Transport(_) => Ok(()),
+        }
     }
 
     fn stop(&mut self) -> Result<(), Problem> {

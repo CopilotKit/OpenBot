@@ -225,6 +225,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             )
         };
         let check_front = std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_HANDOFF").is_some();
+        let review_lifecycle =
+            std::env::var("OPENBOT_TEST_NATIVE_REVIEW_FAILURES").unwrap_or_default();
+        let mut repeated_start = None;
         let mut front = None;
         if let Some(aimock) = &aimock {
             let start = start_openbot(aimock);
@@ -249,6 +252,24 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                     prove_native_front_turn(&proven.0, &proven.1, &proven.2);
                 }
                 front = Some(proven);
+            }
+            if review_lifecycle == "start" {
+                let (pid, monitor) = fixture_computer_monitor(profile);
+                native_computer_vm::power_down_fixture_guest(&monitor);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(110);
+                while live_fixture_children()
+                    .iter()
+                    .any(|(child, _)| *child == pid)
+                {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "owned fixture QEMU did not exit"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+                let outcome = start_openbot(aimock);
+                println!("ordinary repeated Start after owned QEMU exited {outcome:?}");
+                repeated_start = Some(outcome);
             }
         }
         let stopped = invoke(
@@ -296,7 +317,27 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 assert_eq!(origin, &new_origin, "restart must use the retained port");
             }
         }
-        if check_front {
+        let mut forced_stop = None;
+        if review_lifecycle == "stop" {
+            let (pid, monitor) = fixture_computer_monitor(profile);
+            fs::remove_file(monitor).unwrap();
+            let outcome = invoke("stop_stack", serde_json::json!({"root": root}));
+            let running = live_fixture_children();
+            let qemu = running.iter().any(|(child, _)| *child == pid);
+            let runner = |name| {
+                running
+                    .iter()
+                    .any(|(_, program)| program.ends_with(Path::new(name)))
+            };
+            let rustfs = runner("openbot/bin/rustfs");
+            let api = runner("intelligence/bin/intelligence-api");
+            let postgres = directory.join("postgres/postmaster.pid").exists();
+            println!("ordinary Stop with owned QMP unavailable {outcome:?}; QEMU={qemu}, RustFS={rustfs}, App API={api}, PostgreSQL={postgres}");
+            if outcome.is_err() {
+                invoke("stop_stack", serde_json::json!({"root": root})).unwrap();
+            }
+            forced_stop = Some(outcome.is_ok() && !qemu && !rustfs && !api && !postgres);
+        } else if check_front {
             invoke("stop_stack", serde_json::json!({"root": root})).unwrap();
         } else {
             let stopped = invoke(
@@ -348,6 +389,19 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             native_computer_vm::prove_loss(profile, directory, &token);
         }
         fs::remove_dir_all(&home).unwrap();
+        if let Some(outcome) = repeated_start {
+            let problem =
+                outcome.expect_err("ordinary Start reported ready after its owned Computer exited");
+            assert!(problem["said"]
+                .as_str()
+                .is_some_and(|said| said.contains("managed Computer")));
+        }
+        if let Some(clean) = forced_stop {
+            assert!(
+                clean,
+                "ordinary Stop left owned services after reaping QEMU"
+            );
+        }
         return;
     }
     let start = invoke(
@@ -369,6 +423,66 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         start.unwrap_err()["said"],
         "Import an operator-issued license before starting this native installation."
     );
+}
+
+fn live_fixture_children() -> Vec<(u32, PathBuf)> {
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-axww", "-o", "pid=,ppid=,stat=,comm="])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(' ')?;
+            let (parent, rest) = rest.trim_start().split_once(' ')?;
+            let (state, path) = rest.trim_start().split_once(' ')?;
+            if parent.parse::<u32>().ok()? != std::process::id() || state.starts_with('Z') {
+                return None;
+            }
+            Some((pid.parse().ok()?, PathBuf::from(path.trim_start())))
+        })
+        .collect()
+}
+
+fn fixture_computer_monitor(profile: &native_vnext::Profile) -> (u32, PathBuf) {
+    use std::os::unix::fs::FileTypeExt as _;
+
+    let qemu = profile
+        .verified_resource("computer-vm/bin/qemu-system-aarch64", true)
+        .unwrap();
+    let matches = live_fixture_children()
+        .into_iter()
+        .filter(|(_, executable)| *executable == qemu)
+        .collect::<Vec<_>>();
+    let [(pid, _)] = matches.as_slice() else {
+        panic!("expected one direct owned QEMU fixture")
+    };
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-F", "n"])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let directory = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix('n').map(PathBuf::from))
+        .unwrap();
+    assert_eq!(directory.parent(), Some(Path::new("/private/tmp")));
+    assert!(directory
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("ob-vm-"));
+    let monitor = directory.join("monitor.sock");
+    assert!(fs::symlink_metadata(&monitor)
+        .unwrap()
+        .file_type()
+        .is_socket());
+    (*pid, monitor)
 }
 
 fn prove_native_front(
