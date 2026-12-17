@@ -715,8 +715,23 @@ ended. Renewing may ask you to sign in again, or to accept the license agreement
 The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
 the sign-in to that same organization. If you've since signed in to another organization on this
 computer (in a terminal, for example), OpenBot says which organization the license belongs to and
-which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
-your browser, and OpenBot renews the license.
+which one you're signed in to now. To renew it:
+
+1. Press **Switch organization**. It opens the CopilotKit dashboard in your browser, where you
+   choose the license's organization. The sign-in approves into whichever organization your browser
+   has open, so this comes first.
+2. Press **Sign in to** the license's organization. OpenBot asks first, because this signs OpenBot
+   on this computer out of the organization you're in now. Press **Sign out and continue**, or
+   **Cancel** to leave everything as it is.
+3. Approve the sign-in in your browser. OpenBot renews the license.
+
+If the sign-in still lands in the other organization, OpenBot says you're still signed in to it,
+with the same steps. Your browser had the other organization open: switch it, then sign in again.
+
+Whenever a button in the setup window ends where it started (Retry, a sign-in, Accept and renew),
+the window says that it didn't change anything, and how many times in a row. If it keeps happening,
+press **Get setup help** and include the logs from **Copy logs**. If something in the window fails
+with nothing on screen to say so, a line at the bottom says it didn't work, with **Close**.
 
 If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
 try again, because trying again would get the same answer. In the setup window, press **Get setup

@@ -1676,6 +1676,54 @@ pub enum EventData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli_failure: Option<CliFailure>,
     },
+    /// Something in a window failed with nothing on its screen to catch it (`page_error`): by
+    /// kind only, never the error, the screen or anything the person typed. On a Mac on 1.2.24 a
+    /// press that did nothing visible was found only because its person said so.
+    PageError {
+        error_kind: PageErrorKind,
+    },
+}
+
+/// What failed in a window with nothing to catch it, by `PageError.tsx`'s kinds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PageErrorKind {
+    /// A screen failed to draw: the error boundary showed OpenBot hit a problem.
+    ScreenFailedToDraw,
+    UncaughtError,
+    /// A promise failed with nothing to catch it, such as a press whose command was refused.
+    UnhandledRejection,
+    /// A command a window caught itself, and reported.
+    FailedCommand,
+}
+
+impl PageErrorKind {
+    pub const ALL: [Self; 4] = [
+        Self::ScreenFailedToDraw,
+        Self::UncaughtError,
+        Self::UnhandledRejection,
+        Self::FailedCommand,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ScreenFailedToDraw => "screen_failed_to_draw",
+            Self::UncaughtError => "uncaught_error",
+            Self::UnhandledRejection => "unhandled_rejection",
+            Self::FailedCommand => "failed_command",
+        }
+    }
+
+    /// The window's own words for the kind (`PageError.tsx`'s `Kind`), or none for any other.
+    pub fn from_window(kind: &str) -> Option<Self> {
+        match kind {
+            "screen failed to draw" => Some(Self::ScreenFailedToDraw),
+            "uncaught error" => Some(Self::UncaughtError),
+            "unhandled rejection" => Some(Self::UnhandledRejection),
+            "failed command" => Some(Self::FailedCommand),
+            _ => None,
+        }
+    }
 }
 
 /// How a licence renewal ended, by what it leaves the person to do.
@@ -1791,6 +1839,7 @@ impl EventData {
             Self::SetupFinished { .. } => "oss.desktop.setup_finished",
             Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
             Self::LicenceRenewal { .. } => "oss.desktop.licence_renewal",
+            Self::PageError { .. } => "oss.desktop.page_error",
         }
     }
 }
@@ -2839,7 +2888,8 @@ pub fn schema_json() -> serde_json::Value {
                 "by": ["own", "accepted"],
                 "cli_reason": CLI_REASONS,
                 "cli_failure": CLI_FAILURES
-            }
+            },
+            "page_error": { "error_kind": PageErrorKind::ALL.map(PageErrorKind::as_str) }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -3936,7 +3986,40 @@ mod tests {
                 outcome: crate::database_health::RepairOutcome::BackupFailed,
                 cause: crate::database_health::Cause::OomKilled,
             },
+            EventData::PageError {
+                error_kind: PageErrorKind::UnhandledRejection,
+            },
         ]
+    }
+
+    /// A window's failure is sent by its kind alone: the window's own words for it map to the
+    /// closed list, anything else is not sent, and the event takes no other property.
+    #[test]
+    fn a_page_error_is_sent_by_its_kind_alone() {
+        for kind in PageErrorKind::ALL {
+            let sent = serde_json::json!({ "kind": "page_error", "error_kind": kind.as_str() });
+            let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+            assert_eq!(event.event_name(), "oss.desktop.page_error");
+        }
+        assert_eq!(
+            PageErrorKind::from_window("unhandled rejection"),
+            Some(PageErrorKind::UnhandledRejection)
+        );
+        assert_eq!(
+            PageErrorKind::from_window("TypeError: x is undefined"),
+            None
+        );
+        let open = serde_json::json!({
+            "kind": "page_error",
+            "error_kind": "unhandled_rejection",
+            "message": "Error: refused"
+        });
+        assert!(serde_json::from_value::<EventData>(open).is_err());
+        assert_eq!(
+            schema_json()["events"]["page_error"]["error_kind"],
+            serde_json::json!(PageErrorKind::ALL.map(PageErrorKind::as_str))
+        );
     }
 
     /// The setup window's step for connecting to an OpenBot that runs elsewhere is one the shell

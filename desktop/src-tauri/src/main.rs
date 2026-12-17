@@ -1125,9 +1125,20 @@ the page's error boundary, which shows "OpenBot hit a problem" in its place), an
 a promise rejected with nothing to catch it. Before this, a page that broke left a plain window and
 nothing in the log. `kind` is which of the three, or a command a window asked for that failed
 (`failed command`); the log's own scrub takes out keys and the like.
+
+The usage data gets the kind alone (`page_error`), never the message or the stack, so a press that
+fails with nothing to catch it reports itself. The page sends each error once, and a bounded few.
 */
 #[tauri::command]
-async fn page_error(kind: String, message: String, stack: Option<String>) {
+async fn page_error<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    kind: String,
+    message: String,
+    stack: Option<String>,
+) {
+    if let Some(error_kind) = telemetry::PageErrorKind::from_window(&kind) {
+        desktop_telemetry::record(&app, telemetry::EventData::PageError { error_kind });
+    }
     let bounded = |text: &str, most: usize| text.chars().take(most).collect::<String>();
     let kind = bounded(&kind, 40);
     let message = bounded(&message, PAGE_ERROR_MESSAGE);
@@ -13528,12 +13539,17 @@ Sign in to CopilotKit, which local evaluation needs to issue its licence: `login
 The CLI opens the approval page in the browser and waits for it; this returns once the person has
 approved it there, or it failed. `attempt` lets `cancel_local_eval` stop the wait, and
 `copilotkit_sign_in_page` show the page it is waiting on.
+
+`switch_account`: the CLI signs out first, for a licence of another organization than the one it
+is signed in to. Without it, `login` keeps the sign-in it has and opens no browser.
 */
 #[tauri::command]
 async fn sign_in_to_copilotkit<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     attempt: String,
+    switch_account: Option<bool>,
 ) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
+    let switch_account = switch_account == Some(true);
     let root = selected_root_or_default(&app);
     let started_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -13543,15 +13559,16 @@ async fn sign_in_to_copilotkit<R: tauri::Runtime>(
         desktop_telemetry::sign_in_started(&started_app);
         let asked = std::time::Instant::now();
         let signed_in = while_signing_in(
-            || local_eval::account_sign_in_installed(&attempt),
+            || local_eval::account_sign_in_installed(&attempt, switch_account),
             || bring_to_front(&started_app, "the browser sign-in ended"),
         );
         let took = asked.elapsed();
         match &signed_in {
             Ok(said) => log::info!(
-                "[account] browser sign-in ended after {}s, signed in: {}",
+                "[account] browser sign-in ended after {}s, signed in: {}, already signed in: {}",
                 took.as_secs(),
-                said.signed_in
+                said.signed_in,
+                said.already_signed_in
             ),
             Err(failure) => log::info!(
                 "[account] browser sign-in ended after {}s: {failure:?}",
@@ -23902,7 +23919,7 @@ mod tests {
         let sign_in = &main[main.find("async fn sign_in_to_copilotkit<").unwrap()..];
         let sign_in = &sign_in[..sign_in.find("\n}\n").unwrap()];
         assert!(sign_in.contains(
-            "while_signing_in(\n            || local_eval::account_sign_in_installed(&attempt),\n            || bring_to_front(&started_app, \"the browser sign-in ended\"),"
+            "while_signing_in(\n            || local_eval::account_sign_in_installed(&attempt, switch_account),\n            || bring_to_front(&started_app, \"the browser sign-in ended\"),"
         ));
     }
 
@@ -30414,7 +30431,7 @@ fn main() {
                 .unwrap();
             let handle = app.handle().clone();
             let waiting = std::thread::spawn(move || {
-                tauri::async_runtime::block_on(sign_in_to_copilotkit(handle, attempt.into()))
+                tauri::async_runtime::block_on(sign_in_to_copilotkit(handle, attempt.into(), None))
             });
             // The person cancels once the CLI is waiting on the browser.
             let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -30463,6 +30480,60 @@ fn main() {
         assert_eq!(result, Err(local_eval::Failure::Cancelled));
         assert!(sink.next(std::time::Duration::from_secs(2)).is_none());
         let _ = std::fs::remove_dir_all(&cli.dir);
+    }
+
+    /// A Mac on 1.2.24: the licence was another organization's, and Sign in to it answered in two
+    /// seconds, four times, with no browser. The CLI keeps a sign-in that still works
+    /// (`already_authenticated`), so `login` alone can never move it. Switching signs the CLI out
+    /// first, in the same turn, and the sign-in goes through the browser.
+    #[test]
+    fn signing_in_to_another_organization_signs_the_cli_out_first() {
+        if crate::test_support::isolated_process(
+            "tests::signing_in_to_another_organization_signs_the_cli_out_first",
+        ) {
+            return;
+        }
+        let empty = no_engine_answers("openbot-switch-account");
+        for home in ["HOME", "APPDATA", "XDG_CONFIG_HOME"] {
+            std::env::set_var(home, &empty);
+        }
+        let cli = desktop_telemetry::fake_cli::FakeCli::pinned("openbot-switch-account-cli", false);
+        cli.signed_in();
+        let sign_in = |switch_account: Option<bool>, attempt: &'static str| {
+            let app = tauri::test::mock_builder()
+                .manage(Shell::default())
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests_sending(
+                    temp_root(&format!("{attempt}-telemetry")),
+                    false,
+                    "http://127.0.0.1:9/ingest".into(),
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            tauri::async_runtime::block_on(sign_in_to_copilotkit(
+                app.handle().clone(),
+                attempt.into(),
+                switch_account,
+            ))
+        };
+
+        // As before: signed in already, nothing opens, and the window is told so.
+        let kept = sign_in(None, "openbot-switch-account-kept").unwrap();
+        assert!(kept.signed_in && kept.already_signed_in, "{kept:?}");
+        assert!(!cli.calls().contains("logout"), "{}", cli.calls());
+
+        // Switching: `logout`, then `login`, which now goes through the browser.
+        cli.forget_calls();
+        let switched = sign_in(Some(true), "openbot-switch-account-switched").unwrap();
+        assert!(
+            switched.signed_in && !switched.already_signed_in,
+            "{switched:?}"
+        );
+        let calls = cli.calls();
+        let logout = calls.find("logout\n").expect(&calls);
+        let login = calls.find("login --json").expect(&calls);
+        assert!(logout < login, "{calls}");
+        let _ = std::fs::remove_dir_all(&cli.dir);
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     /// A Compose file from a release that runs the server as a service.
