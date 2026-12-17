@@ -236,7 +236,12 @@ async function wrapped(runner: Runner, which: string, setAside: string[] = []) {
       tests: Object.fromEntries(
         setAside.map((name, i) => [
           name,
-          { number: 100 + i, url: `https://github.com/o/r/issues/${100 + i}` },
+          // As the quarantine step writes a test that also passes: no run without a pass yet.
+          {
+            number: 100 + i,
+            url: `https://github.com/o/r/issues/${100 + i}`,
+            dry: 0,
+          },
         ]),
       ),
     }),
