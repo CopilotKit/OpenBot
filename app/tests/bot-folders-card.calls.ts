@@ -25,8 +25,9 @@ const ran = (
   result: ranResult(output),
 });
 
+/** The server's own refusal (bot-admin/folders.ts FOLDER_REFUSAL.loop), word for word. */
 export const FOLDER_INSIDE_ITSELF =
-  "A folder can't go inside a folder under it.";
+  "A folder can't go inside itself or a folder inside it.";
 
 export const BOT_FOLDERS_CALLS: BotFoldersCall[] = [
   ran(

@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CreateBotRequest } from "@/lib/api/generated/model";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import {
   createBotFolderMutationOptions,
   deleteBotFolderMutationOptions,
