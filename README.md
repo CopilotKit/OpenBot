@@ -14,18 +14,18 @@ Choose your models. Bring your agents. Own your infrastructure.
 &nbsp;
 <a href="https://www.producthunt.com/products/copilotkit?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-openbot-3"><img alt="OpenBot on Product Hunt" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=light"></a>
 
-<a href="https://my.open.bot#gh-light-mode-only"><img src="docs/assets/readme/platform-web-light.svg" alt="Try OpenBot Cloud" height="48"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-arm64.dmg#gh-light-mode-only"><img src="docs/assets/readme/platform-mac-light.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe#gh-light-mode-only"><img src="docs/assets/readme/platform-windows-light.svg" alt="Download for Windows" height="48"></a>
+<a href="https://go.open.bot/openbot-cloud#gh-light-mode-only"><img src="docs/assets/readme/platform-web-light.svg" alt="Try OpenBot Cloud" height="48"></a>
+<a href="https://go.open.bot/openbot-mac#gh-light-mode-only"><img src="docs/assets/readme/platform-mac-light.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-windows#gh-light-mode-only"><img src="docs/assets/readme/platform-windows-light.svg" alt="Download for Windows" height="48"></a>
 <a href="https://go.copilotkit.ai/openbot-iphone#gh-light-mode-only"><img src="docs/assets/readme/platform-iphone-light.svg" alt="Get OpenBot Mobile for iOS on the App Store" height="48"></a>
 <a href="https://go.copilotkit.ai/openbot-android#gh-light-mode-only"><img src="docs/assets/readme/platform-android-light.svg" alt="Get OpenBot Mobile for Android on Google Play" height="48"></a>
-<a href="https://my.open.bot#gh-dark-mode-only"><img src="docs/assets/readme/platform-web-dark.svg" alt="Try OpenBot Cloud" height="48"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-arm64.dmg#gh-dark-mode-only"><img src="docs/assets/readme/platform-mac-dark.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe#gh-dark-mode-only"><img src="docs/assets/readme/platform-windows-dark.svg" alt="Download for Windows" height="48"></a>
+<a href="https://go.open.bot/openbot-cloud#gh-dark-mode-only"><img src="docs/assets/readme/platform-web-dark.svg" alt="Try OpenBot Cloud" height="48"></a>
+<a href="https://go.open.bot/openbot-mac#gh-dark-mode-only"><img src="docs/assets/readme/platform-mac-dark.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-windows#gh-dark-mode-only"><img src="docs/assets/readme/platform-windows-dark.svg" alt="Download for Windows" height="48"></a>
 <a href="https://go.copilotkit.ai/openbot-iphone#gh-dark-mode-only"><img src="docs/assets/readme/platform-iphone-dark.svg" alt="Get OpenBot Mobile for iOS on the App Store" height="48"></a>
 <a href="https://go.copilotkit.ai/openbot-android#gh-dark-mode-only"><img src="docs/assets/readme/platform-android-dark.svg" alt="Get OpenBot Mobile for Android on Google Play" height="48"></a>
 
-[Website](https://open.bot) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
+[Website](https://go.open.bot/openbot-website) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://go.open.bot/openbot-business) · [Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
 
 <a href="https://github.com/CopilotKit/OpenBot/releases/latest"><img src="https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=flat-square&amp;label=latest&amp;labelColor=18181B&amp;color=3F3F46" alt="Latest release"></a>
 
