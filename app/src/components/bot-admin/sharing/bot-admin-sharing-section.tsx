@@ -181,7 +181,7 @@ function MemberSharingRow({
 }) {
   const titleId = useId();
   return (
-    <Item data-slot="sharing-member" size="sm">
+    <Item data-row="sharing-member" size="sm">
       <ItemMedia>
         <PrincipalAvatar className="size-8" member={member} />
       </ItemMedia>

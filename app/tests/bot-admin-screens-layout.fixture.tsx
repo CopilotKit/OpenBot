@@ -15,10 +15,10 @@ import {
 } from "@/components/bot-admin/bot-page";
 import { BotAdminHome } from "@/components/bot-admin/home";
 import { BotAdminOverview } from "@/components/bot-admin/overview";
+import { BotAdminRoutinesTab } from "@/components/bot-admin/routines-tab";
 import {
   BotAdminActivityTab,
   BotAdminConnectorsTab,
-  BotAdminRoutinesTab,
   BotAdminSharingTab,
   BotAdminSkillsTab,
 } from "@/components/bot-admin/tabs";

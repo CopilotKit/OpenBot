@@ -3,10 +3,12 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { marksPlugin } from "./marks-plugin";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -28,6 +30,8 @@ const engines = [...selectedEngines(process.env.OPENBOT_APP_ENGINES)];
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const WIDTHS = [1280, 390];
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -111,23 +115,9 @@ async function style(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  // Animations that end, for at most two seconds: the app frame's orb pulses for ever, and a
-  // conversation starts new ones as it settles, so waiting for every `finished` can wait for ever.
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            (running) =>
-              running.effect?.getComputedTiming().iterations !== Infinity,
-          )
-          .map((running) => running.finished.catch(() => undefined)),
-      ),
-      new Promise((settled) => setTimeout(settled, 2_000)),
-    ]),
-  );
+  // Until nothing that ends is moving and no read is on its way: the app frame's orb pulses for
+  // ever, and a conversation starts new animations as it settles, which still() leaves out.
+  await still(page);
 }
 
 async function openIn(
@@ -142,7 +132,11 @@ async function openIn(
     viewport: { width, height: 900 },
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -260,8 +254,8 @@ describe.skipIf(!asked)("support access in a browser", () => {
                   .waitFor({ timeout: 15_000 });
                 await page.getByText("Install ID").waitFor({ timeout: 15_000 });
                 // The frame draws it in its own column, so the bar over every page stands down.
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .getByRole("complementary", { name: "Support session" })
                     .count(),
                 ).toBe(1);
@@ -283,15 +277,15 @@ describe.skipIf(!asked)("support access in a browser", () => {
                 });
                 await bar.waitFor({ timeout: 15_000 });
                 await page.getByRole("alert").waitFor({ timeout: 15_000 });
-                expect(await bar.count()).toBe(1);
+                await expectSettled(() => bar.count()).toBe(1);
                 // Above the page, not over it, with Exit on it.
                 const top = await bar.boundingBox();
                 const said = await page.getByRole("alert").boundingBox();
                 expect((top?.y ?? 0) + (top?.height ?? 0)).toBeLessThanOrEqual(
                   said?.y ?? 0,
                 );
-                expect(
-                  await bar.getByRole("button", { name: "Exit" }).count(),
+                await expectSettled(() =>
+                  bar.getByRole("button", { name: "Exit" }).count(),
                 ).toBe(1);
               },
               "outside-frame",

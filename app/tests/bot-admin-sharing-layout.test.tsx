@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import {
@@ -362,12 +363,14 @@ describe.skipIf(!asked)("a Bot's Sharing tab in Bot Admin", () => {
           try {
             expect(await measured(page)).toEqual({ sideways: false, cut: [] });
             // The owner's row is locked, and the count reads as people say it.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", { name: /Remove access for Maya/ })
                 .count(),
             ).toBe(0);
-            expect(await page.getByText("1 team, 1 person").count()).toBe(1);
+            await expectSettled(() =>
+              page.getByText("1 team, 1 person").count(),
+            ).toBe(1);
           } finally {
             await page.close();
           }

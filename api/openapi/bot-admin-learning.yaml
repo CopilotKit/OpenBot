@@ -388,6 +388,7 @@ components:
           type: string
     EditBotLearnedSkillRequest:
       type: object
+      additionalProperties: false
       required: [files]
       properties:
         files:
@@ -397,6 +398,7 @@ components:
           description: The files to replace, each by its path in the skill.
           items:
             type: object
+            additionalProperties: false
             required: [path, text]
             properties:
               path:

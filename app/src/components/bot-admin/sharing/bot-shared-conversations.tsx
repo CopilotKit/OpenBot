@@ -102,7 +102,7 @@ function SharedConversationItem({
   const starter = row.startedBy.name ?? "Someone";
   const when = row.lastMessageAt ? relativeTime(row.lastMessageAt) : null;
   return (
-    <Item data-slot="shared-conversation" size="sm">
+    <Item data-row="shared-conversation" size="sm">
       <ItemMedia variant="icon">
         <IconMessages />
       </ItemMedia>

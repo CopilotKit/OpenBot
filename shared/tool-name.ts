@@ -514,6 +514,32 @@ export function settingsAsk(
       return determinedFileAsk(asked, args, target);
     case "set_bot_models":
       return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
+    // Bot admin's learned/ folder, as each skill's card says it, on the Bot its preview names.
+    case "edit_learned_skill":
+    case "forget_learned_skill":
+    case "move_learned_skill":
+      return learnedSkillAsk(tool, args, target);
+    // Bot admin's folders, as the card says it (askedBotFoldersTitle).
+    case "manage_bot_folders": {
+      const bot = botNamed(target);
+      return (
+        {
+          create_folder: "make a folder",
+          rename_folder: "rename a folder",
+          move_folder: "move a folder",
+          delete_folder: "delete a folder",
+          move_bot: `move ${bot || "a Bot"} to another folder`,
+        }[String(asked)] ?? "change your Bot folders"
+      );
+    }
+    // Admin, Support access, as its switch says it.
+    case "manage_support_access":
+      return (
+        {
+          turn_on: "turn on support access",
+          turn_off: "turn off support access",
+        }[String(asked)] ?? "change support access"
+      );
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "manage_bot_model_gateway":
@@ -890,6 +916,29 @@ function botAsked(args: unknown, target: unknown): string {
       ? (args as { bot?: unknown }).bot
       : undefined;
   return typeof bot === "string" ? bot.trim() : "";
+}
+
+/**
+ * What a learned skill's tool asks to do (Bot admin), naming the skill as the call does
+ * (`skillName`) and the Bot by its preview: "edit the learned skill “Pipeline review” on Deal Desk",
+ * "forget a learned skill", "move the learned skill “Score deal risk” to determined/".
+ */
+function learnedSkillAsk(
+  tool: "edit_learned_skill" | "forget_learned_skill" | "move_learned_skill",
+  args: unknown,
+  target: unknown,
+): string {
+  const named =
+    args && typeof args === "object"
+      ? (args as { skillName?: unknown }).skillName
+      : undefined;
+  const name = typeof named === "string" ? named.trim() : "";
+  const skill = name ? `the learned skill “${name}”` : "a learned skill";
+  const bot = botNamed(target);
+  const on = bot ? ` on ${bot}` : "";
+  if (tool === "edit_learned_skill") return `edit ${skill}${on}`;
+  if (tool === "move_learned_skill") return `move ${skill}${on} to determined/`;
+  return `forget ${skill}${on}`;
 }
 
 /**

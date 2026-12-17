@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type {
@@ -139,15 +140,10 @@ export function useLearnedRoot(botId: string): FileTreeRoot | undefined {
   };
 }
 
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-});
-
+/** "Dec 7", never broken inside, or nothing for a time that isn't one. */
 function day(iso: string | null): string | null {
   if (!iso) return null;
-  const time = new Date(iso);
-  return Number.isFinite(time.getTime()) ? dayFormat.format(time) : null;
+  return formatDate(iso, { month: "short", day: "numeric" }) || null;
 }
 
 /**

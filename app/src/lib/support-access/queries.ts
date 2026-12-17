@@ -21,13 +21,16 @@ export const supportAccessKeys = {
 
 /**
  * Where support access stands for the organization: off, or on until when and turned on by whom,
- * with who entered under it and the last few times it was on. Admin only; read again every half
- * minute while the page is open, so a session that starts or a grant that runs out shows by itself.
+ * with who entered under it and the last few times it was on. Admin only. While it is on, read again
+ * every half minute while the page is shown, so a session that starts or a grant that runs out shows
+ * by itself: a grant ends on its clock, which no server event marks. While it is off nothing moves,
+ * and it is read only when the page opens or the admin changes it.
  */
 export function supportAccessQueryOptions() {
   return queryOptions({
     queryKey: supportAccessKeys.access(),
-    refetchInterval: () => pollJitter(30_000),
+    refetchInterval: (query: { state: { data?: SupportAccess } }) =>
+      readAgainIn(query.state.data),
     refetchIntervalInBackground: false,
     queryFn: async ({ signal }): Promise<SupportAccess> => {
       try {
@@ -41,6 +44,11 @@ export function supportAccessQueryOptions() {
       }
     },
   });
+}
+
+/** When to read support access again: half a minute while it is on, never while it is off. */
+function readAgainIn(access: SupportAccess | undefined): number | false {
+  return access?.state === "on" ? pollJitter(30_000) : false;
 }
 
 /** The prefix of Bot admin's gate read (`useBotAdmin`), every organization's. */

@@ -7155,6 +7155,26 @@ function settingsAsk(tool, args, target) {
       const what = `change what ${bot || "a Bot"} can use`;
       return app ? `${what} in ${app}` : what;
     }
+    case "set_bot_connector_levels":
+    case "add_bot_connector": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const key = args && typeof args === "object" ? args.app : undefined;
+      const app = typeof key === "string" && key.trim() ? appName(key) : "";
+      if (tool === "add_bot_connector")
+        return `add ${app || "an app"} to ${bot || "a Bot"}`;
+      const what = `change what ${bot || "a Bot"} can do`;
+      return app ? `${what} in ${app}` : what;
+    }
+    case "approve_bot_app_request":
+    case "decline_bot_app_request": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const key = args && typeof args === "object" ? args.app : undefined;
+      const app = typeof key === "string" && key.trim() ? appName(key) : "";
+      const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
+      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+    }
     case "add_custom_mcp": {
       const change = target && typeof target === "object" ? target.change : undefined;
       const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
@@ -7178,6 +7198,25 @@ function settingsAsk(tool, args, target) {
       return determinedFileAsk(asked, args, target);
     case "set_bot_models":
       return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
+    case "edit_learned_skill":
+    case "forget_learned_skill":
+    case "move_learned_skill":
+      return learnedSkillAsk(tool, args, target);
+    case "manage_bot_folders": {
+      const bot = botNamed(target);
+      return {
+        create_folder: "make a folder",
+        rename_folder: "rename a folder",
+        move_folder: "move a folder",
+        delete_folder: "delete a folder",
+        move_bot: `move ${bot || "a Bot"} to another folder`
+      }[String(asked)] ?? "change your Bot folders";
+    }
+    case "manage_support_access":
+      return {
+        turn_on: "turn on support access",
+        turn_off: "turn off support access"
+      }[String(asked)] ?? "change support access";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "manage_bot_sharing": {
@@ -7438,6 +7477,18 @@ function botAsked(args, target) {
     return named;
   const bot = args && typeof args === "object" ? args.bot : undefined;
   return typeof bot === "string" ? bot.trim() : "";
+}
+function learnedSkillAsk(tool, args, target) {
+  const named = args && typeof args === "object" ? args.skillName : undefined;
+  const name = typeof named === "string" ? named.trim() : "";
+  const skill = name ? `the learned skill “${name}”` : "a learned skill";
+  const bot = botNamed(target);
+  const on = bot ? ` on ${bot}` : "";
+  if (tool === "edit_learned_skill")
+    return `edit ${skill}${on}`;
+  if (tool === "move_learned_skill")
+    return `move ${skill}${on} to determined/`;
+  return `forget ${skill}${on}`;
 }
 function determinedFileAsk(asked, args, target) {
   const bot = botAsked(args, target);

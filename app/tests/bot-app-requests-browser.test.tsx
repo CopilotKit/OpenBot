@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -33,6 +34,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 /** The vendored marks as data URIs, as Vite's `import.meta.glob` hands them to `@/lib/marks`. */
 function marksModule(): string {
@@ -145,7 +148,11 @@ async function open(
     viewport: window,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -167,7 +174,7 @@ async function open(
     .waitFor({ timeout: 15_000 });
   for (const ready of [
     '[data-screen="deal-desk"] [data-request]',
-    '[data-screen="ledger"] [data-slot="requests-empty"]',
+    '[data-screen="ledger"] [data-row="requests-empty"]',
     '[data-screen="home"] [data-bot="ledger"]',
   ])
     await page.locator(ready).first().waitFor({ timeout: 15_000 });
@@ -371,8 +378,8 @@ describe.skipIf(!asked)("Bot admin's app requests", () => {
             expect(cards["approval-decline"]?.title).not.toMatch(/_|bot app/i);
             expect(cards["approval-decline"]?.title).toContain("Deal Desk");
             // Asks every time: Allow once and Deny, never a rule that stands.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('[data-part="approval-decline"] input[type="radio"]')
                 .count(),
             ).toBe(2);

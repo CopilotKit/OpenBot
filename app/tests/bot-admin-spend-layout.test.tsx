@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { test } from "./renderer-crash";
@@ -234,8 +235,8 @@ describe.skipIf(!asked)("A Bot's spend limit", () => {
                 expect(row.clear).toBe(true);
               }
             }
-            expect(
-              await page.getByRole("button", { name: "Save" }).isEnabled(),
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Save" }).isEnabled(),
             ).toBe(true);
             const overview = parts.overview;
             expect(overview?.rows.map((row) => row.state)).toEqual([

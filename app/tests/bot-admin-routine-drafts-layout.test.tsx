@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   getDraftBotRoutineResponseMock,
   getGetBotRoutineTestResponseMock,
@@ -510,9 +511,9 @@ describe.skipIf(!asked)("Bot Admin's routine drafts, and their card", () => {
                 "routine-only-if-cards": ONLY_IF_CALLS,
               }[screen.name];
               if (drawn)
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  drawn.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(drawn.filter((call) => call.state !== "waiting").length);
             } finally {
               await page.close();
             }

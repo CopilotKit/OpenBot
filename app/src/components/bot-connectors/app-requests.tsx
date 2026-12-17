@@ -117,7 +117,7 @@ export function RequestRows({
     <>
       <PageRows>
         {inbox.waiting.length === 0 ? (
-          <Item data-slot="requests-empty" size="sm">
+          <Item data-row="requests-empty" size="sm">
             <ItemContent>
               <ItemDescription>No requests waiting.</ItemDescription>
             </ItemContent>
