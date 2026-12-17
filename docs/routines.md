@@ -422,6 +422,33 @@ new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. A goal
 stays with its Bot, and reports into the person's conversation with that Bot instead. See
 [Moving a conversation to another Bot](how-openbot-works.md#moving-a-conversation-to-another-bot).
 
+## A Bot's routines and triggers, in Bot Admin
+
+Where Bot Admin is on, a Bot's page has a **Routines & triggers** tab. It lists everything that
+starts that Bot on its own, whoever set it up: routines, goals, proactive checks, a goal's triggers
+(a webhook, a GitHub event, an app event) and the events that wake a proactive check. Only the Bot's
+owner, its Bot admins and organization admins see it.
+
+Each row says:
+
+- its name and kind ("Routine", "Goal", "Proactive check", "Webhook", "Trigger · Gmail");
+- what it does, in one sentence: when, the condition if there is one, then what the Bot does;
+- where it stands: "Last ran Dec 7 · Next run Mon Dec 14, 8:00 AM", "Skipped Dec 11, the condition
+  was no", "Never fired · Listening", or "Paused";
+- where its runs post, and who set it up. Somebody else's conversation is never named, only whose
+  it is.
+
+The switch on a row pauses it or turns it back on, for everyone, at once. A completed goal has no
+switch: nothing turns it back on. The arrow beside the switch opens the row's details (when it runs,
+the condition, what it does, what it is part of, who set it up, where it posts) and its run history,
+newest first: runs that failed, were skipped or are waiting for an answer as well as the ones that
+finished, each with what started it and why it ended the way it did. A trigger's history is its
+goal's runs that an event started. No conversation's words are shown here.
+
+A Bot can do the same when asked, with its `manage_bot_routines` tool: list them, show one's runs,
+and pause or resume one. Pausing and resuming ask on the approval card every time, and never run in
+a routine.
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the
@@ -429,9 +456,9 @@ cap and the fatigue rule; the sweep that fires them. Four follow-ups were listed
 [#193](https://github.com/CopilotKit/OpenBot/issues/193), which is now closed; the first of them has
 been built. Audit rows now say what started the run they came out of, so a
 routine's action is told apart from the same person's own by reading the row rather than by
-correlating timestamps against `routine_runs`. See [Architecture](architecture.md#what-started-a-run). Still open:
-there is no admin view of
-other people's routines, only the owner-scoped page each person sees for their own; there is no
+correlating timestamps against `routine_runs`. See [Architecture](architecture.md#what-started-a-run). Bot Admin's
+Routines & triggers tab is the admin view of everyone's routines on one Bot (see above). Still open:
+there is no
 per-deployment or per-Bot cap on how many routines may be running at once beyond the sweep's own claim
 limit; and a tenant package cannot yet ship routines the way it ships agents, channels or skills.
 
