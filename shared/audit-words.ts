@@ -207,6 +207,11 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.handoff_stopped": "Stop handing work on",
   "bot.access_granted": "Share a Bot",
   "bot.access_revoked": "Stop sharing a Bot",
+  // Bot Admin sharing: a Bot's Share conversations and Share learning, and one person's or team's level.
+  "bot.sharing_changed": "Change what a Bot shares",
+  "bot.principal_sharing_changed": "Change what a Bot shares with someone",
+  // An admin's change that gave them access to the Bot's conversations, told to the people affected.
+  "bot.conversation_access_self_granted": "Give yourself access to a Bot's conversations",
   // A Bot working a task thread for the person, from their conversation.
   "task.delegated": "Start a task",
   "task.followed_up": "Tell a task more",
@@ -333,6 +338,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.renamed": "Rename a conversation",
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
+  "conversation.member_joined": "Join a conversation a Bot shares",
+  "conversation.member_access_changed": "Change what a person may do in a conversation",
+  "conversation.audience_changed": "Keep a conversation private, or share it again",
   "conversation.model_changed": "Choose a conversation's model",
   "conversation.bot_changed": "Choose which Bot carries a conversation on",
   "conversation.bot_added": "Add a Bot to a conversation",
