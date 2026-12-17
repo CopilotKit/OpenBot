@@ -832,10 +832,12 @@ mod connected_ipc {
     }
 
     /**
-    A saved Share usage data choice that can't be read counts as off: a person who turned sharing
-    off, whose `usage-data.json` is then unreadable or corrupt, gets no installation id at the next
-    launch and no welcome page, though no usage data is saved. A missing file is a new installation,
-    which shares by default (above).
+    A saved Share usage data choice that can't be read counts as off, through the opt-out every
+    other off takes: no installation id, nothing queued, the server told
+    `COPILOTKIT_TELEMETRY_DISABLED=1`, and no welcome page, though no usage data is saved. The
+    opt-out deletes what was saved, so the next launch that reads the choice as on starts a fresh
+    installation with none of the old queue (an accepted limit: a new id). A missing file is a new
+    installation, which shares by default (above).
     */
     #[test]
     fn a_saved_choice_that_cannot_be_read_shares_nothing_and_opens_no_welcome_page() {
@@ -849,35 +851,78 @@ mod connected_ipc {
         let (_browser, opened) = noting_browser();
         let settings = temp_root("openbot-welcome-unreadable-settings");
         let file = settings.join(openbot_desktop_lib::usage_data::FILE);
-        openbot_desktop_lib::usage_data::save(&settings, false).unwrap();
+        let launch = |data: &std::path::Path| {
+            openbot_desktop_lib::usage_data::set_off(false);
+            let shell = Connected::new();
+            shell.handle().manage(desktop_telemetry::WelcomePageForTest);
+            desktop_telemetry::initialize_with_settings_for_test(
+                shell.handle(),
+                settings.clone(),
+                data.to_path_buf(),
+            );
+            shell
+        };
         for (unreadable, case) in [
-            (false, "a corrupt saved opt-out"),
+            (false, "a corrupt saved choice"),
             (true, "a saved choice that can't be read"),
         ] {
+            // An installation that shares, with its id and an event queued.
+            let data = temp_root("openbot-welcome-unreadable");
+            let _ = std::fs::remove_dir_all(&file);
+            openbot_desktop_lib::usage_data::save(&settings, true).unwrap();
+            let first = launch(&data);
+            let id = desktop_telemetry::installation_id(first.handle()).expect("{case}: shared");
+            let queued = first
+                .handle()
+                .state::<desktop_telemetry::DesktopTelemetry>()
+                .queued();
+            assert!(!queued.is_empty(), "{case}: an event queued");
+            drop(first);
+            opened.lock().unwrap().clear();
+
             let _ = std::fs::remove_file(&file);
             if unreadable {
                 std::fs::create_dir_all(&file).unwrap();
             } else {
                 std::fs::write(&file, "{\"share\": fal").unwrap();
             }
-            openbot_desktop_lib::usage_data::set_off(false);
-            let data = temp_root("openbot-welcome-unreadable");
-            let shell = Connected::new();
-            shell.handle().manage(desktop_telemetry::WelcomePageForTest);
-            desktop_telemetry::initialize_with_settings_for_test(
-                shell.handle(),
-                settings.clone(),
-                data.clone(),
+            let broken = launch(&data);
+            assert_eq!(desktop_telemetry::installation_id(broken.handle()), None, "{case}: no id");
+            assert!(
+                broken
+                    .handle()
+                    .state::<desktop_telemetry::DesktopTelemetry>()
+                    .queued()
+                    .is_empty(),
+                "{case}: nothing queued"
             );
             assert_eq!(
-                desktop_telemetry::installation_id(shell.handle()),
-                None,
-                "{case}: no id"
+                desktop_telemetry::runtime_env(broken.handle())
+                    .get("COPILOTKIT_TELEMETRY_DISABLED")
+                    .map(String::as_str),
+                Some("1"),
+                "{case}: the server is told off"
             );
             assert!(openbot_desktop_lib::usage_data::off(), "{case}: off");
             assert!(opened.lock().unwrap().is_empty(), "{case}: no page");
-            drop(shell);
+            drop(broken);
+
+            // Readable again: the opt-out deleted what was saved, so none of the old queue is sent.
             let _ = std::fs::remove_dir_all(&file);
+            let _ = std::fs::remove_file(&file);
+            openbot_desktop_lib::usage_data::save(&settings, true).unwrap();
+            let again = launch(&data);
+            assert_ne!(
+                desktop_telemetry::installation_id(again.handle()).as_deref(),
+                Some(id.as_str()),
+                "{case}: a fresh id"
+            );
+            let kept = again
+                .handle()
+                .state::<desktop_telemetry::DesktopTelemetry>()
+                .queued();
+            assert_eq!(kept.len(), queued.len(), "{case}: only this launch's own events, the old queue gone");
+            drop(again);
             let _ = std::fs::remove_dir_all(&data);
         }
         let _ = std::fs::remove_dir_all(&settings);
