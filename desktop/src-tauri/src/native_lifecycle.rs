@@ -1,0 +1,222 @@
+//! Preparation is an atomic publication of local data. It grants no credential or process authority.
+
+use crate::native_vnext::Profile;
+use openbot_desktop_lib::{problem::Problem, quiet};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+
+const RECORD: &str = ".openbot-native-vnext.json";
+const POSTGRES: &str = "postgres";
+const FORMAT: u8 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prepared {
+    version: u8,
+    provider: String,
+    manifest_sha256: String,
+    installation_id: String,
+}
+
+/// A populated provider root must contain its own versioned native provenance.
+/// In particular, a CLI checkpoint or a database found at the same path is not an installation.
+pub(super) fn prepared_at(root: &Path, profile: &Profile) -> Result<bool, Problem> {
+    let record = root.join(RECORD);
+    let Some(metadata) = present(&record)? else {
+        return Ok(false);
+    };
+    if !metadata.is_file()
+        || metadata.len() > 1_024
+        || !private_owned(root, root)
+        || !private_owned(root, &record)
+    {
+        return Err(prepare_error("Unsafe native installation record."));
+    }
+    let data: Prepared = serde_json::from_reader(File::open(record).map_err(prepare_error)?)
+        .map_err(prepare_error)?;
+    if data.version != FORMAT
+        || data.provider != profile.provider_name()
+        || data.manifest_sha256 != profile.manifest_sha256()
+        || uuid::Uuid::parse_str(&data.installation_id).is_err()
+    {
+        return Err(prepare_error(
+            "The installation record belongs to another native package.",
+        ));
+    }
+    let pg = root.join(POSTGRES);
+    if !present(&pg)?.is_some_and(|metadata| metadata.is_dir()) || !private_owned(root, &pg) {
+        return Err(prepare_error(
+            "The prepared PostgreSQL data directory is unavailable or unsafe.",
+        ));
+    }
+    Ok(true)
+}
+
+pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem> {
+    ensure_provider(profile)?;
+    let root = profile.root(Some(selected))?;
+    if prepared_at(&root, profile)? {
+        return Ok(());
+    }
+    let initdb = profile.verified_resource("database/bin/initdb", true)?;
+    let parent = root
+        .parent()
+        .expect("native provider directories have a parent");
+    create_private(parent, true)?;
+    if profile.root(Some(&root))? != root {
+        return Err(prepare_error(
+            "The native installation path changed during preparation.",
+        ));
+    }
+    let stage = Stage::create(parent)?;
+    let mut command = quiet::command(initdb);
+    command
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LC_ALL", "C")
+        .current_dir(&stage.0)
+        .stdin(Stdio::null())
+        .arg("--pgdata")
+        .arg(stage.0.join(POSTGRES))
+        .args([
+            "--auth-local=peer",
+            "--auth-host=scram-sha-256",
+            "--locale=C",
+            "--encoding=UTF8",
+        ]);
+    let outcome =
+        quiet::output_within(&mut command, Duration::from_secs(60)).map_err(prepare_error)?;
+    if !outcome.status.success() {
+        return Err(prepare_error(format!(
+            "Bundled PostgreSQL initdb exited {}.",
+            outcome.status
+        )));
+    }
+
+    let record = Prepared {
+        version: FORMAT,
+        provider: profile.provider_name().into(),
+        manifest_sha256: profile.manifest_sha256().into(),
+        installation_id: uuid::Uuid::new_v4().to_string(),
+    };
+    let file = private_record(&stage.0.join(RECORD))?;
+    serde_json::to_writer(&file, &record).map_err(prepare_error)?;
+    file.sync_all().map_err(prepare_error)?;
+    File::open(&stage.0)
+        .and_then(|directory| directory.sync_all())
+        .map_err(prepare_error)?;
+    // Never replace a populated directory. A concurrent preparation can win this rename,
+    // in which case its completed native installation is the one both invocations use.
+    match fs::rename(&stage.0, &root) {
+        Ok(()) => {
+            File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(prepare_error)?;
+            Ok(())
+        }
+        Err(_) if prepared_at(&root, profile)? => Ok(()),
+        Err(error) => Err(prepare_error(error)),
+    }
+}
+
+pub(super) fn enrollment_blocker(profile: &Profile, selected: &Path) -> Problem {
+    let prepared = ensure_provider(profile)
+        .and_then(|()| profile.root(Some(selected)))
+        .and_then(|root| prepared_at(&root, profile));
+    match prepared {
+        Ok(false) => {
+            Problem::refusal("Prepare the native installation before importing a license.")
+        }
+        Ok(true) => Problem::refusal(
+            "Import an operator-issued license before starting this native installation.",
+        ),
+        Err(problem) => problem,
+    }
+}
+
+fn ensure_provider(profile: &Profile) -> Result<(), Problem> {
+    if profile.provider_name() == "pglite" {
+        return Err(Problem::refusal(
+            "PGlite cannot apply the required Intelligence migrations in this build. Use the embedded PostgreSQL build.",
+        ));
+    }
+    Ok(())
+}
+
+fn present(path: &Path) -> Result<Option<fs::Metadata>, Problem> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(prepare_error(error)),
+    }
+}
+
+struct Stage(PathBuf);
+
+impl Stage {
+    fn create(parent: &Path) -> Result<Self, Problem> {
+        let path = parent.join(format!(".prepare-{}", uuid::Uuid::new_v4()));
+        create_private(&path, false)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        // This path is our newly created unpublished directory. After publication it is absent.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(unix)]
+fn private_owned(root: &Path, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(root) = fs::symlink_metadata(root) else {
+        return false;
+    };
+    fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.uid() == root.uid() && metadata.mode() & 0o077 == 0)
+}
+
+#[cfg(not(unix))]
+fn private_owned(_: &Path, _: &Path) -> bool {
+    false
+}
+
+fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
+    let mut create = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        create.mode(0o700);
+    }
+    match create.create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if reuse_parent && error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(prepare_error(error)),
+    }
+}
+
+fn private_record(path: &Path) -> Result<File, Problem> {
+    let mut create = fs::OpenOptions::new();
+    create.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        create.mode(0o600);
+    }
+    create.open(path).map_err(prepare_error)
+}
+
+fn prepare_error(detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        "OpenBot cannot prepare this native installation.",
+        detail.to_string(),
+    )
+}

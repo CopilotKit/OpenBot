@@ -20,6 +20,7 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
+mod native_lifecycle;
 mod native_vnext;
 mod notice;
 mod outside_links;
@@ -27,6 +28,8 @@ mod page_menu;
 mod window_size;
 mod zoom;
 
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod native_lifecycle_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_preflight_tests;
 #[cfg(test)]
@@ -4612,22 +4615,62 @@ async fn prepare_installation(
     root: String,
     harness: Option<harness::HarnessChoice>,
 ) -> Result<Option<harness::HarnessChoice>, Problem> {
-    if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
-        desktop_connected::local_only(&app)?;
-        return Err(native_vnext::pending());
+    let install_app = app.clone();
+    let asked_in = root.clone();
+    prepare_installation_for(&app, &asked_in, harness, |harness| async move {
+        let selected = stack::root_from(&root);
+        put_back_interrupted_upgrade(&install_app, &selected).await?;
+        prepare_installation_inner(install_app, root, harness).await
+    })
+    .await
+}
+
+async fn prepare_installation_for<R, F, Fut>(
+    app: &tauri::AppHandle<R>,
+    root: &str,
+    harness: Option<harness::HarnessChoice>,
+    install_legacy: F,
+) -> Result<Option<harness::HarnessChoice>, Problem>
+where
+    R: tauri::Runtime,
+    F: FnOnce(Option<harness::HarnessChoice>) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<harness::HarnessChoice>, Problem>>,
+{
+    if native_profile(app)?.is_some() {
+        desktop_connected::local_only(app)?;
+        let root = stack::root_from(root);
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let shell = app.state::<Shell>();
+            let _startup = shell.startup.lock().unwrap();
+            if shell.updating.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Problem::refusal(
+                    "OpenBot is updating. Wait for it to finish before preparing.",
+                ));
+            }
+            native_preflight(&app, Some(&root))?;
+            let profile = native_profile(&app)?.expect("the selected native profile cannot change");
+            native_lifecycle::prepare(profile, &root)
+        })
+        .await
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot could not prepare the native installation.",
+                error.to_string(),
+            )
+        })??;
+        return Ok(harness);
     }
     let bot = harness
         .as_ref()
         .map_or("none", |chosen| chosen.id.as_str())
         .to_string();
-    let selected = stack::root_from(&root);
-    let asked_in = root.clone();
-    let install_app = app.clone();
-    install_counted(&app, &asked_in, &bot, async move {
-        // Repair after an interrupted upgrade prepares the version that is back.
-        put_back_interrupted_upgrade(&install_app, &selected).await?;
-        prepare_installation_inner(install_app, root, harness).await
-    })
+    install_counted(
+        app,
+        root,
+        &bot,
+        async move { install_legacy(harness).await },
+    )
     .await
 }
 
@@ -5984,8 +6027,11 @@ async fn start_stack<R: tauri::Runtime>(
     // converts to the plain half, so a path without its own sentence reads as it always did.
 ) -> Result<(), openbot_desktop_lib::problem::Problem> {
     desktop_connected::local_only(&app)?;
-    if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
-        return Err(native_vnext::pending());
+    if let Some(profile) = native_profile(&app)? {
+        return Err(native_lifecycle::enrollment_blocker(
+            profile,
+            &stack::root_from(&root),
+        ));
     }
     let asked = std::time::Instant::now();
     // The choices, never the values: which provider and how, not the key or the address.
@@ -13577,6 +13623,12 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     accepted_eula_version: Option<String>,
 ) -> Result<local_eval::Report, SetupError> {
     let root = stack::root_from(&root);
+    if let Some(profile) = native_profile(&app).map_err(SetupError::Unrecorded)? {
+        desktop_connected::local_only(&app).map_err(SetupError::Unrecorded)?;
+        return Err(SetupError::Unrecorded(
+            native_lifecycle::enrollment_blocker(profile, &root),
+        ));
+    }
     need_legacy_local_eval(&app, Some(&root))?;
     // Only a version the person accepted in the window, after `local_eval_terms` showed it.
     let accepted = accepted_eula_version

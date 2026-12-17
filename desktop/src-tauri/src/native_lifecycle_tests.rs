@@ -1,0 +1,155 @@
+use super::*;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+
+#[tauri::command]
+async fn prepare_installation<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: String,
+    harness: Option<harness::HarnessChoice>,
+) -> Result<Option<harness::HarnessChoice>, Problem> {
+    // This is the same dispatcher used by the existing Wry setup command. Its legacy
+    // installation needs that runtime, so only dispatch is shared with this windowless test.
+    prepare_installation_for(&app, &root, harness, |_| async {
+        panic!("verified native setup cannot enter the container installer");
+    })
+    .await
+}
+
+#[test]
+#[ignore = "requires a built native OpenBot bundle"]
+fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
+    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile =
+        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
+            .expect("the actual native resources should be valid");
+    let provider = profile.provider_name();
+    // Run this case once per test process. Neither setup nor Start should run anything while the
+    // verified bundle still requires the operator's credential.
+    let home = test_support::temp_root("native-lifecycle");
+    let path = home.join("bin");
+    fs::create_dir_all(&path).unwrap();
+    let command_log = home.join("container-tools.log");
+    for tool in ["docker", "podman", "k3d", "kubectl"] {
+        let file = path.join(tool);
+        fs::write(&file, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PATH", &path);
+    std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![
+            default_root,
+            prepare_installation,
+            set_up_local_eval,
+            start_stack
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    let prepare = || {
+        invoke(
+            "prepare_installation",
+            serde_json::json!({"root": root, "harness": null}),
+        )
+    };
+    if provider == "pglite" {
+        let refusal = prepare().unwrap_err();
+        assert_eq!(
+            refusal["said"],
+            "PGlite cannot apply the required Intelligence migrations in this build. Use the embedded PostgreSQL build."
+        );
+        assert!(!home.join("OpenBot-native").exists());
+        assert!(!home.join("OpenBot").exists());
+        assert!(!command_log.exists());
+        println!("default root {root}; PGlite prepare refused before root creation: {refusal:?}");
+        fs::remove_dir_all(&home).unwrap();
+        return;
+    }
+    let attempt = || {
+        invoke(
+            "set_up_local_eval",
+            serde_json::json!({
+                "root": root, "attempt": "native-enrollment", "acceptedEulaVersion": null
+            }),
+        )
+    };
+    assert_eq!(
+        attempt().unwrap_err()["said"],
+        "Prepare the native installation before importing a license."
+    );
+    prepare().unwrap();
+    let directory = Path::new(root.as_str().unwrap());
+    let record = directory.join(".openbot-native-vnext.json");
+    let published = fs::read(&record).unwrap();
+    assert_eq!(
+        fs::read_to_string(directory.join("postgres/PG_VERSION"))
+            .unwrap()
+            .trim(),
+        "16"
+    );
+    assert!(directory.join("postgres/global/pg_control").is_file());
+    assert!(!directory.join("postgres/postmaster.pid").exists());
+    prepare().unwrap();
+    assert_eq!(fs::read(record).unwrap(), published);
+    assert!(prepare_root_is_not_legacy(&home, directory));
+    let setup = invoke(
+        "set_up_local_eval",
+        serde_json::json!({
+            "root": root, "attempt": "native-enrollment", "acceptedEulaVersion": null
+        }),
+    );
+    let start = invoke(
+        "start_stack",
+        serde_json::json!({
+            "root": root, "apiUrl": "http://127.0.0.1:1", "gatewayWsUrl": "ws://127.0.0.1:1",
+            "harness": null, "model": { "provider": "openai", "login": "api-key" }
+        }),
+    );
+    println!("default root {root}; prepared and reused real bundled PostgreSQL 16 data; setup {setup:?}; start {start:?}");
+    assert!(!home.join("OpenBot").exists());
+    assert!(!command_log.exists());
+    fs::remove_dir_all(&home).unwrap();
+    assert_eq!(
+        setup.unwrap_err()["said"],
+        "Import an operator-issued license before starting this native installation."
+    );
+    assert_eq!(
+        start.unwrap_err()["said"],
+        "Import an operator-issued license before starting this native installation."
+    );
+}
+
+fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
+    !home.join("OpenBot").exists()
+        && directory
+            == home
+                .canonicalize()
+                .unwrap()
+                .join("OpenBot-native/embedded-postgres")
+}

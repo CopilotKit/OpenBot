@@ -60,6 +60,8 @@ struct Resource {
 pub(super) struct Profile {
     provider: Provider,
     intelligence_commit: String,
+    resources: PathBuf,
+    manifest_sha256: String,
 }
 
 #[derive(Serialize)]
@@ -91,12 +93,6 @@ pub(super) fn from_build() -> Result<Option<Profile>, Problem> {
     Profile::verify(&root, pin).map(Some)
 }
 
-pub(super) fn pending() -> Problem {
-    Problem::refusal(
-        "The native package passed preflight. Self-Contained setup is not available in this build.",
-    )
-}
-
 impl Profile {
     pub(super) fn verify(directory: &Path, pin: &str) -> Result<Self, Problem> {
         if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -111,13 +107,7 @@ impl Profile {
             ));
         }
         let directory = directory.canonicalize().map_err(invalid_package)?;
-        let manifest_path = directory.join("manifest.json");
-        verify_path(&directory, Path::new("manifest.json"), false)?;
-        let bytes = fs::read(manifest_path).map_err(invalid_package)?;
-        if format!("{:x}", Sha256::digest(&bytes)) != pin {
-            return Err(invalid_package("The manifest does not match this build."));
-        }
-        let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid_package)?;
+        let manifest = read_pinned_manifest(&directory, pin)?;
         if manifest.version != 1
             || manifest.target != TARGET
             || !is_hex(&manifest.intelligence_commit, 40)
@@ -138,25 +128,13 @@ impl Profile {
             }
         }
         for (name, resource) in &manifest.files {
-            let path = verify_path(&directory, Path::new(name), resource.executable)?;
-            let mut file = File::open(path).map_err(invalid_package)?;
-            let mut hasher = Sha256::new();
-            if resource.executable && !apple_silicon(&mut file).map_err(invalid_package)? {
-                return Err(invalid_package(format!(
-                    "{name} has no Apple Silicon executable slice."
-                )));
-            }
-            file.rewind().map_err(invalid_package)?;
-            io::copy(&mut file, &mut hasher).map_err(invalid_package)?;
-            if format!("{:x}", hasher.finalize()) != resource.sha256 {
-                return Err(invalid_package(format!(
-                    "{name} does not match this build."
-                )));
-            }
+            verify_resource(&directory, name, resource)?;
         }
         Ok(Self {
             provider: manifest.provider,
             intelligence_commit: manifest.intelligence_commit,
+            resources: directory,
+            manifest_sha256: pin.into(),
         })
     }
 
@@ -182,6 +160,37 @@ impl Profile {
             installation_root: self.root(selected)?,
             setup_pending: true,
         })
+    }
+
+    pub(super) fn provider_name(&self) -> &'static str {
+        self.provider.directory()
+    }
+
+    pub(super) fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
+    }
+
+    /// Resolve a declared resource at its point of use. A cached Profile is not authority
+    /// to execute a file after the update tools or a damaged install have changed the bundle.
+    pub(super) fn verified_resource(
+        &self,
+        name: &str,
+        executable: bool,
+    ) -> Result<PathBuf, Problem> {
+        if self.resources.canonicalize().map_err(invalid_package)? != self.resources
+            || !owned_like(&self.resources, &self.resources)
+        {
+            return Err(invalid_package(
+                "The native resource directory changed after preflight.",
+            ));
+        }
+        let manifest = read_pinned_manifest(&self.resources, self.manifest_sha256())?;
+        let resource = manifest
+            .files
+            .get(name)
+            .filter(|resource| resource.executable == executable)
+            .ok_or_else(|| invalid_package(format!("{name} is not declared for this use.")))?;
+        verify_resource(&self.resources, name, resource)
     }
 
     /// A native provider never inherits a legacy deployment or another provider's root.
@@ -210,15 +219,46 @@ impl Profile {
                 }
             }
         }
-        // No native installation writer exists until this profile has its own state contract.
-        // An existing directory populated by someone else must not become this app's deployment.
-        if root.exists() && fs::read_dir(&root).map_err(invalid_root)?.next().is_some() {
+        if root.exists()
+            && fs::read_dir(&root).map_err(invalid_root)?.next().is_some()
+            && !crate::native_lifecycle::prepared_at(&root, self)?
+        {
             return Err(invalid_root(
                 "The native installation folder already contains data.",
             ));
         }
         Ok(root)
     }
+}
+
+fn read_pinned_manifest(directory: &Path, pin: &str) -> Result<Manifest, Problem> {
+    let path = verify_path(directory, Path::new("manifest.json"), false)?;
+    let bytes = fs::read(path).map_err(invalid_package)?;
+    if format!("{:x}", Sha256::digest(&bytes)) != pin {
+        return Err(invalid_package("The manifest does not match this build."));
+    }
+    serde_json::from_slice(&bytes).map_err(invalid_package)
+}
+
+fn verify_resource(directory: &Path, name: &str, resource: &Resource) -> Result<PathBuf, Problem> {
+    let path = verify_path(directory, Path::new(name), resource.executable)?;
+    let mut file = File::open(&path).map_err(invalid_package)?;
+    if resource.executable {
+        if !apple_silicon(&mut file).map_err(invalid_package)? {
+            return Err(invalid_package(format!(
+                "{name} has no Apple Silicon executable slice."
+            )));
+        }
+        file.rewind().map_err(invalid_package)?;
+    }
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher).map_err(invalid_package)?;
+    if format!("{:x}", hasher.finalize()) != resource.sha256 {
+        return Err(invalid_package(format!(
+            "{name} does not match this build."
+        )));
+    }
+    Ok(path)
 }
 
 fn is_hex(value: &str, size: usize) -> bool {
