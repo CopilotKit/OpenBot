@@ -26,7 +26,8 @@ set them up. The dashes show your progress through the screens that apply to you
    and files, including routine edits. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
 6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**
-   or **Maybe later**. You skip this offer if your company runs its own OpenBot.
+   to open the calendar in place of the workspace preview, or **Maybe later** to go straight to
+   your first task. You skip this offer if your company runs its own OpenBot.
 7. **Your first task.** Your Bot greets you and recaps your setup. Pick a suggestion and press
    **Continue**, or write and send your own task. OpenBot opens the new conversation with the Bot
    at work.

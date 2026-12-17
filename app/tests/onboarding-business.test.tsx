@@ -88,12 +88,17 @@ async function arrive() {
   return view;
 }
 
-test("the offer and the art occupy separate panels", async () => {
+test("the Business offer keeps the workspace with the prism behind it", async () => {
   const view = await arrive();
   const card = view.container.querySelector("[data-business-offer]");
   if (!card) throw new Error("no card");
-  // The light is a picture only: hidden from screen readers, drawn on a canvas.
-  const light = view.container.querySelector(
+  const workspace = view.container.querySelector("[data-workspace-preview]");
+  if (!workspace) throw new Error("no workspace preview");
+  expect(workspace.closest("[inert]")).not.toBeNull();
+  expect(workspace.textContent).toContain("Your first app");
+  expect(workspace.textContent).toContain("Activity");
+  expect(workspace.textContent).not.toContain("OpenBot for Business");
+  const light = workspace.querySelector(
     "[data-business-art] canvas",
   )?.parentElement;
   expect(light?.getAttribute("aria-hidden")).toBe("true");
@@ -125,6 +130,7 @@ test("Book a demo opens the calendar in the step, and Not now is the only way on
   const view = await arrive();
   fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
   expect((await calendar(view)).getAttribute("src")).toBe(BOOKING_CALENDAR);
+  expect(view.container.querySelector("[data-workspace-preview]")).toBeNull();
   expect(buttons(view)).toEqual(["Back", "Not now"]);
 });
 
@@ -134,6 +140,11 @@ test("Back from booking returns to the Business offer", async () => {
   await calendar(view);
   fireEvent.click(view.getByRole("button", { name: "Back" }));
   expect(view.queryByTitle("Booking calendar")).toBeNull();
+  expect(
+    view.container.querySelector(
+      "[data-workspace-preview] [data-business-art]",
+    ),
+  ).not.toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Maybe later" }));
   await atStep(view, "task");
 });

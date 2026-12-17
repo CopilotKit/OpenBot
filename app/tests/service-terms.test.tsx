@@ -1109,9 +1109,18 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
         try {
           await heading(page, "Bring OpenBot to your organization");
           await style(page);
-          await expectSettled(() =>
-            page.locator("[data-business-art]").isVisible(),
-          ).toBe(window.width >= 1024);
+          const workspace = page.locator("[data-workspace-preview]");
+          await expectSettled(() => workspace.isVisible()).toBe(
+            window.width >= 1024,
+          );
+          expect(
+            await workspace.locator("[data-business-art] canvas").count(),
+          ).toBe(1);
+          expect(
+            await workspace.evaluate(
+              (element) => getComputedStyle(element).backgroundImage,
+            ),
+          ).toBe("none");
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "business", engine, theme, window);
           await page.getByRole("button", { name: "Maybe later" }).click();

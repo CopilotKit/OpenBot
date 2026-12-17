@@ -68,15 +68,17 @@ export function BusinessStep({ next, back }: StepProps) {
         </Button>
       </div>
     </div>
-  ) : (
+  ) : undefined;
+  const backdrop = !booking && (
     <div
-      className="absolute inset-0 grid place-items-center bg-sidebar"
+      aria-hidden
+      className="absolute inset-0 bg-sidebar"
       data-business-art=""
     >
       <PrismaticBurst
         animationType="rotate3d"
         centerFade={1}
-        className="absolute inset-0 bg-sidebar"
+        className="absolute inset-0"
         clickBurst={!reduceMotion}
         colors={BURST_COLORS}
         distort={0}
@@ -97,14 +99,15 @@ export function BusinessStep({ next, back }: StepProps) {
         twist={0}
         zoom={1}
       />
-      <span className="z-10 rounded-lg bg-background px-6 py-4 text-2xl font-semibold">
-        {PRODUCT} for Business
-      </span>
     </div>
   );
 
   return (
-    <Stage panel={panel} panelKind={booking ? "booking" : "preview"}>
+    <Stage
+      panel={panel}
+      panelKind={booking ? "booking" : "preview"}
+      previewBackdrop={backdrop}
+    >
       <div className="flex flex-col gap-6" data-business-offer="">
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">

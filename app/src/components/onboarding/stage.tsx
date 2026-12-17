@@ -25,17 +25,23 @@ export function Stage({
   children,
   panel,
   panelKind = "preview",
+  previewBackdrop,
 }: {
   children: ReactNode;
   panel?: ReactNode;
   panelKind?: "preview" | "booking";
+  previewBackdrop?: ReactNode;
 }) {
   const setup = useSetup();
   const progress = setup?.progress;
   const reduced = useReducedMotionConfig();
   const right =
     panel === undefined && setup ? (
-      <WorkspacePreview identity={setup.identity} rows={setup.rows} />
+      <WorkspacePreview
+        backdrop={previewBackdrop}
+        identity={setup.identity}
+        rows={setup.rows}
+      />
     ) : (
       panel
     );

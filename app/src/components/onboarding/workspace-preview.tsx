@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { type Icon, IconApps, IconBrain } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
@@ -7,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { providerById } from "@/lib/ai-connection/providers";
 import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
+import { cn } from "@/lib/utils";
 import { ActivityRows } from "./activity-rows";
 import { BRAND_MARK } from "./brand-marks";
 import type { SetupIdentity } from "./setup-context";
@@ -55,10 +57,12 @@ export function WorkspacePreview({
   example = false,
   identity,
   rows = [],
+  backdrop,
 }: {
   example?: boolean;
   identity?: SetupIdentity;
   rows?: readonly ActivityRow[];
+  backdrop?: ReactNode;
 }) {
   const ai = example
     ? [
@@ -75,16 +79,27 @@ export function WorkspacePreview({
   const name = identity?.name?.trim();
   return (
     <div
-      className="onboarding-preview-backdrop absolute inset-0 flex flex-col gap-4 overflow-hidden pt-6 pl-8 xl:pl-10"
+      className={cn(
+        "absolute inset-0 flex flex-col gap-4 overflow-hidden",
+        backdrop
+          ? "pt-10 pl-12 xl:pt-14 xl:pl-16"
+          : "onboarding-preview-backdrop pt-6 pl-8 xl:pl-10",
+      )}
       data-workspace-preview=""
     >
-      <p className="pr-24 text-sm text-muted-foreground">
+      {backdrop}
+      <p
+        className={cn(
+          "relative text-sm text-muted-foreground",
+          backdrop ? "w-fit rounded-md bg-background px-2 py-1" : "pr-24",
+        )}
+      >
         {example
           ? `What your ${product} does (an example)`
           : `Your ${product}, so far`}
       </p>
       {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
-      <Card className="flex w-[108%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
+      <Card className="relative flex w-[108%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
           <span className="size-2 rounded-full bg-muted" />
           <span className="size-2 rounded-full bg-muted" />
