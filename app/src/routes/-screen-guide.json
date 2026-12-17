@@ -45,6 +45,13 @@
     "_authed/_app/bots.$agentId.computer.tsx": {
       "screen": "bot_computer"
     },
+    "_authed/_app/bots.$agentId.connectors.tsx": {
+      "screen": "bot_connectors"
+    },
+    "_authed/_app/bots.$agentId.connectors_.new.tsx": {
+      "partOf": "bot_connectors",
+      "why": "Add connector, opened from a Bot's Connectors: one app put on the Bot."
+    },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
     },
