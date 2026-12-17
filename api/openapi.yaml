@@ -6281,7 +6281,7 @@ paths:
         - Models
       operationId: getModelCatalogue
       summary: Read the models Bots can run on
-      description: 'Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot''s model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization''s: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller''s teams'': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can''t be read, the catalogue holds the deployment''s own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation''s Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them.'
+      description: 'Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot''s model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization''s: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller''s teams'': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can''t be read, the catalogue holds the deployment''s own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation''s Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home''s picker once a Bot is chosen.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -6291,6 +6291,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ModelCatalogueView'
         - $ref: '#/components/parameters/ModelCatalogueConversation'
+        - $ref: '#/components/parameters/ModelCatalogueBot'
       responses:
         '200':
           description: The models Bots can run on.
@@ -37132,6 +37133,17 @@ components:
         maxLength: 200
         pattern: \S
       example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    ModelCatalogueBot:
+      name: bot
+      in: query
+      required: false
+      description: A Bot the caller can use, by its id, for the models a conversation not started yet with it may run on, as home's picker offers them once the Bot is chosen. Where Bot Admin is offered and the Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, or for a Bot the caller can't use, the catalogue is answered as without it. With conversation as well, conversation decides.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 0b6f7c1e-3d2a-4c55-8a1f-2b7e9c4d6a10
     SignInId:
       name: signInId
       in: path
