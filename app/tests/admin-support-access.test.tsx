@@ -36,7 +36,7 @@ import { settleReactWork } from "./settle-react-work";
  * turnOffSupportAccess, getSupportSession, exitSupportSession), faked at the fetch boundary:
  *
  * - an admin turns support access on for the length they chose, and off again;
- * - Admin lists Support access only where Bot Admin is offered;
+ * - Admin lists Support access only where Bot admin is offered;
  * - a tab the server's support entry sent here shows the support session's bar, and Exit ends the
  *   session and goes to the ended page; a session that ends by itself goes there too; a tab nobody
  *   entered from never asks;
@@ -142,7 +142,7 @@ function serving() {
       if (!botAdmin)
         return json(
           403,
-          problem(403, "BOT_ADMIN_OFF", "Bot Admin isn't offered here."),
+          problem(403, "BOT_ADMIN_OFF", "Bot admin isn't offered here."),
         );
       if (accessRefused)
         return json(
@@ -256,7 +256,7 @@ test("an admin turns support access on for the length they chose, then off", asy
   );
 });
 
-test("Admin lists Support access only where Bot Admin is offered, and the page asks nothing without it", async () => {
+test("Admin lists Support access only where Bot admin is offered, and the page asks nothing without it", async () => {
   function Titles() {
     const sections = useAdminSections();
     return (
@@ -289,7 +289,7 @@ test("Admin lists Support access only where Bot Admin is offered, and the page a
   expect(asked.some((one) => one.path === ACCESS)).toBeFalse();
 });
 
-test("Bot Admin switched off while the page is open reads the gate again, and the page goes", async () => {
+test("Bot admin switched off while the page is open reads the gate again, and the page goes", async () => {
   const view = await draw(SupportAccessPage);
   await view.findByRole("radiogroup");
   const gateReads = () =>

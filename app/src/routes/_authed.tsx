@@ -14,6 +14,7 @@ import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -140,18 +141,24 @@ export const Route = createFileRoute("/_authed")({
     refusedForNotBeingItsApp(props.error) ? (
       <OpenFromApp />
     ) : (
-      <ReportedErrorComponent {...props} />
+      // A support session's bar over the error page too: a refusal is where staff most need Exit.
+      <SupportSessionLayer>
+        <ReportedErrorComponent {...props} />
+      </SupportSessionLayer>
     ),
   // Mounted INSIDE the authed boundary, not at the root: the runtime endpoint requires a session, so
   // a provider above the sign-in gate would open a run for a visitor who has not signed in yet.
   component: () => (
-    // The being-deleted page in place of all of it, from the moment the account is found to be being deleted.
-    <BeingDeletedGate>
-      {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
-      <HeldOutGate>
-        <AuthedApp />
-      </HeldOutGate>
-    </BeingDeletedGate>
+    // A support session's bar on every page under here, from this one place.
+    <SupportSessionLayer>
+      {/* The being-deleted page in place of all of it, from the moment the account is found to be being deleted. */}
+      <BeingDeletedGate>
+        {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
+        <HeldOutGate>
+          <AuthedApp />
+        </HeldOutGate>
+      </BeingDeletedGate>
+    </SupportSessionLayer>
   ),
 });
 

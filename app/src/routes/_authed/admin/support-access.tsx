@@ -63,7 +63,7 @@ export const Route = createFileRoute("/_authed/admin/support-access")({
  * (support.zendesk.com/hc/en-us/articles/4408832533274). Salesforce records each "log in as" in the
  * customer's Setup Audit Trail.
  *
- * Only where Bot Admin is offered (`useBotAdmin`), and only to an admin of the organization, as every
+ * Only where Bot admin is offered (`useBotAdmin`), and only to an admin of the organization, as every
  * Admin page is (`admin/route.tsx`). Outside the gate the server answers 403 BOT_ADMIN_OFF, so the page
  * says it isn't available without asking.
  */

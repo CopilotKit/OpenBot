@@ -11,10 +11,12 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { whenWords } from "@/lib/support-access/words";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 import {
+  PREVIEW_END,
   SUPPORT_CALLS,
   SUPPORT_REFUSAL,
   type SupportScene,
@@ -151,12 +153,16 @@ test("a read shows where support access stands and the times it was on, with the
   expect(screenLink(read)).toBeTruthy();
 });
 
-test("turning it on waits on the admin with off before and on after, then shows it on", async () => {
+test("turning it on waits on the admin with the server's before and after, then shows it on", async () => {
   const view = draw("support-on");
   const waiting = within(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
-  expect(waiting.getByTestId("before-after")).toBeTruthy();
+  // The change exactly as the server's preview says: off, then on until the end the server gave.
+  // The wording is what's under test: the end is the server's, never this browser's guess.
+  expect(waiting.getByTestId("before-after").textContent).toBe(
+    `OffOn until ${whenWords(PREVIEW_END)}`,
+  );
 
   await view.findByRole("link", { name: /Support access/ });
   const [made] = cardsOf(view.container);

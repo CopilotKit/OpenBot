@@ -312,7 +312,7 @@ export function adminSections(
 
 /**
  * Support access: letting OpenBot by CopilotKit support into the organization for a set time. Not in
- * {@link ADMIN_SECTIONS}, because it is part of Bot Admin and shows only where Bot Admin is offered
+ * {@link ADMIN_SECTIONS}, because it is part of Bot admin and shows only where Bot admin is offered
  * (`useBotAdmin`); {@link withSupportAccess} adds it at the end of the organization's there.
  */
 export const SUPPORT_ACCESS_ENTRY: AdminEntry = {
@@ -322,7 +322,7 @@ export const SUPPORT_ACCESS_ENTRY: AdminEntry = {
   linkOptions: { to: "/admin/support-access" },
 };
 
-/** The sections, with Support access at the end of the organization's where Bot Admin is offered. */
+/** The sections, with Support access at the end of the organization's where Bot admin is offered. */
 export function withSupportAccess(
   sections: readonly AdminSection[],
   offered: boolean,

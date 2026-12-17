@@ -44,13 +44,6 @@ export function isSupportDuration(
   return SUPPORT_DURATIONS.some((one) => one.value === value);
 }
 
-/** How long a length is, for a preview of when it would end. */
-export const DURATION_MS: Record<SupportAccessDuration, number> = {
-  "4h": 4 * 60 * 60_000,
-  "24h": 24 * 60 * 60_000,
-  "7d": 7 * 24 * 60 * 60_000,
-};
-
 /** A moment as the page shows it: "Dec 17, 9:00 AM". */
 export function whenWords(iso: string): string {
   return formatDateTime(iso, {

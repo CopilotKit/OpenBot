@@ -13,9 +13,12 @@ export const supportSettingsToolCards: SettingsToolCards = {
   manage_support_access: (props) => <ManageSupportAccessCard {...props} />,
 };
 
-/** Its own body for the approval card turning support access on asks every time. */
+/**
+ * Its own body for the approval card turning support access on asks every time: the server's
+ * preview alone, never the call's arguments.
+ */
 export const supportSettingsApprovalBodies: SettingsApprovalBodies = {
-  manage_support_access: ({ change, args }) => (
-    <ManageSupportAccessApproval args={args} change={change} />
+  manage_support_access: ({ change }) => (
+    <ManageSupportAccessApproval change={change} />
   ),
 };

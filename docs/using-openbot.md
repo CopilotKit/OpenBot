@@ -790,7 +790,7 @@ I added last week". The Bot shows the change on a card, before and after.
 
 ## Let support into your organization
 
-Where your organization has Bot Admin, an admin can let OpenBot by CopilotKit support into it for a
+Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it for a
 set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
 **7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
 **Turn off** ends it at once, along with any support session under way.

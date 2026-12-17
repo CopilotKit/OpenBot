@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import {
-  DURATION_MS,
   durationWords,
   endedWords,
   isSupportDuration,
@@ -321,34 +320,64 @@ function GrantRow({ grant }: { grant: Grant }) {
 }
 
 /**
- * What the approval card shows while turning support access on waits: the change, from off to on
- * until when, and what support can and can't do. The server's own sentence leads when it sent one.
+ * Support access as a change's preview says it would be. Before it happens there is no grant yet, so
+ * the server's `after.current` holds only what it would be: its length and when it would end.
+ */
+type Preview = { on: boolean; duration?: string; expiresAt?: string };
+
+function previewOf(value: unknown): Preview | undefined {
+  if (!isObject(value) || typeof value.state !== "string") return undefined;
+  const current = isObject(value.current) ? value.current : {};
+  const expiresAt = text(current.expiresAt);
+  const duration = text(current.duration);
+  return {
+    // On only with an end to say: a state this app doesn't know reads as off, as the API says.
+    on: value.state === "on" && expiresAt !== undefined,
+    ...(duration ? { duration } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+  };
+}
+
+function previewWords(preview: Preview): string {
+  return preview.on && preview.expiresAt
+    ? `On until ${whenWords(preview.expiresAt)}`
+    : "Off";
+}
+
+/**
+ * What the approval card shows while turning support access on or off waits: the change exactly as
+ * the server's preview says (`change.before` and `change.after`, each a SupportAccess), and what
+ * support can and can't do. Nothing is worked out here: the length and the end come from the server,
+ * so the card says what will happen, not what this browser's clock guesses. The server's own sentence
+ * leads when it sent one.
  */
 export function ManageSupportAccessApproval({
   change,
-  args,
 }: {
   change: SettingsChange;
-  args: Record<string, unknown>;
 }) {
-  const before = accessOf(change.before);
-  const duration = askedDuration(args);
-  const until = whenWords(
-    new Date(Date.now() + DURATION_MS[duration]).toISOString(),
-  );
+  const before = previewOf(change.before);
+  const after = previewOf(change.after);
+  const length = after?.on ? durationWords(after.duration) : undefined;
   return (
     <div className="space-y-3">
       <p className="font-medium text-sm [overflow-wrap:anywhere]">
         {change.summary ||
-          `Turn on support access for ${durationWords(duration)}`}
+          (after?.on
+            ? length
+              ? `Turn on support access for ${length}`
+              : "Turn on support access"
+            : "Turn off support access")}
       </p>
-      <div>
-        <CardLabel>What it would change</CardLabel>
-        <AccessChange
-          after={`On until about ${until}`}
-          before={accessWords(before)}
-        />
-      </div>
+      {before && after ? (
+        <div>
+          <CardLabel>What it would change</CardLabel>
+          <AccessChange
+            after={previewWords(after)}
+            before={previewWords(before)}
+          />
+        </div>
+      ) : null}
       <p className="text-muted-foreground text-xs">{SUPPORT_CAN}</p>
     </div>
   );

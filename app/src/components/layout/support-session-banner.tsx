@@ -1,5 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { IconLifebuoy } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
@@ -37,8 +45,51 @@ export const supportEndedDeps = {
  * person who isn't in a support session sends nothing. In one, it asks again every half minute while
  * the tab is shown and when it is looked at again: when an admin turns access off or the time runs
  * out, the tab goes to the ended page within that.
+ *
+ * This is where a frame that fills the window draws it, in its own column; `SupportSessionLayer`
+ * draws it over every other page.
  */
 export function SupportSessionBanner() {
+  const place = useContext(BarPlaced);
+  // Drawn here, in this frame's own column: the bar over every page stands down.
+  useLayoutEffect(() => {
+    if (!place) return;
+    place(true);
+    return () => place(false);
+  }, [place]);
+  return <SupportSessionBar />;
+}
+
+/** Tells the layer a frame drew the bar in its own column (true), or stopped drawing it (false). */
+const BarPlaced = createContext<((placed: boolean) => void) | null>(null);
+
+/**
+ * THE BAR ON EVERY PAGE A SUPPORT SESSION CAN REACH, FROM ONE PLACE.
+ *
+ * Around everything behind sign-in (`routes/_authed.tsx`), its error page included. A frame that
+ * fills the window (the app's, Admin's, Settings', each skin's) draws the bar in its own column
+ * (`SupportSessionBanner`), so it sits above the page without pushing the frame off the bottom of
+ * the window; every other page (onboarding, the terms, a page drawn without a frame, one added
+ * tomorrow) gets it here, above itself. So no page can leave it out, and none draws it twice.
+ *
+ * It was drawn by each frame alone before, and a page outside those frames showed a support session
+ * nothing: `app/tests/support-session-every-page.test.tsx` walks every route now.
+ */
+export function SupportSessionLayer({ children }: { children: ReactNode }) {
+  const [placed, setPlaced] = useState(0);
+  const place = useCallback(
+    (on: boolean) => setPlaced((count) => count + (on ? 1 : -1)),
+    [],
+  );
+  return (
+    <BarPlaced.Provider value={place}>
+      {placed === 0 ? <SupportSessionBar /> : null}
+      {children}
+    </BarPlaced.Provider>
+  );
+}
+
+function SupportSessionBar() {
   const session = useQuery(supportSessionQueryOptions());
   const exit = useMutation(exitSupportSessionMutationOptions());
   const data = session.data;

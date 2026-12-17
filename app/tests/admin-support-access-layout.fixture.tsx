@@ -16,8 +16,10 @@ import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { SupportRefusedPage } from "@/components/layout/support-refused-page";
 import {
   SupportSessionBanner,
+  SupportSessionLayer,
   supportEndedDeps,
 } from "@/components/layout/support-session-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -35,6 +37,7 @@ import {
   ACCESS_OFF,
   ACCESS_ON,
   SUPPORT_CALLS,
+  SUPPORT_REFUSAL,
   type SupportCall,
   supportWaitingRequests,
 } from "./settings-tool-cards-support.calls";
@@ -47,6 +50,7 @@ import {
  * - `/admin/support-access?access=on` the same, on, with a support staff member in now.
  * - `/admin/management` Managed updates, the neighbouring Admin page, to compare against.
  * - `?session=1` on any of them: the tab is in a support session, and draws its bar.
+ * - `/refused?session=1` a page drawn without a frame (a support refusal's), its bar over it.
  * - `/support-ended` the page a support session ends on.
  * - `/conversation/<scene>` `manage_support_access`'s cards in a conversation.
  *
@@ -194,9 +198,20 @@ function Conversation() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
+/** Everything behind sign-in, as `routes/_authed.tsx` draws it: the support session's bar over it all. */
+const authedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "authed",
+  component: () => (
+    <SupportSessionLayer>
+      <Outlet />
+    </SupportSessionLayer>
+  ),
+});
+
 /** Admin's frame as `admin/route.tsx` draws it: the bar of a support session first. */
 const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authedRoute,
   id: "admin-frame",
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
@@ -212,7 +227,7 @@ const admin = (path: string, page: () => ReactNode) =>
   createRoute({ getParentRoute: () => adminRoute, path, component: page });
 
 const appRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => authedRoute,
   id: "app-frame",
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
@@ -227,15 +242,23 @@ const appRoute = createRoute({
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin/support-access", SupportAccessPage),
-      admin("/admin/management", ManagementPage),
-    ]),
-    appRoute.addChildren([
+    authedRoute.addChildren([
+      adminRoute.addChildren([
+        admin("/admin/support-access", SupportAccessPage),
+        admin("/admin/management", ManagementPage),
+      ]),
+      appRoute.addChildren([
+        createRoute({
+          getParentRoute: () => appRoute,
+          path: "/conversation/$scene",
+          component: Conversation,
+        }),
+      ]),
+      // A page drawn without a frame: the page a support session's refusal shows.
       createRoute({
-        getParentRoute: () => appRoute,
-        path: "/conversation/$scene",
-        component: Conversation,
+        getParentRoute: () => authedRoute,
+        path: "/refused",
+        component: () => <SupportRefusedPage said={SUPPORT_REFUSAL} />,
       }),
     ]),
     createRoute({

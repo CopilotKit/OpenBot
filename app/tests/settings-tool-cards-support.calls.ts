@@ -113,10 +113,26 @@ const ACCESS_TURNED_OFF = {
 export const SUPPORT_REFUSAL =
   "A support session can't open conversations, credentials or traces, or change support access.";
 
-const TURN_ON_CHANGE = {
+/**
+ * When the server says a 24-hour grant asked for now would end. Its own clock, not this browser's:
+ * seven minutes past what now plus 24 hours reads here, so a card that worked the end out itself
+ * would show a different time.
+ */
+export const PREVIEW_END = ahead(24 * HOUR + 7 * 60_000);
+
+/**
+ * The preview the server attaches to turning support access on (`change`), as manage_support_access
+ * sends it: before and after are both a SupportAccess. No grant exists yet, so `after.current` holds
+ * only what it would be, its length and its end.
+ */
+export const TURN_ON_CHANGE = {
   summary: "Turn on support access for 24 hours",
   before: ACCESS_OFF,
-  after: ACCESS_ON,
+  after: {
+    state: "on",
+    current: { duration: "24h", expiresAt: PREVIEW_END },
+    recent: RECENT_GRANTS,
+  },
 };
 
 const ran = (call: Omit<SupportCall, "state" | "result">): SupportCall => ({

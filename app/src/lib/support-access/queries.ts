@@ -43,12 +43,12 @@ export function supportAccessQueryOptions() {
   });
 }
 
-/** The prefix of Bot Admin's gate read (`useBotAdmin`), every organization's. */
+/** The prefix of Bot admin's gate read (`useBotAdmin`), every organization's. */
 const BOT_ADMIN_GATE = ["deployment", "bot-admin"] as const;
 
 /**
- * Bot Admin was switched off for this organization while the tab was open (403 BOT_ADMIN_OFF): its
- * gate is read again, so every Bot Admin screen and entry goes at once, not after its minute is up.
+ * Bot admin was switched off for this organization while the tab was open (403 BOT_ADMIN_OFF): its
+ * gate is read again, so every Bot admin screen and entry goes at once, not after its minute is up.
  */
 export function noticeBotAdminOff(error: unknown): void {
   if (error instanceof ClientError && error.code === "BOT_ADMIN_OFF")

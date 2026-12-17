@@ -259,8 +259,42 @@ describe.skipIf(!asked)("support access in a browser", () => {
                   .getByRole("complementary", { name: "Support session" })
                   .waitFor({ timeout: 15_000 });
                 await page.getByText("Install ID").waitFor({ timeout: 15_000 });
+                // The frame draws it in its own column, so the bar over every page stands down.
+                expect(
+                  await page
+                    .getByRole("complementary", { name: "Support session" })
+                    .count(),
+                ).toBe(1);
               },
               "banner",
+              "[data-support-session]",
+            ),
+          90_000,
+        );
+
+        test(
+          `the support session's bar over a page drawn without a frame, in ${name}`,
+          () =>
+            check(
+              "/refused?session=1",
+              async (page) => {
+                const bar = page.getByRole("complementary", {
+                  name: "Support session",
+                });
+                await bar.waitFor({ timeout: 15_000 });
+                await page.getByRole("alert").waitFor({ timeout: 15_000 });
+                expect(await bar.count()).toBe(1);
+                // Above the page, not over it, with Exit on it.
+                const top = await bar.boundingBox();
+                const said = await page.getByRole("alert").boundingBox();
+                expect((top?.y ?? 0) + (top?.height ?? 0)).toBeLessThanOrEqual(
+                  said?.y ?? 0,
+                );
+                expect(
+                  await bar.getByRole("button", { name: "Exit" }).count(),
+                ).toBe(1);
+              },
+              "outside-frame",
               "[data-support-session]",
             ),
           90_000,
