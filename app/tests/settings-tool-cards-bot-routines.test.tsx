@@ -14,6 +14,7 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
+  BOT_ADMIN_ASKS,
   CALLS,
   type Call,
   waitingRequests,
@@ -134,6 +135,13 @@ test("the list, a pause waiting and done, a refusal and a run history read as Ro
   );
   expect(body?.textContent).toContain("On");
   expect(body?.textContent).toContain("Paused");
+  // A Bot Admin change asks every time: only Allow once and Deny, never a standing answer.
+  expect(
+    within(waiting)
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual(["Allow once", "Deny"]);
+  expect(within(waiting).getByText(BOT_ADMIN_ASKS)).toBeTruthy();
 
   await view.findByText("Run history");
   const [list, paused, refused, history] = cardsOf(view.container);

@@ -19,6 +19,10 @@ const PAUSED = getPauseBotRoutineOrTriggerResponseMock().item;
 /** The screen every answer names, as the server does. */
 const ROUTINES = [{ label: "Routines", path: `/bots/${BOT}/routines` }];
 
+/** Why a pause or resume asks every time, in the tool's own words (`askReason`). */
+export const BOT_ADMIN_ASKS =
+  "Pausing or resuming a Bot's routine changes work somebody set up, so it's asked every time.";
+
 /** The preview of pausing the Monday review, as the server words it. */
 export const PAUSE_CHANGE = {
   summary: `Pause Maya Chen's routine "Monday pipeline review" on Sales desk`,
@@ -131,11 +135,16 @@ export function waitingRequests(): unknown[] {
       toolCallId: call.id,
       args: call.args,
       target: { change: call.change },
+      /*
+       * As the server raises it: manage_bot_routines never runs unattended, so every pause and resume
+       * asks every time (`alwaysAsk`), closed to standing answers, with the tool's own reason.
+       */
       policy: {
         behaviour: "ask",
-        source: "person",
-        reason: "Bot Admin changes ask every time.",
-        closed: false,
+        source: "safety",
+        kind: "security_settings",
+        reason: BOT_ADMIN_ASKS,
+        closed: true,
       },
     },
   }));

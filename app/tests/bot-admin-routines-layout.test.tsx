@@ -2,10 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import {
-  getListBotRoutineOrTriggerRunsResponseMock,
-  getListBotRoutinesAndTriggersResponseMock,
-} from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
+import { getListBotRoutinesAndTriggersResponseMock } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
 import type {
   BotRoutineOrTrigger,
   BotRoutineOrTriggerRun,
@@ -159,26 +156,64 @@ const ITEMS: BotRoutineOrTrigger[] = [
   },
 ];
 
-/** A history with every way a run can end. */
-const RUNS: BotRoutineOrTriggerRun[] = [
-  {
-    id: "run-waiting",
-    status: "waiting",
-    startedAt: earlier(0.1),
-    finishedAt: null,
-    why: "Waiting for Maya Chen to approve sending the email.",
-    source: "schedule",
-  },
-  {
-    id: "run-failed",
-    status: "failed",
-    startedAt: earlier(4),
-    finishedAt: earlier(4),
-    why: "Gmail needs reconnecting.",
-    source: "schedule",
-  },
-  ...getListBotRoutineOrTriggerRunsResponseMock().runs,
-];
+/**
+ * Each item's own history, by the id in the address it is read at, so the screenshot shows two open
+ * rows with two different histories: between them every way a run can end.
+ */
+const RUNS: Record<string, BotRoutineOrTriggerRun[]> = {
+  "routine-forecast": [
+    {
+      id: "run-waiting",
+      status: "waiting",
+      startedAt: earlier(0.1),
+      finishedAt: null,
+      why: "Waiting for Raj Patel to approve sending the forecast.",
+      source: "schedule",
+    },
+    {
+      id: "run-failed",
+      status: "failed",
+      startedAt: earlier(4),
+      finishedAt: earlier(4),
+      why: "Gmail needs reconnecting.",
+      source: "schedule",
+    },
+    {
+      id: "run-forecast-done",
+      status: "succeeded",
+      startedAt: earlier(11),
+      finishedAt: earlier(11),
+      why: null,
+      source: "schedule",
+    },
+  ],
+  "trigger-github": [
+    {
+      id: "run-skipped",
+      status: "skipped",
+      startedAt: earlier(5),
+      finishedAt: earlier(5),
+      why: "The pull request didn't touch the checkout.",
+      source: "event",
+    },
+    {
+      id: "run-stopped",
+      status: "stopped",
+      startedAt: earlier(6),
+      finishedAt: earlier(6),
+      why: "Maya Chen stopped it.",
+      source: "event",
+    },
+    {
+      id: "run-github-done",
+      status: "succeeded",
+      startedAt: earlier(8),
+      finishedAt: earlier(8),
+      why: null,
+      source: "event",
+    },
+  ],
+};
 
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
@@ -197,8 +232,11 @@ function answer(path: string): unknown {
     return { items: ITEMS, nextCursor: null };
   if (path === `${BOTS}/quiet/routines-and-triggers`)
     return { items: [], nextCursor: null };
-  if (path.startsWith(`${BOTS}/sales-desk/routines-and-triggers/`))
-    return { runs: RUNS, nextCursor: null };
+  // `.../routines-and-triggers/<kind>/<id>/runs`: an item with no history here has none.
+  const runs = path.match(
+    new RegExp(`^${BOTS}/sales-desk/routines-and-triggers/[^/]+/([^/]+)/runs$`),
+  );
+  if (runs) return { runs: RUNS[runs[1] as string] ?? [], nextCursor: null };
   return undefined;
 }
 
@@ -234,18 +272,28 @@ const SCREENS: Screen[] = [
     path: "/bots/sales-desk/routines-and-triggers",
     ready: async (page) => {
       await page.getByText("Monday pipeline review").waitFor();
-      // Two rows opened: a routine whose last run failed, and a trigger whose last run was skipped.
-      for (const name of [
-        "Friday forecast for the regional sales leads and their managers, with the pipeline by stage",
-        "GitHub",
-      ]) {
+      // Two rows opened, a routine whose last run failed and a trigger whose last run was skipped, each
+      // showing its own history and not the other's.
+      for (const [name, own, other] of [
+        [
+          "Friday forecast for the regional sales leads and their managers, with the pipeline by stage",
+          "Gmail needs reconnecting.",
+          "The pull request didn't touch the checkout.",
+        ],
+        [
+          "GitHub",
+          "The pull request didn't touch the checkout.",
+          "Gmail needs reconnecting.",
+        ],
+      ] as const) {
         await page
           .getByRole("button", { name: `Show details for ${name}` })
           .click();
-        await page
-          .getByRole("region", { name: `Run history of ${name}` })
-          .getByText("Gmail needs reconnecting.")
-          .waitFor();
+        const history = page.getByRole("region", {
+          name: `Run history of ${name}`,
+        });
+        await history.getByText(own).waitFor();
+        expect(await history.getByText(other).count()).toBe(0);
       }
     },
   },
