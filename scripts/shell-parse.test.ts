@@ -397,8 +397,11 @@ describe("every run: step in a workflow or action runs with pipefail", () => {
       pipefailProblems("w.yml", step("defaults:\n  run:\n    shell: bash")),
     ).toEqual([]);
     // The step's pipeline as each shell runs it: a typecheck that fails, piped into tee.
-    const body = 'typecheck() { echo "error TS2322"; return 1; }\ntypecheck 2>&1 | tee /dev/null\n';
-    const unnamed = Bun.spawnSync(["bash", "-e", "-c", body], { stdout: "pipe" });
+    const body =
+      'typecheck() { echo "error TS2322"; return 1; }\ntypecheck 2>&1 | tee /dev/null\n';
+    const unnamed = Bun.spawnSync(["bash", "-e", "-c", body], {
+      stdout: "pipe",
+    });
     expect(unnamed.exitCode).toBe(0);
     const named = Bun.spawnSync(
       ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body],
@@ -415,7 +418,7 @@ describe("every run: step in a workflow or action runs with pipefail", () => {
         "defaults:\n  run:\n    shell: bash",
         "jobs:",
         "  app:",
-        "    runs-on: ${{ matrix.os }}",
+        `    runs-on: $${"{{"} matrix.os }}`,
         defaults,
         "    strategy:",
         "      matrix:",
@@ -430,7 +433,7 @@ describe("every run: step in a workflow or action runs with pipefail", () => {
       pipefailProblems(
         "w.yml",
         job(
-          "    defaults:\n      run:\n        shell: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}",
+          `    defaults:\n      run:\n        shell: $${"{{"} matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}`,
         ),
       ),
     ).toEqual([]);
