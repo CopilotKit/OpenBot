@@ -5,4 +5,6 @@ import type { ApprovalDecision } from "./approvalDecision";
 
 export interface DecideApprovalRequest {
   decision: ApprovalDecision;
+  /** The answer to a Bot's own pause that asks for more than yes or no (an approval whose interrupt.responseSchema asks for more than one true-or-false field), sent with allow_once. It must match that schema, or the decision is refused. deny sends the Bot no answer. Leave it out for any other approval: it is ignored there. Any JSON value. */
+  response?: unknown;
 }

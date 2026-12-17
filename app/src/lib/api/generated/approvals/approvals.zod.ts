@@ -210,6 +210,57 @@ export const ListApprovalsResponse = zod.object({
                 ),
             })
             .describe("The action an approval is about."),
+          interrupt: zod
+            .object({
+              id: zod
+                .string()
+                .min(1)
+                .describe("The interrupt's id, as the Bot gave it."),
+              reason: zod
+                .string()
+                .min(1)
+                .describe(
+                  "Why the Bot paused, as AG-UI names it. tool_call: approve one of its tool calls (action.toolCallId names it). input_required: it needs an answer shaped by responseSchema. confirmation: a yes or no not tied to a tool call. A Bot may send its own reason; an app draws one it doesn't know from message and responseSchema.",
+                ),
+              message: zod
+                .string()
+                .optional()
+                .describe("What the Bot asks, in its own words."),
+              title: zod
+                .string()
+                .optional()
+                .describe(
+                  "A title the Bot gave its question, for the card's heading.",
+                ),
+              description: zod
+                .string()
+                .optional()
+                .describe(
+                  "More the Bot said about its question, shown under the title.",
+                ),
+              responseSchema: zod
+                .record(zod.string(), zod.unknown())
+                .optional()
+                .describe(
+                  "The JSON Schema the answer must match, as the Bot sent it. When it is missing, or asks for one required true-or-false field and nothing else, the answer is a plain yes or no, given by the decision.",
+                ),
+              fieldLabels: zod
+                .record(zod.string(), zod.string())
+                .optional()
+                .describe(
+                  "Labels the Bot gave the answer's fields, by the field's name in responseSchema, for a form drawn from it.",
+                ),
+              expiresAt: zod.iso
+                .datetime({ offset: true })
+                .optional()
+                .describe(
+                  "When the Bot stops taking an answer. After it, the approval can only be denied.",
+                ),
+            })
+            .optional()
+            .describe(
+              "Set when the approval is a Bot's own pause: the Bot ended its run on an AG-UI interrupt to ask the person before it goes on. It is asked, listed and decided like any other approval, and the person's answer goes back to the Bot as the run's resume on the same conversation. For a pause about one of the Bot's tool calls, action names that tool as the Bot called it; for any other, action.toolRef is interrupt/<reason>. Missing from an approval OpenBot asked for itself, and from a server that doesn't turn a Bot's pause into an approval.",
+            ),
         })
         .describe("One action a Bot asked a person about before running it."),
     )
@@ -225,7 +276,7 @@ export const ListApprovalsResponse = zod.object({
 });
 
 /**
- * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. A Bot's own pause (interrupt) is answered back to the Bot as its run's resume once every pause from that run is decided: one that asks for input takes allow_once with a response that matches its schema, or deny; a confirmation takes allow_once or deny; a pause past the time the Bot gave takes deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 
@@ -282,6 +333,12 @@ export const DecideApprovalBody = zod.object({
     ])
     .describe(
       "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+    ),
+  response: zod
+    .unknown()
+    .optional()
+    .describe(
+      "The answer to a Bot's own pause that asks for more than yes or no (an approval whose interrupt.responseSchema asks for more than one true-or-false field), sent with allow_once. It must match that schema, or the decision is refused. deny sends the Bot no answer. Leave it out for any other approval: it is ignored there. Any JSON value.",
     ),
 });
 
@@ -424,6 +481,57 @@ export const DecideApprovalResponse = zod
           .describe("Why an action asks, as the card that asks about it says."),
       })
       .describe("The action an approval is about."),
+    interrupt: zod
+      .object({
+        id: zod
+          .string()
+          .min(1)
+          .describe("The interrupt's id, as the Bot gave it."),
+        reason: zod
+          .string()
+          .min(1)
+          .describe(
+            "Why the Bot paused, as AG-UI names it. tool_call: approve one of its tool calls (action.toolCallId names it). input_required: it needs an answer shaped by responseSchema. confirmation: a yes or no not tied to a tool call. A Bot may send its own reason; an app draws one it doesn't know from message and responseSchema.",
+          ),
+        message: zod
+          .string()
+          .optional()
+          .describe("What the Bot asks, in its own words."),
+        title: zod
+          .string()
+          .optional()
+          .describe(
+            "A title the Bot gave its question, for the card's heading.",
+          ),
+        description: zod
+          .string()
+          .optional()
+          .describe(
+            "More the Bot said about its question, shown under the title.",
+          ),
+        responseSchema: zod
+          .record(zod.string(), zod.unknown())
+          .optional()
+          .describe(
+            "The JSON Schema the answer must match, as the Bot sent it. When it is missing, or asks for one required true-or-false field and nothing else, the answer is a plain yes or no, given by the decision.",
+          ),
+        fieldLabels: zod
+          .record(zod.string(), zod.string())
+          .optional()
+          .describe(
+            "Labels the Bot gave the answer's fields, by the field's name in responseSchema, for a form drawn from it.",
+          ),
+        expiresAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe(
+            "When the Bot stops taking an answer. After it, the approval can only be denied.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Set when the approval is a Bot's own pause: the Bot ended its run on an AG-UI interrupt to ask the person before it goes on. It is asked, listed and decided like any other approval, and the person's answer goes back to the Bot as the run's resume on the same conversation. For a pause about one of the Bot's tool calls, action names that tool as the Bot called it; for any other, action.toolRef is interrupt/<reason>. Missing from an approval OpenBot asked for itself, and from a server that doesn't turn a Bot's pause into an approval.",
+      ),
   })
   .describe("One action a Bot asked a person about before running it.");
 
@@ -2118,6 +2226,57 @@ export const ListConversationApprovalsResponse = zod.object({
                 ),
             })
             .describe("The action an approval is about."),
+          interrupt: zod
+            .object({
+              id: zod
+                .string()
+                .min(1)
+                .describe("The interrupt's id, as the Bot gave it."),
+              reason: zod
+                .string()
+                .min(1)
+                .describe(
+                  "Why the Bot paused, as AG-UI names it. tool_call: approve one of its tool calls (action.toolCallId names it). input_required: it needs an answer shaped by responseSchema. confirmation: a yes or no not tied to a tool call. A Bot may send its own reason; an app draws one it doesn't know from message and responseSchema.",
+                ),
+              message: zod
+                .string()
+                .optional()
+                .describe("What the Bot asks, in its own words."),
+              title: zod
+                .string()
+                .optional()
+                .describe(
+                  "A title the Bot gave its question, for the card's heading.",
+                ),
+              description: zod
+                .string()
+                .optional()
+                .describe(
+                  "More the Bot said about its question, shown under the title.",
+                ),
+              responseSchema: zod
+                .record(zod.string(), zod.unknown())
+                .optional()
+                .describe(
+                  "The JSON Schema the answer must match, as the Bot sent it. When it is missing, or asks for one required true-or-false field and nothing else, the answer is a plain yes or no, given by the decision.",
+                ),
+              fieldLabels: zod
+                .record(zod.string(), zod.string())
+                .optional()
+                .describe(
+                  "Labels the Bot gave the answer's fields, by the field's name in responseSchema, for a form drawn from it.",
+                ),
+              expiresAt: zod.iso
+                .datetime({ offset: true })
+                .optional()
+                .describe(
+                  "When the Bot stops taking an answer. After it, the approval can only be denied.",
+                ),
+            })
+            .optional()
+            .describe(
+              "Set when the approval is a Bot's own pause: the Bot ended its run on an AG-UI interrupt to ask the person before it goes on. It is asked, listed and decided like any other approval, and the person's answer goes back to the Bot as the run's resume on the same conversation. For a pause about one of the Bot's tool calls, action names that tool as the Bot called it; for any other, action.toolRef is interrupt/<reason>. Missing from an approval OpenBot asked for itself, and from a server that doesn't turn a Bot's pause into an approval.",
+            ),
         })
         .describe("One action a Bot asked a person about before running it."),
     )

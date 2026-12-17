@@ -6,6 +6,7 @@ import type { ApprovalDecision } from "./approvalDecision";
 import type { ApprovalLeft } from "./approvalLeft";
 import type { ApprovalResult } from "./approvalResult";
 import type { ApprovalStatus } from "./approvalStatus";
+import type { BotInterrupt } from "./botInterrupt";
 
 /**
  * One action a Bot asked a person about before running it.
@@ -27,4 +28,5 @@ export interface Approval {
   completedAt: string | null;
   left?: ApprovalLeft;
   action: ApprovalAction;
+  interrupt?: BotInterrupt;
 }

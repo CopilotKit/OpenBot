@@ -54,6 +54,43 @@ export const getListApprovalsResponseMock = (): ApprovalPage => ({
         },
       },
     },
+    {
+      id: "0b9e7a51-3c2d-4e8f-9a10-5b6c7d8e9f01",
+      status: "pending",
+      decision: null,
+      result: null,
+      createdAt: "2026-11-14T09:10:02.118Z",
+      decidedAt: null,
+      consumedAt: null,
+      completedAt: null,
+      action: {
+        botId: "finance-agent",
+        toolRef: "interrupt/input_required",
+        effect: "write",
+        scope: "finance-agent",
+        threadId: "9a2b4c6d-8e0f-4a1b-9c3d-5e7f9a1b3c5d",
+        policy: {
+          behaviour: "ask",
+          source: "default",
+          reason: "The Bot paused to ask you.",
+        },
+      },
+      interrupt: {
+        id: "int_report_scope",
+        reason: "input_required",
+        title: "Which report?",
+        message: "Which quarter should I report on?",
+        responseSchema: {
+          type: "object",
+          required: ["quarter"],
+          properties: {
+            quarter: { type: "string", enum: ["Q1", "Q2", "Q3", "Q4"] },
+            includeDrafts: { type: "boolean" },
+          },
+        },
+        fieldLabels: { quarter: "Quarter", includeDrafts: "Include drafts" },
+      },
+    },
   ],
   nextCursor: null,
 });
