@@ -13,6 +13,7 @@ import {
   QuestionNotice,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/gate";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
@@ -51,6 +53,7 @@ import {
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
+  readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
   sharedFailureSaid,
@@ -124,6 +127,17 @@ export function GroupChat({
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
   const bots = group.data?.bots ?? [];
+  /*
+   * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
+   * reply, add anyone or answer a Bot, so a plain line takes the box's place.
+   */
+  const botAdmin = useBotAdmin();
+  const readOnly =
+    botAdmin &&
+    shared &&
+    readOnlyMember(
+      group.data?.people.find((person) => person.userId === me?.id),
+    );
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   // The people in it, as its members list names them: a person's line is headed with who sent it.
   const people = new Map(
@@ -627,9 +641,9 @@ export function GroupChat({
       </MessageScrollerProvider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       <ComposerColumn>
-        {send.error ? (
+        {send.error && !readOnly ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
-            {failureSaid(send.error)}
+            {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
           </p>
         ) : null}
         {answer.error ? (
@@ -661,7 +675,7 @@ export function GroupChat({
           </div>
         ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question ? (
+        {question && !readOnly ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
@@ -685,6 +699,9 @@ export function GroupChat({
             {typing}
           </p>
         ) : null}
+        {readOnly ? (
+          <ReadOnlyComposerLine className="relative mt-auto w-full" />
+        ) : (
         <Composer
           agents={mentionable}
           className="relative mt-auto w-full"
@@ -718,6 +735,7 @@ export function GroupChat({
             await send.mutateAsync(sendInputOf(shared, newId(), draft));
           }}
         />
+        )}
       </ComposerColumn>
     </div>
   );

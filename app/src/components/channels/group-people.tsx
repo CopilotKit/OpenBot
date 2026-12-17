@@ -7,6 +7,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
 import { InviteField } from "@/components/channels/invite-field";
 import { IconUser, IconUserPlus, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
@@ -31,6 +32,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/gate";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
@@ -38,6 +40,7 @@ import {
   type GroupPersonToAdd,
   groupMemberWriteKeys,
   groupQueryOptions,
+  readOnlyMember,
   removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
   sharedFailureSaid,
@@ -287,6 +290,11 @@ function SharedPeople({ channelId }: { channelId: string }) {
     bots.length > 1 &&
     (iCreated || mine.some((bot) => bot.id === botId && bot.mine));
   const error = add.error ?? remove.error ?? addBot.error ?? removeBot.error;
+  // Bot Admin's read only: tagged in the list, and a person who may only read adds nobody.
+  const botAdmin = useBotAdmin();
+  const iReadOnly =
+    botAdmin &&
+    readOnlyMember(people.find((person) => person.userId === me?.id));
 
   return (
     <>
@@ -322,6 +330,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
                           : person.email}
                     </ItemDescription>
                   </ItemContent>
+                  {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
                   {removable ? (
                     <ItemActions>
                       <Button
@@ -371,6 +380,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
             </Fragment>
           ))}
         </div>
+        {iReadOnly ? null : (
         <div className="grid gap-2">
           {/*
             Somebody is added from the organization's own members, found as they are typed:
@@ -421,6 +431,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
             </p>
           ) : null}
         </div>
+        )}
         {error ? (
           <p className="text-destructive text-sm" role="alert">
             {sharedFailureSaid(error)}

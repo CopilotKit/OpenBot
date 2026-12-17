@@ -165,6 +165,11 @@ export type GroupPerson = {
   name: string | null;
   /** Made the group; the one who may take others out of it. */
   creator: boolean;
+  /**
+   * Bot Admin: what they may do in a shared conversation they came into through a Bot's audience,
+   * `read` (read only) or `read_reply`. Absent for everyone else, who may post as always.
+   */
+  access?: string;
 };
 export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
@@ -240,6 +245,7 @@ function membersOf(members: ConversationMember[]) {
         email: member.email ?? "",
         name: member.name,
         creator: member.creator ?? false,
+        ...(member.access ? { access: member.access } : {}),
       })),
     membersReadAt: Date.now(),
   };
@@ -553,7 +559,7 @@ export function sendGroupMessageMutationOptions(
      * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
      * Its words go back in the box, with why above it.
      */
-    onError: (_error, input) => {
+    onError: (error, input) => {
       queryClient.setQueryData<GroupConversation>(
         groupKeys.detail(channelId),
         (now) =>
@@ -562,6 +568,7 @@ export function sendGroupMessageMutationOptions(
             messages: now.messages.filter((line) => line.id !== input.id),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again behind the screen, which already shows the message (`in-background.ts`).
     onSettled: () => {
@@ -661,7 +668,7 @@ export function addGroupMemberMutationOptions(
               }),
       );
     },
-    onError: (_error, person) => {
+    onError: (error, person) => {
       queryClient.setQueryData<GroupConversation>(
         key,
         (now) =>
@@ -670,6 +677,7 @@ export function addGroupMemberMutationOptions(
             people: now.people.filter((one) => one.userId !== person.userId),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again once the last add in flight is settled, so a read can't take a later one's row away.
     onSettled: () => {
@@ -771,6 +779,18 @@ export const SHARED_CONVERSATION_PERSON_UNAVAILABLE =
   "SHARED_CONVERSATION_PERSON_UNAVAILABLE";
 /** Only the person who asked a Bot may stop that turn, answer its question or approve its action. */
 export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
+/**
+ * Bot Admin: someone who may only read a shared conversation (its Bot's sharing gives them Read)
+ * asked to post, reply, add someone or answer a Bot in it.
+ */
+export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
+
+/** Whether a member's access lets them only read: anything but `read_reply` that is set. */
+export function readOnlyMember(
+  person: Pick<GroupPerson, "access"> | undefined,
+): boolean {
+  return person?.access !== undefined && person.access !== "read_reply";
+}
 
 /**
  * A shared conversation's failure in the person's words, by the server's code, never its bare
@@ -786,6 +806,8 @@ export function sharedFailureSaid(
       return "Shared conversations aren't available to you right now.";
     if (error.code === CONVERSATION_ONLY_ASKER)
       return "Only the person who asked that Bot can do this.";
+    if (error.code === CONVERSATION_READ_ONLY)
+      return "You can read this conversation, but not post in it.";
   }
   return failureSaid(error);
 }
@@ -817,14 +839,35 @@ export function readAgainIfGone(
     );
 }
 
-/** After a refusal as not offered, read the person's offer again so nothing offers it any more. */
+/**
+ * After a refusal as not offered, read the person's offer again so nothing offers it any more.
+ *
+ * After a refusal as read only, read the conversation's members again (and the conversation): the
+ * person's level was lowered while it was open, so the box gives way to the read-only line at
+ * once, for every write that can be refused so (a message, an answer, a Stop, adding someone),
+ * rather than each refusal being a fresh error under a box that keeps offering to send.
+ */
 export function noteSharedRefusal(queryClient: QueryClient, error: unknown) {
-  if (error instanceof ClientError && error.code === SHARED_CONVERSATIONS_OFF)
+  if (!(error instanceof ClientError)) return;
+  if (error.code === SHARED_CONVERSATIONS_OFF)
     inBackground(
       queryClient.invalidateQueries({
         queryKey: [...deploymentKeys.all, "shared-conversations"],
       }),
     );
+  if (error.code === CONVERSATION_READ_ONLY) {
+    queryClient.setQueriesData<GroupConversation>(
+      { queryKey: ["groups"] },
+      (now) =>
+        now && typeof now === "object" && "membersReadAt" in now
+          ? { ...now, membersReadAt: 0 }
+          : now,
+    );
+    inBackground(
+      queryClient.invalidateQueries({ queryKey: ["groups"] }),
+      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    );
+  }
 }
 
 /** What a member needs to follow one Bot's running turn in a shared conversation on the gateway. */

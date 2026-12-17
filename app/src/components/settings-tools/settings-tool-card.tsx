@@ -30,6 +30,10 @@ import {
   bugSettingsToolCards,
 } from "./settings-tool-cards-bugs";
 import {
+  botSharingSettingsApprovalBodies,
+  botSharingSettingsToolCards,
+} from "./settings-tool-cards-bot-sharing";
+import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
 } from "./settings-tool-cards-chief-of-staff";
@@ -106,6 +110,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...tasksListSettingsToolCards,
   ...agentSettingsToolCards,
   ...eventWakeUpsSettingsToolCards,
+  ...botSharingSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -126,6 +131,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...tasksListSettingsApprovalBodies,
   ...agentSettingsApprovalBodies,
   ...eventWakeUpsSettingsApprovalBodies,
+  ...botSharingSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
