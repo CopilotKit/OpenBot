@@ -36,7 +36,7 @@ type Body = UnsyncBoxBody<Bytes, hyper::Error>;
 enum Upstream {
     Public,
     Protected,
-    Terminal(HeaderValue),
+    ComputerSocket(HeaderValue),
 }
 
 pub struct NativeOwnedFront {
@@ -295,8 +295,8 @@ async fn handle(
         return refuse(StatusCode::FORBIDDEN);
     }
     if request.headers().contains_key(header::UPGRADE) {
-        if is_terminal_path(front, request.uri()) {
-            return terminal(front, &run, request, permit).await;
+        if is_computer_socket_path(front, request.uri()) {
+            return computer_socket(front, &run, request, permit).await;
         }
         return refuse(StatusCode::NOT_IMPLEMENTED);
     }
@@ -325,7 +325,7 @@ async fn handle(
     Response::from_parts(parts, stream_body(body))
 }
 
-fn is_terminal_path(front: &Front, uri: &Uri) -> bool {
+fn is_computer_socket_path(front: &Front, uri: &Uri) -> bool {
     let path = uri.path();
     let Some((org, computer)) = path
         .strip_prefix("/api/v2/organizations/")
@@ -333,7 +333,10 @@ fn is_terminal_path(front: &Front, uri: &Uri) -> bool {
     else {
         return false;
     };
-    let Some(computer) = computer.strip_suffix("/terminal") else {
+    let Some(computer) = computer
+        .strip_suffix("/terminal")
+        .or_else(|| computer.strip_suffix("/screen"))
+    else {
         return false;
     };
     !org.is_empty()
@@ -362,7 +365,7 @@ fn websocket_upgrade(headers: &HeaderMap) -> bool {
             .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
 }
 
-async fn terminal(
+async fn computer_socket(
     front: &Front,
     run: &Run,
     mut request: Request<Incoming>,
@@ -392,7 +395,7 @@ async fn terminal(
         return refuse(StatusCode::BAD_REQUEST);
     }
 
-    // The stock browser Terminal carries no subprotocol. Send a fresh handshake so only the
+    // The stock browser Computer sockets carry no subprotocol. Send a fresh handshake so only the
     // chosen route, exact Origin and handshake key cross to the BFF with its own credential.
     let upstream = Request::get(request.uri().clone())
         .header(header::ORIGIN, origin)
@@ -404,7 +407,7 @@ async fn terminal(
     digest.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     let accept = HeaderValue::from_str(&STANDARD.encode(digest.finish().as_ref())).unwrap();
     let exchange = async {
-        let mut response = send(front, run, upstream, Upstream::Terminal(key))
+        let mut response = send(front, run, upstream, Upstream::ComputerSocket(key))
             .await
             .map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status = response.status();
@@ -540,7 +543,7 @@ async fn send(
                 .await.map_err(io::Error::other)?;
             let mut stopped = run.stopped.subscribe();
             run.require_active()?;
-            let upgrading = matches!(upstream, Upstream::Terminal(_));
+            let upgrading = matches!(upstream, Upstream::ComputerSocket(_));
             tokio::spawn(async move {
                 tokio::select! {
                     biased;
@@ -563,7 +566,7 @@ async fn send(
                 token.set_sensitive(true);
                 headers.insert(INSTALL_HEADER, token);
             }
-            if let Upstream::Terminal(key) = upstream {
+            if let Upstream::ComputerSocket(key) = upstream {
                 headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
                 headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
                 headers.insert(header::SEC_WEBSOCKET_KEY, key);

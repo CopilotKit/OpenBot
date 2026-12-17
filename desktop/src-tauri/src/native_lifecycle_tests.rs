@@ -238,6 +238,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         assert_eq!(report["stack"]["urls"]["gateway"], "");
         let id = &report["stack"]["id"];
         let mut terminal = None;
+        let mut screen = None;
         if let Some(aimock) = &aimock {
             if check_front {
                 let shown = invoke("show_openbot", serde_json::json!({}));
@@ -247,6 +248,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 if std::env::var_os("OPENBOT_TEST_NATIVE_TERMINAL").is_some() {
                     fixture_computer_monitor(profile);
                     terminal = Some(prove_native_terminal(&proven.0, &proven.1, &proven.2));
+                }
+                if std::env::var_os("OPENBOT_TEST_NATIVE_SCREEN").is_some() {
+                    fixture_computer_monitor(profile);
+                    screen = Some(prove_native_screen(&proven.1, &proven.2));
                 }
                 if std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_TURN").is_some() {
                     prove_native_front_turn(&proven.0, &proven.1, &proven.2);
@@ -272,8 +277,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 repeated_start = Some(outcome);
             }
         }
-        if let Some(socket) = terminal.as_mut() {
-            prove_terminal_live(socket);
+        for socket in [&mut terminal, &mut screen].into_iter().flatten() {
+            prove_computer_socket_live(socket);
         }
         let stopped = invoke(
             "run_local_eval",
@@ -295,8 +300,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 "Stop must disable the held front before dropping the backend"
             );
             println!("stopped native front held the same origin and refused its session with HTTP {status}");
-            if let Some(mut socket) = terminal.take() {
-                prove_terminal_stopped(&mut socket, app_url, cookie);
+            for (socket, path) in [(terminal.take(), TERMINAL), (screen.take(), SCREEN)] {
+                if let Some(mut socket) = socket {
+                    prove_computer_socket_stopped(&mut socket, app_url, cookie, path);
+                }
             }
         }
         let restarted = if let Some(aimock) = &aimock {
@@ -638,14 +645,15 @@ fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::U
 }
 
 const TERMINAL: &str = "/api/v2/organizations/default/computers/general-assistant/terminal";
-type TerminalSocket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+const SCREEN: &str = "/api/v2/organizations/default/computers/general-assistant/screen";
+type ComputerSocket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
-async fn terminal_socket(
+async fn connect_computer_socket(
     origin: &tauri::Url,
     path: &str,
     source: Option<&tauri::Url>,
     cookie: Option<&str>,
-) -> Result<TerminalSocket, tokio_tungstenite::tungstenite::Error> {
+) -> Result<ComputerSocket, tokio_tungstenite::tungstenite::Error> {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut address = origin.join(path).unwrap();
     address.set_scheme("ws").unwrap();
@@ -669,20 +677,20 @@ async fn terminal_socket(
         tokio_tungstenite::client_async(request, stream),
     )
     .await
-    .expect("native terminal HTTP handshake timed out")?;
+    .expect("native Computer socket HTTP handshake timed out")?;
     assert_eq!(response.status(), 101);
     assert!(!response.headers().contains_key("set-cookie"));
     Ok(socket)
 }
 
-fn terminal_refusal(
+fn computer_socket_refusal(
     origin: &tauri::Url,
     path: &str,
     source: Option<&tauri::Url>,
     cookie: Option<&str>,
 ) -> u16 {
     use tokio_tungstenite::tungstenite::Error;
-    match tauri::async_runtime::block_on(terminal_socket(origin, path, source, cookie)) {
+    match tauri::async_runtime::block_on(connect_computer_socket(origin, path, source, cookie)) {
         Err(Error::Http(response)) => response.status().as_u16(),
         Err(_) | Ok(_) => panic!("expected an HTTP refusal from the native front"),
     }
@@ -692,7 +700,7 @@ fn prove_native_terminal(
     client: &reqwest::blocking::Client,
     origin: &tauri::Url,
     cookie: &str,
-) -> TerminalSocket {
+) -> ComputerSocket {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::{Error, Message};
     let computer = TERMINAL.strip_suffix("/terminal").unwrap();
@@ -706,7 +714,7 @@ fn prove_native_terminal(
         status, 200,
         "the stock BFF must have this managed guest computer"
     );
-    let mut socket = match tauri::async_runtime::block_on(terminal_socket(
+    let mut socket = match tauri::async_runtime::block_on(connect_computer_socket(
         origin,
         TERMINAL,
         Some(origin),
@@ -724,17 +732,23 @@ fn prove_native_terminal(
             panic!("actual signed-in native Terminal did not complete its WebSocket handshake")
         }
     };
-    assert_eq!(terminal_refusal(origin, TERMINAL, Some(origin), None), 403);
-    assert_eq!(terminal_refusal(origin, TERMINAL, None, Some(cookie)), 403);
-    let foreign = tauri::Url::parse("http://example.invalid").unwrap();
     assert_eq!(
-        terminal_refusal(origin, TERMINAL, Some(&foreign), Some(cookie)),
+        computer_socket_refusal(origin, TERMINAL, Some(origin), None),
         403
     );
     assert_eq!(
-        terminal_refusal(
+        computer_socket_refusal(origin, TERMINAL, None, Some(cookie)),
+        403
+    );
+    let foreign = tauri::Url::parse("http://example.invalid").unwrap();
+    assert_eq!(
+        computer_socket_refusal(origin, TERMINAL, Some(&foreign), Some(cookie)),
+        403
+    );
+    assert_eq!(
+        computer_socket_refusal(
             origin,
-            &format!("{computer}/screen"),
+            &format!("{computer}/control"),
             Some(origin),
             Some(cookie)
         ),
@@ -800,28 +814,133 @@ fn prove_native_terminal(
     socket
 }
 
-fn prove_terminal_live(socket: &mut TerminalSocket) {
+fn prove_native_screen(origin: &tauri::Url, cookie: &str) -> ComputerSocket {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let mut socket = match tauri::async_runtime::block_on(connect_computer_socket(
+        origin,
+        SCREEN,
+        Some(origin),
+        Some(cookie),
+    )) {
+        Ok(socket) => {
+            println!("actual signed-in native Screen handshake HTTP 101");
+            socket
+        }
+        Err(Error::Http(response)) => panic!(
+            "actual signed-in native Screen handshake returned HTTP {} instead of 101",
+            response.status()
+        ),
+        Err(_) => panic!("actual signed-in native Screen did not complete its WebSocket handshake"),
+    };
+    assert_eq!(
+        computer_socket_refusal(origin, SCREEN, Some(origin), None),
+        403
+    );
+    assert_eq!(
+        computer_socket_refusal(
+            origin,
+            "/api/v2/organizations/default/computers/no-such-native-fixture-bot/screen",
+            Some(origin),
+            Some(cookie)
+        ),
+        404
+    );
+    let (width, height, format) = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(25), async {
+            while let Some(frame) = socket.next().await {
+                match frame.expect("managed screen frame should arrive") {
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        if value["type"] == "hello" && value["viewSize"] == true {
+                            let size =
+                                serde_json::json!({"type":"view-size", "width":800, "height":500});
+                            socket
+                                .send(Message::Text(size.to_string().into()))
+                                .await
+                                .unwrap();
+                        }
+                        if value["type"] == "frame" {
+                            socket
+                                .send(Message::Text(r#"{"type":"frame-received"}"#.into()))
+                                .await
+                                .unwrap();
+                            let pixels = STANDARD
+                                .decode(
+                                    value["data"]
+                                        .as_str()
+                                        .expect("stock frame must have image data"),
+                                )
+                                .unwrap();
+                            let width = value["width"].as_u64().expect("stock frame width");
+                            let height = value["height"].as_u64().expect("stock frame height");
+                            assert!((1..=8192).contains(&width) && (1..=8192).contains(&height));
+                            let format = match value["format"].as_str() {
+                                Some("png") => {
+                                    assert!(
+                                        pixels.starts_with(b"\x89PNG\r\n\x1a\n")
+                                            && pixels
+                                                .ends_with(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+                                    );
+                                    "PNG"
+                                }
+                                None => {
+                                    assert!(
+                                        pixels.starts_with(b"\xff\xd8\xff")
+                                            && pixels.ends_with(b"\xff\xd9")
+                                    );
+                                    "JPEG"
+                                }
+                                _ => panic!("unexpected stock screen format"),
+                            };
+                            return (width, height, format);
+                        }
+                        assert_ne!(
+                            value["type"], "error",
+                            "stock managed Screen reported an error"
+                        );
+                    }
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("managed screen closed before a stock frame arrived");
+        })
+        .await
+        .expect("managed screen did not return a stock frame")
+    });
+    println!("stock managed QEMU Screen sent a valid {width}×{height} {format} frame, and the BFF refused an unknown Bot");
+    socket
+}
+
+fn prove_computer_socket_live(socket: &mut ComputerSocket) {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
     tauri::async_runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(4), async {
-            let marker = bytes::Bytes::from_static(b"native-terminal-live");
+            let marker = bytes::Bytes::from_static(b"native-computer-socket-live");
             socket.send(Message::Ping(marker.clone())).await.unwrap();
             while let Some(frame) = socket.next().await {
-                match frame.expect("Terminal must still be live immediately before Stop") {
+                match frame.expect("Computer socket must still be live immediately before Stop") {
                     Message::Pong(payload) if payload == marker => return,
                     Message::Close(_) => break,
                     _ => (),
                 }
             }
-            panic!("Terminal closed before ordinary Stop");
+            panic!("Computer socket closed before ordinary Stop");
         })
         .await
-        .expect("Terminal must answer just before ordinary Stop");
+        .expect("Computer socket must answer just before ordinary Stop");
     });
 }
 
-fn prove_terminal_stopped(socket: &mut TerminalSocket, origin: &tauri::Url, cookie: &str) {
+fn prove_computer_socket_stopped(
+    socket: &mut ComputerSocket,
+    origin: &tauri::Url,
+    cookie: &str,
+    path: &str,
+) {
     use futures_util::StreamExt;
     use std::io::ErrorKind;
     use tokio_tungstenite::tungstenite::{error::ProtocolError, Error, Message};
@@ -846,20 +965,20 @@ fn prove_terminal_stopped(socket: &mut TerminalSocket, origin: &tauri::Url, cook
                         return
                     }
                     Some(Err(error)) => {
-                        panic!("unexpected Terminal error after ordinary Stop: {error}")
+                        panic!("unexpected Computer socket error after ordinary Stop: {error}")
                     }
                     Some(Ok(_)) => (),
                 }
             }
         })
         .await
-        .expect("ordinary Stop must close the live Terminal connection");
+        .expect("ordinary Stop must close the live Computer connection");
     });
     assert_eq!(
-        terminal_refusal(origin, TERMINAL, Some(origin), Some(cookie)),
+        computer_socket_refusal(origin, path, Some(origin), Some(cookie)),
         503
     );
-    println!("ordinary Stop closed the live Terminal and refused a new upgrade with HTTP 503");
+    println!("ordinary Stop closed the live Computer socket {path} and refused a new upgrade with HTTP 503");
 }
 
 fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
