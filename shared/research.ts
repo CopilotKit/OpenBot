@@ -6,6 +6,8 @@
  * keeps working when a deployment switches provider, and the transcript can say "Search the web"
  * instead of naming whichever vendor answered.
  */
+import { WEB_FETCH_TOOL } from "./web-fetch";
+
 export type ResearchRole = "search" | "fetch";
 
 /**
@@ -98,8 +100,13 @@ export function researchRoleOf(ref: string): ResearchRole | null {
  * Granted tools reach a model as `mcp__<server>__<tool>`. A Bot running its own loop sees only those
  * names, not the refs the server holds, so this is how it learns whether it was offered a search
  * tool on this run.
+ *
+ * OpenBot's own page read (`openbot_web_fetch`, ./web-fetch.ts) reads pages by URL too, so it is a
+ * fetch wherever a step is sorted by what it does: drawn as the pages it read, and a page it read
+ * vouching for links on its own site as a research app's read does.
  */
 export function researchRoleOfToolName(name: string): ResearchRole | null {
+  if (name === WEB_FETCH_TOOL) return "fetch";
   if (!name.startsWith("mcp__")) return null;
   const rest = name.slice("mcp__".length);
   const separator = rest.indexOf("__");

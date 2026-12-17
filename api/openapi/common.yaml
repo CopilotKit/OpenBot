@@ -269,6 +269,7 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/instructions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1instructions' }
   /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
   /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
@@ -486,9 +487,13 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/approval-rules/{approvalRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-rules~1{approvalRuleId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversation-grants: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversation-grants' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversation-grants/{conversationGrantId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversation-grants~1{conversationGrantId}' }
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions' }
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-modes~1{conversationId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/computer-steps: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1computer-steps' }
   /api/v2/organizations/{organizationId}/approval-settings: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-settings' }
+  /api/v2/organizations/{organizationId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions' }
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/approval-rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules' }
   /api/v2/organizations/{organizationId}/approval-rules/{approvalRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules~1{approvalRuleId}' }
   /api/v2/organizations/{organizationId}/approval-rules/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules~1translate' }
@@ -527,6 +532,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/remove-key: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1remove-key' }
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1report-decline' }
   /api/v2/organizations/{organizationId}/bots/{botId}/handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1handoff' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1model-gateway' }
   /api/v2/organizations/{organizationId}/bots/{botId}/lifecycle: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1lifecycle' }
   /api/v2/organizations/{organizationId}/bots/{botId}/pause: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1pause' }
   /api/v2/organizations/{organizationId}/bots/{botId}/resume: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1resume' }

@@ -11,6 +11,16 @@ OpenBot ships three public-web research providers in the plugin catalogue: **Par
 | Firecrawl                 | `firecrawl_search` | `firecrawl_scrape` | None; free access offers search, scrape and parse    |
 | Firecrawl (API key)       | `firecrawl_search` | `firecrawl_scrape` | Deployment API key, sent as a Bearer token           |
 
+## Reading a page by its address
+
+Every Bot, built-in or connected, can also read a web page by its address without any research app and without its browser. Give it an address ("read https://example.com/pricing", "what does this page say?") and it reads the page's text, so the answer comes back in seconds. In the conversation the step reads "Read a web page" and opens to the page it read.
+
+- **Long pages** are read in parts. The Bot reads on when it needs more.
+- **A page that fails** (it doesn't exist, the site refuses readers, or it's busy) tells the Bot why and what to try next, so it moves on rather than trying the same address again.
+- **When the Bot uses its browser instead:** to click through a site, fill in a form or sign in, when a page only draws its text with scripts, or when you ask to watch it open the page.
+- **What it can't read:** pages behind a sign-in, and addresses on a private network. It sends no cookies or saved sign-ins.
+- **Controls:** the same rules as the Bot's browser. An address your Bot found in an email or a page, rather than one you gave it, asks you first. An organization's network policy and its **Cloud network access** permission apply, and each read is in the audit log.
+
 ## Enable research
 
 1. Nothing to add: the free entries are on from the first start. In the team edition an administrator sees each one in Admin → Apps and can turn it off there; one turned off stays off.

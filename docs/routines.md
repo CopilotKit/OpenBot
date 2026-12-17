@@ -22,7 +22,7 @@ and goals together (`app/src/lib/routines/merged.ts`, given no check-ins).
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
-Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
+Bot with **@**; with no @, it goes to your default Bot, as on Home (see [The box](#the-box)). Below the
 box are the person's routines and goals in one group per Bot (`BotGroupSection`), then the Proactivity rows. A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
 The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
@@ -126,10 +126,9 @@ until the server has read the sentence and the answers pass the form's own rules
 
 **The Bot.** There is no Bot picker. The box is Home's message box (`Composer`) with only its `@`
 menu and no `/` skills; `@` lists your Bots, one per sentence, as a chip, and the sentence sent to
-the read is the words without the chip. A sentence with no @ goes to the Bot OpenBot picks, as it
-does on Home (`pickBotFor` with `routeMessage`, falling back to the default Bot the same way), and
-the line then names the Bot that took it, so a wrong pick shows. When two Bots share the name the
-sentence used, routing refuses, and the line says so in its own words and keeps the sentence.
+the read is the words without the chip. A sentence with no @ goes to your default Bot, as it does
+on Home (`pickBotFor`, in the app, with no request and no model), and the line then names the Bot
+that took it.
 
 **The read.** The box sends the Bot, the sentence (at most 2,000 characters) and the browser's time
 zone to `readRoutineSentence` (`POST /api/v2/organizations/{organizationId}/routines/read`, in
@@ -207,7 +206,7 @@ Routines under "Apps it can use".
 every Bot all of its tools, including the write tools `create_routine`, `update_routine` and
 `delete_routine`. A Bot made later gets them the first time it runs. Routines can't be turned off, and
 its tools can't be taken from a Bot: the server answers `403`. A Bot still asks before each write
-while Extra vigilant is on, and `delete_routine` asks as any delete does, unless the person allowed
+while Ask before is at Every change, and `delete_routine` asks as any delete does, unless the person allowed
 it for the conversation or always (see [Approvals](approvals.md)).
 
 **Goals too.** The same app carries a goal's tools for a conversation: `create_goal`, `list_goals`,
@@ -277,30 +276,34 @@ deleting one is not required.
 
 ## A run that stops by itself
 
-A routine's run, a task's, a check-in's, and a Bot asked by another Bot all run with nobody watching,
-so each stops by itself after 100 steps (a step is one answer from the Bot's model). A daily summary
-takes a handful. The ceiling is there so a run that cannot finish ends in minutes, not hours on your
-model plan. The leading agents bound an unattended run the same way: Claude Code's `--max-turns`, the
-OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last step is an answer with
-no more tool calls.
+A routine's run, a task's, a check-in's, and a Bot asked by another Bot all run with nobody watching.
+None of them has a step limit (a step is one answer from the Bot's model): a run goes on for as many
+steps as its work takes, as long as it keeps getting somewhere, and ends when the Bot gives its
+answer. A daily summary takes a handful of steps; a long sweep can take hundreds. The leading agents
+run unattended work the same way: Claude Code has no turn limit unless you set one (`--max-turns`,
+"No limit by default"), and its scheduled tasks stop only at a usage limit.
 
-When a run reaches the ceiling, OpenBot pauses it and asks you whether to keep going, with what the
-run has done so far, what it found, or what it kept doing. **Keep going** carries it on from where it
-stopped; **Stop here** has the Bot write its answer from what it has, with no more steps. See
-[Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
-A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
-under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
-finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run.
+What still stops a run early:
 
-A request you make yourself has no ceiling while you can follow it. One you make in Slack or Teams
-never has one: you follow it in that chat. One you make in an OpenBot app has none while OpenBot is
-open somewhere. Close every OpenBot app while a Bot is still working on it (the phone put away, the
-last tab closed) and nobody can stop it, so at the same 100 steps, counted from your message, it
-pauses and asks you, as a routine does. A minute away, or coming back before then, changes nothing.
+- **Going round in circles.** A Bot that keeps making the same call and getting the same answer, or
+  whose steps keep turning up nothing new, is told once, then stopped, and writes its answer from
+  what it has.
+- **Its spending limit.** A run that has used a lot of the model pauses at its spending limit. A
+  routine's, a goal's or a check-in's run waits for you under **Needs you**, with what it has done so
+  far, what it found, or what it kept doing; **Keep going** carries it on from where it stopped, and
+  **Stop here** has the Bot write its answer from what it has. A run nobody can answer, such as a task
+  or a Bot asked by another Bot, ends there with what it found instead of waiting. See
+  [Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
+- **You.** Stop ends any run you can see.
 
-The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
-than one run every time is better split into smaller routines, each of which fits in one.
+A run OpenBot stopped is shown in the routine's **Runs** list as stopped, not as succeeded, with the
+reason under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is
+lost: to finish the rest later, reply in that conversation and the Bot carries on from where it
+stopped, or press **Run now** on the routine to start a fresh run. A run stopped before 15 December
+2026 may say it stopped after 100 steps: OpenBot had a step limit then, and has none now.
+
+A routine whose work reaches its spending limit every time is better split into smaller routines,
+each of which fits in one run.
 
 A proactive check runs in a conversation of its own that you don't see, so a check that stops says
 so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.

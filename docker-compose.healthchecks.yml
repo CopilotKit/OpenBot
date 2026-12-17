@@ -59,20 +59,6 @@ services:
       start_interval: 1s
       retries: 3
 
-  agent-claude-plan:
-    healthcheck:
-      interval: 60s
-      start_period: 180s
-      start_interval: 1s
-      retries: 3
-
-  agent-chatgpt-plan:
-    healthcheck:
-      interval: 60s
-      start_period: 180s
-      start_interval: 1s
-      retries: 3
-
   agent-langgraph-agui:
     healthcheck:
       interval: 60s

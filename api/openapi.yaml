@@ -2515,6 +2515,101 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/instructions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getOrganizationInstructions
+      summary: Read the instructions every Bot in the organization gets
+      description: Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The organization's instructions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateOrganizationInstructions
+      summary: Change the instructions every Bot in the organization gets
+      description: Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationInstructions'
+            examples:
+              written:
+                $ref: '#/components/examples/OrganizationInstructionsExample'
+      responses:
+        '200':
+          description: The instructions as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/model-allowlist:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -3998,7 +4093,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot''s group and task conversations, so check each one''s `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn''t, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.'
+      description: 'Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation''s first run starts in the same request, and the answer''s `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot''s group and task conversations, so check each one''s `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn''t, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.'
       security:
         - webSession: []
         - appOAuth:
@@ -4028,7 +4123,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/CreatedConversation'
               examples:
                 example:
                   $ref: '#/components/examples/ConversationResponseExample'
@@ -4056,7 +4151,7 @@ paths:
         - Conversations
       operationId: routeConversationMessage
       summary: Choose the Bot for a message
-      description: 'Say which of the caller''s Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller''s default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.'
+      description: 'Say which of the caller''s Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller''s default Bot: their own General Assistant, or in the personal edition its everyday Bot (the Bot that carries instructions), whichever Bot they talked to last. A caller with neither gets the Bot they last talked to, else their own first Bot, else the organization''s. No model is asked, and a Bot''s name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.'
       security:
         - webSession: []
         - appOAuth:
@@ -6485,7 +6580,7 @@ paths:
         - Models
       operationId: replaceAiConnection
       summary: Change how OpenBot reaches its AI provider
-      description: 'Switch the AI provider OpenBot''s Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can''t use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization''s vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. On OpenBot Cloud an administrator may also share their own plan (openai, anthropic) or provider sign-in (xai) as the organization''s AI: send that login once they have signed in to the provider through OpenBot (startPersonalAiSignIn) and the sign-in is kept for them. Bots across the organization then run on that sign-in for everyone with no AI of their own, and sharedSignIn names whose it is. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider''s own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.'
+      description: 'Switch the AI provider OpenBot''s Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can''t use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization''s vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. A sign-in (a Claude or ChatGPT plan, login plan; or an xAI (Grok) account, login oauth) is one person''s, so where OpenBot is for more than one person it is refused as AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator connects an API key instead. One an administrator shared before (sharedSignIn names whose it is) or signed in to for the organization keeps running only its own person''s runs (problem personal-plan); everybody else''s runs, and runs with nobody in them, use the organization''s next connection that is no sign-in and can run, an API key first, with nothing for an administrator to change. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider''s own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.'
       security:
         - webSession: []
         - appOAuth:
@@ -6543,8 +6638,8 @@ paths:
                   $ref: '#/components/examples/AiConnectionExample'
                 endpoint:
                   $ref: '#/components/examples/AiConnectionEndpointExample'
-                sharedPlan:
-                  $ref: '#/components/examples/AiConnectionSharedPlanExample'
+                sharedSignIn:
+                  $ref: '#/components/examples/AiConnectionSharedSignInExample'
         '400':
           $ref: '#/components/responses/InvalidAiConnection'
         '401':
@@ -7008,7 +7103,7 @@ paths:
         - Models
       operationId: connectAiConnection
       summary: Connect an AI provider for the organization
-      description: 'Connect one more AI provider the organization''s Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can''t use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization''s vault and is never sent back. A plan or a provider sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.'
+      description: 'Connect one more AI provider the organization''s Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can''t use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization''s vault and is never sent back. A sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person''s: it is accepted only where OpenBot is for one person, and refused elsewhere as AI_CONNECTION_PLAN_PERSONAL. Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.'
       security:
         - webSession: []
         - appOAuth:
@@ -7208,7 +7303,7 @@ paths:
         - Models
       operationId: startAiSignIn
       summary: Start signing in to an AI provider for the organization
-      description: 'Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. Only an administrator of the organization may sign in for it.'
+      description: 'Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person''s, so where OpenBot is for more than one person none is offered (signIns leaves out anthropic, openai and xai) and each is refused as AI_CONNECTION_PLAN_PERSONAL. Only an administrator of the organization may sign in for it.'
       security:
         - webSession: []
         - appOAuth:
@@ -16670,7 +16765,7 @@ paths:
         - Approvals
       operationId: decideApproval
       summary: Decide an approval
-      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
+      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
       security:
         - webSession: []
         - appOAuth:
@@ -16874,7 +16969,7 @@ paths:
         - Approvals
       operationId: getApprovalPreferences
       summary: Read a person's approval preferences
-      description: 'Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization''s limit. A person who never chose reads the defaults. Only the person themselves may read them.'
+      description: 'Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization''s limit, and their approval mode as chosen and as it applies. A person who never chose reads the defaults. Only the person themselves may read them.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -17253,6 +17348,113 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Approvals
+      operationId: listToolPermissions
+      summary: List a person's tool permissions
+      description: 'Return one page of the app actions the person set a permission for, newest first: every one set to anything but needs_approval. Each holds for every one of the person''s Bots. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of tool permissions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/ToolPermissionPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags:
+        - Approvals
+      operationId: setToolPermission
+      summary: Set a person's permission for one app action
+      description: 'Set what happens when any of the person''s Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people''s own rules off, always_allow is kept but doesn''t apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetToolPermissionRequest'
+            examples:
+              alwaysAsk:
+                value:
+                  level: always_ask
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermission'
+              examples:
+                alwaysAsk:
+                  $ref: '#/components/examples/ToolPermissionExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -17478,6 +17680,111 @@ paths:
               examples:
                 payments:
                   $ref: '#/components/examples/ApprovalSettingsExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Approval rules
+      operationId: listOrganizationToolPermissions
+      summary: List the organization's tool permissions
+      description: 'Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person''s own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person''s own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approval-rules:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the organization's tool permissions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/OrganizationToolPermissionPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags:
+        - Approval rules
+      operationId: setOrganizationToolPermission
+      summary: Set one app action's permission for everybody
+      description: 'Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person''s own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approval-rules:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetOrganizationToolPermissionRequest'
+            examples:
+              blocked:
+                value:
+                  level: blocked
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermission'
+              examples:
+                blocked:
+                  $ref: '#/components/examples/OrganizationToolPermissionExample'
         '400':
           $ref: '#/components/responses/ApprovalRefused'
         '401':
@@ -19961,6 +20268,116 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bots
+      operationId: getBotModelGateway
+      summary: Read whether a connected Bot runs on this OpenBot's models
+      description: Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      responses:
+        '200':
+          description: Whether the Bot runs on this OpenBot's models.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModelGateway'
+              examples:
+                inUse:
+                  $ref: '#/components/examples/BotModelGatewayInUse'
+                'off':
+                  $ref: '#/components/examples/BotModelGatewayOff'
+                notDeclared:
+                  $ref: '#/components/examples/BotModelGatewayNotDeclared'
+                notApplicable:
+                  $ref: '#/components/examples/BotModelGatewayNotApplicable'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Bots
+      operationId: updateBotModelGateway
+      summary: Let a connected Bot run on this OpenBot's models, or stop it
+      description: 'Turn on or off whether a connected Bot may call the organization''s models through OpenBot. While it is on and the Bot''s address says it can, each run of the Bot is sent the run''s model and a short-lived credential for OpenBot''s model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot''s address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotModelGatewayInput'
+            examples:
+              turnOn:
+                value:
+                  'on': true
+              turnOff:
+                value:
+                  'on': false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModelGateway'
+              examples:
+                inUse:
+                  $ref: '#/components/examples/BotModelGatewayInUse'
+                'off':
+                  $ref: '#/components/examples/BotModelGatewayOff'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotModelGatewayConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -36714,6 +37131,26 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    ToolPermissionAppId:
+      name: appId
+      in: path
+      required: true
+      description: The app's id, as listApps answers it. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
+    ToolPermissionToolName:
+      name: toolName
+      in: path
+      required: true
+      description: The action's name, as AppTool's name. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
     ApprovalConversationId:
       name: conversationId
       in: path
@@ -37555,7 +37992,7 @@ components:
           description: 'Whether the caller may see and use this Bot''s browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn''t know reads as allowed. Never accepted when a Bot is created or changed.'
         instructions:
           type: string
-          description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.
+          description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.
         framework:
           type: string
           description: What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn't know.
@@ -37586,7 +38023,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
+          description: When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.
         createdAt:
           type: string
           format: date-time
@@ -39088,6 +39525,9 @@ components:
         runHistoryByReference:
           type: boolean
           description: 'Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread''s messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is its first message''s, and that message is one the conversation''s stored history holds. The server puts every stored message before it back in front of the run''s messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn''t hold is refused like a part the server doesn''t hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).'
+        firstRunInCreate:
+          type: boolean
+          description: 'Whether createConversation takes `run`: the conversation''s first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK''s chat template start a new chat''s answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.'
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
@@ -39111,6 +39551,9 @@ components:
         conversationFiles:
           type: boolean
           description: 'Whether listConversationFiles answers: one list of a conversation''s files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn''t offer the conversation''s Files and links panel.'
+        organizationInstructions:
+          type: boolean
+          description: 'Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -41202,6 +41645,18 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    OrganizationInstructions:
+      type: object
+      description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
+      additionalProperties: false
+      required:
+        - instructions
+      properties:
+        instructions:
+          type: string
+          maxLength: 3000
+          pattern: ^[^\x00]*$
+          description: At most 3,000 characters, kept trimmed.
     ModelAllowlistChange:
       type: object
       additionalProperties: false
@@ -41640,6 +42095,10 @@ components:
           type: boolean
           default: false
           description: 'True for a group conversation: two or more Bots answering in the order given, on one transcript.'
+        run:
+          type: object
+          additionalProperties: true
+          description: 'The conversation''s first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime''s run (`/api/copilotkit/agent/{botId}/run`) for the conversation''s first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation''s thread. The run goes through the runtime exactly as that request would, with the caller''s own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer''s `run` says how it went. Leave it out to post the first run yourself, as before.'
         shared:
           type: boolean
           default: false
@@ -41707,13 +42166,29 @@ components:
         unavailableBot:
           $ref: '#/components/schemas/LostBot'
           description: 'Present when the caller can no longer use the conversation''s Bot: it isn''t shared with them any more, or it was deleted. They can still read the conversation, and the Bot can''t reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.'
-    ConversationResponse:
+    FirstRunStart:
+      type: object
+      required:
+        - status
+        - body
+      description: 'How the first run sent with the conversation (`run`) started: the status and JSON body the chat runtime answered its run request with, as they are. A 200 carries what joins the run (`threadId`, `runId`, `joinToken` and `realtime`, as the runtime answers every run); any other status is the runtime''s refusal, and nothing runs. Hand it to your run client as the answer to the run it would have posted, so a refusal reads exactly as it would have. The conversation is made either way.'
+      properties:
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+          description: The HTTP status the runtime answered the run with.
+        body:
+          description: The runtime's JSON answer, as it gave it.
+    CreatedConversation:
       type: object
       required:
         - conversation
       properties:
         conversation:
           $ref: '#/components/schemas/Conversation'
+        run:
+          $ref: '#/components/schemas/FirstRunStart'
     RouteMessageRequest:
       type: object
       additionalProperties: false
@@ -41759,15 +42234,22 @@ components:
           description: Why it was chosen, in a few words.
         fallback:
           type: boolean
-          description: True when nothing decided and the default Bot was taken.
+          description: True when no Bot was chosen and the default Bot was taken.
         viaMention:
           type: boolean
-          description: True when the message named the Bot.
+          description: True when the caller chose the Bot (botId).
         undecided:
           type:
             - string
             - 'null'
-          description: Why the choice fell back to the default Bot, when it did and a model was asked. Absent when the person chose the Bot.
+          description: Why a model's choice fell back to the default Bot, from servers that asked a model. Absent now that no model is asked.
+    ConversationResponse:
+      type: object
+      required:
+        - conversation
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
     UpdateConversationRequest:
       type: object
       additionalProperties: false
@@ -42009,7 +42491,7 @@ components:
         source:
           type: string
           minLength: 1
-          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.'
+          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).'
         reason:
           type: string
         kind:
@@ -42017,6 +42499,11 @@ components:
         closed:
           type: boolean
           description: The organization set this kind to ask every time, so the only answers are allow_once and deny.
+        site:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: 'On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people''s own rules off: then only allow_once and deny.'
     ApprovalAction:
       type: object
       description: The action an approval is about.
@@ -43490,7 +43977,8 @@ components:
             - out-of-credit
             - model-not-found
             - not-connected
-          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can''t find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place.'
+            - personal-plan
+          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can''t find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place. personal-plan: the organization''s connection is a sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account), which is one person''s, and OpenBot is for more than one person. It runs only the runs of the person whose sign-in it is (the administrator who shared it or signed in to it). Everybody else''s runs, and runs with nobody in them, use the organization''s next connection that is no sign-in and can run; with none they don''t run. Read for anybody else, and in an administrator''s list, it is not ready with this problem; detail says whether another connection covers everybody else or an administrator has to connect an API key.'
         detail:
           type: string
           description: One sentence a person reads, saying what to do.
@@ -43699,7 +44187,7 @@ components:
           format: date-time
           description: When it was last changed. Null if never.
         sharedSignIn:
-          description: Whose plan or provider sign-in the organization's AI runs on, when an administrator shared their own on OpenBot Cloud. Null for a key, an address, a sign-in held on this computer, or none. A server older than this field leaves it out.
+          description: Whose plan or provider sign-in the organization's AI runs on, when an administrator shared their own on OpenBot Cloud before sign-ins became personal; it runs only that person's own runs. Null for a key, an address, a sign-in held on this computer, or none. A server older than this field leaves it out.
           oneOf:
             - $ref: '#/components/schemas/AiConnectionSharedSignIn'
             - type: 'null'
@@ -43955,7 +44443,7 @@ components:
           format: date-time
           description: When it was connected or last changed.
         sharedSignIn:
-          description: Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise.
+          description: Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise. A shared sign-in runs only that person's own runs (problem personal-plan).
           oneOf:
             - $ref: '#/components/schemas/AiConnectionSharedSignIn'
             - type: 'null'
@@ -43979,7 +44467,7 @@ components:
           description: Where the next page starts. Null ends the list.
         signIns:
           type: array
-          description: The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address.
+          description: 'The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address. For the organization it leaves out anthropic, openai and xai where OpenBot is for more than one person: a plan or a Grok account is one person''s.'
           items:
             type: string
             enum:
@@ -44022,6 +44510,21 @@ components:
         - private
         - public
       description: 'Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn''t know as public.'
+    ToolPermissionLevelAnswer:
+      type: string
+      description: A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.
+      x-extensible-enum:
+        - always_allow
+        - needs_approval
+        - always_ask
+        - blocked
+    OrganizationToolPermissionLevelAnswer:
+      type: string
+      description: An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.
+      x-extensible-enum:
+        - members_choose
+        - always_ask
+        - blocked
     AppTool:
       type: object
       description: One action an app offers.
@@ -44056,6 +44559,14 @@ components:
           description: The ids of the Bots that may use the action.
           items:
             type: string
+        permission:
+          description: 'What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.'
+          allOf:
+            - $ref: '#/components/schemas/ToolPermissionLevelAnswer'
+        organizationPermission:
+          description: 'What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person''s own is stricter, and an app shows the person''s choice as set by an administrator. Missing from a server without organization tool permissions.'
+          allOf:
+            - $ref: '#/components/schemas/OrganizationToolPermissionLevelAnswer'
     AppWithdrawnGrant:
       type: object
       description: An action Bots were given that the app no longer offers. No Bot can use it while the app doesn't offer it, and it comes back if the app offers it again.
@@ -50419,6 +50930,12 @@ components:
         - ask
         - allow
         - never
+    ApprovalModeAnswer:
+      type: string
+      description: An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.
+      x-extensible-enum:
+        - manual
+        - auto
     ApprovalPreferences:
       type: object
       description: What a person set for themselves about asking.
@@ -50440,6 +50957,21 @@ components:
           description: 'The person''s choice after the organization''s limit: the stricter of the two applies.'
           allOf:
             - $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: The approval mode the person chose, or null when they follow the organization's default. Missing from a server without approval modes; an app then offers no choice of mode.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+            - type: 'null'
+        effectiveMode:
+          description: 'The mode their Bots work in: their own choice, else the organization''s default, and manual whenever the organization turned auto off. Missing from a server without approval modes.'
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+    ApprovalModeChoice:
+      type: string
+      description: 'How a person''s Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot''s safety check decide instead: what it finds safe goes ahead, and what it doesn''t is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.'
+      enum:
+        - manual
+        - auto
     UpdateApprovalPreferencesRequest:
       type: object
       additionalProperties: false
@@ -50451,6 +50983,11 @@ components:
           type: boolean
         hostCommands:
           $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: The approval mode to work in, or null to follow the organization's default. Choosing auto where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability autoMode.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
     ApprovalRuleBehaviour:
       type: string
       description: What a matching rule does. allow takes the action without asking. pre_approved takes it only when the person asked for that exact action in the request. ask asks first. hand_off leaves it to the person.
@@ -50568,7 +51105,7 @@ components:
           $ref: '#/components/schemas/ApprovalRuleBehaviour'
     ConversationGrant:
       type: object
-      description: 'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation.'
+      description: 'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation. One given on a link ask (ApprovalPolicyOutcome site) has toolRef links/*, effect *, and the site''s host name as scope: it lets the Bot open links to that site in the conversation.'
       required:
         - id
         - threadId
@@ -50617,6 +51154,62 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    ToolPermission:
+      type: object
+      description: One app action a person set a permission for.
+      required:
+        - toolRef
+        - appId
+        - toolName
+        - level
+        - updatedAt
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    ToolPermissionPage:
+      type: object
+      required:
+        - toolPermissions
+        - nextCursor
+      properties:
+        toolPermissions:
+          type: array
+          description: Every action the person set to anything but needs_approval, newest first.
+          items:
+            $ref: '#/components/schemas/ToolPermission'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    ToolPermissionLevel:
+      type: string
+      description: 'What a person set for one app action, for every one of their Bots. always_allow runs it without asking and without the safety check, but never lifts deleting, sharing, payments, sign-in details or security settings, which still ask. needs_approval, the default, follows the person''s approval mode. always_ask asks on a card every time, in every mode, with allow once and deny only. blocked refuses it: the Bot is told it may not use it.'
+      enum:
+        - always_allow
+        - needs_approval
+        - always_ask
+        - blocked
+    SetToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - level
+      properties:
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevel'
     ApprovalMode:
       type: object
       description: How one conversation asks.
@@ -50857,6 +51450,16 @@ components:
             - $ref: '#/components/schemas/HostCommandPolicy'
         actionKinds:
           $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: 'The approval mode of a member who hasn''t chosen one: what the administrator set, else OpenBot''s own default: auto for one person or a team, manual for an organization on an enterprise plan. Missing from a server without approval modes.'
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+        defaultModeSet:
+          type: boolean
+          description: Whether an administrator set defaultMode. False means it is OpenBot's own default, which a later release may change.
+        autoModeAvailable:
+          type: boolean
+          description: Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.
     UpdateApprovalSettingsRequest:
       type: object
       additionalProperties: false
@@ -50872,6 +51475,68 @@ components:
           description: The kinds to change. A kind left out stays as it was set.
           allOf:
             - $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: The mode for members who haven't chosen one, or null to go back to OpenBot's own default.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
+        autoModeAvailable:
+          type: boolean
+    OrganizationToolPermission:
+      type: object
+      description: One app action an administrator set a permission for, for everybody.
+      required:
+        - toolRef
+        - appId
+        - toolName
+        - level
+        - updatedAt
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    OrganizationToolPermissionPage:
+      type: object
+      required:
+        - toolPermissions
+        - nextCursor
+      properties:
+        toolPermissions:
+          type: array
+          description: Every action an administrator set to anything but members_choose, newest first.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermission'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationToolPermissionLevel:
+      type: string
+      description: 'What an administrator set for one app action, for everybody in the organization. members_choose, the default, leaves it to each person''s own permission (ToolPermissionLevel). always_ask asks on a card every time, in every mode, with allow once and deny only, whatever the person set. blocked refuses it for every Bot: the Bot is told it may not use it. Never stored as members_choose.'
+      enum:
+        - members_choose
+        - always_ask
+        - blocked
+    SetOrganizationToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - level
+      properties:
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevel'
     ApprovalRule:
       type: object
       description: A rule the organization set for everybody's Bots' actions.
@@ -53044,6 +53709,66 @@ components:
         grantable:
           type: boolean
           description: Whether this Bot can be given that permission at all. False means every grant would be refused.
+    BotModelGatewayChanger:
+      type: object
+      description: The administrator who last turned the switch on or off.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null when nothing has named them, or their account is gone.
+    BotModelGateway:
+      type: object
+      description: 'Whether a connected Bot runs on this OpenBot''s models: what an administrator chose, whether the Bot''s address says it can, and what its next run does.'
+      required:
+        - 'on'
+        - applies
+        - declared
+        - inUse
+        - changedBy
+        - changedAt
+      properties:
+        'on':
+          type: boolean
+          description: Whether an administrator turned it on for this Bot. False until one does, and again after the Bot's address changes.
+        applies:
+          type: boolean
+          description: Whether the switch means anything for this Bot here. False for a built-in Bot or an engine this OpenBot runs, which always use OpenBot's models, and where this OpenBot has no public address a connected Bot could reach its model gateway at.
+        declared:
+          type:
+            - boolean
+            - 'null'
+          description: Whether the Bot's address says it can take OpenBot's model (the openbot.modelGateway capability, version 1). Null when the address couldn't be asked just now.
+        inUse:
+          type: boolean
+          description: 'Whether the Bot''s next run is sent a model and a credential for OpenBot''s model gateway: on, declared and applies all hold.'
+        changedBy:
+          description: Who last turned it on or off. Null when nobody has.
+          oneOf:
+            - $ref: '#/components/schemas/BotModelGatewayChanger'
+            - type: 'null'
+        changedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it was last turned on or off. Null when it never was.
+    BotModelGatewayInput:
+      type: object
+      additionalProperties: false
+      required:
+        - 'on'
+      properties:
+        'on':
+          type: boolean
+          description: True to let the Bot run on this OpenBot's models, false to stop it.
     BotNotify:
       type: string
       enum:
@@ -66032,7 +66757,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AiConnectionRefused:
-      description: 'OpenBot checked the connection and can''t use it, so nothing was saved and the connection in use keeps running. code says why: AI_CONNECTION_KEY_REFUSED, the provider didn''t accept the key; AI_CONNECTION_UNREACHABLE, the address didn''t answer; AI_CONNECTION_MODEL_UNAVAILABLE, the key can''t use that model; AI_CONNECTION_SIGN_IN_MISSING, there''s no sign-in to read; AI_CONNECTION_ENGINE_NOT_READY, the plan''s engine isn''t answering yet. detail is OpenBot''s own sentence, naming the provider or the host, never what the provider said.'
+      description: 'OpenBot checked the connection and can''t use it, so nothing was saved and the connection in use keeps running. code says why: AI_CONNECTION_KEY_REFUSED, the provider didn''t accept the key; AI_CONNECTION_UNREACHABLE, the address didn''t answer; AI_CONNECTION_MODEL_UNAVAILABLE, the key can''t use that model; AI_CONNECTION_SIGN_IN_MISSING, there''s no sign-in to read; AI_CONNECTION_ENGINE_NOT_READY, the plan''s engine isn''t answering yet; AI_CONNECTION_PLAN_PERSONAL, a sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person''s, so it can''t be the organization''s AI where OpenBot is for more than one person: connect an API key instead. detail is OpenBot''s own sentence, naming the provider or the host, never what the provider said.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -66094,6 +66819,18 @@ components:
                 code: AI_CONNECTION_ENGINE_NOT_READY
                 category: validation
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            planPersonal:
+              summary: A Claude or ChatGPT plan or a Grok account, which is one person's sign-in.
+              value:
+                type: https://open.bot/errors/ai-connection-refused
+                title: OpenBot couldn't use that connection.
+                status: 422
+                detail: A Claude plan is one person's sign-in, so it can't be your organization's AI. Connect an API key instead.
+                code: AI_CONNECTION_PLAN_PERSONAL
+                category: validation
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     PersonalAiConnectionUnavailable:
@@ -68788,7 +69525,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ApprovalsForbidden:
-      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs.
+      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode where an administrator turned it off for the organization (capability autoMode).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -68820,6 +69557,18 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: customRules
+            autoMode:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has turned auto mode off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: autoMode
     ApprovalNotFound:
       description: The person has no such approval, or the organization does not exist.
       headers:
@@ -69388,6 +70137,38 @@ components:
                 title: The request conflicts with the current state.
                 status: 409
                 detail: This Bot was assigned to you by an admin and can't be hidden.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotModelGatewayConflict:
+      description: 'The Bot isn''t a connected Bot: it comes with OpenBot, or OpenBot runs it, so it already uses OpenBot''s models. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This Bot already uses OpenBot's models. Only a Bot you connected can be switched.
                 code: CONFLICT
                 category: conflict
                 retryable: false
@@ -74177,6 +74958,7 @@ components:
         runPartsByReference: true
         runStateByReference: true
         runHistoryByReference: true
+        firstRunInCreate: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:
@@ -74703,6 +75485,10 @@ components:
       value:
         url: https://openbot.acme.com/api/auth/company-sign-in/link?ticket=cst_EXAMPLEEXAMPLEEXAMPLEEXAMPLE
         expiresAt: '2026-11-20T06:02:00.000Z'
+    OrganizationInstructionsExample:
+      summary: Instructions in the administrators' own words.
+      value:
+        instructions: We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.
     OpenBotUpdateExample:
       summary: A newer release is out.
       value:
@@ -74770,10 +75556,9 @@ components:
       value:
         botId: general-assistant
         name: General Assistant
-        reason: fallback
+        reason: your default Bot
         fallback: true
         viaMention: false
-        undecided: null
     UpdatedConversationExample:
       summary: A conversation renamed and pinned.
       value:
@@ -75230,15 +76015,15 @@ components:
         editable: true
         saved: []
         changedAt: null
-    AiConnectionSharedPlanExample:
-      summary: On OpenBot Cloud, an administrator's own Claude plan, shared as the organization's AI.
+    AiConnectionSharedSignInExample:
+      summary: On OpenBot Cloud, an administrator's own xAI sign-in shared as the organization's AI before sign-ins became personal, read by another administrator.
       value:
-        provider: anthropic
-        login: plan
-        model: null
+        provider: xai
+        login: oauth
+        model: grok-5
         endpointHost: null
         keySet: false
-        ready: true
+        ready: false
         source: stored
         editable: true
         saved: []
@@ -77435,6 +78220,8 @@ components:
         autoReview: false
         hostCommands: allow
         effectiveHostCommands: ask
+        mode: null
+        effectiveMode: manual
     PersonApprovalRulePageExample:
       summary: One rule of the person's own, on the last page.
       value:
@@ -77475,6 +78262,24 @@ components:
             kind: sending
             createdAt: '2026-11-14T09:13:02.118Z'
         nextCursor: null
+    ToolPermissionPageExample:
+      summary: One action set to always ask.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_SEND_EMAIL
+            appId: gmail
+            toolName: GMAIL_SEND_EMAIL
+            level: always_ask
+            updatedAt: '2026-12-14T09:30:00Z'
+        nextCursor: null
+    ToolPermissionExample:
+      summary: Every Bot asks before sending email from Gmail, in every mode.
+      value:
+        toolRef: gmail/GMAIL_SEND_EMAIL
+        appId: gmail
+        toolName: GMAIL_SEND_EMAIL
+        level: always_ask
+        updatedAt: '2026-12-14T09:30:00Z'
     ApprovalModeExample:
       summary: An ordinary conversation.
       value:
@@ -77521,6 +78326,27 @@ components:
         hostCommandsCap: allow
         actionKinds:
           payments: hand_off
+        defaultMode: auto
+        defaultModeSet: false
+        autoModeAvailable: true
+    OrganizationToolPermissionPageExample:
+      summary: One action blocked for everybody.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_DELETE_MESSAGE
+            appId: gmail
+            toolName: GMAIL_DELETE_MESSAGE
+            level: blocked
+            updatedAt: '2026-12-15T09:30:00Z'
+        nextCursor: null
+    OrganizationToolPermissionExample:
+      summary: No Bot in the organization may delete email in Gmail.
+      value:
+        toolRef: gmail/GMAIL_DELETE_MESSAGE
+        appId: gmail
+        toolName: GMAIL_DELETE_MESSAGE
+        level: blocked
+        updatedAt: '2026-12-15T09:30:00Z'
     ApprovalRulePageExample:
       summary: One rule of the organization's, on the last page.
       value:
@@ -78047,6 +78873,46 @@ components:
         reachable:
           - agent_4d2e8a10-1b3c-4e5f-9a7b-6c8d0e2f4a61
         grantable: true
+    BotModelGatewayInUse:
+      summary: An admin turned it on, and the Bot can take OpenBot's model.
+      value:
+        'on': true
+        applies: true
+        declared: true
+        inUse: true
+        changedBy:
+          id: 8kq2m4x7p1rvz3a9c5d0
+          name: Dana Whitfield
+        changedAt: '2026-12-15T09:30:00.000Z'
+    BotModelGatewayOff:
+      summary: Off, as every connected Bot starts.
+      value:
+        'on': false
+        applies: true
+        declared: true
+        inUse: false
+        changedBy: null
+        changedAt: null
+    BotModelGatewayNotDeclared:
+      summary: Turned on, but the Bot's address doesn't say it can take OpenBot's model.
+      value:
+        'on': true
+        applies: true
+        declared: false
+        inUse: false
+        changedBy:
+          id: 8kq2m4x7p1rvz3a9c5d0
+          name: Dana Whitfield
+        changedAt: '2026-12-15T09:30:00.000Z'
+    BotModelGatewayNotApplicable:
+      summary: A Bot OpenBot runs itself, which always uses OpenBot's models.
+      value:
+        'on': false
+        applies: false
+        declared: null
+        inUse: false
+        changedBy: null
+        changedAt: null
     BotLifecycleRunning:
       summary: Not paused.
       value:

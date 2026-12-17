@@ -44,9 +44,6 @@ pub enum Credential {
     /// *subscription* only ever buys its own vendor's models, and this is the row where the
     /// subscription path exists.
     Anthropic,
-    /// A ChatGPT plan, signed in to with Sign in with ChatGPT, and nothing else: the OpenAI Agents
-    /// SDK engine reads the plan's token and has no key path of its own.
-    ChatgptPlan,
     /// Google, and only Google.
     ///
     /// Separate from `AnyProvider` because Antigravity's bundled harness requires a Gemini key
@@ -58,69 +55,24 @@ pub enum Credential {
     TheirEndpoint,
 }
 
-/// One row.
-/**
-Which Bot can use a signed-in subscription, by vendor.
-
-THE CONSTRAINT IS ON THE LOGIN, NOT THE FRAMEWORK, and this is where that bites. Every harness on
-the list takes any model through an API key, so the Bot step and the model step are independent
-there. A subscription is different: it only ever buys that vendor's own models, and only through a
-path that speaks that vendor's subscription auth. Anthropic's is the Claude Agent SDK, which reads
-`CLAUDE_CODE_OAUTH_TOKEN`; OpenAI's is the OpenAI Agents SDK, on the token OpenAI's official Sign
-in with ChatGPT plan usage issues (`crate::chatgpt_sign_in`), sent to the public Responses API.
-
-Each plan's Bot is its vendor's own agent SDK, run as the plan's engine
-(`crate::ai_connection::Plan`), so the vendor keeps it working with its own sign-in.
-
-MEASURED, on the screen built to catch it: signing in to a Claude plan and keeping the default Bot
-produced a stack that came up clean and a Bot whose own log said "Missing credentials. Please pass
-an `api_key`". The last screen showed the failure, which is what it is for, but the person had done
-nothing wrong and had no way to know which of two correct-looking answers to change.
-
-Nobody is asked to know this. The plan picks the Bot that can use it.
-*/
-pub fn speaking_for(provider: &str) -> Option<&'static str> {
-    match provider {
-        "anthropic" => Some("claude-agent-sdk"),
-        "openai" => Some("openai-agents-sdk"),
-        _ => None,
-    }
-}
-
-/**
-The Bot a start runs, from the Bot the window asked for and the credential the model screen chose.
-
-A plan chooses its own Bot, because only one Bot can spend it (see `speaking_for`). Anything else
-is a key or a provider sign-in, where the Bot and the model are independent and the window's choice
-stands.
-*/
-pub fn for_credential(
-    credential: &crate::env::ModelCredential,
-    chosen: Option<HarnessChoice>,
-) -> Option<HarnessChoice> {
-    let plan = match credential {
-        crate::env::ModelCredential::ClaudePlan { .. } => speaking_for("anthropic"),
-        crate::env::ModelCredential::ChatGptPlan { .. } => speaking_for("openai"),
-        _ => return chosen,
-    };
-    plan.map(|id| HarnessChoice {
-        id: id.into(),
-        agent_url: None,
-    })
-}
-
 /**
 The id an installation's saved choice means in this release.
 
 `langgraph` was the default Bot until the TypeScript LangGraph Bot replaced it. The setup window
-has no picker: it installs the default, and a plan re-points it. So an installation that saved
-`langgraph` either took the default or was on a ChatGPT plan, and both now run on the default.
+has no picker: it installs the default. So an installation that saved `langgraph` took the default,
+and now runs on the default.
+
+`openai-agents-sdk` was a ChatGPT plan's own engine, which no release runs now: a plan is a way to
+reach a model, and every Bot runs on the engine the person picked, OpenBot's own unless they chose
+otherwise. No supported release saved it (each saves the window's ask, never the plan's engine),
+and an installation that somehow did runs the default, rather than a Bot whose image is gone.
+
 Moved here, where the image is resolved, so Install pulls the image Start then runs, and the
 installation's Bot (`picked-harness` in the package) keeps its id and its threads.
 */
 fn current_id(id: &str) -> &str {
     match id {
-        "langgraph" => DEFAULT_HARNESS,
+        "langgraph" | "openai-agents-sdk" => DEFAULT_HARNESS,
         other => other,
     }
 }
@@ -497,59 +449,24 @@ mod tests {
         }
     }
 
-    /**
-    Which image each sign-in runs its Bot on.
-
-    A Claude plan can only be spent through the Claude Agent SDK. Every other sign-in runs the
-    TypeScript LangGraph Bot: an API key and a Gemini sign-in reach their provider directly, and a
-    ChatGPT plan's Bot sends its model calls on to the Python image, which keeps running for it
-    (`crate::env` writes the address, `crate::stack::selected_services` starts it).
-    */
+    /// An installation that saved the OpenAI Agents SDK, a ChatGPT plan's engine that no release
+    /// runs now, moves to the default Bot on its next Install and Start: its image is gone.
     #[test]
-    fn each_sign_in_runs_the_bot_its_routing_names() {
-        use crate::env::ModelCredential;
-        let root = deployment_naming_everything("sign-ins");
-        let default = Some(choice(DEFAULT_HARNESS));
+    fn a_saved_openai_agents_sdk_moves_to_the_default_bot() {
+        let root = deployment_naming_everything("saved-openai-agents");
         let ts = "ghcr.io/copilotkit/openbot-agent-langgraph-ts@sha256:abc";
-        for (credential, image) in [
-            (
-                ModelCredential::OpenAi {
-                    api_key: "sk-test".into(),
-                },
-                ts,
-            ),
-            (
-                ModelCredential::Anthropic {
-                    api_key: "sk-ant-test".into(),
-                },
-                ts,
-            ),
-            (
-                ModelCredential::ProviderOAuth {
-                    provider: "google".into(),
-                    path: "/openbot/model-oauth.json".into(),
-                    proxy_token: "proxy".into(),
-                    model: "gemini-3.1-pro-preview".into(),
-                },
-                ts,
-            ),
-            (
-                ModelCredential::ChatGptPlan { store: "{}".into() },
-                "ghcr.io/copilotkit/openbot-agent-openai-agents@sha256:abc",
-            ),
-            (
-                ModelCredential::ClaudePlan {
-                    token: "plan".into(),
-                },
-                "ghcr.io/copilotkit/openbot-agent-claude-sdk@sha256:abc",
-            ),
-        ] {
-            assert_eq!(
-                installed_image(&root, for_credential(&credential, default.clone())),
-                image,
-                "{credential:?}"
-            );
-        }
+        assert_eq!(
+            installed_image(&root, Some(choice("openai-agents-sdk"))),
+            ts
+        );
+        // The row stays, as a framework the API accepts for an agent somebody runs themselves,
+        // and installs nothing.
+        let row = catalogue()
+            .into_iter()
+            .find(|row| row.id == "openai-agents-sdk")
+            .expect("the API still names it");
+        assert_eq!(row.image, None);
+        assert_eq!(row.credential, Credential::TheirEndpoint);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -557,35 +474,10 @@ mod tests {
     /// It moves to the TypeScript image on its next Install and Start, whatever it signs in with.
     #[test]
     fn an_installation_that_saved_the_python_default_moves_to_the_typescript_one() {
-        use crate::env::ModelCredential;
         let root = deployment_naming_everything("saved-python");
-        let saved = Some(choice("langgraph"));
         let ts = "ghcr.io/copilotkit/openbot-agent-langgraph-ts@sha256:abc";
-        // Install, which has no credential and pulls what the saved choice resolves to.
-        assert_eq!(installed_image(&root, saved.clone()), ts);
-        let credential = ModelCredential::OpenAi {
-            api_key: "sk-test".into(),
-        };
-        assert_eq!(
-            installed_image(&root, for_credential(&credential, saved.clone())),
-            ts,
-            "{credential:?}"
-        );
+        assert_eq!(installed_image(&root, Some(choice("langgraph"))), ts);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Both plans name a Bot that exists and can actually use them.
-    #[test]
-    fn each_plan_names_a_bot_that_exists() {
-        for provider in ["anthropic", "openai"] {
-            let id = super::speaking_for(provider).expect("a plan with no Bot to run it");
-            assert!(
-                super::catalogue().iter().any(|row| row.id == id),
-                "{provider} points at {id}, which is not in the catalogue"
-            );
-        }
-        // Anything else is a key path, where the Bot and the model are genuinely independent.
-        assert_eq!(super::speaking_for("openai-compatible"), None);
     }
 
     use super::*;
@@ -634,8 +526,7 @@ mod tests {
     }
 
     /// Anything the AG-UI table marks In Progress stays off. These were In Progress when the list
-    /// was read, and offering one would mean a row that cannot answer. (The OpenAI Agents SDK has
-    /// since shipped its AG-UI integration, ag-ui-openai-agents, and runs a ChatGPT plan.)
+    /// was read, and offering one would mean a row that cannot answer.
     #[test]
     fn nothing_still_in_progress_upstream_is_offered() {
         let ids: Vec<String> = catalogue().into_iter().map(|h| h.id).collect();

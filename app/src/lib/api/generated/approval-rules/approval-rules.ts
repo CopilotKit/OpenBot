@@ -40,12 +40,17 @@ import type {
   InvalidApprovalRuleDraftsResponse,
   InvalidRequestResponse,
   ListApprovalRulesParams,
+  ListOrganizationToolPermissionsParams,
   ModelFailedResponse,
   ModelNotConfiguredResponse,
   NoTrailToReplayResponse,
   OrganizationNotFoundResponse,
+  OrganizationToolPermission,
+  OrganizationToolPermissionPage,
   ReplayApprovalRulesHeaders,
   ServerErrorResponse,
+  SetOrganizationToolPermissionHeaders,
+  SetOrganizationToolPermissionRequest,
   TooManyRequestsResponse,
   TranslateApprovalRulesHeaders,
   UnauthenticatedResponse,
@@ -456,6 +461,427 @@ export const useUpdateApprovalSettings = <
 > => {
   return useMutation(
     getUpdateApprovalSettingsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export const listOrganizationToolPermissions = async (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermissionPage> => {
+  return apiRequest<OrganizationToolPermissionPage>(
+    getListOrganizationToolPermissionsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListOrganizationToolPermissionsQueryKey = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/tool-permissions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListOrganizationToolPermissionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListOrganizationToolPermissionsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+  > = ({ signal }) =>
+    listOrganizationToolPermissions(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListOrganizationToolPermissionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+>;
+export type ListOrganizationToolPermissionsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListOrganizationToolPermissionsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the organization's tool permissions
+ */
+
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListOrganizationToolPermissionsQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSetOrganizationToolPermissionUrl = (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+export const setOrganizationToolPermission = async (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+  setOrganizationToolPermissionRequest: SetOrganizationToolPermissionRequest,
+  headers: SetOrganizationToolPermissionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermission> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationToolPermission>(
+    getSetOrganizationToolPermissionUrl(organizationId, appId, toolName),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(setOrganizationToolPermissionRequest),
+    },
+  );
+};
+
+export const getSetOrganizationToolPermissionMutationKey = () =>
+  ["setOrganizationToolPermission"] as const;
+
+export const getSetOrganizationToolPermissionMutationOptions = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+    TError,
+    SetOrganizationToolPermissionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+  TError,
+  SetOrganizationToolPermissionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetOrganizationToolPermissionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+    SetOrganizationToolPermissionMutationVariables
+  > = (props) => {
+    const { organizationId, appId, toolName, data, headers } = props ?? {};
+
+    return setOrganizationToolPermission(
+      organizationId,
+      appId,
+      toolName,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetOrganizationToolPermissionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>
+>;
+export type SetOrganizationToolPermissionMutationBody =
+  SetOrganizationToolPermissionRequest;
+export type SetOrganizationToolPermissionMutationError =
+  | ApprovalRefusedResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SetOrganizationToolPermissionMutationVariables = {
+  organizationId: string;
+  appId: string;
+  toolName: string;
+  data: SetOrganizationToolPermissionRequest;
+  headers: SetOrganizationToolPermissionHeaders;
+};
+
+/**
+ * @summary Set one app action's permission for everybody
+ */
+export const useSetOrganizationToolPermission = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+      TError,
+      SetOrganizationToolPermissionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+  TError,
+  SetOrganizationToolPermissionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSetOrganizationToolPermissionMutationOptions(options),
     queryClient,
   );
 };
