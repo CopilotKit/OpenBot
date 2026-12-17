@@ -231,7 +231,7 @@ export function createEngine(options: ServerOptions = {}): Server {
   const log = options.log ?? console;
   // The bodies of the runs under way, from the moment each is admitted until it ends.
   let inFlightBytes = 0;
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     /*
      * Leaving, every answer closes its connection: the server's next dial opens a new one through
      * the Service, to a pod that is staying (shutdown.ts).
@@ -262,6 +262,21 @@ export function createEngine(options: ServerOptions = {}): Server {
     if (path !== "/" || request.method !== "POST")
       return json(response, 404, { error: "not found" });
 
+    /*
+     * Counted from its first byte, so a leaving engine waits for a run still being sent to it, not
+     * only one under way (shutdown.ts): cut part way through its upload, a run reads to the server as
+     * an engine that died on it, and is not sent again.
+     */
+    leaving.runs += 1;
+    try {
+      await serveRun(request, response);
+    } finally {
+      leaving.runs -= 1;
+    }
+  });
+  return server;
+
+  async function serveRun(request: IncomingMessage, response: ServerResponse) {
     /*
      * Admitted by size before anything is read (see `runBudget`). What this run holds of the budget
      * is given back when it ends, however it ends.
@@ -333,8 +348,6 @@ export function createEngine(options: ServerOptions = {}): Server {
     const emit = (event: BaseEvent) => {
       if (!response.writableEnded) response.write(encoder.encode(event));
     };
-    // Counted, so a leaving engine waits for it (shutdown.ts).
-    leaving.runs += 1;
     try {
       await runAgent(input, {
         ...options,
@@ -343,9 +356,8 @@ export function createEngine(options: ServerOptions = {}): Server {
         signal: controller.signal,
       });
     } finally {
-      leaving.runs -= 1;
       release();
     }
     response.end();
-  });
+  }
 }
