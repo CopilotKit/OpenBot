@@ -18,7 +18,7 @@ export function BusinessStep({ next, back }: StepProps) {
   const reduceMotion = useReducedMotionConfig() ?? false;
   const [offer, setOffer] = React.useState<OfferState>("offer");
   const heading = React.useRef<HTMLHeadingElement>(null);
-  const bookButton = React.useRef<HTMLButtonElement>(null);
+  const actionButton = React.useRef<HTMLButtonElement>(null);
   const returned = React.useRef(false);
   const onBooked = React.useCallback(
     () => setOffer((s) => (s === "calendar" ? "booked" : s)),
@@ -30,17 +30,24 @@ export function BusinessStep({ next, back }: StepProps) {
   );
   const booking = offer === "calendar" || offer === "booked";
   React.useEffect(() => {
-    if (booking) heading.current?.focus();
-    else if (returned.current) bookButton.current?.focus();
-  }, [booking]);
+    if (offer === "calendar") heading.current?.focus({ preventScroll: true });
+    else if (offer !== "offer" || returned.current)
+      actionButton.current?.focus({ preventScroll: true });
+  }, [offer]);
 
-  const panel = booking ? (
-    <div className="mx-auto flex w-full min-w-0 flex-col gap-4">
-      <h2 className="text-xl font-semibold" ref={heading} tabIndex={-1}>
+  const bookingPanel = booking && (
+    <div className="m-auto flex w-full min-w-0 max-w-lg flex-col gap-3">
+      <h2
+        className="self-start rounded-md bg-background px-3 py-2 text-base font-semibold max-[22rem]:ml-3"
+        ref={heading}
+        tabIndex={-1}
+      >
         Book a demo
       </h2>
       {offer === "booked" ? (
-        <p role="status">Your demo is booked.</p>
+        <p className="rounded-lg bg-card p-4" role="status">
+          Your demo is booked.
+        </p>
       ) : (
         <BookingCalendar
           onBooked={onBooked}
@@ -48,28 +55,9 @@ export function BusinessStep({ next, back }: StepProps) {
           place="onboarding"
         />
       )}
-      <div className="flex flex-wrap justify-end gap-2">
-        {offer === "calendar" && (
-          <Button
-            onClick={() => {
-              returned.current = true;
-              setOffer("offer");
-            }}
-            variant="ghost"
-          >
-            Back
-          </Button>
-        )}
-        <Button
-          onClick={next}
-          variant={offer === "booked" ? "default" : "ghost"}
-        >
-          {offer === "booked" ? "Continue" : "Not now"}
-        </Button>
-      </div>
     </div>
-  ) : undefined;
-  const backdrop = !booking && (
+  );
+  const backdrop = (
     <div
       aria-hidden
       className="absolute inset-0 bg-sidebar"
@@ -103,11 +91,7 @@ export function BusinessStep({ next, back }: StepProps) {
   );
 
   return (
-    <Stage
-      panel={panel}
-      panelKind={booking ? "booking" : "preview"}
-      previewBackdrop={backdrop}
-    >
+    <Stage bookingPanel={bookingPanel} previewBackdrop={backdrop}>
       <div className="flex flex-col gap-6" data-business-offer="">
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
@@ -118,22 +102,45 @@ export function BusinessStep({ next, back }: StepProps) {
             lead="Give everyone a Bot and manage how they work."
           />
         </div>
-        <StepReveal delay={0.12}>
+        <StepReveal
+          className={booking ? "hidden lg:block" : undefined}
+          delay={0.12}
+        >
           <ul className="list-disc space-y-2 pl-5 text-sm">
             <li>Run {PRODUCT} on your own servers.</li>
             <li>Use Bots in Slack and Microsoft Teams.</li>
             <li>Manage access and review audit logs.</li>
           </ul>
         </StepReveal>
-        {!booking && (
-          <>
-            {offer === "failed" && (
-              <p className="text-sm text-muted-foreground" role="status">
-                Couldn't load the calendar. Book a call opens it in your
-                browser.
-              </p>
-            )}
-            <StepReveal className="flex flex-wrap gap-2" delay={0.24}>
+        {offer === "failed" && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Couldn't load the calendar. Book a call opens it in your browser.
+          </p>
+        )}
+        <StepReveal className="flex flex-wrap gap-2" delay={0.24}>
+          {booking ? (
+            <>
+              {offer === "calendar" && (
+                <Button
+                  onClick={() => {
+                    returned.current = true;
+                    setOffer("offer");
+                  }}
+                  variant="ghost"
+                >
+                  Back
+                </Button>
+              )}
+              <Button
+                onClick={next}
+                ref={offer === "booked" ? actionButton : undefined}
+                variant={offer === "booked" ? "default" : "ghost"}
+              >
+                {offer === "booked" ? "Continue" : "Not now"}
+              </Button>
+            </>
+          ) : (
+            <>
               {back && (
                 <Button onClick={back} variant="ghost">
                   Back
@@ -143,7 +150,7 @@ export function BusinessStep({ next, back }: StepProps) {
                 Maybe later
               </Button>
               <Button
-                ref={bookButton}
+                ref={actionButton}
                 onClick={() => {
                   if (offer === "failed") {
                     window.open(BUSINESS_URL, "_blank", "noopener,noreferrer");
@@ -155,9 +162,9 @@ export function BusinessStep({ next, back }: StepProps) {
               >
                 {offer === "failed" ? "Book a call" : "Book a demo"}
               </Button>
-            </StepReveal>
-          </>
-        )}
+            </>
+          )}
+        </StepReveal>
       </div>
     </Stage>
   );

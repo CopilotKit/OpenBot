@@ -1029,6 +1029,107 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 
 describe.skipIf(!asked)("Onboarding after accepting terms", () => {
   for (const engine of engines) {
+    for (const window of [{ width: 1024, height: 640 }, PHONE]) {
+      test(`a tall Business calendar keeps its controls reachable at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        const page = await open(
+          "/onboarding?step=business",
+          server,
+          engine,
+          "dark",
+          window,
+          "no-preference",
+        );
+        const resizeErrors: string[] = [];
+        page.on("pageerror", (error) => {
+          if (error.message.includes("ResizeObserver loop"))
+            resizeErrors.push(error.message);
+        });
+        try {
+          await page.route("https://calendly.com/**", (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: '<body style="margin:0"><main style="height:1100px;padding:24px;box-sizing:border-box;background:#171719;color:white"><h2>Choose a time</h2><button style="margin-top:960px">Next</button></main></body>',
+            }),
+          );
+          const openCalendar = page.getByRole("button", {
+            name: "Book a demo",
+          });
+          await openCalendar.waitFor();
+          await style(page);
+          const left = page.locator("[data-business-offer]");
+          const before = await left.boundingBox();
+          const back = left.getByRole("button", { name: "Back" });
+          const frame = page.getByTitle("Booking calendar");
+          await openCalendar.click();
+          await back.press("Enter");
+          expect(await frame.count()).toBe(0);
+          expect(
+            await openCalendar.evaluate(
+              (button) => button === document.activeElement,
+            ),
+          ).toBe(true);
+          await openCalendar.press("Enter");
+          const pane = page.locator("[data-booking-panel]");
+          const content = page.frameLocator('iframe[title="Booking calendar"]');
+          await content
+            .getByRole("heading", { name: "Choose a time" })
+            .evaluate((_, origin) => {
+              parent.postMessage(
+                { event: "calendly.page_height", payload: { height: 1100 } },
+                origin,
+              );
+            }, ORIGIN);
+          await expectSettled(() =>
+            frame.evaluate((element) => element.getBoundingClientRect().height),
+          ).toBe(1100);
+          await style(page);
+          const sizes = await pane.evaluate((element) => ({
+            documentHeight: document.documentElement.scrollHeight,
+            paneHeight: element.clientHeight,
+            paneContent: element.scrollHeight,
+            documentOverflowX:
+              document.documentElement.scrollWidth > innerWidth,
+          }));
+          expect(sizes.documentOverflowX).toBe(false);
+          const notNow = left.getByRole("button", { name: "Not now" });
+          await notNow.waitFor();
+          const actions = await notNow.boundingBox();
+          expect(actions).not.toBeNull();
+          expect(actions!.y + actions!.height).toBeLessThanOrEqual(
+            window.height,
+          );
+          if (window.width >= 1024) {
+            expect(sizes.documentHeight).toBe(window.height);
+            expect(sizes.paneContent).toBeGreaterThan(sizes.paneHeight);
+            const after = await left.boundingBox();
+            expect(after?.width).toBe(before?.width);
+            expect(after?.y).toBe(before?.y);
+            expect(
+              await pane.evaluate((element) => {
+                element.scrollTop = element.scrollHeight;
+                return element.scrollTop;
+              }),
+            ).toBeGreaterThan(0);
+            expect(await page.evaluate(() => scrollY)).toBe(0);
+            await pane.evaluate((element) => {
+              element.scrollTop = 0;
+            });
+          } else {
+            expect(sizes.documentHeight).toBeGreaterThan(window.height);
+            expect(sizes.paneContent).toBe(sizes.paneHeight);
+          }
+          expect((await frame.boundingBox())?.width).toBeGreaterThanOrEqual(
+            320,
+          );
+          await shoot(page, "business-booking", engine, "dark", window);
+          expect(resizeErrors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
     for (const theme of THEMES) {
       test(`the AI picker and workspace preview show their artwork in ${theme}, in ${engine}`, async () => {
         const server = new FakeServer("toAgree");

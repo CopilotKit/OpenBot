@@ -127,11 +127,20 @@ test("the business offer stays usable when WebGL2 is unavailable", async () => {
   }
 });
 
-test("Book a demo opens the calendar in the step, and Not now is the only way on", async () => {
+test("booking keeps its controls with the offer and the prism behind the calendar", async () => {
   const view = await arrive();
+  const prism = view.container.querySelector("[data-business-art] canvas");
   fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
   expect((await calendar(view)).getAttribute("src")).toBe(BOOKING_CALENDAR);
-  expect(view.container.querySelector("[data-workspace-preview]")).toBeNull();
+  expect(prism).not.toBeNull();
+  expect(view.container.querySelector("[data-business-art] canvas")).toBe(
+    prism,
+  );
+  for (const name of ["Back", "Not now"]) {
+    expect(
+      view.getByRole("button", { name }).closest("[data-business-offer]"),
+    ).not.toBeNull();
+  }
   expect(buttons(view)).toEqual(["Back", "Not now"]);
 });
 
@@ -171,6 +180,9 @@ test("a booking made in the calendar turns Not now into Continue", async () => {
     );
   });
   await waitFor(() => expect(buttons(view)).toEqual(["Continue"]));
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: "Continue" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Continue" }));
   await atStep(view, "task");
 });
@@ -185,6 +197,9 @@ test("a calendar that can't load brings the card back with Book a call, which op
   expect(view.container.querySelector("iframe")).toBeNull();
   expect(view.container.querySelector("[data-business-offer]")).not.toBeNull();
   expect(buttons(view)).toEqual(["Back", "Maybe later", "Book a call"]);
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: "Book a call" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Book a call" }));
   expect(opened).toEqual([
     [OPENBOT_FOR_BUSINESS, "_blank", "noopener,noreferrer"],

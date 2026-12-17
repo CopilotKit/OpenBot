@@ -24,37 +24,35 @@ import { WorkspacePreview } from "./workspace-preview";
 export function Stage({
   children,
   panel,
-  panelKind = "preview",
+  bookingPanel,
   previewBackdrop,
 }: {
   children: ReactNode;
   panel?: ReactNode;
-  panelKind?: "preview" | "booking";
+  bookingPanel?: ReactNode;
   previewBackdrop?: ReactNode;
 }) {
   const setup = useSetup();
   const progress = setup?.progress;
   const reduced = useReducedMotionConfig();
+  const booking = Boolean(bookingPanel);
   const right =
     panel === undefined && setup ? (
       <WorkspacePreview
         backdrop={previewBackdrop}
+        covered={booking}
         identity={setup.identity}
         rows={setup.rows}
       />
     ) : (
       panel
     );
-  const booking = panelKind === "booking";
   return (
     <div
       className={cn(
         "grid min-h-dvh w-full flex-1",
         right && "gap-3 lg:gap-4 lg:p-4 xl:p-5",
-        right &&
-          (booking
-            ? "lg:grid-cols-2"
-            : "lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)]"),
+        right && "lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)]",
       )}
     >
       <DesktopDragStrip />
@@ -63,7 +61,7 @@ export function Stage({
           "flex min-w-0 flex-col px-6 pt-12 pb-8 sm:px-10",
           right &&
             "lg:px-9 lg:pt-5 xl:px-12 in-data-[desktop-titlebar=overlay]:pt-12",
-          booking && "hidden lg:flex",
+          booking && "max-lg:pb-0",
         )}
       >
         {right && (
@@ -101,36 +99,50 @@ export function Stage({
         )}
         {/* Keep the form at a readable measure while the preview takes the other pane. */}
         <div
-          className={cn("m-auto w-full py-10", right ? "max-w-md" : "max-w-lg")}
+          className={cn(
+            "m-auto w-full py-10",
+            right ? "max-w-md" : "max-w-lg",
+            booking && "max-lg:py-4",
+          )}
         >
           {children}
         </div>
       </div>
-      {right &&
-        (booking ? (
-          <div className="grid min-w-0 items-center rounded-lg bg-background px-4 py-16 sm:px-6 lg:bg-muted">
-            {right}
-          </div>
-        ) : (
-          <motion.div
-            animate={{ opacity: 1, x: 0 }}
-            aria-hidden
-            className="relative hidden min-w-0 overflow-hidden rounded-lg lg:block"
-            inert
-            initial={
-              reduced || (setup && setup.step !== "welcome")
-                ? false
-                : { opacity: 0, x: 12 }
-            }
-            transition={{
-              delay: reduced ? 0 : 0.12,
-              duration: reduced ? 0 : 0.45,
-              ease: SETTLE_EASE,
-            }}
-          >
-            {right}
-          </motion.div>
-        ))}
+      {right && (
+        <motion.div
+          animate={{ opacity: 1, x: 0 }}
+          aria-hidden={booking ? undefined : true}
+          className={cn(
+            "relative min-w-0 overflow-hidden rounded-lg",
+            !booking && "hidden lg:block",
+          )}
+          inert={!booking}
+          initial={
+            reduced || (setup && setup.step !== "welcome")
+              ? false
+              : { opacity: 0, x: 12 }
+          }
+          transition={{
+            delay: reduced ? 0 : 0.12,
+            duration: reduced ? 0 : 0.45,
+            ease: SETTLE_EASE,
+          }}
+        >
+          {right}
+          {/* Let the calendar grow inside its own pane on wide windows and with the page on narrow ones. */}
+          {bookingPanel && (
+            <motion.div
+              animate={{ opacity: 1 }}
+              className="relative flex flex-col px-3 py-4 max-[22rem]:px-0 sm:px-4 lg:absolute lg:inset-0 lg:overflow-y-auto lg:overscroll-contain lg:p-6"
+              data-booking-panel=""
+              initial={reduced ? false : { opacity: 0 }}
+              transition={{ duration: reduced ? 0 : 0.2, ease: SETTLE_EASE }}
+            >
+              {bookingPanel}
+            </motion.div>
+          )}
+        </motion.div>
+      )}
     </div>
   );
 }
