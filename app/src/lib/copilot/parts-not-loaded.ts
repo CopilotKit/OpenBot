@@ -4,6 +4,7 @@ import {
   PARTS_NOT_LOADED,
   type PartNotLoadedRead,
   readPartsNotLoaded,
+  samePart,
 } from "@openbot/shared/parts-not-loaded";
 import { useEffect, useState } from "react";
 
@@ -49,14 +50,36 @@ function listed(words: readonly string[]): string {
 /**
  * The note's words: what the Bot answered without, and why. "The Bot answered without your memory
  * and its apps, because they didn't load." Took too long, when every part was slow.
+ *
+ * An app that didn't answer a call during the run is named, as claude.ai says "Couldn't reach the
+ * MCP server" (claude.com/docs/connectors/building/troubleshooting, read 17 Dec 2026): "The Bot
+ * couldn't reach Notion, so it went on without it." Or "Notion didn't answer in time", when every
+ * named app was slow. A sentence of its own after the parts' one.
  */
 export function partsNotLoadedLine(parts: PartsNotLoaded): string {
-  const what = listed(parts.map(({ part }) => PART_WORDS[part]));
-  const they = parts.length === 1 ? "it" : "they";
-  const why = parts.every(({ reason }) => reason === "slow")
-    ? "took too long to load"
-    : "didn't load";
-  return `The Bot answered without ${what}, because ${they} ${why}.`;
+  const unnamed = parts.filter(({ name }) => !name);
+  const named = parts.filter(
+    (each): each is PartNotLoadedRead & { name: string } => Boolean(each.name),
+  );
+  const said: string[] = [];
+  if (unnamed.length > 0) {
+    const what = listed(unnamed.map(({ part }) => PART_WORDS[part]));
+    const they = unnamed.length === 1 ? "it" : "they";
+    const why = unnamed.every(({ reason }) => reason === "slow")
+      ? "took too long to load"
+      : "didn't load";
+    said.push(`The Bot answered without ${what}, because ${they} ${why}.`);
+  }
+  if (named.length > 0) {
+    const apps = listed(named.map(({ name }) => name));
+    const them = named.length === 1 ? "it" : "them";
+    said.push(
+      named.every(({ reason }) => reason === "slow")
+        ? `${apps} didn't answer in time, so the Bot went on without ${them}.`
+        : `The Bot couldn't reach ${apps}, so it went on without ${them}.`,
+    );
+  }
+  return said.join(" ");
 }
 
 /** Where a part is set up: the screen the note links to, and its button's words. */
@@ -127,8 +150,7 @@ export function watchPartsNotLoaded(
         for (const read of readPartsNotLoaded(
           (event as { value?: unknown }).value,
         ))
-          if (!pending.some(({ part }) => part === read.part))
-            pending.push(read);
+          if (!pending.some((kept) => samePart(kept, read))) pending.push(read);
         return;
       }
       if (pending.length === 0) return;
