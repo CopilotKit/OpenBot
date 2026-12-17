@@ -732,7 +732,13 @@ Both of these used to stop at this deployment's own tables, which was the only t
 while there was nothing to revoke with. Both now reach the broker.
 
 **Removing the app** revokes every person's connection to it at Composio, clears the rows, and then
-deletes the authorization config that enabling created. For an app whose secret people typed, that
+deletes the authorization config that enabling created. On a server with several organizations
+that share one Composio key, that config is shared: every organization that enables the app
+connects through the same one. So removing the app in one organization keeps the shared config
+while another organization still has the app, and the last organization to remove it deletes it.
+A config made on an organization's own OAuth client is that organization's alone and always goes
+with the app. Where each organization has its own Composio project (OpenBot Cloud), removing the
+app deletes that organization's configs. For an app whose secret people typed, that
 withdrawal again reaches only as far as Composio: their keys stay live at the vendor, and nobody is
 told to rotate one, because nobody here is looking at the screen. Re-adding the app afterwards starts empty
 rather than silently restoring everybody who had connected before.
