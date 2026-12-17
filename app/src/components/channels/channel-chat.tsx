@@ -18,6 +18,11 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
+import {
+  BotPauses,
+  useAnchoredPauses,
+} from "@/components/approvals/inline-approval";
+import { anchoredIn } from "@/components/channels/pause-anchors";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
   ANSWER_PROMPT,
@@ -4648,6 +4653,8 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A Bot's pauses that name the message they followed, for the transcript to draw after it.
+  const anchoredPauses = useAnchoredPauses(channel.threadId);
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -4688,6 +4695,7 @@ export function ChannelChat({
             // Remounted per conversation, so opening one puts the caret in its composer once.
             autoFocus
             threadId={channel.threadId}
+            pauses={anchoredPauses}
             voiceCall={
               call.available
                 ? {
@@ -4812,7 +4820,20 @@ export function ChannelChat({
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />
                 ) : null}
-                {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
+                {/*
+                 * What the Bot stopped its own run to ask, held by the server as an approval: the
+                 * same card as any approval, where the turn ended. A pause about a tool call is
+                 * drawn at that call instead.
+                 */}
+                <BotPauses
+                  anchored={anchoredIn(transcript)}
+                  threadId={channel.threadId}
+                />
+                {/*
+                 * The same, from a server that doesn't hold a Bot's pause: answered from this page,
+                 * as the next run's `resume`. A pause the server holds is marked as its own and is
+                 * never drawn here (`botRaisedInterrupts`), so nothing is drawn twice.
+                 */}
                 <BotApprovalNotice
                   agent={agent}
                   botName={botName}

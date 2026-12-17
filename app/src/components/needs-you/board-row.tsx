@@ -372,8 +372,9 @@ function RowText({
         <span
           className={cn(
             "mt-0.5 block text-[13px] text-muted-foreground",
+            // A long address still breaks to fit; a sentence breaks between its words, never inside one.
             whole
-              ? "line-clamp-none break-all"
+              ? "line-clamp-none wrap-anywhere"
               : open
                 ? "line-clamp-none whitespace-pre-wrap"
                 : "line-clamp-1",

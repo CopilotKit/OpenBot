@@ -6,8 +6,8 @@ import {
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ShareItem } from "@/components/approvals/action-details";
@@ -71,6 +71,14 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import {
+  isToolCallPause,
+  pauseChoices,
+  pauseArgs,
+  pauseSaid,
+  pauseTitle,
+} from "@/lib/bot-pause";
+import { channelListQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -162,9 +170,12 @@ function QuestionRow({
 function ApprovalDetails({
   action,
   className,
+  label = "What it would send",
 }: {
   action: WaitingRequest["action"];
   className?: string;
+  /** The list's name: what the lines are. A Bot's pause lists what it sent with its question. */
+  label?: string;
 }) {
   if (shareOf(action))
     return (
@@ -205,7 +216,7 @@ function ApprovalDetails({
   if (details.length === 0) return null;
   return (
     <dl
-      aria-label="What it would send"
+      aria-label={label}
       className={cn(
         "max-h-52 space-y-1 overflow-auto rounded bg-muted p-3 text-xs",
         className,
@@ -261,6 +272,33 @@ function RequestRow({
   const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
+  // A Bot's own pause: its question, and the answers it takes (`PauseAnswers`).
+  if (request.interrupt)
+    return (
+      <Item size="sm">
+        <ItemMedia variant="icon">
+          {isToolCallPause(request) ? (
+            <IconHandStop />
+          ) : (
+            <IconMessageQuestion />
+          )}
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-none">
+            {botName} asks: {pauseTitle(request, botName)}
+          </ItemTitle>
+          {request.action.policy ? (
+            <ItemDescription className="line-clamp-none">
+              {request.action.policy.reason}
+            </ItemDescription>
+          ) : null}
+          <PauseDetails request={request} />
+        </ItemContent>
+        <ItemFooter className="flex-wrap justify-start pl-11">
+          <PauseAnswers request={request} />
+        </ItemFooter>
+      </Item>
+    );
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -568,6 +606,7 @@ function RequestAnswers({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
+  if (request.interrupt) return <PauseAnswers more={more} request={request} />;
   return (
     <>
       {decision.error ? (
@@ -632,6 +671,165 @@ function RequestAnswers({
   );
 }
 
+/**
+ * The answers to a Bot's own pause, as a row offers them: the same buttons as an action's where it
+ * asks yes or no (Deny and Allow, with a tool call's standing answers in the menu where its policy
+ * allows them), only Deny once the Bot stopped waiting, and Answer where it asks for something to
+ * fill in, which opens the conversation at its card. A form is filled in on its card, never in a
+ * row.
+ */
+function PauseAnswers({
+  request,
+  more = null,
+}: {
+  request: WaitingRequest;
+  more?: ReactNode;
+}) {
+  const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const botName = useBotNames();
+  const title = pauseTitle(request, botName(request.action.botId));
+  const choices = pauseChoices(request, offersStandingRule(request.action));
+  const answerWith = answerProps(decision.isPending, (choice) =>
+    decision.mutate({ id: request.id, choice }),
+  );
+  const menu = (choices ?? []).filter(
+    (choice) => choice === "allow_conversation" || choice === "allow_always",
+  );
+  return (
+    <>
+      {decision.error ? (
+        <span className="text-destructive text-xs" role="alert">
+          {failureSaid(decision.error)}
+        </span>
+      ) : null}
+      {choices === null ? (
+        <AnswerInConversation request={request} title={title} />
+      ) : (
+        <>
+          {choices.includes("deny") ? (
+            <Button {...answerWith("deny")} size="sm" variant="outline">
+              {choices.includes("handled") ? "Don't do it" : "Deny"}
+            </Button>
+          ) : null}
+          {choices.includes("handled") ? (
+            <Button {...answerWith("handled")} size="sm">
+              I did it myself
+            </Button>
+          ) : null}
+          {choices.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              Allow
+            </Button>
+          ) : null}
+        </>
+      )}
+      {menu.length > 0 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                aria-label={`More for ${title}`}
+                size="icon-sm"
+                variant="ghost"
+              />
+            }
+          >
+            <IconDots />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
+            {menu.map((choice) => (
+              <DropdownMenuItem key={choice} {...answerWith(choice)}>
+                {APPROVAL_CHOICES[choice].label}
+              </DropdownMenuItem>
+            ))}
+            {more ? (
+              <>
+                <DropdownMenuSeparator />
+                {more}
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : more ? (
+        <RowMenu label={`More for ${title}`}>{more}</RowMenu>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Answer, for a Bot's pause that asks for something to fill in: opens the conversation it was asked
+ * in, where its card waits under the last message. The conversation is found in the person's list
+ * by its thread; one not in it opens the Bot's own page, which draws the same card.
+ */
+function AnswerInConversation({
+  request,
+  title,
+}: {
+  request: WaitingRequest;
+  title: string;
+}) {
+  const channels = useInfiniteQuery(channelListQueryOptions());
+  const channelId = channels.data?.find(
+    (channel) => channel.threadId === request.action.threadId,
+  )?.id;
+  return (
+    <Button
+      aria-label={`Answer: ${title}`}
+      render={
+        channelId ? (
+          <Link params={{ channelId }} to="/channel/$channelId" />
+        ) : (
+          <Link search={{ agent: request.action.botId }} to="/bot" />
+        )
+      }
+      size="sm"
+    >
+      Answer
+    </Button>
+  );
+}
+
+/**
+ * What a Bot said with its pause, a line each, for a row that has room for it, and what it sent
+ * with it (`pauseArgs`) in the same lines a tool's arguments show in. `said` false leaves out the
+ * words, for a row that shows them already.
+ */
+function PauseDetails({
+  request,
+  said = true,
+}: {
+  request: WaitingRequest;
+  said?: boolean;
+}) {
+  const botName = useBotNames();
+  const title = pauseTitle(request, botName(request.action.botId));
+  if (request.interrupt && isToolCallPause(request))
+    return <ApprovalDetails action={request.action} />;
+  const lines = said ? pauseSaid(request, title) : [];
+  const args = pauseArgs(request, title);
+  if (lines.length === 0 && !args) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {lines.length > 0 ? (
+        <div className="flex flex-col gap-1 text-sm" data-slot="bot-pause-said">
+          {lines.map((line) => (
+            <p className="whitespace-pre-wrap break-words" key={line}>
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {args ? (
+        <ApprovalDetails
+          action={{ ...request.action, args, target: null }}
+          label="What the Bot sent"
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /** Why an action waits on the person, in the words its policy gives, for a row's quiet line. */
 function requestReason(request: WaitingRequest): ReactNode {
   const { policy } = request.action;
@@ -650,6 +848,36 @@ function requestReason(request: WaitingRequest): ReactNode {
  * allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
+  if (request.interrupt) return <PauseBoardRow request={request} />;
+  return <ActionBoardRow request={request} />;
+}
+
+/**
+ * A Bot's own pause on the board: its question as the title, what the Bot said with it under it,
+ * and its answers on the right (`PauseAnswers`).
+ */
+function PauseBoardRow({ request }: { request: WaitingRequest }) {
+  const botName = useBotNames();
+  const title = pauseTitle(request, botName(request.action.botId));
+  const tool = isToolCallPause(request);
+  // What the Bot sent with its question shows open, as a tool's arguments do.
+  const sent = tool || pauseArgs(request, title) !== undefined;
+  return (
+    <BoardRow
+      actions={<PauseAnswers request={request} />}
+      detail={tool ? null : (pauseSaid(request, title)[0] ?? null)}
+      icon={tool ? <IconHandStop /> : <IconMessageQuestion />}
+      meta={[requestReason(request)]}
+      more={sent ? <PauseDetails request={request} said={false} /> : undefined}
+      open={sent}
+      title={title}
+      waiting
+      wholeDetail
+    />
+  );
+}
+
+function ActionBoardRow({ request }: { request: WaitingRequest }) {
   const titleOf = useAppTitleOf((lookup) =>
     approvalPhrase(request.action, undefined, lookup),
   );
@@ -757,7 +985,11 @@ export function useHeldAnswers(): (task: {
       return {
         actions: (more) => <RequestAnswers more={more} request={request} />,
         meta: [requestReason(request)],
-        more: <ApprovalDetails action={request.action} />,
+        more: request.interrupt ? (
+          <PauseDetails request={request} />
+        ) : (
+          <ApprovalDetails action={request.action} />
+        ),
       };
     const question = waiting.questions.find(
       (asked) =>

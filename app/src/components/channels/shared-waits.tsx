@@ -94,11 +94,24 @@ function MyApproval({
   // A heading with no subject names whose computer a command runs on (approvalPhrase).
   const whose = botName || "the Bot";
   const titleOf = useAppTitleOf((lookup) =>
-    wait.approval ? approvalPhrase(wait.approval.action, whose, lookup) : "",
+    wait.approval
+      ? approvalPhrase(
+          wait.approval.action,
+          whose,
+          lookup,
+          wait.approval.interrupt,
+        )
+      : "",
   );
   const approval = wait.approval;
   if (!approval) return null;
-  const title = approvalPhrase(approval.action, whose, titleOf);
+  // A Bot's own pause is titled by what it said, never by its `interrupt/<reason>` (`pausePhrase`).
+  const title = approvalPhrase(
+    approval.action,
+    whose,
+    titleOf,
+    approval.interrupt,
+  );
   const command = commandOf(approval.action);
   return (
     <section aria-label="Waiting for your approval">

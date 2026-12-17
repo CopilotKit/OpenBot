@@ -16779,7 +16779,7 @@ paths:
         - Approvals
       operationId: decideApproval
       summary: Decide an approval
-      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
+      description: 'Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person''s own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. A Bot''s own pause (interrupt) is answered back to the Bot as its run''s resume once every pause from that run is decided: one that asks for input takes allow_once with a response that matches its schema, or deny; a confirmation takes allow_once or deny; a pause past the time the Bot gave takes deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.'
       security:
         - webSession: []
         - appOAuth:
@@ -16797,6 +16797,12 @@ paths:
               allowOnce:
                 value:
                   decision: allow_once
+              answerBotPause:
+                value:
+                  decision: allow_once
+                  response:
+                    quarter: Q4
+                    includeDrafts: false
       responses:
         '200':
           description: The approval, as decided.
@@ -42558,6 +42564,47 @@ components:
           description: Which of the person's accounts at the app, where they hold several.
         policy:
           $ref: '#/components/schemas/ApprovalPolicyOutcome'
+    BotInterrupt:
+      type: object
+      description: 'Set when the approval is a Bot''s own pause: the Bot ended its run on an AG-UI interrupt to ask the person before it goes on. It is asked, listed and decided like any other approval, and the person''s answer goes back to the Bot as the run''s resume on the same conversation. For a pause about one of the Bot''s tool calls, action names that tool as the Bot called it; for any other, action.toolRef is interrupt/<reason>. Missing from an approval OpenBot asked for itself, and from a server that doesn''t turn a Bot''s pause into an approval.'
+      required:
+        - id
+        - reason
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The interrupt's id, as the Bot gave it.
+        reason:
+          type: string
+          minLength: 1
+          description: 'Why the Bot paused, as AG-UI names it. tool_call: approve one of its tool calls (action.toolCallId names it). input_required: it needs an answer shaped by responseSchema. confirmation: a yes or no not tied to a tool call. A Bot may send its own reason; an app draws one it doesn''t know from message and responseSchema.'
+        message:
+          type: string
+          description: What the Bot asks, in its own words.
+        title:
+          type: string
+          description: A title the Bot gave its question, for the card's heading.
+        description:
+          type: string
+          description: More the Bot said about its question, shown under the title.
+        responseSchema:
+          type: object
+          additionalProperties: true
+          description: The JSON Schema the answer must match, as the Bot sent it. When it is missing, or asks for one required true-or-false field and nothing else, the answer is a plain yes or no, given by the decision.
+        fieldLabels:
+          type: object
+          additionalProperties:
+            type: string
+          description: Labels the Bot gave the answer's fields, by the field's name in responseSchema, for a form drawn from it.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the Bot stops taking an answer. After it, the approval can only be denied.
+        afterMessageId:
+          type: string
+          minLength: 1
+          description: The conversation's last message when the Bot paused, so a screen draws the pause right after it, answered or not. Missing when the server doesn't know it.
     Approval:
       type: object
       description: One action a Bot asked a person about before running it.
@@ -42609,6 +42656,8 @@ components:
           $ref: '#/components/schemas/ApprovalLeft'
         action:
           $ref: '#/components/schemas/ApprovalAction'
+        interrupt:
+          $ref: '#/components/schemas/BotInterrupt'
     RespondToConversationQuestionRequest:
       type: object
       additionalProperties: false
@@ -50908,6 +50957,8 @@ components:
       properties:
         decision:
           $ref: '#/components/schemas/ApprovalDecision'
+        response:
+          description: 'The answer to a Bot''s own pause that asks for more than yes or no (an approval whose interrupt.responseSchema asks for more than one true-or-false field), sent with allow_once. It must match that schema, or the decision is refused. deny sends the Bot no answer. Leave it out for any other approval: it is ignored there. Any JSON value.'
     QuestionPage:
       type: object
       required:
@@ -69713,6 +69764,28 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+            answerDoesNotFit:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: 'This answer doesn''t fit what the Bot asked for: quarter is required.'
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            pauseExpired:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: The Bot stopped taking an answer to this. Deny it to let the conversation go on.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ApprovalsForbidden:
       description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode where an administrator turned it off for the organization (capability autoMode).
       headers:
@@ -78382,6 +78455,46 @@ components:
                 source: safety
                 reason: Sending a message asks first.
                 kind: sending
+          - id: 0b9e7a51-3c2d-4e8f-9a10-5b6c7d8e9f01
+            status: pending
+            decision: null
+            result: null
+            createdAt: '2026-11-14T09:10:02.118Z'
+            decidedAt: null
+            consumedAt: null
+            completedAt: null
+            action:
+              botId: finance-agent
+              toolRef: interrupt/input_required
+              effect: write
+              scope: finance-agent
+              threadId: 9a2b4c6d-8e0f-4a1b-9c3d-5e7f9a1b3c5d
+              policy:
+                behaviour: ask
+                source: default
+                reason: The Bot paused to ask you.
+            interrupt:
+              id: int_report_scope
+              reason: input_required
+              title: Which report?
+              message: Which quarter should I report on?
+              responseSchema:
+                type: object
+                required:
+                  - quarter
+                properties:
+                  quarter:
+                    type: string
+                    enum:
+                      - Q1
+                      - Q2
+                      - Q3
+                      - Q4
+                  includeDrafts:
+                    type: boolean
+              fieldLabels:
+                quarter: Quarter
+                includeDrafts: Include drafts
         nextCursor: null
     QuestionPageExample:
       summary: One question waiting, on the last page.

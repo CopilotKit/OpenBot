@@ -52,7 +52,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  AnchoredPauses,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
+import {
+  type AnchoredPause,
+  pauseRowsOf,
+} from "@/components/channels/pause-anchors";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import {
   BrowserWaitContext,
@@ -457,9 +464,16 @@ type ChatTranscriptProps = {
    * by the ids of what it said after the switch: a notice says so above the first of them.
    */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /**
+   * A Bot's pauses that name the message they followed (`useAnchoredPauses`), waiting or answered:
+   * each is drawn right after that message (`pauseRowsOf`). Read by the screen that owns the
+   * conversation, so the transcript draws without reading anything itself.
+   */
+  pauses?: readonly AnchoredPause[];
 };
 
 const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
+const NO_PAUSES: readonly AnchoredPause[] = [];
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -3718,6 +3732,7 @@ export function ChatTranscript({
   working,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
+  pauses = NO_PAUSES,
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
@@ -3824,6 +3839,30 @@ export function ChatTranscript({
     }
     close();
   }
+  /*
+   * A Bot's pauses that name the message they followed, waiting or answered, under the row that
+   * draws that message (`pauseRowsOf`): the line its turn's work folded into, or the subtask list it
+   * joined, where it was drawn in one.
+   */
+  const pausesUnder = pauseRowsOf(
+    messages,
+    items,
+    (item) => {
+      if (folds.inside.has(item.id))
+        for (const work of folds.at.values())
+          if (work.rows.some((row) => row.item.id === item.id)) return work.id;
+      if (inSubtaskList.has(item.id))
+        for (const [first, list] of subtaskLists)
+          if (
+            list.kind === "tools" &&
+            item.kind === "tools" &&
+            item.steps.every((step) => list.steps.includes(step))
+          )
+            return first;
+      return item.id;
+    },
+    pauses,
+  );
   /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
@@ -4713,6 +4752,11 @@ export function ChatTranscript({
               threadId={threadId}
             />
           ) : null}
+          {pausesUnder.has(work.id) ? (
+            <div className="mt-2">
+              <AnchoredPauses ids={pausesUnder.get(work.id) ?? []} />
+            </div>
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
@@ -4793,6 +4837,12 @@ export function ChatTranscript({
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
             />
+          </div>
+        ) : null}
+        {pausesUnder.has(item.id) ? (
+          // Inside the row it follows, as the refusal above is, for the same reason.
+          <div className="mt-2">
+            <AnchoredPauses ids={pausesUnder.get(item.id) ?? []} />
           </div>
         ) : null}
       </MessageScrollerItem>

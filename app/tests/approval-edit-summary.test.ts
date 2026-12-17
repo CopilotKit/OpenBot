@@ -145,3 +145,45 @@ test("a message's structure still reads as its words", () => {
     }).message,
   ).toBe("Thanks\nPipeline update – week 49");
 });
+
+test("a list of records reads one line per record", () => {
+  // A Bot's pause proposing steps, as a stock LangGraph agent sends them.
+  expect(
+    actionSummary({
+      steps: [
+        { description: "Pick a date", status: "enabled" },
+        { description: "Book the room", status: "enabled" },
+        { description: "Send the invites", status: "disabled" },
+      ],
+    }).rest,
+  ).toEqual([
+    {
+      label: "Steps",
+      value:
+        "Pick a date (enabled)\nBook the room (enabled)\nSend the invites (disabled)",
+    },
+  ]);
+  // Records with no words read as their values; a flag set reads as its name, one not set not at all.
+  expect(
+    actionSummary({
+      guests: [
+        {
+          email: "ada@example.com",
+          responseStatus: "accepted",
+          organizer: true,
+        },
+        {
+          email: "lin@example.com",
+          responseStatus: "needsAction",
+          organizer: false,
+        },
+      ],
+    }).where,
+  ).toEqual([
+    {
+      label: "Guests",
+      value:
+        "ada@example.com, accepted, organizer\nlin@example.com, needsAction",
+    },
+  ]);
+});

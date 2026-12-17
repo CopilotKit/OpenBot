@@ -364,10 +364,39 @@ export function approvalWords(
   return { action: words, place };
 }
 
+/** What a Bot's own pause says about itself (`BotInterrupt`): enough to title it. */
+export type PauseWords = { title?: string | null; message?: string | null };
+
+/** Whether an approval's `toolRef` is a Bot's pause that isn't about a tool call: `interrupt/<reason>`. */
+export function isPauseRef(toolRef: string): boolean {
+  return toolRef.startsWith("interrupt/");
+}
+
+/**
+ * A Bot's pause, titled in the Bot's own words: its title, else what it asked (its message), else
+ * "<Bot> paused to ask you". Never its `toolRef` (`interrupt/confirmation`) or an id. The server
+ * titles a pause by the same rule, in notifications and everywhere else, so a pause reads the same
+ * wherever it is listed. A pause about a tool call that has no title is titled by its tool, as any
+ * tool approval is (`approvalPhrase`): its message is worded for a terminal (`Approve "shell"?
+ * Input: {...}`), not for a heading.
+ */
+export function pausePhrase(
+  pause: PauseWords | undefined,
+  whose?: string,
+): string {
+  const title = pause?.title?.trim();
+  if (title) return title;
+  const message = pause?.message?.trim();
+  if (message) return message;
+  return `${upperFirst(whose ?? "the Bot")} paused to ask you`;
+}
+
 /**
  * What an approval waits on as one phrase, for a card's title and a task's waiting line: "send
  * email on Gmail", "click on example.com", and a file as its step and its Activity row name it,
- * "save a file todo.txt in share". A step on a whole folder is "in" it.
+ * "save a file todo.txt in share". A step on a whole folder is "in" it. A Bot's own pause is titled
+ * by what it said (`pausePhrase`), given as `pause`; given none, a pause still never reads as its
+ * `toolRef`.
  */
 export function approvalPhrase(
   action: {
@@ -386,7 +415,12 @@ export function approvalPhrase(
    */
   whose?: string,
   titleOf?: AppTitleOf,
+  /** The Bot's own pause the approval stands for (`Approval.interrupt`), which titles it. */
+  pause?: PauseWords | null,
 ): string {
+  // A Bot's pause is titled by what the Bot said (`pausePhrase`); a tool call's, without a title, by its tool.
+  if (isPauseRef(action.toolRef) || pause?.title?.trim())
+    return pausePhrase(pause ?? undefined, whose);
   const {
     action: words,
     place,
@@ -1291,6 +1325,12 @@ export function readableValue(value: unknown, depth = 0): string {
     const flat = value.every(
       (entry) => typeof entry !== "object" || entry === null,
     );
+    // A list of records (a plan's steps, a list of guests) reads one line per record.
+    if (value.length > 0 && value.every(recordOf))
+      return value
+        .map((entry) => recordLine(entry as Record<string, unknown>))
+        .filter(Boolean)
+        .join("\n");
     return value
       .map((entry) => readableValue(entry, depth + 1))
       .filter(Boolean)
@@ -1322,6 +1362,47 @@ export function readableValue(value: unknown, depth = 0): string {
 
 /** What the server shows in place of a value too deep to put on a card (`approvalPreview`). */
 const CUT = "…";
+
+/*
+ * A LIST OF RECORDS, ONE LINE EACH. FOUND ON THE REAL STACK (17 Dec 2026): a Bot's pause proposed
+ * steps, `[{ description: "Pick a date", status: "enabled" }, …]`, and read "Pick a date / enabled /
+ * Book the room / enabled", each record's words and codes on lines of their own, so nobody could tell
+ * where a step ended. A record whose values are all plain (no structure inside) is one line: its
+ * words, then its codes and numbers in brackets, "Pick a date (enabled)"; a record with no words is
+ * its values, "ada@example.com, accepted". A flag reads as its name where it is set, and not at all
+ * where it isn't. Any app, any shape.
+ */
+
+/** Whether a list entry is a record of plain values, read as one line (`recordLine`). */
+function recordOf(entry: unknown): boolean {
+  return (
+    !!entry &&
+    typeof entry === "object" &&
+    !Array.isArray(entry) &&
+    Object.values(entry).every(
+      (field) => field === null || typeof field !== "object",
+    )
+  );
+}
+
+/** A record of plain values as one line: its words, then the rest in brackets. */
+function recordLine(record: Record<string, unknown>): string {
+  const words: string[] = [];
+  const rest: string[] = [];
+  for (const [key, field] of Object.entries(record)) {
+    if (internalArg(key) || STRUCTURE_KEYS.has(key)) continue;
+    if (typeof field === "string") {
+      const text = field.trim();
+      if (!text || text === CUT) continue;
+      if (carriesWords(text, key, 0)) words.push(text);
+      else rest.push(codeWords(text));
+    } else if (typeof field === "number") rest.push(String(field));
+    else if (field === true) rest.push(keyWords(key));
+  }
+  if (words.length === 0) return rest.join(", ");
+  const said = words.join(" · ");
+  return rest.length > 0 ? `${said} (${rest.join(", ")})` : said;
+}
 
 /**
  * Whether a structure carries words a person wrote: a phrase anywhere in it, or a single word under

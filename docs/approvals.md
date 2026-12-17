@@ -246,16 +246,30 @@ can refuse commands there altogether. Settings → Approvals says this above its
 
 ## When a Bot asks by itself
 
-A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
-harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
-**asks before it goes on**, with the tool it wants to use and what it would give it:
+A Bot you connect can stop its own run to ask you something, as an agent harness's own approval
+gate does: before it uses one of its tools, to confirm a step, or to ask you to fill something in.
+OpenBot turns each of these into an approval, so it is asked on the same card as any other, saved,
+and listed under **Needs you** until you answer, even after you close the conversation or when a
+routine asked it.
 
-- **Allow** lets it go on.
-- **Don't allow** tells it no.
+- **Before one of its tools.** The card sits at that step of the conversation, with the tool and what
+  the Bot would give it, and offers the answers that tool's approval rules allow: **Allow once**,
+  **Allow for this conversation**, **Always allow** for this Bot's tool, and **Deny**. An admin's
+  rule still wins.
+- **A yes or no.** The card sits where the Bot stopped, with its question, and offers **Allow once**
+  and **Deny**.
+- **Something to fill in.** The card holds a short form built from what the Bot asked for: text,
+  numbers, a choice, a yes or no you switch on or off. A field marked with a star must be filled in. **Send answer** checks
+  each field first and says which one doesn't fit; **Don't answer** tells the Bot you didn't answer.
+  When the Bot asks for something the card can't show as a form, it says so, and offers only
+  **Don't answer**.
 
-Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
-and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the
-card says it waited too long, and **Continue without it** lets it go on without the answer.
+The Bot writes its own title, description and field names, so the card reads in its words. When the
+Bot gave the question a time limit and it has passed, the card says the Bot stopped taking an answer,
+and offers only **Deny**.
+
+Under **Needs you**, a yes or no is answered on its row with the same buttons. A question to fill in
+shows **Answer**, which opens the conversation at its card.
 
 ## What isn't recognized
 

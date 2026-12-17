@@ -158,7 +158,8 @@ test("the target of a waiting action is shown whole, however long", async () => 
   const view = draw(<BotNeedsYou agentId="expenses" />);
   const scope = await view.findByText(long.action.scope);
   expect(scope.className).toContain("line-clamp-none");
-  expect(scope.className).toContain("break-all");
+  // Breaks a long address anywhere to fit, and a sentence only between its words.
+  expect(scope.className).toContain("wrap-anywhere");
 });
 
 test("only what this Bot waits on is shown, and it can be decided here", async () => {
