@@ -577,7 +577,6 @@ test.each(["team", "personal"] as const)(
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(
@@ -585,6 +584,49 @@ test.each(["team", "personal"] as const)(
     );
   },
 );
+
+/*
+ * FOUND IN TESTING (16 Dec 2026): Ask before said "Choose Every change to approve routine edits", and
+ * Approval mode named only sending and posting, so with Auto on a tester read Auto as a way round
+ * Every change. Ask before sets what would ask and the approval mode decides who answers (the
+ * server, approvals/auto-mode.ts `liftable`). Each select is described by its row's sentence, and
+ * that sentence says who answers: Ask before names both modes, and Auto names the routine edits it
+ * answers and what still comes to the person.
+ */
+test("Ask before and Approval mode each say who answers what would ask, in Manual and in Auto", async () => {
+  inboxOverride = {
+    preferences: {
+      enabled: true,
+      autoReview: false,
+      hostCommands: "allow",
+      mode: "auto",
+      effectiveMode: "auto",
+    },
+    team: {
+      enforceAutoReview: false,
+      customRulesEnabled: true,
+      autoModeAvailable: true,
+      defaultMode: "auto",
+    },
+  };
+  const view = draw(<ApprovalSettings />);
+  const describedBy = (select: HTMLElement) =>
+    (
+      document.getElementById(select.getAttribute("aria-describedby") ?? "")
+        ?.textContent ?? ""
+    ).replace(/\s+/g, " ");
+  const askBefore = describedBy(
+    await view.findByRole("combobox", { name: "Ask before" }),
+  );
+  expect(askBefore).toMatch(/you in Manual/);
+  expect(askBefore).toMatch(/safety check in Auto/);
+  expect(askBefore).not.toMatch(/approve routine edits/);
+  const mode = describedBy(
+    view.getByRole("combobox", { name: "Approval mode" }),
+  );
+  expect(mode).toMatch(/In Auto, .*safety check answers.*routine edits/);
+  expect(mode).toMatch(/Deleting, sharing, paying, sign-in details/);
+});
 
 /*
  * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow for this Bot" was

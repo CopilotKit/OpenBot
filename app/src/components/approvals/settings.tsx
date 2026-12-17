@@ -99,6 +99,7 @@ function ModeRow({
       </ItemContent>
       <ItemActions>
         <LabelSelect
+          describedBy="approval-mode-description"
           disabled={autoOff || disabled}
           label={MODE_TITLE}
           labels={labels}

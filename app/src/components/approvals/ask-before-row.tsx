@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { IconHandStop } from "@/components/icons";
 import {
   Item,
@@ -36,6 +37,7 @@ export function AskBeforeRow({
   /** Drawn as a card of its own with its icon, as onboarding's preference rows are. */
   framed?: boolean;
 }) {
+  const descriptionId = useId();
   return (
     <Item size="sm" variant={framed ? "outline" : "default"}>
       {framed ? (
@@ -45,12 +47,13 @@ export function AskBeforeRow({
       ) : null}
       <ItemContent>
         <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>
-        <ItemDescription className="line-clamp-none">
+        <ItemDescription className="line-clamp-none" id={descriptionId}>
           {ASK_BEFORE_DESCRIPTION}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
         <LabelSelect
+          describedBy={descriptionId}
           disabled={disabled}
           label={ASK_BEFORE_TITLE}
           labels={ASK_BEFORE_LABELS}

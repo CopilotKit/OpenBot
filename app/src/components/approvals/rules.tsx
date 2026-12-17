@@ -85,6 +85,7 @@ export function useRuleWrites() {
 export function LabelSelect<T extends string>({
   id,
   label,
+  describedBy,
   labels,
   value,
   disabled,
@@ -94,6 +95,8 @@ export function LabelSelect<T extends string>({
   id?: string;
   /** The trigger's accessible name, where no visible label names it. */
   label?: string;
+  /** The id of the sentence beside it that says what the choices mean. */
+  describedBy?: string;
   labels: Record<T, string>;
   value: T;
   disabled?: boolean;
@@ -109,7 +112,12 @@ export function LabelSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-label={label} className={className} id={id}>
+      <SelectTrigger
+        aria-describedby={describedBy}
+        aria-label={label}
+        className={className}
+        id={id}
+      >
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectContent>

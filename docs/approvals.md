@@ -13,7 +13,8 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
 3. **Auto-review**, when you or the admin turn it on.
 4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
    **Every change**, in both editions. Onboarding's preferences offer the same **Ask before** row,
-   with the same two choices.
+   with the same two choices. Ask before chooses what would ask, not who answers: in Manual you
+   do, and in Auto OpenBot's safety check answers the routine edits Every change adds.
 
 When a Bot turns down one of your safety settings for you (Ask before to Risky changes,
 Auto-review off, Commands on your computer to Always allow, Approval mode to Auto), it asks you on
@@ -37,7 +38,11 @@ action](#one-action-at-a-time), which holds for every one of your Bots.
 | **Default** | You follow the mode your organization set for members who haven't chosen. The row says so. |
 
 Auto only decides sending, posting, and the ordinary changes Ask before or Auto-review would ask
-about. Deleting, sharing, paying, sign-in details and security settings ask you on a card in
+about. So with Ask before at **Every change** and Auto on, a routine edit is answered by the safety
+check, not by you; choose Manual to answer each one yourself. This is how Claude Cowork treats a
+tool that needs approval: in Manual it asks, and in Auto it "runs without asking you, unless an
+automated check flags the action as risky" ([Use Cowork safely](https://claude.com/docs/cowork/safety.md)).
+Deleting, sharing, paying, sign-in details and security settings ask you on a card in
 every mode, and so does a kind an admin closed, a rule that asks, and an action you set to
 **Always ask**. After three steps held back in a row, or twenty in one conversation, Auto asks you
 again on a card, as Claude Code's auto mode does. If the safety check gives no answer on a step (it

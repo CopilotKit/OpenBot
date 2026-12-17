@@ -128,8 +128,10 @@ export function TeamApprovalSettings() {
                       className="line-clamp-none"
                       id="auto-mode-available-description"
                     >
-                      In Auto, OpenBot's safety check approves safe steps for
-                      them. Off keeps everyone on Manual.
+                      In Auto, OpenBot's safety check answers instead of the
+                      member for sending, posting, and routine edits. Deleting,
+                      sharing, paying, and sign-in details still ask them. Off
+                      keeps everyone on Manual.
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
