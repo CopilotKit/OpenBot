@@ -131,7 +131,9 @@ function OpenBotSection({
                             ? `${formatBytes(memory)} in use`
                             : "Couldn't measure memory use.",
                       // Restart is the desktop app's supervisor bringing its own processes back.
-                      status.openbotRunning && !status.openbotHeld
+                      !status.native &&
+                      status.openbotRunning &&
+                      !status.openbotHeld
                         ? "Started before OpenBot Desktop last opened. Stop it, then start it again to restart."
                         : null,
                     ]
@@ -281,24 +283,28 @@ function MachineSection({
       title="Details"
     >
       <PageRows>
-        <Item size="sm">
-          <ItemContent>
-            {/* Docker or Podman, said as setup says it. Which one is in Copy diagnostics. */}
-            <ItemTitle>Software OpenBot runs on</ItemTitle>
-            {!status.engine && (
-              <ItemDescription className="line-clamp-none">
-                OpenBot needs this to run. If you use Docker Desktop, open it
-                and wait for it to start.
-              </ItemDescription>
-            )}
-          </ItemContent>
-          <ItemActions>
-            <span className="text-muted-foreground text-sm">
-              {status.engine ? "Running" : "Not running"}
-            </span>
-          </ItemActions>
-        </Item>
-        <Separator />
+        {!status.native && (
+          <>
+            <Item size="sm">
+              <ItemContent>
+                {/* Docker or Podman, said as setup says it. Which one is in Copy diagnostics. */}
+                <ItemTitle>Software OpenBot runs on</ItemTitle>
+                {!status.engine && (
+                  <ItemDescription className="line-clamp-none">
+                    OpenBot needs this to run. If you use Docker Desktop, open
+                    it and wait for it to start.
+                  </ItemDescription>
+                )}
+              </ItemContent>
+              <ItemActions>
+                <span className="text-muted-foreground text-sm">
+                  {status.engine ? "Running" : "Not running"}
+                </span>
+              </ItemActions>
+            </Item>
+            <Separator />
+          </>
+        )}
         <Item size="sm">
           <ItemContent>
             <ItemTitle>Installed in</ItemTitle>

@@ -15,6 +15,8 @@ export type DesktopPart = { name: string; memoryBytes: number | null };
 
 /** What the desktop app reports about what it runs here. */
 export type DesktopStatus = {
+  /** The native Self-Contained runtime does not use a container engine. */
+  native?: boolean;
   /** OpenBot answers on its own address, whoever started it. */
   openbotRunning: boolean;
   /**
