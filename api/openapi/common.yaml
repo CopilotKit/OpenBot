@@ -546,6 +546,7 @@ paths:
   /api/v2/organizations/{organizationId}/team-bots/{botId}/group-assignments/{group}: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots~1{botId}~1group-assignments~1{group}' }
   /api/v2/organizations/{organizationId}/team-bots/{botId}/answer-consent: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots~1{botId}~1answer-consent' }
   /api/v2/organizations/{organizationId}/people/{personId}/clear-team-bot-consents: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1clear-team-bot-consents' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/owner: { $ref: './bot-admin-roles.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1access~1owner' }
   /api/v2/organizations/{organizationId}/computers: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers' }
   /api/v2/organizations/{organizationId}/computers/stop: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1stop' }
   /api/v2/organizations/{organizationId}/computers/reset: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1reset' }

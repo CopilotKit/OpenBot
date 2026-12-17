@@ -8,6 +8,7 @@ import type {
   BotAccess,
   BotAccessCheck,
   BotAccessGrantRequest,
+  TransferBotOwnershipRequest,
 } from "../model";
 
 export const getGetBotAccessResponseMock = (): BotAccess => ({
@@ -152,6 +153,49 @@ export const getCheckBotAccessResponseMock = (): BotAccessCheck => ({
   ],
   conversationLevel: "read_reply",
   learning: { teaches: true, benefits: true },
+});
+
+export const getTransferBotOwnershipResponseMock = (): BotAccess => ({
+  botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+  owner: {
+    id: "7hq2m4n8c1y6tq0be3s5",
+    name: "Maya Chen",
+    email: "maya@example.com",
+    image: null,
+  },
+  grants: [
+    {
+      principal: {
+        type: "team",
+        id: "Tm4Qx8LpV2nWc7RbY1sKd0Ze",
+        name: "Sales",
+        memberCount: 12,
+      },
+      role: "user",
+      source: "team",
+      grantedBy: "7hq2m4n8c1y6tq0be3s5",
+      grantedAt: "2026-12-16T10:00:00Z",
+    },
+    {
+      principal: {
+        type: "user",
+        id: "2fn8w1c6y4tq7h0mbe3s",
+        name: "Omar Haddad",
+        email: "omar@example.com",
+        image: null,
+      },
+      role: "bot_admin",
+      source: "direct",
+      grantedBy: "7hq2m4n8c1y6tq0be3s5",
+      grantedAt: "2026-12-16T10:05:00Z",
+    },
+  ],
+  openToEveryone: false,
+  shareConversations: false,
+  shareLearning: true,
+  defaultConversationLevel: "read_reply",
+  defaultLearning: { teaches: true, benefits: true },
+  people: [],
 });
 
 export const getGetBotAccessMockHandler = (
@@ -312,9 +356,49 @@ export const getCheckBotAccessMockHandler = (
     options,
   );
 };
+
+export const getTransferBotOwnershipMockHandler = (
+  overrideResponse?:
+    | BotAccess
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string },
+            TransferBotOwnershipRequest
+          >
+        >[0],
+      ) => Promise<BotAccess> | BotAccess),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; botId: string },
+    TransferBotOwnershipRequest
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/access/owner",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string },
+          TransferBotOwnershipRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTransferBotOwnershipResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getBotAccessMock = () => [
   getGetBotAccessMockHandler(),
   getPutBotAccessGrantMockHandler(),
   getDeleteBotAccessGrantMockHandler(),
   getCheckBotAccessMockHandler(),
+  getTransferBotOwnershipMockHandler(),
 ];
