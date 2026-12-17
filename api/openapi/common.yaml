@@ -187,6 +187,7 @@ tags:
   - { name: Apps, description: "The apps the organization has added for its Bots to use, from the directory of apps it can add or by a server's address, and how apps are set up here." }
   - { name: Connections, description: "A person's connections to apps: the accounts they signed in with so their Bots can act there for them, and an app's one shared account when an administrator connects it for everybody." }
   - { name: Bot grants, description: "What each Bot may use: the app actions, skills and other Bots it was given, and each app as it stands for the person asking." }
+  - { name: Bot connectors, description: "Bot Admin: each app a Bot uses, with one level per action (Allowed, Ask first or Off), whose account it acts on, and adding an app to a Bot. A level is checked when the Bot calls the action, from its very next call; it never changes the tools a conversation started with. Only for organizations Bot Admin is on for." }
   - { name: App access requests, description: "A person asking an administrator to turn an app on, give it to a Bot, or connect its shared account." }
   - { name: Components, description: "The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read." }
   - { name: Skills, description: "Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization's. A skill adds no access: a Bot that runs one uses only the apps it can already use." }
@@ -388,6 +389,9 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1approve' }
   /api/v2/organizations/{organizationId}/apps/{appId}/team-grants: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1team-grants' }
   /api/v2/organizations/{organizationId}/people/{personId}/giveable-apps: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1giveable-apps' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors~1{appId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/levels: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors~1{appId}~1levels' }
   /api/v2/organizations/{organizationId}/app-access-requests: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests' }
   /api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests~1{appAccessRequestId}' }
   /api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests~1{appAccessRequestId}~1approve' }

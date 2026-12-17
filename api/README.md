@@ -28,6 +28,7 @@ not touch the same lines:
 | `apps.yaml` | The apps added to OpenBot, the app directory, app setup and each app's account mode and OAuth client |
 | `connections.yaml` | A person's connections to apps and their accounts, and an app's shared connection |
 | `bot-grants.yaml` | What a Bot was given: its grants and apps, giving and taking back an app, and app access requests |
+| `bot-admin-connectors.yaml` | Bot Admin: a Bot's connectors, one level per action (Allowed, Ask first or Off), whose account each acts on, and adding an app to a Bot |
 | `schedules.yaml` | Routines, check-ins and what they found, goals with their triggers and GitHub event sources, and a Bot's follow-ups |
 | `approvals.yaml` | Approvals and questions, approval rules and settings, reviewer guidance, boundaries, what-if, shared app accounts and folder access |
 | `organizations.yaml` | The organizations a person is a member of, and each one's members |
