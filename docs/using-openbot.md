@@ -270,6 +270,12 @@ would.
 - Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
   parts, and the note is drawn the same way.
 
+An app can also stop answering while the Bot is working. A Bot only reaches an app when it uses
+it, so an app that is down shows up then: "The Bot couldn't reach Notion, so it went on without
+it." The note sits above what the Bot says next and names each app once. Usually the app is down
+for a while, or its sign-in needs renewing. Open **Apps** in the sidebar to check its connection
+and reconnect it, then ask again.
+
 You can also ask any Bot what the note means.
 
 ## When your AI can't answer

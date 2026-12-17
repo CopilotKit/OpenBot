@@ -221,6 +221,60 @@ test("an answer given without parts of the Bot has OpenBot's note above it, with
   ).toEqual(["parts-not-loaded"]);
 });
 
+/** A run whose Notion call found Notion down: the call, its failure, the note, then the answer. */
+function notionDown(ids: Ids): BaseEvent[] {
+  return [
+    { type: EventType.RUN_STARTED, ...ids },
+    {
+      type: EventType.TOOL_CALL_START,
+      toolCallId: "c1",
+      toolCallName: "NOTION_SEARCH_PAGES",
+      parentMessageId: "a0",
+    },
+    { type: EventType.TOOL_CALL_ARGS, toolCallId: "c1", delta: "{}" },
+    { type: EventType.TOOL_CALL_END, toolCallId: "c1" },
+    {
+      type: EventType.TOOL_CALL_RESULT,
+      messageId: "r1",
+      toolCallId: "c1",
+      content: "The app had a temporary problem.",
+    },
+    {
+      type: EventType.CUSTOM,
+      name: "openbot.parts-not-loaded",
+      value: { parts: [{ part: "apps", reason: "failed", name: "Notion" }] },
+    },
+    { type: EventType.TEXT_MESSAGE_START, messageId: "a1", role: "assistant" },
+    {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId: "a1",
+      delta: "Here is your week.",
+    },
+    { type: EventType.TEXT_MESSAGE_END, messageId: "a1" },
+    { type: EventType.RUN_FINISHED, ...ids },
+  ] as unknown as BaseEvent[];
+}
+
+test("an app the Bot couldn't reach during the run is named above what it says next, with the way to Apps, and after a reload", async () => {
+  for (const _load of ["live", "reload"]) {
+    const view = await openAndRun(new ScriptedBot(notionDown));
+    const note = await waitFor(() =>
+      view.getByRole("note", { name: "Note from OpenBot" }),
+    );
+    expect(note.textContent).toContain(
+      "The Bot couldn't reach Notion, so it went on without it.",
+    );
+    expect(
+      [...note.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    ).toEqual(["/connections"]);
+    const answer = await waitFor(() => view.getByText("Here is your week."));
+    expect(
+      note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    cleanup();
+  }
+});
+
 test("a run where everything loaded draws no note", async () => {
   const view = await openAndRun(new ScriptedBot(answered));
   await waitFor(() => view.getByText("Here is your week."));
@@ -258,6 +312,18 @@ test("the note's words for one part, every part slow, and each screen once", () 
   ).toBe(
     "The Bot answered without your instructions, what it knows about you and its computer, because they took too long to load.",
   );
+  expect(
+    partsNotLoadedLine([
+      { part: "memory", reason: "failed" },
+      { part: "apps", reason: "failed", name: "Notion" },
+      { part: "apps", reason: "slow", name: "Linear" },
+    ]),
+  ).toBe(
+    "The Bot answered without your memory, because it didn't load. The Bot couldn't reach Notion and Linear, so it went on without them.",
+  );
+  expect(
+    partsNotLoadedLine([{ part: "apps", reason: "slow", name: "Linear" }]),
+  ).toBe("Linear didn't answer in time, so the Bot went on without it.");
   expect(
     partsNotLoadedFixes([
       { part: "instructions", reason: "failed" },
