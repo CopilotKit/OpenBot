@@ -1,0 +1,507 @@
+//! The native Personal server, with local object storage and an owned database transport.
+
+use crate::{
+    native_intelligence::{credential, free_port, pair, random_hex, run, Postgres},
+    native_lifecycle::create_private,
+    native_vnext::Profile,
+};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use openbot_desktop_lib::{
+    env::{ModelCredential, NO_KEY_NEEDED},
+    native_vnext_process::{Launch, OwnedChild},
+    problem::Problem,
+    quiet,
+};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{Read, Write},
+    net::{Ipv4Addr, TcpListener},
+    os::unix::fs::{FileTypeExt, MetadataExt},
+    path::{Path, PathBuf},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+use tokio::{net::UnixStream, sync::oneshot, task::JoinSet};
+use zeroize::Zeroizing;
+
+const LOGIN: &str = "desktop_openbot_login";
+const DB: &str = "openbot";
+const BOTS: &str = "/api/v2/organizations/default/bots";
+const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
+
+pub(super) struct OpenBot {
+    server: OwnedChild,
+    files: OwnedChild,
+    computer: Computer,
+    _database: DatabaseBridge,
+    install_token: Zeroizing<String>,
+}
+
+impl OpenBot {
+    pub(super) fn launch(
+        profile: &Profile,
+        root: &Path,
+        postgres: &mut Postgres,
+        api: &str,
+        project: &str,
+        model: ModelCredential,
+    ) -> Result<Self, Problem> {
+        let program = profile.verified_resource("openbot/bin/openbot", true)?;
+        let rustfs = profile.verified_resource("openbot/bin/rustfs", true)?;
+        let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+        let bucket = profile.verified_resource("openbot/bin/artifacts-bucket.mjs", false)?;
+        let psql = profile.verified_resource("intelligence/bin/psql", true)?;
+        let app = profile.verified_resource("openbot/app/dist/index.html", false)?;
+        let kit = profile.verified_resource("openbot/artifacts-kit/kit.json", false)?;
+        let tenant = profile.verified_resource("openbot/examples/fintech/channels.yaml", false)?;
+        profile.verified_resource("openbot/bin/esbuild", true)?;
+        profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
+        profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
+
+        let computer = Computer::launch(profile, root)?;
+        let private_socket = postgres.seal_for_openbot(root, &psql)?;
+        let database = DatabaseBridge::start(private_socket)?;
+        for user in ["desktop_unknown", postgres.owner()] {
+            let result = quiet::output_within(
+                Command::new(&psql)
+                    .env_clear()
+                    .env("PGHOST", "127.0.0.1")
+                    .env("PGPORT", database.port.to_string())
+                    .env("PGUSER", user)
+                    .env("PGPASSFILE", "/dev/null")
+                    .env("PGDATABASE", "postgres")
+                    .args(["-wXAt", "-c", "SELECT 1"]),
+                Duration::from_secs(3),
+            )
+            .map_err(openbot_problem)?;
+            if result.status.success() {
+                return Err(openbot_problem(
+                    "The native database transport admitted an unauthenticated connection.",
+                ));
+            }
+        }
+
+        let database_url = migrate(root, postgres, &psql, &program, database.port)?;
+        let files_root = root.join("openbot-objects");
+        create_private(&files_root, true)?;
+        let info = fs::symlink_metadata(&files_root).map_err(openbot_problem)?;
+        if !info.is_dir() || info.uid() != unsafe { libc::geteuid() } || info.mode() & 0o077 != 0 {
+            return Err(openbot_problem("Unsafe native OpenBot object directory."));
+        }
+        let access = credential(root, "NATIVE_OPENBOT_OBJECT_USER", random_hex)?;
+        let secret = credential(root, "NATIVE_OPENBOT_OBJECT_PASSWORD", random_hex)?;
+        let files_port = free_port()?;
+        let file_env = [
+            pair("RUSTFS_ADDRESS", format!("127.0.0.1:{files_port}")),
+            pair("RUSTFS_CONSOLE_ENABLE", "false"),
+            pair("RUSTFS_ACCESS_KEY", &**access),
+            pair("RUSTFS_SECRET_KEY", &**secret),
+        ];
+        let files = OwnedChild::launch(Launch {
+            executable: &rustfs,
+            directory: root,
+            args: &[files_root.into_os_string()],
+            env: &file_env,
+            port: files_port,
+            health_path: "/health/ready",
+            timeout: Duration::from_secs(20),
+        })
+        .map_err(|error| openbot_problem(format!("Owned RustFS: {error}")))?;
+        let mut environment = vec![
+            pair("ARTIFACTS_STORE", "s3"),
+            pair("ARTIFACTS_BUCKET", "openbot-native-artifacts"),
+            pair(
+                "ARTIFACTS_ENDPOINT",
+                format!("http://127.0.0.1:{files_port}"),
+            ),
+            pair("ARTIFACTS_REGION", "us-east-1"),
+            pair("ARTIFACTS_ACCESS_KEY_ID", &**access),
+            pair("ARTIFACTS_SECRET_ACCESS_KEY", &**secret),
+        ];
+        run(
+            Command::new(&bun)
+                .env_clear()
+                .current_dir(root)
+                .envs(environment.iter().cloned())
+                .arg("--no-env-file")
+                .arg(&bucket),
+            "Initialize and verify the versioned native object bucket",
+        )?;
+
+        let install_token = credential(root, "NATIVE_OPENBOT_INSTALL_TOKEN", random_hex)?;
+        if install_token.len() != 64 || !install_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(openbot_problem(
+                "Invalid saved native OpenBot installation token.",
+            ));
+        }
+        let encryption = credential(root, "NATIVE_OPENBOT_ENCRYPTION_KEY", || {
+            let bytes: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
+            STANDARD.encode(bytes)
+        })?;
+        let port = free_port()?;
+        let origin = format!("http://127.0.0.1:{port}");
+        let path = std::env::join_paths([
+            bun.parent().unwrap(),
+            Path::new("/usr/bin"),
+            Path::new("/bin"),
+        ])
+        .map_err(openbot_problem)?;
+        environment.extend([
+            pair("PATH", path),
+            pair("HOME", root),
+            pair("PORT", port.to_string()),
+            pair("SERVER_PORT", port.to_string()),
+            pair("DATABASE_URL", &**database_url),
+            pair("KEY_ENCRYPTION_KEY", &**encryption),
+            pair("OPENBOT_MANAGEMENT_ENABLED", "false"),
+            pair("OPENBOT_EDITION", "personal"),
+            pair("OPENBOT_SINGLE_USER", "true"),
+            pair("OPENBOT_NATIVE_SELF_CONTAINED", "true"),
+            pair("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true"),
+            pair("OPENBOT_INSTALL_TOKEN", &**install_token),
+            pair("OPENBOT_DESKTOP_HOST_TOKEN", random_hex()),
+            pair("OPENBOT_PUBLIC_URL", &origin),
+            pair("OPENBOT_APP_URL", &origin),
+            pair("OPENBOT_DEFAULT_BOT_ENGINE", "built-in"),
+            pair("AGENT_COMPUTER_URL", &computer.origin),
+            pair("COMPUTER_TOKEN", &**computer.token),
+            pair("OPENBOT_MODEL_CAPABILITIES_URL", "off"),
+            pair("APP_DIST_DIR", app.parent().unwrap()),
+            pair("ARTIFACTS_KIT_DIR", kit.parent().unwrap()),
+            pair("TENANT_PACKAGE_DIR", tenant.parent().unwrap()),
+            pair("INTELLIGENCE_API_URL", api),
+            pair("CPK_INTELLIGENCE_API_KEY", project),
+            pair("OTEL_SDK_DISABLED", "true"),
+        ]);
+        model_environment(&mut environment, model)?;
+        let server = OwnedChild::launch(Launch {
+            executable: &program,
+            directory: root,
+            args: &["server".into()],
+            env: &environment,
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(60),
+        })
+        .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))?;
+        let mut openbot = Self {
+            server,
+            files,
+            computer,
+            _database: database,
+            install_token,
+        };
+        openbot.prove()?;
+        Ok(openbot)
+    }
+
+    pub(super) fn prove(&mut self) -> Result<(), Problem> {
+        let denied = status(&mut self.server, BOTS, None)?;
+        let authorized = status(&mut self.server, BOTS, Some(&self.install_token))?;
+        let deployment = status(&mut self.server, DEPLOYMENT, Some(&self.install_token))?;
+        if denied != 403 || authorized != 200 || deployment != 200 {
+            return Err(openbot_problem(format!(
+                "Owned OpenBot access checks returned {denied}/{authorized}/{deployment} instead of 403/200/200."
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn stop(&mut self) -> Result<(), Problem> {
+        self.server.stop().map_err(openbot_problem)?;
+        self.computer.stop()?;
+        self.files.stop().map_err(openbot_problem)?;
+        Ok(())
+    }
+}
+
+fn status(server: &mut OwnedChild, path: &str, token: Option<&str>) -> Result<u16, Problem> {
+    let mut stream = server
+        .open_owned_connection(Instant::now() + Duration::from_secs(8))
+        .map_err(openbot_problem)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(openbot_problem)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(openbot_problem)?;
+    let host = stream.peer_addr().map_err(openbot_problem)?;
+    write!(stream, "GET {path} HTTP/1.0\r\nHost: {host}\r\n").map_err(openbot_problem)?;
+    if let Some(token) = token {
+        write!(stream, "X-OpenBot-Install-Token: {token}\r\n").map_err(openbot_problem)?;
+    }
+    write!(stream, "Connection: close\r\n\r\n").map_err(openbot_problem)?;
+    let mut prefix = [0; 13];
+    stream.read_exact(&mut prefix).map_err(openbot_problem)?;
+    let code = std::str::from_utf8(&prefix[9..12]).map_err(openbot_problem)?;
+    code.parse().map_err(openbot_problem)
+}
+
+fn model_environment(
+    env: &mut Vec<(OsString, OsString)>,
+    model: ModelCredential,
+) -> Result<(), Problem> {
+    match model {
+        ModelCredential::None => {}
+        ModelCredential::OpenAi { api_key } => env.push(pair("OPENAI_API_KEY", api_key)),
+        ModelCredential::Anthropic { api_key } => env.push(pair("ANTHROPIC_API_KEY", api_key)),
+        ModelCredential::Compatible {
+            base_url,
+            api_key,
+            model,
+            ..
+        } => {
+            let key = if api_key.is_empty() {
+                NO_KEY_NEEDED
+            } else {
+                &api_key
+            };
+            env.extend([
+                pair("OPENAI_BASE_URL", base_url),
+                pair("OPENAI_API_KEY", key),
+                pair("BOT_MODEL", model),
+            ]);
+        }
+        _ => {
+            return Err(Problem::refusal(
+                "Choose an API key or compatible model for this native preview.",
+            ))
+        }
+    }
+    Ok(())
+}
+
+fn migrate(
+    root: &Path,
+    postgres: &mut Postgres,
+    psql: &Path,
+    binary: &Path,
+    port: u16,
+) -> Result<Zeroizing<String>, Problem> {
+    let password = credential(root, "NATIVE_OPENBOT_DATABASE_PASSWORD", random_hex)?;
+    if password.len() != 64 || !password.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(openbot_problem(
+            "Invalid saved native OpenBot database credential.",
+        ));
+    }
+    postgres.admin_query(psql, "postgres", &format!(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{LOGIN}') THEN CREATE ROLE {LOGIN} NOLOGIN; END IF; END $$; ALTER ROLE {LOGIN} NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+    ))?;
+    if postgres
+        .admin_query(
+            psql,
+            "postgres",
+            "SELECT 1 FROM pg_database WHERE datname = 'openbot';",
+        )?
+        .stdout
+        .is_empty()
+    {
+        postgres.admin_query(
+            psql,
+            "postgres",
+            &format!("CREATE DATABASE {DB} OWNER {LOGIN};"),
+        )?;
+    }
+    postgres.admin_query(
+        psql,
+        "postgres",
+        "REVOKE CONNECT ON DATABASE openbot FROM PUBLIC;",
+    )?;
+    let elevation = Zeroizing::new(format!(
+        "ALTER ROLE {LOGIN} LOGIN SUPERUSER PASSWORD '{}';",
+        *password
+    ));
+    let url = Zeroizing::new(format!(
+        "postgres://{LOGIN}:{}@127.0.0.1:{port}/{DB}",
+        *password
+    ));
+    postgres.admin_query(psql, "postgres", &elevation)?;
+    let migrated = run(
+        Command::new(binary)
+            .env_clear()
+            .current_dir(root)
+            .env("DATABASE_URL", &**url)
+            .arg("migrate"),
+        "Apply the packaged OpenBot database migrations",
+    );
+    let roles = if migrated.is_ok() {
+        postgres
+            .admin_query(
+                psql,
+                "postgres",
+                &format!("GRANT openbot_app, openbot_system TO {LOGIN};"),
+            )
+            .map(|_| ())
+    } else {
+        Ok(())
+    };
+    if let Err(problem) = postgres.admin_query(
+        psql,
+        "postgres",
+        &format!("ALTER ROLE {LOGIN} NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"),
+    ) {
+        postgres.stop()?;
+        return Err(problem);
+    }
+    migrated?;
+    roles?;
+    let hardened = postgres.admin_query(psql, "postgres",
+        "SELECT count(*) = 3 AND bool_and(NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname IN ('desktop_openbot_login', 'openbot_app', 'openbot_system');")?;
+    if hardened.stdout != b"t\n" {
+        return Err(openbot_problem(
+            "Native OpenBot database roles were not demoted.",
+        ));
+    }
+    Ok(url)
+}
+
+struct DatabaseBridge {
+    port: u16,
+    stop: Option<oneshot::Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl DatabaseBridge {
+    fn start(socket: PathBuf) -> Result<Self, Problem> {
+        let info = fs::symlink_metadata(&socket).map_err(openbot_problem)?;
+        if !info.file_type().is_socket() || info.uid() != unsafe { libc::geteuid() } {
+            return Err(openbot_problem(
+                "The owned PostgreSQL socket is unavailable.",
+            ));
+        }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(openbot_problem)?;
+        let port = listener.local_addr().map_err(openbot_problem)?.port();
+        listener.set_nonblocking(true).map_err(openbot_problem)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(openbot_problem)?;
+        let (stop, mut stopped) = oneshot::channel();
+        let worker = thread::Builder::new().name("native-openbot-database".into()).spawn(move || {
+            runtime.block_on(async move {
+                let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
+                let mut connections = JoinSet::new();
+                loop {
+                    tokio::select! {
+                        _ = &mut stopped => break,
+                        _ = connections.join_next(), if !connections.is_empty() => (),
+                        incoming = listener.accept(), if connections.len() < 64 => {
+                            let Ok((mut incoming, peer)) = incoming else { break; };
+                            if !peer.ip().is_loopback() { continue; }
+                            let socket = socket.clone();
+                            connections.spawn(async move {
+                                if let Ok(mut outgoing) = UnixStream::connect(socket).await {
+                                    let _ = tokio::io::copy_bidirectional(&mut incoming, &mut outgoing).await;
+                                }
+                            });
+                        }
+                    }
+                }
+                connections.shutdown().await;
+            });
+        }).map_err(openbot_problem)?;
+        Ok(Self {
+            port,
+            stop: Some(stop),
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for DatabaseBridge {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn openbot_problem(detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        "OpenBot cannot start its native services.",
+        detail.to_string(),
+    )
+}
+
+#[cfg(test)]
+fn owned_directory(root: &Path, name: &str) -> Result<PathBuf, Problem> {
+    let path = root.join(name);
+    create_private(&path, true)?;
+    let info = fs::symlink_metadata(&path).map_err(openbot_problem)?;
+    if !info.is_dir() || info.uid() != unsafe { libc::geteuid() } || info.mode() & 0o077 != 0 {
+        return Err(openbot_problem("Unsafe native OpenBot service directory."));
+    }
+    Ok(path)
+}
+
+// The actual Computer is a hard runtime dependency. Its eventual production
+// implementation must own a fully isolated managed Computer. The host-local
+// child lacks shell parity and is used only to test the BASIC service transport.
+struct Computer {
+    origin: String,
+    token: Zeroizing<String>,
+    #[cfg(test)]
+    child: OwnedChild,
+}
+
+impl Computer {
+    #[cfg(not(test))]
+    fn launch(_: &Profile, _: &Path) -> Result<Self, Problem> {
+        Err(Problem::refusal(
+            "This native installation requires an owned managed Computer.",
+        ))
+    }
+
+    #[cfg(test)]
+    fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        let computer_program = profile.verified_resource("openbot/bin/openbot-computer", true)?;
+        let computer_token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
+        let computer_port = free_port()?;
+        let computer_workspace = owned_directory(root, "openbot-computer-workspace")?;
+        let computer_profiles = owned_directory(root, "openbot-computer-profiles")?;
+        let computer_home = owned_directory(root, "openbot-computer-home")?;
+        // The stock host-native mode disables shell execution and does not open Chrome until a
+        // browser action explicitly asks for it. Managed/headless mode assumes container isolation.
+        let computer_env = [
+            pair("PATH", "/usr/bin:/bin"),
+            pair("HOME", computer_home),
+            pair("PORT", computer_port.to_string()),
+            pair("COMPUTER_TOKEN", &**computer_token),
+            pair("COMPUTER_BIND", "127.0.0.1"),
+            pair("COMPUTER_BROWSER_BACKEND", "local-chrome"),
+            pair("COMPUTER_BROWSER_MODE", "headed"),
+            pair("COMPUTER_PERSON_ID", "personal"),
+            pair("COMPUTER_SEPARATE_WORKSPACES", "on"),
+            pair("OPENBOT_EDITION", "personal"),
+            pair("WORKSPACE_DIR", computer_workspace),
+            pair("PROFILES_DIR", computer_profiles),
+        ];
+        let computer = OwnedChild::launch(Launch {
+            executable: &computer_program,
+            directory: root,
+            args: &[],
+            env: &computer_env,
+            port: computer_port,
+            health_path: "/health/working",
+            timeout: Duration::from_secs(25),
+        })
+        .map_err(|error| openbot_problem(format!("Owned Computer: {error}")))?;
+        Ok(Self {
+            origin: format!("http://127.0.0.1:{computer_port}"),
+            token: computer_token,
+            child: computer,
+        })
+    }
+
+    fn stop(&mut self) -> Result<(), Problem> {
+        #[cfg(test)]
+        self.child.stop().map_err(openbot_problem)?;
+        Ok(())
+    }
+}

@@ -3,6 +3,16 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 
+struct StopNativeOnPanic<F: Fn()>(F);
+
+impl<F: Fn()> Drop for StopNativeOnPanic<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)()));
+        }
+    }
+}
+
 #[tauri::command]
 async fn prepare_installation<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -155,6 +165,23 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         }),
     );
     if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE") {
+        let prepared: serde_json::Value = serde_json::from_slice(&published).unwrap();
+        let prepared_id = &prepared["installation_id"];
+        let _stop_on_panic = StopNativeOnPanic(|| {
+            let _ = invoke(
+                "run_local_eval",
+                serde_json::json!({"attempt":"stop-unwound-native-fixture", "action":"stop", "stack":prepared_id}),
+            );
+        });
+        let aimock = std::env::var_os("OPENBOT_TEST_NATIVE_OPENBOT").map(|_| {
+            let aimock = std::env::var("OPENBOT_TEST_NATIVE_AIMOCK")
+                .expect("set the owned local aimock endpoint");
+            let url = reqwest::Url::parse(&aimock).unwrap();
+            assert_eq!(url.host_str(), Some("127.0.0.1"));
+            assert!(url.port().is_some());
+            assert_eq!(url.scheme(), "http");
+            aimock
+        });
         assert!(
             setup.is_err(),
             "setup started before a signed license was imported"
@@ -180,7 +207,36 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         assert_eq!(report["outcome"], "completed");
         assert_eq!(report["readiness"], "ready");
         assert_eq!(report["licence"], "valid");
+        assert_eq!(report["stack"]["urls"]["gateway"], "");
         let id = &report["stack"]["id"];
+        let start_openbot = |aimock: &str| {
+            invoke(
+                "start_stack",
+                serde_json::json!({
+                    "root": root, "apiUrl": "",
+                    "gatewayWsUrl": "",
+                    "harness": null, "model": {
+                        "provider": "openai-compatible", "login": "endpoint", "baseUrl": aimock,
+                        "model": "gpt-5.6-terra", "apiKey": "synthetic-aimock-fixture"
+                    }
+                }),
+            )
+        };
+        if let Some(aimock) = &aimock {
+            let start = start_openbot(aimock);
+            println!("ordinary native Desktop Start {start:?}");
+            if start.is_err() {
+                invoke(
+                    "run_local_eval",
+                    serde_json::json!({"attempt":"stop-failed-native-openbot", "action":"stop", "stack":id}),
+                )
+                .unwrap();
+            }
+            assert!(
+                start.is_ok(),
+                "the entitled native installation should start OpenBot"
+            );
+        }
         let stopped = invoke(
             "run_local_eval",
             serde_json::json!({
@@ -192,6 +248,12 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         let restarted = attempt().unwrap();
         assert_eq!(restarted["readiness"], "ready");
         assert_eq!(restarted["stack"]["id"], *id);
+        assert_eq!(restarted["stack"]["urls"]["gateway"], "");
+        if let Some(aimock) = &aimock {
+            let start = start_openbot(aimock);
+            println!("ordinary native Desktop same-root restart {start:?}");
+            start.unwrap();
+        }
         let stopped = invoke(
             "run_local_eval",
             serde_json::json!({

@@ -23,6 +23,8 @@ mod key_menu;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_intelligence;
 mod native_lifecycle;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod native_openbot;
 mod native_operator_license_commands;
 mod native_vnext;
 mod notice;
@@ -6055,10 +6057,30 @@ async fn start_stack<R: tauri::Runtime>(
 ) -> Result<(), openbot_desktop_lib::problem::Problem> {
     desktop_connected::local_only(&app)?;
     if let Some(profile) = native_profile(&app)? {
-        return Err(native_lifecycle::enrollment_blocker(
-            profile,
-            &stack::root_from(&root),
-        ));
+        let root = profile.root(Some(&stack::root_from(&root)))?;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            if security_floor_block(&app).is_some()
+                || app.state::<Shell>().updating.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return Err(Problem::refusal("Finish updating OpenBot before starting native services."));
+            }
+            return tauri::async_runtime::spawn_blocking(move || {
+                let shell = app.state::<Shell>();
+                let _startup = shell.startup.lock().unwrap();
+                let profile = native_profile(&app)?.expect("verified profile cannot change");
+                let root = profile.root(Some(&root))?;
+                let mut owned = shell.native_intelligence.lock().unwrap();
+                let intelligence = owned.as_mut().ok_or_else(|| native_lifecycle::enrollment_blocker(profile, &root))?;
+                if harness.is_some() {
+                    return Err(Problem::refusal("This native preview uses OpenBot’s built-in Bot."));
+                }
+                let model = start_stack_credential(&root, model)?;
+                intelligence.start_openbot(profile, &root, model)
+            }).await.map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
+        }
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        return Err(native_lifecycle::enrollment_blocker(profile, &root));
     }
     let asked = std::time::Instant::now();
     // The choices, never the values: which provider and how, not the key or the address.

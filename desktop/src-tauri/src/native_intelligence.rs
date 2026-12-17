@@ -2,6 +2,7 @@
 
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
+    native_openbot::OpenBot,
     native_vnext::Profile,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -32,7 +33,15 @@ const LOGIN: &str = "desktop_runtime";
 const ORG: &str = "OpenBot Desktop";
 const TIMEOUT: Duration = Duration::from_secs(120);
 
+pub(super) fn free_port() -> Result<u16, Problem> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(lifecycle)
+}
+
 pub(super) struct Intelligence {
+    openbot: Option<OpenBot>,
     api: OwnedChild,
     postgres: Postgres,
     _lock: File,
@@ -132,10 +141,7 @@ impl Intelligence {
         if !metadata.is_dir() || !private_owner(&metadata) {
             return Err(lifecycle("Unsafe native Intelligence object directory."));
         }
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .and_then(|listener| listener.local_addr())
-            .map_err(lifecycle)?
-            .port();
+        let port = free_port()?;
         let origin = format!("http://127.0.0.1:{port}");
         let mut env = vec![
             pair("PATH", "/usr/bin:/bin"),
@@ -209,6 +215,7 @@ impl Intelligence {
             cause: None,
         };
         Ok(Self {
+            openbot: None,
             api,
             postgres,
             _lock: lock,
@@ -224,12 +231,46 @@ impl Intelligence {
     }
 
     pub(super) fn stop(&mut self) -> Result<Report, Problem> {
+        if let Some(openbot) = self.openbot.as_mut() {
+            openbot.stop()?;
+            self.openbot.take();
+        }
         self.api.stop().map_err(lifecycle)?;
         self.postgres.stop()?;
         let mut report = self.report.clone();
         report.readiness = Readiness::Stopped;
         report.checks_passed = false;
         Ok(report)
+    }
+
+    pub(super) fn start_openbot(
+        &mut self,
+        profile: &Profile,
+        root: &Path,
+        model: openbot_desktop_lib::env::ModelCredential,
+    ) -> Result<(), Problem> {
+        let report = self.report()?;
+        let stack = report
+            .stack
+            .as_ref()
+            .ok_or_else(|| lifecycle("The owned Intelligence stack is missing."))?;
+        if stack.app_paths.as_slice() != [root.to_string_lossy().as_ref()] {
+            return Err(lifecycle(
+                "Native Intelligence belongs to a different installation.",
+            ));
+        }
+        if let Some(openbot) = &mut self.openbot {
+            return openbot.prove();
+        }
+        self.openbot = Some(OpenBot::launch(
+            profile,
+            root,
+            &mut self.postgres,
+            &stack.urls.api,
+            &self.project_key,
+            model,
+        )?);
+        Ok(())
     }
 }
 
@@ -366,10 +407,11 @@ fn owned_get(api: &mut OwnedChild, path: &str, key: &str) -> Result<Value, Probl
         .map_err(|_| lifecycle(format!("Invalid owned API response to {path}.")))
 }
 
-struct Postgres {
+pub(super) struct Postgres {
     child: Child,
     socket: PrivateSocket,
     user: String,
+    admin: Option<Zeroizing<String>>,
 }
 
 impl Postgres {
@@ -410,6 +452,7 @@ impl Postgres {
             child,
             socket,
             user,
+            admin: None,
         };
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
@@ -448,7 +491,90 @@ impl Postgres {
         Ok(url)
     }
 
-    fn stop(&mut self) -> Result<(), Problem> {
+    pub(super) fn seal_for_openbot(
+        &mut self,
+        root: &Path,
+        psql: &Path,
+    ) -> Result<PathBuf, Problem> {
+        if self.admin.is_none() {
+            let password = credential(root, "NATIVE_POSTGRES_ADMIN_PASSWORD", random_hex)?;
+            if !password.bytes().all(|byte| byte.is_ascii_hexdigit()) || password.len() != 64 {
+                return Err(lifecycle(
+                    "Invalid native PostgreSQL administrator credential.",
+                ));
+            }
+            let sql = Zeroizing::new(format!("ALTER ROLE CURRENT_USER PASSWORD '{}';", *password));
+            self.admin_query(psql, "postgres", &sql)?;
+            let replacement = self
+                .socket
+                .0
+                .join(format!("pg-hba-{}", Uuid::new_v4().simple()));
+            let mut file = private_record(&replacement)?;
+            file.write_all(b"local openbot desktop_openbot_login scram-sha-256\nlocal all desktop_openbot_login reject\nlocal intelligence_app desktop_runtime scram-sha-256\nlocal all desktop_runtime reject\nlocal all all scram-sha-256\n").map_err(lifecycle)?;
+            file.sync_all().map_err(lifecycle)?;
+            fs::rename(replacement, self.socket.0.join("pg_hba.conf")).map_err(lifecycle)?;
+            self.admin = Some(password);
+            if self.child.try_wait().map_err(lifecycle)?.is_some()
+                || unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGHUP) } != 0
+            {
+                return Err(lifecycle(
+                    "Could not reload the owned PostgreSQL authentication rules.",
+                ));
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let without_password = quiet::output_within(
+                Command::new(psql)
+                    .env_clear()
+                    .env("PGHOST", &self.socket.0)
+                    .env("PGUSER", &self.user)
+                    .env("PGDATABASE", "postgres")
+                    .args(["-wXAt", "-c", "SELECT 1"]),
+                Duration::from_millis(500),
+            );
+            if without_password.is_ok_and(|output| !output.status.success()) {
+                let rules = self.admin_query(psql, "postgres", "SELECT count(*) = 5 AND bool_and(error IS NULL AND type = 'local' AND auth_method IN ('scram-sha-256', 'reject')) FROM pg_hba_file_rules;")?;
+                if rules.stdout == b"t\n" {
+                    return Ok(self.socket.0.join(".s.PGSQL.5432"));
+                }
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+        Err(lifecycle(
+            "Required private PostgreSQL SCRAM rules could not be verified.",
+        ))
+    }
+
+    pub(super) fn admin_query(&self, psql: &Path, db: &str, sql: &str) -> Result<Output, Problem> {
+        let path = self
+            .socket
+            .0
+            .join(format!("sql-{}", Uuid::new_v4().simple()));
+        let mut input = private_record(&path)?;
+        input.write_all(sql.as_bytes()).map_err(lifecycle)?;
+        drop(input);
+        let mut command = Command::new(psql);
+        command
+            .env_clear()
+            .env("PGHOST", &self.socket.0)
+            .env("PGUSER", &self.user)
+            .env("PGDATABASE", db)
+            .args(["-wXqAt", "-v", "ON_ERROR_STOP=1", "-f"])
+            .arg(&path);
+        if let Some(password) = &self.admin {
+            command.env("PGPASSWORD", &**password);
+        }
+        let output = run(&mut command, "Apply native PostgreSQL setup step");
+        fs::remove_file(path).map_err(lifecycle)?;
+        output
+    }
+
+    pub(super) fn owner(&self) -> &str {
+        &self.user
+    }
+
+    pub(super) fn stop(&mut self) -> Result<(), Problem> {
         for signal in [libc::SIGINT, libc::SIGQUIT] {
             if self.child.try_wait().map_err(lifecycle)?.is_some() {
                 return Ok(());
@@ -530,7 +656,7 @@ fn private_file(metadata: &fs::Metadata) -> bool {
     metadata.is_file() && private_owner(metadata)
 }
 
-fn credential(
+pub(super) fn credential(
     root: &Path,
     name: &str,
     mint: impl FnOnce() -> String,
@@ -543,15 +669,15 @@ fn credential(
     Ok(secret)
 }
 
-fn random_hex() -> String {
+pub(super) fn random_hex() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-fn pair(name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> (OsString, OsString) {
+pub(super) fn pair(name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> (OsString, OsString) {
     (name.as_ref().into(), value.as_ref().into())
 }
 
-fn run(command: &mut Command, step: &str) -> Result<Output, Problem> {
+pub(super) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> {
     let output = quiet::output_within(command, TIMEOUT)
         .map_err(|error| lifecycle(format!("{step}: {error}")))?;
     if output.status.success() {
