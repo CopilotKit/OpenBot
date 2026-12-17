@@ -101,8 +101,6 @@ jobs:
       # (scripts/ci-changes.ts, liveDraft).
       pull-requests: read
     outputs:
-      # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
       static: ${{ steps.decide.outputs.static }}
       api: ${{ steps.decide.outputs.api }}
       mobile: ${{ steps.decide.outputs.mobile }}
@@ -180,6 +178,8 @@ jobs:
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -664,7 +664,7 @@ jobs:
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - name: The live channels' breaking-change check works
         run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
       - name: No breaking change to the live channels against the base branch
@@ -849,7 +849,7 @@ jobs:
       # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # The app's real-browser tests: a running step's words
       # under reduced motion, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
@@ -1120,7 +1120,7 @@ jobs:
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Found from the tree (scripts/browser-files.ts): every app test that chooses its engines.
       # One file per two of the runner's cores, as scripts/ci-run-tests.ts's browserParallel: eight
       # on 16 cores, two on a fork's 4. A fixed eight on 8 cores ran a browser page per core and
@@ -1229,7 +1229,7 @@ jobs:
         working-directory: desktop
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Found from the tree, as in the jobs above, so scripts/ci-changes.ts can tell this job covers
       # the file and a change to it does not run it a second time in `tests (changed files)`. Paths
       # from desktop/. Under scripts/flaky-tests.ts, as the lists above.
@@ -1302,7 +1302,7 @@ jobs:
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Under scripts/flaky-tests.ts, as the lists above.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-soak)
@@ -1376,7 +1376,7 @@ jobs:
       # below, which they run, holds no token.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # This shard's tests, failing on a failed test or on a count it cannot read. The floor under the
       # count is the suite's, so the `tests` job checks it on the sum of the shards. A failed test
       # runs once more, and a test set aside does not fail the shard (scripts/flaky-tests.ts).
@@ -1489,7 +1489,7 @@ jobs:
         working-directory: desktop
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # The print-page test serves the shipped HTML, styles and assets from app/dist.
       - name: Build the print page and app assets
         if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
@@ -1554,7 +1554,7 @@ jobs:
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
@@ -1635,7 +1635,7 @@ jobs:
       # The tests set aside, as `changes` read them for the run.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # aimock, which serves every model answer a test needs (shared/aimock.py), from its own lock
       # at the version the repository pins for the TypeScript tests (package.json; the guard in
       # scripts/no-hand-made-model-servers.test.ts keeps the two the same). It has no dependencies
@@ -1739,7 +1739,7 @@ jobs:
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 tests/compose.test.ts
       - run: docker compose --env-file /dev/null --profile harness config --format json >/dev/null
         env:
