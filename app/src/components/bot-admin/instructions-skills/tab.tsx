@@ -45,7 +45,7 @@ export function InstructionsSkillsTab({
     <div className="flex min-h-[32rem] flex-wrap overflow-hidden rounded-xl border bg-card">
       <nav
         aria-label="Instructions and skills"
-        className="flex max-w-72 flex-1 basis-60 flex-col gap-px border-r bg-muted/40 p-2"
+        className="flex flex-1 basis-52 flex-col gap-px border-r sm:max-w-64 bg-muted/40 p-2"
       >
         {roots.map((root) => (
           <div className="flex flex-col gap-px" key={root.id}>
@@ -119,7 +119,7 @@ export function InstructionsSkillsTab({
           </div>
         ))}
       </nav>
-      <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-3 px-5 py-4">
+      <div className="flex min-w-0 flex-[999_1_24rem] flex-col gap-3 px-5 py-4">
         {open && openRoot ? openRoot.renderFile(open) : null}
       </div>
     </div>

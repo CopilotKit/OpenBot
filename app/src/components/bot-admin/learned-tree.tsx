@@ -349,7 +349,10 @@ function LearnedFile({
               isMarkdown(entry.file) ? "min-h-64" : "min-h-64 font-mono text-xs"
             }
             onChange={(event) => setDraft(event.target.value)}
+            spellCheck={isMarkdown(entry.file)}
             value={draft}
+            // Code keeps its lines, as an editor does; prose wraps.
+            wrap={isMarkdown(entry.file) ? "soft" : "off"}
           />
         ) : text === null ? (
           <p className="text-muted-foreground text-sm">
