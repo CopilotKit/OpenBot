@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -36,6 +37,7 @@ import {
   routineSpokeLast,
 } from "@/lib/channels/queries";
 import { hasUnseenActivity, isUnread } from "@/lib/channels/unread";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   getHotkey,
   hotkeyAriaShortcuts,
@@ -54,10 +56,12 @@ import {
   useMessageListEmphasis,
 } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
+import { useConversationWaiting } from "../chief-of-staff/needs-you-count";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Channel } from "./channel";
 import { ChannelPagination } from "./channel-pagination";
+import { ChiefOfStaffRows } from "./chief-of-staff-row";
 import { rosterItems, VirtualRoster } from "./virtual-roster";
 
 /**
@@ -221,6 +225,8 @@ function ChannelRow({
     select: (params) =>
       isUnread(channel, (params as { channelId?: string }).channelId),
   });
+  // What it is stopped on the person for, from Needs you: said on the row, with an amber dot.
+  const waiting = useConversationWaiting(channel.id);
   return (
     <motion.div
       animate={{ opacity: 1, transform: "translateY(0px)" }}
@@ -259,6 +265,7 @@ function ChannelRow({
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
         status={workStatus(channel, delegating) ?? undefined}
+        waiting={waiting}
       />
     </motion.div>
   );
@@ -456,6 +463,15 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
+  /*
+   * The Chief of Staff's own conversation has its fixed row above the roster (`ChiefOfStaffRows`), so
+   * the roster leaves it out: one entry, not two. Known by its id, never its name, so a conversation
+   * of the person's own called "Chief of Staff" stays listed. Search still finds it.
+   */
+  const chiefConversation = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    select: (answer) => answer.chiefOfStaff?.conversationId ?? null,
+  }).data;
   // Kept above the sidebar, so a narrow window's sheet and back leave it as it was (lib/kept-state).
   const [search, setSearch] = useKeptState("conversations.search", "");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
@@ -483,7 +499,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
     scrollRoot.current.scrollTop = rosterScroll.current;
     rosterScroll.current = null;
   }, [searching]);
-  const loaded = roster?.channels ?? NO_CHANNELS;
+  const loaded = useMemo(() => {
+    const channels = roster?.channels ?? NO_CHANNELS;
+    return chiefConversation
+      ? channels.filter((channel) => channel.id !== chiefConversation)
+      : channels;
+  }, [roster?.channels, chiefConversation]);
   const visibleChannels = pinnedFirst(loaded);
   const pinned = visibleChannels.filter((channel) => channel.pinned);
   const recents = visibleChannels.filter((channel) => !channel.pinned);
@@ -571,6 +592,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
               </p>
             ) : null}
           </SidebarGroup>
+          {searching ? null : <ChiefOfStaffRows view={view} />}
         </SidebarMenu>
         {searching ? (
           searchable ? (
@@ -609,7 +631,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
             {virtualized && roster ? (
               <VirtualRoster
                 items={rosterItems(
-                  roster,
+                  { ...roster, channels: loaded },
                   pinnedAtTop.current,
                   channels.hasNextPage,
                   pinnedFirst,
