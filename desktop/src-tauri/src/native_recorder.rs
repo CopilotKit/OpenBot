@@ -28,7 +28,10 @@ const GUEST_ADDRESS: &str = "10.0.2.100";
 const GUEST_HOST: &str = "127.0.0.1:17648";
 const GUEST_ORIGIN: &str = "http://127.0.0.1:17648";
 const GUEST_SOCKET_PATH: &str = "/api/intelligence/client/websocket";
+const SELF_STATUS: &str = "/api/v2/organizations/default/recorder/me";
+const LEARNING: &str = "/api/v2/organizations/default/recorder/learning";
 const ACTIVITY: &str = "/api/v2/organizations/default/recorder/activity";
+const SELF_DISCONNECT: &str = "/api/v2/organizations/default/recorder-connections/current";
 
 #[derive(Clone)]
 pub(crate) struct RecorderEndpoint {
@@ -132,11 +135,9 @@ async fn serve_guest(listener: tokio::net::UnixListener, endpoint: RecorderEndpo
 
 fn guest_method(path: &str) -> Option<Method> {
     match path {
-        "/api/v2/organizations/default/recorder/me"
-        | "/api/v2/organizations/default/recorder/learning"
-        | GUEST_SOCKET_PATH => Some(Method::GET),
+        SELF_STATUS | LEARNING | GUEST_SOCKET_PATH => Some(Method::GET),
         ACTIVITY => Some(Method::POST),
-        "/api/v2/organizations/default/recorder-connections/current" => Some(Method::DELETE),
+        SELF_DISCONNECT => Some(Method::DELETE),
         _ => {
             let id = path
                 .strip_prefix("/api/copilotkit/trajectory/")?
@@ -216,9 +217,19 @@ async fn forward_guest(
             request = request.header(name, value);
         }
     }
-    if downstream.method() == Method::POST && downstream.uri().path() == ACTIVITY {
+    let path = downstream.uri().path();
+    if (downstream.method() == Method::POST && path == ACTIVITY)
+        || (downstream.method() == Method::DELETE && path == SELF_DISCONNECT)
+    {
         for value in downstream.headers().get_all("idempotency-key") {
             request = request.header("idempotency-key", value);
+        }
+    }
+    if matches!(path, SELF_STATUS | LEARNING | ACTIVITY | SELF_DISCONNECT)
+        && *downstream.method() != Method::OPTIONS
+    {
+        for value in downstream.headers().get_all("openbot-client") {
+            request = request.header("openbot-client", value);
         }
     }
     let body: RelayBody = if socket {
