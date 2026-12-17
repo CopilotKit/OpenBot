@@ -477,25 +477,36 @@ async function measured(page: Page) {
     }
     // A line of facts joined by "·" never starts or ends a line with one: each separator in sight has
     // a fact of its line to its left.
+    // Any "·" drawn as a separator, a MetaLine's or one written by hand, so a line built the old way
+    // fails here too.
     const dangling: string[] = [];
-    for (const line of document.querySelectorAll("[data-meta-line]")) {
-      const box = line.getBoundingClientRect();
-      const separators = [...line.querySelectorAll("[data-meta-separator]")];
-      for (const separator of separators) {
-        const at = separator.getBoundingClientRect();
-        if (at.right <= box.left + 0.5) continue;
-        const leftOfIt = separators.some((other) => {
-          if (other === separator) return false;
-          const part = other.parentElement?.getBoundingClientRect();
-          return (
-            part !== undefined &&
-            part.top < at.bottom &&
-            part.bottom > at.top &&
-            part.right <= at.left + 0.5
-          );
-        });
-        if (!leftOfIt) dangling.push(line.textContent?.trim() ?? "");
-      }
+    const separators = [...document.querySelectorAll("[aria-hidden]")].filter(
+      (element) => element.textContent?.trim() === "·",
+    );
+    for (const separator of separators) {
+      const at = separator.getBoundingClientRect();
+      if (at.width === 0) continue;
+      const line =
+        separator.closest("[data-meta-line]") ?? separator.parentElement;
+      if (!line) continue;
+      // A MetaLine hides the separator that starts a line, outside its box.
+      if (
+        separator.closest("[data-meta-line]") &&
+        at.right <= line.getBoundingClientRect().left + 0.5
+      )
+        continue;
+      const facts = [...line.querySelectorAll("*")]
+        .filter(
+          (element) =>
+            element.children.length === 0 &&
+            (element.textContent?.trim() ?? "") !== "" &&
+            element.textContent?.trim() !== "·",
+        )
+        .map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.top < at.bottom && rect.bottom > at.top);
+      const before = facts.some((rect) => rect.right <= at.left + 0.5);
+      const after = facts.some((rect) => rect.left >= at.right - 0.5);
+      if (!before || !after) dangling.push(line.textContent?.trim() ?? "");
     }
     return {
       sideways:
