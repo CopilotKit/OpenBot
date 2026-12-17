@@ -18046,6 +18046,99 @@ mod update_download_fallback_tests {
     }
 
     /**
+    A test build (1.2.0-rc.5) updates through the real updater, verified against the key it was
+    built with: to the next build on its own channel, from the test channel's feed alone, when that
+    is the newest; to the newest release, from the stable feeds every release reads, when that is.
+    Before, a test build was offered nothing and never updated (OpenBot Desktop 1.2.0-rc.5, still
+    running on 16 December 2026 after 1.2.24 shipped).
+    */
+    #[test]
+    fn a_test_build_updates_to_the_newest_of_its_channel_and_the_releases() {
+        fn named(version: &str, url: &str) -> Vec<u8> {
+            let mut platforms = serde_json::Map::new();
+            platforms.insert(
+                app_update::platform().unwrap(),
+                serde_json::json!({ "url": url, "signature": SIGNATURE }),
+            );
+            serde_json::json!({
+                "version": version,
+                "pub_date": "2026-12-16T20:05:56Z",
+                "platforms": platforms,
+            })
+            .to_string()
+            .into_bytes()
+        }
+        for (channel, latest, installs, from) in [
+            ("99.0.0-rc.1", "98.0.0", "99.0.0-rc.1", "/test/latest.json"),
+            ("98.0.0-rc.1", "99.0.0", "99.0.0", "/latest/latest.json"),
+        ] {
+            let base = Arc::new(Mutex::new(String::new()));
+            let at = base.clone();
+            let (address, asked) = serve(move |path| {
+                let base = at.lock().unwrap().clone();
+                match path {
+                    "/test/latest.json" => {
+                        Some(named(channel, &format!("{base}/test/OpenBot.app.tar.gz")))
+                    }
+                    "/latest/latest.json" | "/releases/latest/download/latest.json" => {
+                        Some(named(latest, &format!("{base}/latest/OpenBot.app.tar.gz")))
+                    }
+                    "/test/OpenBot.app.tar.gz" | "/latest/OpenBot.app.tar.gz" => {
+                        Some(PACKAGE.to_vec())
+                    }
+                    _ => None,
+                }
+            });
+            *base.lock().unwrap() = address.clone();
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.package_info_mut().version = semver::Version::parse("1.2.0-rc.5").unwrap();
+            context.config_mut().plugins.0.insert(
+                "updater".into(),
+                serde_json::json!({
+                    "pubkey": PUBKEY,
+                    "endpoints": [
+                        format!("{address}/latest/latest.json"),
+                        format!("{address}/releases/latest/download/latest.json"),
+                    ],
+                    "dangerousInsecureTransportProtocol": true,
+                }),
+            );
+            use tauri_plugin_updater as updater_plugin;
+            let app = tauri::test::mock_builder()
+                .plugin(updater_plugin::Builder::new().build())
+                .manage(Shell::default())
+                .build(context)
+                .unwrap();
+            // The read the schedule and Check for Updates… make, kept for the banner and the install.
+            let feed = app_update_feed(app.handle()).expect("a test build is offered updates");
+            let offer = app
+                .state::<Shell>()
+                .app_update
+                .read(&feed)
+                .unwrap()
+                .unwrap();
+            assert_eq!(offer.version.to_string(), installs);
+            asked.lock().unwrap().clear();
+
+            let (feeds, offered_from) = install_feeds(app.handle());
+            let downloaded = tauri::async_runtime::block_on(download_app_update(
+                &feeds,
+                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |_| {},
+                |_, _| {},
+            ))
+            .unwrap_or_else(|failed| panic!("{installs} did not download: {failed:?}"));
+            assert_eq!(downloaded.0.version, installs);
+            assert_eq!(downloaded.1, PACKAGE);
+            assert_eq!(
+                asked.lock().unwrap().first().map(String::as_str),
+                Some(from),
+                "{installs} installs from the feed that named it"
+            );
+        }
+    }
+
+    /**
     Offered the connected company's OpenBot's own release because the Latest is outside its support
     window, Update and restart installs that release, through the real updater, from that release's
     own feed alone: never the mirror's or GitHub's Latest. Its archive is verified against the key
