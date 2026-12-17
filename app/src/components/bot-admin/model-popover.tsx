@@ -1,5 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
-import { useId } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   DefaultModelFields,
   useDefaultModelEditor,
@@ -21,11 +20,16 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import {
+  type BotAllowedModels as BotModels,
+  botModelsQueryOptions,
+} from "@/lib/bot-models/queries";
 import { queryClient } from "@/query-client";
+import { BotAllowedModels } from "./allowed-models";
 
 const ROW_DESCRIPTION = "Its default, and what people can switch to.";
 
@@ -34,9 +38,9 @@ const ROW_DESCRIPTION = "Its default, and what people can switch to.";
  * Default model saves it (one editor, `useDefaultModelEditor`), and which models people may switch
  * to in a conversation.
  *
- * ALLOWED MODELS ARE SHOWN, NOT YET SET. Holding a Bot to some models is enforced by the server
- * with model governance; until then every model OpenBot offers is allowed, so the choice is drawn
- * as it stands and can't be changed, rather than offered and ignored.
+ * Allowed models are the Bot's own (`BotAllowedModels`, getBotModels and replaceBotModels): all
+ * the models the organization and the person's teams allow, or only the ones ticked. The row says
+ * which ("3 models allowed").
  *
  * A popover, not a screen, as the prototype draws it: two short choices beside the row they change,
  * as Claude's and ChatGPT's model menus open where the model is named.
@@ -47,7 +51,10 @@ export function ModelRow({ agent }: { agent: AgentProfile }) {
     update.mutateAsync({ agentId: agent.id, input: { defaultModel } }),
   );
   const saving = update.isPending;
-  const allowedLabel = useId();
+  const allowed = allowedWords(
+    useQuery({ ...botModelsQueryOptions(agent.id), enabled: useBotAdmin() })
+      .data,
+  );
 
   // A Bot at an agent of its own picks its model there: the row says so and opens nothing.
   if (!editor.eligible || agent.defaultModel === undefined || !agent.canManage)
@@ -79,8 +86,10 @@ export function ModelRow({ agent }: { agent: AgentProfile }) {
           <ItemDescription>{ROW_DESCRIPTION}</ItemDescription>
         </ItemContent>
         <ItemActions className="text-sm">
-          <span className="text-right">
-            {editor.shortSummary} · All models allowed
+          <span className="text-right" data-slot="row-value">
+            {allowed
+              ? `${editor.shortSummary} · ${allowed}`
+              : editor.shortSummary}
           </span>
           <IconChevronRight className="size-4 text-muted-foreground" />
         </ItemActions>
@@ -114,52 +123,16 @@ export function ModelRow({ agent }: { agent: AgentProfile }) {
           </Button>
         </div>
         <Separator />
-        <div className="grid gap-2">
-          <div className="grid gap-0.5">
-            <p className="font-medium" id={allowedLabel}>
-              Allowed models
-            </p>
-            <p className="text-muted-foreground">
-              What people can switch to in a conversation.
-            </p>
-          </div>
-          <RadioGroup aria-labelledby={allowedLabel} disabled value="all">
-            <AllowedChoice
-              description="Every model OpenBot offers."
-              label="All accessible models"
-              value="all"
-            />
-            <AllowedChoice
-              description="Choosing some models is coming soon."
-              label="Only specific models"
-              value="some"
-            />
-          </RadioGroup>
-        </div>
+        <BotAllowedModels botId={agent.id} />
       </PopoverContent>
     </Popover>
   );
 }
 
-function AllowedChoice({
-  label,
-  description,
-  value,
-}: {
-  label: string;
-  description: string;
-  value: string;
-}) {
-  const id = useId();
-  return (
-    <div className="flex items-start gap-3">
-      <RadioGroupItem aria-labelledby={id} className="mt-0.5" value={value} />
-      <span className="grid gap-0.5">
-        <span className="font-medium" id={id}>
-          {label}
-        </span>
-        <span className="text-muted-foreground text-xs">{description}</span>
-      </span>
-    </div>
-  );
+/** "All models allowed" or "3 models allowed", from getBotModels; nothing until it is known. */
+function allowedWords(models: BotModels | undefined): string | null {
+  if (!models?.chosenHere) return null;
+  if (models.allowed === "all") return "All models allowed";
+  const count = models.models.length;
+  return `${count} ${count === 1 ? "model" : "models"} allowed`;
 }
