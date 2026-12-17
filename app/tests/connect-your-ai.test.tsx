@@ -1161,11 +1161,17 @@ function connectedTo(dialog: Locator, provider: string): Locator {
     .filter({ hasText: provider })
     .getByRole("img", { name: "Connected" });
 }
+const aiStep = (page: Page) => page.locator('[data-onboarding-step="ai"]');
+
 /** Your AI's own button: Continue, or Skip for now where the step can be skipped. */
 const primary = (page: Page) =>
-  page
-    .locator('[data-onboarding-step="ai"]')
-    .getByRole("button", { name: /^(Continue|Skip for now)$/ });
+  aiStep(page).getByRole("button", { name: /^(Continue|Skip for now)$/ });
+
+/** The connected row is in the step's summary after the chooser closes. */
+const onboardingConnection = (page: Page) =>
+  aiStep(page)
+    .getByRole("status")
+    .filter({ has: page.getByRole("img", { name: "Connected", exact: true }) });
 
 /**
  * The chooser, and on Your AI the scope around it, where the connection made is shown in its place.
@@ -2153,7 +2159,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         await primary(page).click();
         // On to Settings, where they were going when the gate stopped them.
         await page.waitForURL((url) => url.pathname === "/settings/providers");
@@ -2196,7 +2202,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         await primary(page).click();
         await page.locator('[data-app-connect="gmail"]').waitFor();
         expect(new URL(page.url()).pathname).toBe("/connections/gmail");
@@ -2229,7 +2235,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(new URL(page.url()).pathname).toBe("/");
@@ -2267,7 +2273,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           chooser.getByLabel("Address from your browser").count(),
         ).toBe(0);
         // Signed in, and connected at once, with nothing else pressed.
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         expect(server.signIns).toEqual([
           { provider: "openai", method: "device" },
         ]);
@@ -2342,7 +2348,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         // Claude's redirect reaches Desktop: its code and state go on to the server as code#state.
         await arrive(page, CLAUDE_REDIRECT_CODE);
         // Signed in, and connected at once, with nothing else pressed.
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         expect(server.finishes).toEqual([{ code: CLAUDE_CODE }]);
         expect(server.signInReads).toBe(0);
         await expectSettled(() => chooser.getByRole("textbox").count()).toBe(0);
@@ -2390,7 +2396,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await signIn.click();
         await arrive(page, CLAUDE_REDIRECT_CODE);
         // Signed in, and connected at once.
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         expect(server.finishes).toEqual([{ code: CLAUDE_CODE }]);
       } finally {
         await page.close();
@@ -2467,7 +2473,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await waitingLine.waitFor();
         await arrive(page, CHATGPT_CODE);
         // Signed in, and connected at once.
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         // The whole address, built from what arrived, as a person would have pasted it.
         expect(server.finishes).toEqual([{ code: CHATGPT_REDIRECT_ADDRESS }]);
         expect(await desktopCalls(page)).toEqual([
@@ -2488,8 +2494,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         ]);
         await shoot(page, "desktop-chatgpt-signed-in", engine, "light", WIDE);
 
-        // The code, the other way: its steps, and the browser offered back below it.
-        await chooser.getByRole("button", { name: "Change" }).click();
+        // A fresh setup can switch to the code and back without changing the connection above.
+        server.personal = personalFor("none");
+        await page.reload();
+        await heading(page, YOUR_AI);
         await chooser
           .getByRole("button", { name: "ChatGPT", exact: true })
           .click();
@@ -2522,7 +2530,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           ).some(
             (call) =>
               call.command === "cancel_sign_in_redirect" &&
-              call.args.attemptId === "attempt-3",
+              call.args.attemptId === "attempt-1",
           ),
         );
       } finally {
@@ -2635,7 +2643,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             .getByRole("button", { name: "Finish", exact: true })
             .click();
           // Signed in, and connected at once.
-          await chooser.getByRole("status").waitFor();
+          await onboardingConnection(page).waitFor();
           expect(server.finishes).toEqual([{ code: CLAUDE_CODE }]);
         } finally {
           await page.close();
@@ -2713,7 +2721,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // Again: the code straight away, Desktop not asked again, and it finishes and connects.
         await signIn.click();
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         expect(server.signIns).toEqual([
           { provider: "openai", method: "device" },
           { provider: "openai", method: "device" },
@@ -3046,7 +3054,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         await expectSettled(() =>
           page
-            .getByRole("heading", { name: "What should we call you?" })
+            .getByRole("heading", { name: "Tell us about yourself." })
             .count(),
         ).toBe(0);
         expect(server.active).toBe("globex");
@@ -3054,9 +3062,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         expect(server.completes).toBe(0);
         expect(server.onboarding.step).toBe(12);
         await chooserOf(page)
-          .getByRole("button", { name: "OpenAI", exact: true })
+          .getByRole("button", { name: "ChatGPT", exact: true })
           .waitFor();
-        await expectSettled(() => primary(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
       } finally {
         await page.close();
       }
@@ -3275,7 +3283,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           await finish.click();
         }
         // Signed in, and connected at once, with nothing else pressed.
-        const connected = chooser.getByRole("status");
+        const connected = onboardingConnection(page);
         await connected.waitFor();
         // The browser sign-in, the default: no method asked for.
         expect(server.signIns).toEqual([
@@ -3415,7 +3423,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Get a new code" }).click();
         // Read every interval until ChatGPT says it is approved: pending once, then approved, and
         // connected at once.
-        const connected = chooser.getByRole("status");
+        const connected = onboardingConnection(page);
         await connected.waitFor();
         expect(server.signIns).toEqual([
           { provider: "openai", method: "device" },
@@ -3513,7 +3521,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await newCode.click();
 
         // The third code is approved, and connected at once.
-        await chooser.getByRole("status").waitFor();
+        await onboardingConnection(page).waitFor();
         expect(server.signIns).toHaveLength(3);
         expect(server.replaces).toEqual([
           { provider: "openai", login: "plan" },
@@ -3673,29 +3681,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               "Your browser then shows “This site can't be reached”. That's expected.",
           })
           .waitFor();
-        await signIn.click();
-        const address = chooser.getByLabel("Address from your browser");
-        await address.fill(CHATGPT_ADDRESS);
-        await chooser
-          .getByRole("button", { name: "Finish", exact: true })
-          .click();
-        // Signed in, and connected at once.
-        await chooser.getByRole("status").waitFor();
-        expect(server.signIns).toEqual([
-          { provider: "openai", method: "device" },
-          { provider: "openai" },
-        ]);
-        expect(server.finishes).toEqual([{ code: CHATGPT_ADDRESS }]);
-
         // And back: the code is one press away, the address steps gone.
-        await chooser.getByRole("button", { name: "Change" }).click();
-        await chooser
-          .getByRole("button", { name: "ChatGPT", exact: true })
-          .click();
-        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
-        await chooser
-          .getByRole("button", { name: "Copy an address instead" })
-          .click();
         await chooser
           .getByRole("button", { name: "Sign in with a code instead" })
           .click();
@@ -3705,6 +3691,22 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await expectSettled(() =>
           chooser.getByText("This site can't be reached").count(),
         ).toBe(0);
+        await chooser
+          .getByRole("button", { name: "Copy an address instead" })
+          .click();
+        await signIn.click();
+        await chooser
+          .getByLabel("Address from your browser")
+          .fill(CHATGPT_ADDRESS);
+        await chooser
+          .getByRole("button", { name: "Finish", exact: true })
+          .click();
+        await onboardingConnection(page).waitFor();
+        expect(server.signIns).toEqual([
+          { provider: "openai", method: "device" },
+          { provider: "openai" },
+        ]);
+        expect(server.finishes).toEqual([{ code: CHATGPT_ADDRESS }]);
       } finally {
         await page.close();
       }
@@ -3820,7 +3822,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         ).toBe(0);
         await expectSettled(() => chooser.getByRole("textbox").count()).toBe(0);
         // Signed in, and connected at once, with nothing else pressed.
-        const connected = chooser.getByRole("status");
+        const connected = onboardingConnection(page);
         await connected.waitFor();
         expect(server.replaces).toEqual([
           { provider: "xai", login: "oauth", model: "grok-4.7" },
@@ -3987,7 +3989,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
   for (const engine of engines)
     test(`a failed or expired sign-in says why and signs in again, and leaving the row stops reading it, in ${engine}`, async () => {
       const server = new FakeServer("none", true);
-      server.outcomes = ["failed", "expired", "approved", "never"];
+      server.outcomes = ["failed", "expired", "never", "approved"];
       const page = await open(
         "/onboarding?step=ai",
         server,
@@ -4023,21 +4025,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser
           .getByText("The Grok sign-in expired. Sign in again.")
           .waitFor();
-        await signIn.click();
-        // Approved, and connected at once.
-        await chooser.getByRole("status").waitFor();
-        await expectSettled(() => alert.count()).toBe(0);
-        expect(server.signIns).toHaveLength(3);
-
         // A sign-in still waiting stops being read once the person leaves the row.
-        await chooser.getByRole("button", { name: "Change" }).click();
-        await chooser.getByRole("button", { name: /^Grok/ }).click();
-        await chooser
-          .getByRole("button", {
-            name: "Sign in with your Grok account",
-            exact: true,
-          })
-          .click();
         await signIn.click();
         await page.waitForFunction(
           () => document.body.textContent?.includes("MQ7T-WD4X") ?? false,
@@ -4048,6 +4036,15 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         expect(reads).toBeGreaterThan(0);
         await page.waitForTimeout(2_500);
         expect(server.signIn?.reads).toBe(reads);
+        await chooser
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
+          .click();
+        await signIn.click();
+        await onboardingConnection(page).waitFor();
+        expect(server.signIns).toHaveLength(4);
       } finally {
         await page.close();
       }
@@ -4113,7 +4110,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           ).toBe(0);
           await chooser.getByLabel(label).fill("sk-typed-key");
           await chooser.getByRole("button", { name: "Connect" }).click();
-          await chooser.getByRole("status").waitFor();
+          await onboardingConnection(page).waitFor();
           expect(server.replaces).toEqual([body]);
           expect(server.signIns).toEqual([]);
         } finally {
@@ -4253,7 +4250,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
                 .click();
               await chooser.getByLabel("Grok API key").fill("xai-key");
               await chooser.getByRole("button", { name: "Connect" }).click();
-              await chooser.getByRole("status").waitFor();
+              await onboardingConnection(page).waitFor();
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "step-connected", engine, theme, window);
             } finally {
@@ -4394,7 +4391,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               const back = () =>
                 chooser.getByRole("button", { name: "Back" }).click();
 
-              await row(/^OpenAI/);
+              await row(/^ChatGPT$/);
               await chooser
                 .getByRole("button", { name: SIGN_IN_WITH_PLAN })
                 .click();
@@ -4434,7 +4431,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               await back();
               await back();
 
-              await row(/^Anthropic/);
+              await row(/^Claude$/);
               await chooser
                 .getByRole("button", { name: SIGN_IN_WITH_PLAN })
                 .click();
@@ -4450,12 +4447,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
                 .getByRole("button", { name: "Finish", exact: true })
                 .click();
               // Signed in, and connected at once.
-              await chooser.getByRole("status").waitFor();
+              await onboardingConnection(page).waitFor();
               await look("sign-in-claude-connected");
-              await chooser.getByRole("button", { name: "Change" }).click();
+              server.personal = personalFor("none");
+              await page.reload();
+              await heading(page, YOUR_AI);
 
               // Gemini takes an API key only: its key form, with no sign-in.
-              await row(/^Google Gemini/);
+              await row(/^Gemini$/);
               await chooser.getByLabel("Google Gemini API key").waitFor();
               await look("key-google");
               await back();
@@ -4475,7 +4474,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               await chooser
                 .getByRole("button", { name: "Sign in with Grok" })
                 .click();
-              await chooser.getByRole("status").waitFor();
+              await onboardingConnection(page).waitFor();
               await look("sign-in-xai-connected");
             } finally {
               await page.close();
