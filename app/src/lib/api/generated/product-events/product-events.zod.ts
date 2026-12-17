@@ -531,7 +531,7 @@ export const RecordNudgeEventBody = zod
 export const RecordNudgeEventResponse = zod.void();
 
 /**
- * Tell OpenBot what the caller did on a step of onboarding, in the organization they are onboarding in, so the steps where people stop can be counted. Today the one step is Your AI (`ai`), where a person connects the AI their Bots run on: viewed once each time its list of providers is shown, and provider_clicked each time they choose a provider there, with the way they connect when it is known. Whether the AI then connected is not sent from here: OpenBot counts that itself, only when its own check with the provider passed. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run. It is best effort: a client sends one per event with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
+ * Tell OpenBot what the caller did on a step of onboarding, in the organization they are onboarding in, so the steps where people stop, go back or run into trouble can be counted. Every step is shown when it comes on screen and left when the person leaves it; each step also reports its own moments and failures, with the facts `properties` names. On Your AI (`ai`), viewed is sent once each time its list of providers is shown, and provider_clicked each time they choose a provider there, with the way they connect when it is known. Whether the AI then connected is not sent from here: OpenBot counts that itself, only when its own check with the provider passed. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run. It is best effort: a client sends one per event with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
  * @summary Record what the caller did on a step of onboarding
  */
 
@@ -556,22 +556,273 @@ export const RecordOnboardingEventHeader = zod.object({
     ),
 });
 
+export const recordOnboardingEventBodyPropertiesOnboardingVersionRegExp =
+  new RegExp("^split_v[1-9][0-9]{0,2}$");
+export const recordOnboardingEventBodyPropertiesPositionMax = 50;
+
+export const recordOnboardingEventBodyPropertiesTotalMax = 50;
+
+export const recordOnboardingEventBodyPropertiesSecondsOnStepMin = 0;
+export const recordOnboardingEventBodyPropertiesSecondsOnStepMax = 86400;
+
+export const recordOnboardingEventBodyPropertiesStatusMin = 100;
+export const recordOnboardingEventBodyPropertiesStatusMax = 599;
+
+export const recordOnboardingEventBodyPropertiesCountMin = 0;
+export const recordOnboardingEventBodyPropertiesCountMax = 100;
+
+export const recordOnboardingEventBodyPropertiesAppRegExp = new RegExp(
+  "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+);
+export const recordOnboardingEventBodyPropertiesSuggestionsOfferedMin = 0;
+export const recordOnboardingEventBodyPropertiesSuggestionsOfferedMax = 10;
+
+export const recordOnboardingEventBodyPropertiesSuggestionRegExp = new RegExp(
+  "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+);
+export const recordOnboardingEventBodyPropertiesSuggestionIndexMin = 0;
+export const recordOnboardingEventBodyPropertiesSuggestionIndexMax = 9;
+
+export const recordOnboardingEventBodyPropertiesWordCountMin = 0;
+export const recordOnboardingEventBodyPropertiesWordCountMax = 10000;
+
 export const RecordOnboardingEventBody = zod
   .object({
     step: zod
-      .enum(["ai"])
+      .enum([
+        "ai",
+        "terms",
+        "welcome",
+        "about",
+        "apps",
+        "preferences",
+        "business",
+        "task",
+      ])
       .describe(
-        "The step: ai for Your AI, where the person connects the AI their Bots run on.",
+        "The step: terms for the terms of service, welcome for Welcome, about for About you, ai for Your AI (where the person connects the AI their Bots run on), apps for Your apps, preferences for Your preferences, business for OpenBot for Business, task for the first task.",
       ),
     action: zod
-      .enum(["viewed", "provider_clicked"])
+      .enum([
+        "viewed",
+        "provider_clicked",
+        "shown",
+        "left",
+        "failed",
+        "get_started",
+        "agreed",
+        "saved",
+        "scope_chosen",
+        "connect_failed",
+        "skipped",
+        "add_more",
+        "change",
+        "listed",
+        "app_pressed",
+        "app_connected",
+        "sign_in_blocked",
+        "vigilant_changed",
+        "notifications_allowed",
+        "notifications_blocked",
+        "demo_opened",
+        "demo_booked",
+        "calendar_failed",
+        "calendar_closed",
+        "not_now",
+        "booking_page_opened",
+        "sent",
+      ])
       .describe(
-        "viewed when the step's list of providers was shown, once each time the person comes to the step. provider_clicked when they chose a provider in it, and again when they then chose how to connect it. A viewed report names no provider; a provider_clicked report must.",
+        "What happened on the step. On every step: shown when it came on screen, left when the person left it, failed when something on it went wrong (`reason` says what). On the terms: get_started and agreed. On About you: saved. On Your AI: viewed when its list of providers was shown, once each time the person comes to the step; provider_clicked when they chose a provider in it, and again when they then chose how to connect it; scope_chosen, connect_failed, skipped (Skip for now), add_more and change. A viewed report names no provider; a provider_clicked report must; only Your AI's reports name one. On Your apps: listed, app_pressed, app_connected and sign_in_blocked. On Your preferences: vigilant_changed, notifications_allowed and notifications_blocked. On OpenBot for Business: demo_opened, demo_booked, calendar_failed, calendar_closed, not_now and booking_page_opened. On the first task: sent.",
+      ),
+    properties: zod
+      .object({
+        onboardingAttemptId: zod
+          .uuid()
+          .optional()
+          .describe(
+            "An opaque ID shared by the reports from one onboarding attempt.",
+          ),
+        onboardingVersion: zod
+          .string()
+          .regex(recordOnboardingEventBodyPropertiesOnboardingVersionRegExp)
+          .optional()
+          .describe("The version of the onboarding flow."),
+        resumed: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On the first step shown when the wizard reopens with saved progress.",
+          ),
+        runId: zod
+          .uuid()
+          .optional()
+          .describe(
+            "On task sent, the ID reserved for the run that will send the first message.",
+          ),
+        position: zod
+          .int()
+          .min(1)
+          .max(recordOnboardingEventBodyPropertiesPositionMax)
+          .optional()
+          .describe("On shown, where the step sits in this person's steps."),
+        total: zod
+          .int()
+          .min(1)
+          .max(recordOnboardingEventBodyPropertiesTotalMax)
+          .optional()
+          .describe("On shown, how many steps this person has."),
+        edition: zod
+          .enum(["team", "personal"])
+          .optional()
+          .describe("On shown, this OpenBot's edition."),
+        role: zod
+          .enum(["owner", "admin", "member"])
+          .optional()
+          .describe("On shown, the person's role in the organization."),
+        inDesktop: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On shown, whether onboarding runs in OpenBot Desktop's window.",
+          ),
+        returning: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On shown, whether the person finished onboarding before and is here only to connect an AI.",
+          ),
+        way: zod
+          .enum(["continue", "back", "browser", "finish"])
+          .optional()
+          .describe(
+            "On left, how: the step's Continue (or Skip for now), its Back, the browser's own back or forward, or out of onboarding.",
+          ),
+        secondsOnStep: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesSecondsOnStepMin)
+          .max(recordOnboardingEventBodyPropertiesSecondsOnStepMax)
+          .optional()
+          .describe("On left, how long the step was on screen."),
+        reason: zod
+          .enum([
+            "load_failed",
+            "agree_failed",
+            "save_failed",
+            "complete_failed",
+            "sign_in_failed",
+            "code_refused",
+            "wrong_page_pasted",
+            "connect_failed",
+            "add_failed",
+            "needs_key",
+            "vigilant_failed",
+            "notifications_failed",
+          ])
+          .optional()
+          .describe("On failed and connect_failed, what went wrong."),
+        status: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesStatusMin)
+          .max(recordOnboardingEventBodyPropertiesStatusMax)
+          .optional()
+          .describe(
+            "On connect_failed, the HTTP status OpenBot answered with, where it answered.",
+          ),
+        updated: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On the terms' shown, whether these are new terms after the person agreed to an earlier version.",
+          ),
+        nameChanged: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On About you's saved, whether the person changed their name.",
+          ),
+        organizationRenamed: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On About you's saved, whether the organization was renamed.",
+          ),
+        scope: zod
+          .enum(["personal", "organization"])
+          .optional()
+          .describe("On Your AI's scope_chosen, who the connection is for."),
+        count: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesCountMin)
+          .max(recordOnboardingEventBodyPropertiesCountMax)
+          .optional()
+          .describe("On Your apps' listed, how many apps the step offered."),
+        app: zod
+          .string()
+          .regex(recordOnboardingEventBodyPropertiesAppRegExp)
+          .optional()
+          .describe(
+            "On Your apps' reports, the app's key, such as gmail or googlecalendar.",
+          ),
+        added: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On Your apps' app_pressed, whether the app was already added to OpenBot.",
+          ),
+        on: zod
+          .boolean()
+          .optional()
+          .describe(
+            "On Your preferences' vigilant_changed, whether Extra vigilant is now on.",
+          ),
+        source: zod
+          .enum(["suggestion", "typed"])
+          .optional()
+          .describe(
+            "On the first task's sent, whether it was a suggestion or typed.",
+          ),
+        suggestionsOffered: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesSuggestionsOfferedMin)
+          .max(recordOnboardingEventBodyPropertiesSuggestionsOfferedMax)
+          .optional()
+          .describe(
+            "On the first task's sent, how many suggestions were offered.",
+          ),
+        suggestion: zod
+          .string()
+          .regex(recordOnboardingEventBodyPropertiesSuggestionRegExp)
+          .optional()
+          .describe(
+            "On the first task's sent, the suggestion started, in OpenBot's own words for it, such as triage_my_inbox.",
+          ),
+        suggestionIndex: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesSuggestionIndexMin)
+          .max(recordOnboardingEventBodyPropertiesSuggestionIndexMax)
+          .optional()
+          .describe(
+            "On the first task's sent, the suggestion's place in the list.",
+          ),
+        wordCount: zod
+          .int()
+          .min(recordOnboardingEventBodyPropertiesWordCountMin)
+          .max(recordOnboardingEventBodyPropertiesWordCountMax)
+          .optional()
+          .describe(
+            "On the first task's sent, how many words were typed. Only the count: never the words.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The facts of an onboarding report, each sent only where it applies. Never a name, an address, a key or anything the person typed.",
       ),
     connects: zod
       .enum(["organization", "personal", "desktop"])
+      .optional()
       .describe(
-        "Whose AI the step connects: organization for the organization's, set by an owner or admin for everyone; personal for the person's own; desktop for OpenBot Desktop's on this computer.",
+        "Whose AI the step connects: organization for the organization's, set by an owner or admin for everyone; personal for the person's own; desktop for OpenBot Desktop's on this computer. Sent on Your AI's reports; left out elsewhere.",
       ),
     provider: zod
       .enum([
