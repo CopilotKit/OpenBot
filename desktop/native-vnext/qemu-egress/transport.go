@@ -22,7 +22,6 @@ import (
     "gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
     "gvisor.dev/gvisor/pkg/tcpip/stack"
     "gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
-    "gvisor.dev/gvisor/pkg/tcpip/transport/udp"
     "gvisor.dev/gvisor/pkg/waiter"
 )
 
@@ -47,20 +46,12 @@ func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, d
     endpoint := channel.New(maxSessions, maxFrame, tcpip.LinkAddress(gatewayMAC))
     network := stack.New(stack.Options{
         NetworkProtocols:   []stack.NetworkProtocolFactory{arp.NewProtocol, ipv4.NewProtocol, ipv6.NewProtocol},
-        TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
+        TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
     })
     if err := configureNetwork(network, endpoint); err != nil {
         network.Close()
         network.Wait()
         return err
-    }
-    if resolve != nil {
-        if err := installDNS(ctx, network, resolve); err != nil {
-            cancel()
-            network.Close()
-            network.Wait()
-            return err
-        }
     }
     open := sessions{ctx: ctx}
     limits := make(chan struct{}, maxSessions)
@@ -265,15 +256,8 @@ func guestFrame(frame []byte) bool {
             string(payload[8:14]) == guestMAC && bytes.Equal(payload[14:18], guestV4.AsSlice()) &&
             bytes.Equal(payload[24:28], gatewayV4.AsSlice())
     case uint16(ipv4.ProtocolNumber):
-        if target != gatewayMAC || len(payload) < header.IPv4MinimumSize || !bytes.Equal(payload[12:16], guestV4.AsSlice()) {
-            return false
-        }
-        if payload[9] == byte(tcp.ProtocolNumber) {
-            return true
-        }
-        offset := int(payload[0]&0x0f) * 4
-        return payload[9] == byte(udp.ProtocolNumber) && offset >= header.IPv4MinimumSize &&
-            bytes.Equal(payload[16:20], gatewayV4.AsSlice()) && isDNSPort(payload, offset)
+        return target == gatewayMAC && len(payload) >= header.IPv4MinimumSize && payload[9] == byte(tcp.ProtocolNumber) &&
+            bytes.Equal(payload[12:16], guestV4.AsSlice())
     case uint16(ipv6.ProtocolNumber):
         if len(payload) < header.IPv6MinimumSize || !bytes.Equal(payload[8:24], guestV6.AsSlice()) {
             return false
@@ -281,19 +265,12 @@ func guestFrame(frame []byte) bool {
         if payload[6] == byte(tcp.ProtocolNumber) {
             return target == gatewayMAC
         }
-        if payload[6] == byte(udp.ProtocolNumber) {
-            return target == gatewayMAC && bytes.Equal(payload[24:40], gatewayV6.AsSlice()) && isDNSPort(payload, header.IPv6MinimumSize)
-        }
         // Only guest neighbor discovery for the gateway is needed on this link.
         return payload[6] == 58 && len(payload) >= 64 && payload[40] == 135 &&
             bytes.Equal(payload[48:64], gatewayV6.AsSlice())
     default:
         return false
     }
-}
-
-func isDNSPort(packet []byte, offset int) bool {
-    return len(packet) >= offset+8 && binary.BigEndian.Uint16(packet[offset+2:offset+4]) == dnsPort
 }
 
 func writeFrames(ctx context.Context, link io.Writer, endpoint *channel.Endpoint) error {
