@@ -34,7 +34,7 @@ export function FileHeader({
         <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
           <h2 className="font-semibold text-lg">{title}</h2>
           {meta ? (
-            <p className="text-muted-foreground text-sm">{meta}</p>
+            <div className="text-muted-foreground text-sm">{meta}</div>
           ) : null}
         </div>
         {actions ? (

@@ -3,6 +3,7 @@ import { createTwoFilesPatch } from "diff";
 import { DiffFrame } from "@/components/channels/diff-view";
 import { Badge } from "@/components/gallery/frame";
 import { IconBrain } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
 import {
   Item,
   ItemContent,
@@ -148,22 +149,14 @@ function LearnedSkillLine({
           {skill.description ? (
             <ItemDescription>{skill.description}</ItemDescription>
           ) : null}
-          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground text-xs">
+          <MetaLine className="text-xs" data-learned-meta>
             <Badge tone="caution">Learned</Badge>
             {bot ? <span>by {bot}</span> : null}
             {skill.scope ? (
-              <>
-                <span aria-hidden>·</span>
-                <span data-scope={skill.scope}>{WHOSE[skill.scope]}</span>
-              </>
+              <span data-scope={skill.scope}>{WHOSE[skill.scope]}</span>
             ) : null}
-            {files ? (
-              <>
-                <span aria-hidden>·</span>
-                <span>{counted(files, "file", "files")}</span>
-              </>
-            ) : null}
-          </p>
+            {files ? <span>{counted(files, "file", "files")}</span> : null}
+          </MetaLine>
         </ItemContent>
       </Item>
     </CardRows>

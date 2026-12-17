@@ -50,6 +50,9 @@ let globalReadable = true;
 let skills: Stored[] = [];
 const requests: string[] = [];
 const edits: unknown[] = [];
+const moves: { name: string; key: string | null }[] = [];
+/** The names determined/ already has. */
+const determined = new Set<string>();
 
 function seed() {
   skills = [
@@ -155,6 +158,36 @@ const server = setupServer(
         ),
     );
   }),
+  // moveBotLearnedSkill as the spec has it: 204 and the skill leaves learned/, or 409 when determined/
+  // already has that name, with the spec's own example problem.
+  http.post(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/global/:skillName/move-to-determined",
+    ({ params, request }) => {
+      const name = decodeURIComponent(String(params.skillName));
+      moves.push({ name, key: request.headers.get("Idempotency-Key") });
+      if (determined.has(name))
+        return HttpResponse.json(
+          {
+            type: "https://open.bot/errors/determined-skill-exists",
+            title: "A skill by that name exists.",
+            status: 409,
+            detail: `This Bot already has a skill called ${name} in determined/. Rename one first.`,
+            code: "DETERMINED_SKILL_EXISTS",
+            category: "conflict",
+            retryable: false,
+          },
+          {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        );
+      skills = skills.filter(
+        (one) => !(one.scope === "global" && one.name === name),
+      );
+      determined.add(name);
+      return new HttpResponse(null, { status: 204 });
+    },
+  ),
   http.all("*", () => new HttpResponse(null, { status: 404 })),
 );
 server.events.on("request:start", ({ request }) => {
@@ -171,6 +204,8 @@ afterEach(() => {
   queryClient.clear();
   requests.length = 0;
   edits.length = 0;
+  moves.length = 0;
+  determined.clear();
   botAdmin = true;
   globalReadable = true;
 });
@@ -285,10 +320,6 @@ test("a learned file opens with where it came from, and Edit saves it through th
   await within(file).findByText(/top 3 drivers for any deal above 60/);
   expect(file.dataset.learnedFile).toBe("global");
   expect(file.textContent).toContain("Maya Chen");
-  // Move to determined/ is not offered until its operation is in the spec.
-  expect(
-    within(file).queryByRole("button", { name: "Move to determined/" }),
-  ).toBeNull();
 
   fireEvent.click(within(file).getByRole("button", { name: "Edit" }));
   const box = within(file).getByRole("textbox", { name: "Text of SKILL.md" });
@@ -353,4 +384,74 @@ test("Forget asks in place first, then the skill leaves learned/ and nothing els
       (one) => !one.includes("/learned") && !one.endsWith("/deployment"),
     ),
   ).toEqual([]);
+});
+
+async function openScoring(view: ReturnType<typeof draw>) {
+  await view.findByRole("navigation", { name: "learned" });
+  fireEvent.click(
+    view.container.querySelector(
+      "[data-path='learned/global/Score deal risk/SKILL.md']",
+    ) as HTMLElement,
+  );
+  const file = await view.findByRole("article");
+  await within(file).findByText(/top 3 drivers for any deal above 60/);
+  return file;
+}
+
+test("Move to determined/ moves a global skill out of learned/ and reads determined/ again; a person's own can't move", async () => {
+  const view = draw();
+  // Something on the page reads determined/, as slice 5's tab does: a move must mark it stale.
+  queryClient.setQueryData(["bot-determined", BOT, "list"], { skills: [] });
+  const file = await openScoring(view);
+  await act(async () => {
+    fireEvent.click(
+      within(file).getByRole("button", { name: "Move to determined/" }),
+    );
+  });
+  await waitFor(() =>
+    expect(paths(view.container).some((one) => one.includes("global/"))).toBe(
+      false,
+    ),
+  );
+  expect(moves).toHaveLength(1);
+  expect(moves[0]?.name).toBe("Score deal risk");
+  expect(moves[0]?.key).toBeTruthy();
+  expect(
+    queryClient.getQueryState(["bot-determined", BOT, "list"])?.isInvalidated,
+  ).toBe(true);
+  // A person's own learned skill has no Move: it stays theirs.
+  fireEvent.click(
+    view.container.querySelector(
+      "[data-path='learned/per-user/maya-chen/Preferences/SKILL.md']",
+    ) as HTMLElement,
+  );
+  const left = await view.findByRole("article");
+  await within(left).findByText(/risk scores as a table/);
+  expect(
+    within(left).queryByRole("button", { name: "Move to determined/" }),
+  ).toBeNull();
+});
+
+test("when determined/ already has that name, Move says so in the server's words and the skill stays", async () => {
+  determined.add("Score deal risk");
+  const view = draw();
+  const file = await openScoring(view);
+  await act(async () => {
+    fireEvent.click(
+      within(file).getByRole("button", { name: "Move to determined/" }),
+    );
+  });
+  const said = await within(file).findByRole("alert");
+  expect(said.textContent).toContain(
+    "already has a skill called Score deal risk in determined/",
+  );
+  expect(paths(view.container)).toContain(
+    "file:learned/global/Score deal risk/SKILL.md",
+  );
+  // The button is there to press again once the person renamed one.
+  expect(
+    within(file)
+      .getByRole("button", { name: "Move to determined/" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
 });

@@ -6,6 +6,7 @@ import type {
 } from "@/components/bot-admin/instructions-skills/file-tree";
 import { FileHeader } from "@/components/bot-admin/instructions-skills/file-viewer";
 import { Button } from "@/components/ui/button";
+import { MetaLine } from "@/components/meta-line";
 import { Textarea } from "@/components/ui/textarea";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/gate";
@@ -13,7 +14,6 @@ import {
   editBotLearnedSkillMutationOptions,
   forgetBotLearnedSkillMutationOptions,
   moveBotLearnedSkillMutationOptions,
-  offersMoveToDetermined,
 } from "@/lib/bot-admin/learned/mutations";
 import {
   botLearnedQueryOptions,
@@ -158,7 +158,7 @@ function day(iso: string | null): string | null {
 export function learnedSourceLine(
   source: LearnedSource,
   scope: LearnedScope,
-): string {
+): string[] {
   const parts = ["Learned"];
   if (source.revision) parts.push(`revision ${source.revision}`);
   const approved = day(source.approvedAt);
@@ -180,7 +180,7 @@ export function learnedSourceLine(
         .join(" "),
     );
   if (scope === "personal") parts.push("only used with you");
-  return parts.join(" · ");
+  return parts;
 }
 
 const SCOPE_CHIP: Record<LearnedScope, string> = {
@@ -251,10 +251,10 @@ function LearnedFile({
       </>
     ) : confirmForget ? null : (
       <>
-        {entry.scope === "global" && offersMoveToDetermined() ? (
+        {entry.scope === "global" ? (
           <Button
             disabled={busy}
-            onClick={() => move.mutate(ref)}
+            onClick={() => move.mutate({ ...ref, scope: "global" })}
             size="sm"
             type="button"
             variant="outline"
@@ -291,7 +291,13 @@ function LearnedFile({
       <FileHeader
         actions={actions}
         meta={
-          skill.data ? learnedSourceLine(skill.data.source, entry.scope) : null
+          skill.data ? (
+            <MetaLine data-learned-source>
+              {learnedSourceLine(skill.data.source, entry.scope).map((part) => (
+                <span key={part}>{part}</span>
+              ))}
+            </MetaLine>
+          ) : null
         }
         path={`/${path}`}
         scope={SCOPE_CHIP[entry.scope]}

@@ -69,6 +69,45 @@ const SCORE = {
   },
 };
 
+/** The Move to determined/ the open screen answers, and whether it has moved the skill yet. */
+let move: { answer: "moved" | "taken"; done: boolean } = {
+  answer: "moved",
+  done: false,
+};
+
+const PREFERENCES = {
+  name: "Preferences",
+  description: "How you like risk answers laid out.",
+  scope: "personal",
+  source: {
+    revision: "4",
+    approvedAt: null,
+    approvedBy: null,
+    editedAt: null,
+    editedBy: null,
+  },
+};
+
+/** What the API answers a Move to determined/, as the spec has it: 204, or 409 with its problem. */
+function moved(): { status: number; json?: unknown } {
+  if (move.answer === "taken")
+    return {
+      status: 409,
+      json: {
+        type: "https://open.bot/errors/determined-skill-exists",
+        title: "A skill by that name exists.",
+        status: 409,
+        detail:
+          "This Bot already has a skill called Score deal risk in determined/. Rename one first.",
+        code: "DETERMINED_SKILL_EXISTS",
+        category: "conflict",
+        retryable: false,
+      },
+    };
+  move.done = true;
+  return { status: 204 };
+}
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
   if (path === `${ORGANIZATION}/deployment`)
@@ -81,16 +120,30 @@ function answer(path: string): unknown {
   if (path === LEARNED)
     return {
       globalReadable: true,
-      global: [
-        {
-          ...SCORE,
-          files: [
-            { path: "SKILL.md", binary: false },
-            { path: "score_deal_risk.ts", binary: false },
+      global: move.done
+        ? []
+        : [
+            {
+              ...SCORE,
+              files: [
+                { path: "SKILL.md", binary: false },
+                { path: "score_deal_risk.ts", binary: false },
+              ],
+            },
           ],
+      personal: [
+        { ...PREFERENCES, files: [{ path: "SKILL.md", binary: false }] },
+      ],
+    };
+  if (path === `${LEARNED}/personal/Preferences`)
+    return {
+      ...PREFERENCES,
+      files: [
+        {
+          path: "SKILL.md",
+          text: "Show risk scores as a table, riskiest first. Keep each driver to one line.",
         },
       ],
-      personal: [],
     };
   if (path === `${LEARNED}/global/Score deal risk`)
     return {
@@ -102,7 +155,7 @@ function answer(path: string): unknown {
         },
         {
           path: "score_deal_risk.ts",
-          text: "export function scoreDealRisk(deal: Deal): number {\n  return deal.daysInStage > 30 ? 25 : 0;\n}",
+          text: 'export function scoreDealRisk(deal: Deal): number {\n  let score = deal.daysInStage > 30 ? 25 : 0;\n  if (deal.stage === "negotiation" && deal.legalOpen && !deal.championEngaged) score += 20;\n  return score;\n}',
         },
       ],
     };
@@ -192,6 +245,12 @@ type Screen = {
   ready: (page: Page) => Promise<unknown>;
   /** A card scene, held to the layout; otherwise the screen the cards match, only looked at. */
   cards?: boolean;
+  /** A learned/ screen held to its meta lines and its code scrolling, with or without screenshots. */
+  held?: boolean;
+  /** What the server answers a Move to determined/: done, or determined/ has that name already. */
+  move?: "moved" | "taken";
+  /** What a person does once the screen is drawn, before it is looked at. */
+  act?: (page: Page) => Promise<unknown>;
 };
 
 const conversation = (scene: string, last: string): Screen => ({
@@ -207,14 +266,51 @@ const conversation = (scene: string, last: string): Screen => ({
   },
 });
 
+const learnedOpen = (page: Page) =>
+  page.getByText("Explain the top 3 drivers").first().waitFor();
+const pressMove = (page: Page) =>
+  page.getByRole("button", { name: "Move to determined/" }).click();
+
 const SCREENS: Screen[] = [
   conversation("edit", "can't be emptied"),
   conversation("forget", "Forgotten"),
   {
     name: "screen-learned",
     path: "/bots/bot-dealdesk/skills",
-    ready: (page) =>
-      page.getByText("Explain the top 3 drivers").first().waitFor(),
+    held: true,
+    ready: learnedOpen,
+  },
+  {
+    name: "screen-learned-code",
+    path: "/bots/bot-dealdesk/skills",
+    held: true,
+    ready: learnedOpen,
+    act: async (page) => {
+      await page.getByRole("button", { name: "score_deal_risk.ts" }).click();
+      await page.getByText("scoreDealRisk").first().waitFor();
+    },
+  },
+  {
+    name: "screen-learned-move-taken",
+    path: "/bots/bot-dealdesk/skills",
+    held: true,
+    move: "taken",
+    ready: learnedOpen,
+    act: async (page) => {
+      await pressMove(page);
+      await page.getByRole("alert").waitFor();
+    },
+  },
+  {
+    name: "screen-learned-moved",
+    path: "/bots/bot-dealdesk/skills",
+    held: true,
+    move: "moved",
+    ready: learnedOpen,
+    act: async (page) => {
+      await pressMove(page);
+      await page.getByText("Score deal risk/").waitFor({ state: "detached" });
+    },
   },
 ];
 
@@ -228,6 +324,7 @@ async function open(
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
+  move = { answer: screen.move ?? "moved", done: false };
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
@@ -244,6 +341,19 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
+      if (
+        route.request().method() === "POST" &&
+        path === `${LEARNED}/global/Score deal risk/move-to-determined`
+      ) {
+        const { status, json } = moved();
+        return json === undefined
+          ? route.fulfill({ status })
+          : route.fulfill({
+              status,
+              contentType: "application/problem+json",
+              body: JSON.stringify(json),
+            });
+      }
       const approvals = approvalInboxResponse(path, {
         requests: waitingRequests(),
       });
@@ -304,13 +414,28 @@ async function measured(page: Page) {
       .filter((control) => !control.matches("input[aria-hidden=true]"))
       .filter((control) => !inside(control.getBoundingClientRect()))
       .map((control) => control.textContent?.trim() || control.tagName);
-    const cards = [...document.querySelectorAll("[data-settings-card]")];
+    const cards = [
+      ...document.querySelectorAll(
+        "[data-settings-card], [data-learned-approval]",
+      ),
+    ];
+    // Inside something that scrolls sideways, as a diff's lines do: not spilling, scrolled to.
+    const scrolledIn = (element: Element, card: Element) => {
+      for (
+        let parent = element.parentElement;
+        parent && parent !== card;
+        parent = parent.parentElement
+      ) {
+        const overflow = getComputedStyle(parent).overflowX;
+        if (overflow === "auto" || overflow === "scroll") return true;
+      }
+      return false;
+    };
     const spilling: string[] = [];
     for (const card of cards) {
       const box = card.getBoundingClientRect();
       for (const child of card.querySelectorAll("*")) {
-        // A diff's lines scroll sideways inside its frame, as code does.
-        if (child.closest("pre, [data-streamdown=code-block-body]")) continue;
+        if (scrolledIn(child, card)) continue;
         const rect = child.getBoundingClientRect();
         if (rect.width === 0) continue;
         if (rect.right > box.right + 0.5 || rect.left < box.left - 0.5)
@@ -319,7 +444,9 @@ async function measured(page: Page) {
           );
       }
     }
-    const outside = cards.flatMap((card) => {
+    const outside = [
+      ...document.querySelectorAll("[data-settings-card]"),
+    ].flatMap((card) => {
       const column = card.closest("[data-transcript-column]");
       if (!column) return [card.textContent?.trim().slice(0, 40) ?? "card"];
       const box = column.getBoundingClientRect();
@@ -328,6 +455,48 @@ async function measured(page: Page) {
         ? [card.textContent?.trim().slice(0, 40) ?? "card"]
         : [];
     });
+    // A diff line longer than the card scrolls sideways inside its frame, never cut off: every diff
+    // body's rows sit in a box that scrolls, and a scroller that is narrower than its rows does scroll.
+    const unscrollable: string[] = [];
+    for (const body of document.querySelectorAll(
+      "[data-streamdown=code-block-body]",
+    )) {
+      const scroller = [...body.querySelectorAll("*")].find((element) =>
+        ["auto", "scroll"].includes(getComputedStyle(element).overflowX),
+      );
+      if (!scroller) {
+        unscrollable.push(body.textContent?.trim().slice(0, 40) ?? "diff");
+        continue;
+      }
+      if (scroller.scrollWidth > scroller.clientWidth + 1) {
+        scroller.scrollLeft = 40;
+        if (scroller.scrollLeft === 0)
+          unscrollable.push(body.textContent?.trim().slice(0, 40) ?? "diff");
+        scroller.scrollLeft = 0;
+      }
+    }
+    // A line of facts joined by "·" never starts or ends a line with one: each separator in sight has
+    // a fact of its line to its left.
+    const dangling: string[] = [];
+    for (const line of document.querySelectorAll("[data-meta-line]")) {
+      const box = line.getBoundingClientRect();
+      const separators = [...line.querySelectorAll("[data-meta-separator]")];
+      for (const separator of separators) {
+        const at = separator.getBoundingClientRect();
+        if (at.right <= box.left + 0.5) continue;
+        const leftOfIt = separators.some((other) => {
+          if (other === separator) return false;
+          const part = other.parentElement?.getBoundingClientRect();
+          return (
+            part !== undefined &&
+            part.top < at.bottom &&
+            part.bottom > at.top &&
+            part.right <= at.left + 0.5
+          );
+        });
+        if (!leftOfIt) dangling.push(line.textContent?.trim() ?? "");
+      }
+    }
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
@@ -335,6 +504,8 @@ async function measured(page: Page) {
       cut,
       spilling: [...new Set(spilling)],
       outside,
+      unscrollable,
+      dangling: [...new Set(dangling)],
     };
   });
 }
@@ -346,12 +517,14 @@ describe.skipIf(!asked)(
       for (const engine of engines)
         for (const theme of THEMES)
           for (const size of [WIDE, PHONE])
-            test.skipIf(!screen.cards && !shots)(
+            test.skipIf(!screen.cards && !screen.held && !shots)(
               `${screen.name} in ${engine}, ${theme}, ${size.width}px`,
               async () => {
                 const window = screen.cards ? { ...size, height: 3200 } : size;
                 const page = await open(screen, engine, theme, window);
                 try {
+                  await screen.act?.(page);
+                  await still(page);
                   if (shots) {
                     mkdirSync(shots, { recursive: true });
                     await page.screenshot({
@@ -372,13 +545,57 @@ describe.skipIf(!asked)(
                         ),
                       });
                   }
+                  const seen = await measured(page);
+                  // Every screen: no "·" left dangling, and long lines scroll sideways.
+                  expect({
+                    dangling: seen.dangling,
+                    unscrollable: seen.unscrollable,
+                    sideways: seen.sideways,
+                  }).toEqual({
+                    dangling: [],
+                    unscrollable: [],
+                    sideways: false,
+                  });
+                  if (screen.move === "taken") {
+                    // The server's own words, in place, and the skill stays.
+                    await page
+                      .getByRole("alert")
+                      .getByText(
+                        "already has a skill called Score deal risk in determined/",
+                        { exact: false },
+                      )
+                      .waitFor();
+                    await page.getByText("Score deal risk/").waitFor();
+                  }
                   if (!screen.cards) return;
-                  expect(await measured(page)).toEqual({
+                  expect(seen).toEqual({
                     sideways: false,
                     cut: [],
                     spilling: [],
                     outside: [],
+                    unscrollable: [],
+                    dangling: [],
                   });
+                  // At a phone's width a card's line of facts wraps: what the dangling check is for.
+                  if (size === PHONE)
+                    expect(
+                      await page
+                        .locator("[data-meta-line]")
+                        .evaluateAll((lines) =>
+                          lines.some(
+                            (line) =>
+                              new Set(
+                                [
+                                  ...line.querySelectorAll(
+                                    "[data-meta-separator]",
+                                  ),
+                                ].map((one) =>
+                                  Math.round(one.getBoundingClientRect().top),
+                                ),
+                              ).size > 1,
+                          ),
+                        ),
+                    ).toBe(true);
                   const scene = screen.path.split("/").pop();
                   const calls = CALLS.filter((call) => call.scene === scene);
                   await expectSettled(() =>
