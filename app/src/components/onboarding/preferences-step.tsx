@@ -88,7 +88,11 @@ export function PreferencesStep({
 function NotificationsSwitch() {
   const setup = useSetup();
   const { offer, turnOn, pending, error } = useNotificationsOffer();
-  const [on, setOn] = React.useState(false);
+  const [turnedOn, setOn] = React.useState(false);
+  // Already on, as the workspace preview says (back from a later step, or on before onboarding).
+  const alreadyOn =
+    setup?.rows.some((row) => row.id === "preference:notifications") ?? false;
+  const on = turnedOn || alreadyOn;
   const [blocked, setBlocked] = React.useState(false);
   // Read once the answer is in: the browser's, or macOS's or Windows' in OpenBot Desktop.
   const permission = useNotificationPermission();

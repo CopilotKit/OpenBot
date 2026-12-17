@@ -149,3 +149,23 @@ test("a browser that says no turns the switch back off, and says how to allow it
   expect(on(await toggle(view, NOTIFY))).toBe(false);
   expect(notifyPromptAnswered()).toBe(true);
 });
+
+test("back on the step after turning notifications on, the switch still says on", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=preferences");
+  fireEvent.click(await toggle(view, NOTIFY));
+  await waitFor(async () => expect(on(await toggle(view, NOTIFY))).toBe(true));
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  await waitFor(() =>
+    expect(preview?.textContent).toContain("Notifications are on"),
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(
+      (view.router.state.location.search as { step?: string }).step,
+    ).not.toBe("preferences"),
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Back" }));
+  await view.findByRole("heading", { level: 1, name: "Your preferences" });
+  expect(on(await toggle(view, NOTIFY))).toBe(true);
+});
