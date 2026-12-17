@@ -1,0 +1,253 @@
+# Bot admin home: every Bot the caller administers, with how much each was used over the last days
+# and who it is shared with, for the dashboard Bot admin opens on.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bot-admin/summary:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Bot admin]
+      operationId: getBotAdminSummary
+      summary: Read the Bot admin summary
+      description: >-
+        Return every Bot the caller administers, each with how many
+        conversations it had and how many people used it over the last days
+        (days, 30 unless said), the same counts for the days before them, its
+        status, and who it is shared with. An admin of the organization
+        administers every Bot in it, people's private Bots included; anybody
+        else administers the Bots they may change. Counts only: nothing anybody
+        wrote or any Bot answered is ever part of it.
+
+
+        A conversation counts once in a window when a Bot ran in it during
+        that window, whoever started it: a person, a routine or a trigger. A
+        person counts once however many Bots and conversations they used.
+
+
+        Only where the organization has Bot admin (the deployment's botAdmin);
+        anywhere else it is refused 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - name: days
+          in: query
+          description: >-
+            How many days each window covers, ending now: 7, 30 or 90. The
+            previous window is the same number of days just before it.
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+      responses:
+        '200':
+          description: The Bots the caller administers, with their use.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAdminSummary'
+              examples:
+                workspace:
+                  $ref: '#/components/examples/BotAdminSummaryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminHomeForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    BotAdminSummary:
+      type: object
+      description: The Bots the caller administers, and how much they were used.
+      required: [from, to, days, totals, bots]
+      properties:
+        from:
+          type: string
+          format: date-time
+          description: When the window starts.
+        to:
+          type: string
+          format: date-time
+          description: When the window ends, which is now.
+        days:
+          type: integer
+          description: How many days the window covers.
+        totals:
+          $ref: '#/components/schemas/BotAdminTotals'
+        bots:
+          type: array
+          description: >-
+            Every Bot the caller administers, most conversations first, then
+            by name.
+          items:
+            $ref: '#/components/schemas/BotAdminBotSummary'
+    BotAdminTotals:
+      type: object
+      description: The figures across every Bot in bots.
+      required:
+        [bots, activeBots, conversations, previousConversations, people, members]
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: How many Bots there are.
+        activeBots:
+          type: integer
+          minimum: 0
+          description: How many of them are active (see status).
+        conversations:
+          type: integer
+          minimum: 0
+          description: Conversations a Bot ran in during the window.
+        previousConversations:
+          type: integer
+          minimum: 0
+          description: Conversations a Bot ran in during the window before it.
+        people:
+          type: integer
+          minimum: 0
+          description: People who used any of the Bots during the window, each once.
+        members:
+          type: integer
+          minimum: 0
+          description: How many people are members of the organization.
+    BotAdminBotSummary:
+      type: object
+      description: One Bot's use, and who it is shared with.
+      required:
+        [botId, conversations, previousConversations, people, status, participants]
+      properties:
+        botId:
+          type: string
+          description: The Bot's id, as listBots and getBot name it.
+        conversations:
+          type: integer
+          minimum: 0
+          description: Conversations it ran in during the window.
+        previousConversations:
+          type: integer
+          minimum: 0
+          description: Conversations it ran in during the window before it.
+        people:
+          type: integer
+          minimum: 0
+          description: People who used it during the window.
+        status:
+          type: string
+          x-extensible-enum: [new, quiet, active]
+          description: >-
+            active: it ran in a conversation during the window. new: it didn't,
+            and it was made during the window. quiet: it didn't, and it is
+            older than that. A client reads a value it doesn't know as quiet.
+        participants:
+          type: array
+          description: >-
+            Who it is shared with: its owner first, then teams and
+            organization-wide shares, then people, each by name. Empty for a
+            Bot nobody owns that is shared with nobody yet.
+          items:
+            $ref: '#/components/schemas/BotAdminParticipant'
+    BotAdminParticipant:
+      type: object
+      description: A person, a team or the whole organization a Bot is shared with, and their role on it.
+      required: [type, id, name, role]
+      properties:
+        type:
+          type: string
+          x-extensible-enum: [user, team, organization]
+          description: >-
+            user, a person; team, a team or directory group; organization,
+            everybody in the organization. A client draws a value it doesn't
+            know as a team.
+        id:
+          type: string
+          description: The person's, team's or organization's id.
+        name:
+          type: string
+          description: What to call them.
+        image:
+          type: [string, 'null']
+          description: A person's picture, when their identity provider gave one.
+        members:
+          type: integer
+          minimum: 0
+          description: How many people a team or the organization holds. Absent for a person.
+        role:
+          type: string
+          x-extensible-enum: [owner, bot_admin, user]
+          description: >-
+            Their role on the Bot: owner, bot_admin or user. A client reads a
+            value it doesn't know as user.
+  responses:
+    BotAdminHomeForbidden:
+      description: >-
+        The organization doesn't have Bot admin (BOT_ADMIN_OFF), the caller
+        holds no role in it, or it requires signing in through the company's
+        identity provider and the caller hasn't (SSO_REQUIRED).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            botAdminOff:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Bot admin isn't available in this organization.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotAdminSummaryExample:
+      value:
+        from: '2026-11-16T18:00:00.000Z'
+        to: '2026-12-16T18:00:00.000Z'
+        days: 30
+        totals:
+          bots: 2
+          activeBots: 1
+          conversations: 160
+          previousConversations: 140
+          people: 23
+          members: 62
+        bots:
+          - botId: deal-desk
+            conversations: 160
+            previousConversations: 140
+            people: 23
+            status: active
+            participants:
+              - { type: user, id: user_8f2c, name: Maya Chen, image: null, role: owner }
+              - { type: team, id: team_sales, name: Sales, members: 18, role: user }
+              - { type: user, id: user_19ab, name: Omar Haddad, image: null, role: user }
+          - botId: travel-helper
+            conversations: 0
+            previousConversations: 0
+            people: 0
+            status: new
+            participants:
+              - { type: user, id: user_19ab, name: Omar Haddad, image: null, role: owner }

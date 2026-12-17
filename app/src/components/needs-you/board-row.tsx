@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { IconDots } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -69,7 +70,7 @@ export function BoardRow({
   waiting?: boolean;
   title: ReactNode;
   detail?: string | null;
-  /** Small pieces of where and when, joined with a dot. */
+  /** Small pieces of where and when, joined with a dot (MetaLine); a missing one is left out. */
   meta?: ReactNode[];
   /**
    * The row's answers. Given as a function, it is handed the folded secondary actions' menu items
@@ -113,7 +114,6 @@ export function BoardRow({
   const [opened, setOpened] = useState(false);
   const open = opened || openFromParent === true;
   const opens = Boolean(onSelect || (detail && !wholeDetail) || more || title);
-  const shownMeta = meta.filter(Boolean);
   const { content, actionLine, folded } = useFolding(secondary.length > 0);
   const hasActions = Boolean(actions) || secondary.length > 0;
   const menuItems = secondary.map((action) => (
@@ -168,17 +168,8 @@ export function BoardRow({
               whole={wholeDetail}
             />
           )}
-          {shownMeta.length ? (
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-              {shownMeta.map((piece, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the pieces are fixed per row.
-                <Fragment key={index}>
-                  {index > 0 ? <span aria-hidden>·</span> : null}
-                  {piece}
-                </Fragment>
-              ))}
-            </div>
-          ) : null}
+          {/* Joined by MetaLine, so a wrapped line never starts or ends with a "·". */}
+          <MetaLine className="mt-1 text-xs" parts={meta} />
         </div>
         {hasActions ? (
           <div

@@ -218,6 +218,9 @@ function renderSidebar(
     localEvaluation: false,
     edition: "team",
   });
+  // The sidebar's Bot admin entry reads whether the organization is offered Bot admin, once per page
+  // load in the app; answered here (not offered), so only channel requests are counted.
+  queryClient.setQueryData(deploymentKeys.botAdmin("default"), false);
   // Read by the sign-in gate before the sidebar is drawn: the one organization, nothing to switch to.
   queryClient.setQueryData(organizationKeys.mine(), {
     organizations: [],
