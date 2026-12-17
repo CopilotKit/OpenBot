@@ -193,6 +193,26 @@ impl Profile {
         verify_resource(&self.resources, name, resource)
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(super) fn stage_intelligence_migrations(&self, destination: &Path) -> Result<(), Problem> {
+        if self.resources.canonicalize().map_err(invalid_package)? != self.resources {
+            return Err(invalid_package(
+                "The native resource directory changed after preflight.",
+            ));
+        }
+        let manifest = read_pinned_manifest(&self.resources, self.manifest_sha256())?;
+        for (name, resource) in &manifest.files {
+            let Some(relative) = name.strip_prefix("intelligence/app-db-migrations/") else {
+                continue;
+            };
+            let verified = verify_resource(&self.resources, name, resource)?;
+            let target = destination.join(relative);
+            fs::create_dir_all(target.parent().unwrap()).map_err(invalid_package)?;
+            fs::copy(verified, target).map_err(invalid_package)?;
+        }
+        Ok(())
+    }
+
     /// A native provider never inherits a legacy deployment or another provider's root.
     /// Inspect existing ancestors without creating a fresh installation.
     pub(super) fn root(&self, selected: Option<&Path>) -> Result<PathBuf, Problem> {

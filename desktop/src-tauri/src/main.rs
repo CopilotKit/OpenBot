@@ -20,6 +20,8 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod native_intelligence;
 mod native_lifecycle;
 mod native_operator_license_commands;
 mod native_vnext;
@@ -69,6 +71,8 @@ type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
 #[derive(Default)]
 struct Shell {
     native_vnext: std::sync::OnceLock<Result<Option<native_vnext::Profile>, Problem>>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    native_intelligence: Mutex<Option<native_intelligence::Intelligence>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -6956,6 +6960,9 @@ fn stop_everything_for(shell: &Shell, fallback_root: &Path) -> Stopped {
         .stopped_in_session
         .store(true, std::sync::atomic::Ordering::SeqCst);
     if !legacy_engine_profile(shell) {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        return stop_native_intelligence(shell);
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Stopped::default();
     }
     let root = root_for_stop(shell, fallback_root);
@@ -6996,6 +7003,9 @@ where
     // A ChatGPT sign-in left waiting would keep its loopback port after Quit.
     openbot_desktop_lib::chatgpt_sign_in::cancel();
     if !legacy_engine_profile(shell) {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        return stop_native_intelligence(shell);
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Stopped::default();
     }
     let engine = engine_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
@@ -12966,6 +12976,17 @@ async fn run_local_eval<R: tauri::Runtime>(
     action: local_eval::Action,
     stack: String,
 ) -> Result<local_eval::Report, local_eval::Failure> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if native_profile(&app)
+        .map_err(|_| local_eval::Failure::Unverified)?
+        .is_some()
+    {
+        let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+        let stack = local_eval::StackId::parse(&stack)?;
+        return native_intelligence_command(app, selected, action, Some(stack))
+            .await
+            .map_err(|_| local_eval::Failure::Unavailable);
+    }
     need_legacy_local_eval(&app, None)?;
     log::info!(
         "{}",
@@ -13628,6 +13649,19 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     let root = stack::root_from(&root);
     if let Some(profile) = native_profile(&app).map_err(SetupError::Unrecorded)? {
         desktop_connected::local_only(&app).map_err(SetupError::Unrecorded)?;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            let validated = profile.root(Some(&root)).map_err(SetupError::Unrecorded)?;
+            return native_intelligence_command(
+                app,
+                Some(validated),
+                local_eval::Action::Start,
+                None,
+            )
+            .await
+            .map_err(SetupError::Unrecorded);
+        }
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Err(SetupError::Unrecorded(
             native_lifecycle::enrollment_blocker(profile, &root),
         ));
@@ -13895,6 +13929,82 @@ fn need_legacy_local_eval<R: tauri::Runtime>(
         Ok(Some(_)) => Err(local_eval::Failure::Unavailable),
         Err(_) => Err(local_eval::Failure::Unverified),
     }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+async fn native_intelligence_command<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    selected: Option<PathBuf>,
+    action: local_eval::Action,
+    expected_stack: Option<local_eval::StackId>,
+) -> Result<local_eval::Report, Problem> {
+    desktop_connected::local_only(&app)?;
+    if action == local_eval::Action::Start && security_floor_block(&app).is_some() {
+        return Err(Problem::refusal(
+            "Update OpenBot before starting its native Intelligence service.",
+        ));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        let _startup = shell.startup.lock().unwrap();
+        let profile = native_profile(&app)?.expect("verified profile cannot change");
+        let root = profile.root(selected.as_deref())?;
+        if let Some(expected) = expected_stack.as_ref() {
+            if native_lifecycle::installation_id(&root, profile)?.as_deref()
+                != Some(expected.as_str())
+            {
+                return Err(Problem::refusal(
+                    "That Intelligence stack belongs to a different native installation.",
+                ));
+            }
+        }
+        let mut owned = shell.native_intelligence.lock().unwrap();
+        match action {
+            local_eval::Action::Start => {
+                if owned.is_none() {
+                    if !native_lifecycle::prepared_at(&root, profile)? {
+                        return Err(native_lifecycle::enrollment_blocker(profile, &root));
+                    }
+                    *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
+                    remember_selected_root(&shell, &root);
+                }
+                owned.as_mut().unwrap().report()
+            }
+            local_eval::Action::Status => owned
+                .as_mut()
+                .ok_or_else(|| Problem::refusal("Native Intelligence is stopped."))?
+                .report(),
+            local_eval::Action::Stop => {
+                let report = owned
+                    .as_mut()
+                    .ok_or_else(|| Problem::refusal("Native Intelligence is stopped."))?
+                    .stop()?;
+                owned.take();
+                Ok(report)
+            }
+            local_eval::Action::Update => Err(Problem::refusal(
+                "Native Intelligence updates require a verified application bundle.",
+            )),
+        }
+    })
+    .await
+    .map_err(|error| Problem::with("Could not manage native Intelligence.", error.to_string()))?
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn stop_native_intelligence(shell: &Shell) -> Stopped {
+    let _startup = shell.startup.lock().unwrap();
+    let mut owned = shell.native_intelligence.lock().unwrap();
+    if let Some(running) = owned.as_mut() {
+        if let Err(problem) = running.stop() {
+            return Stopped {
+                intelligence: Some(format!("{INTELLIGENCE_STOP_FAILED}{}", problem.said)),
+                ..Stopped::default()
+            };
+        }
+        owned.take();
+    }
+    Stopped::default()
 }
 
 /**

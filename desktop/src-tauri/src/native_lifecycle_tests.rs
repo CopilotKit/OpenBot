@@ -49,7 +49,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             default_root,
             prepare_installation,
             set_up_local_eval,
-            start_stack
+            start_stack,
+            run_local_eval
         ])
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .unwrap();
@@ -124,6 +125,57 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             "root": root, "attempt": "native-enrollment", "acceptedEulaVersion": null
         }),
     );
+    if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE") {
+        assert!(
+            setup.is_err(),
+            "setup started before a signed license was imported"
+        );
+        let profile = native_profile(app.handle()).unwrap().unwrap();
+        let verifier =
+            openbot_desktop_lib::native_operator_license::Verifier::from_verified_resources(
+                profile
+                    .verified_resource("intelligence/bin/bun", true)
+                    .unwrap(),
+                profile
+                    .verified_resource("intelligence/bin/operator-license.mjs", false)
+                    .unwrap(),
+            );
+        let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
+        assert!(matches!(
+            verifier.import(directory, license, None).unwrap(),
+            openbot_desktop_lib::native_operator_license::Status::Valid { .. }
+        ));
+        let starting = attempt();
+        println!("setup after verified ordinary enrollment {starting:?}");
+        let report = starting.unwrap();
+        assert_eq!(report["outcome"], "completed");
+        assert_eq!(report["readiness"], "ready");
+        assert_eq!(report["licence"], "valid");
+        let id = &report["stack"]["id"];
+        let stopped = invoke(
+            "run_local_eval",
+            serde_json::json!({
+                "attempt":"stop-signed-native", "action":"stop", "stack":id
+            }),
+        )
+        .unwrap();
+        assert_eq!(stopped["readiness"], "stopped");
+        let restarted = attempt().unwrap();
+        assert_eq!(restarted["readiness"], "ready");
+        assert_eq!(restarted["stack"]["id"], *id);
+        let stopped = invoke(
+            "run_local_eval",
+            serde_json::json!({
+                "attempt":"stop-restarted-native", "action":"stop", "stack":id
+            }),
+        )
+        .unwrap();
+        assert_eq!(stopped["readiness"], "stopped");
+        assert!(!directory.join("postgres/postmaster.pid").exists());
+        assert!(!command_log.exists());
+        fs::remove_dir_all(&home).unwrap();
+        return;
+    }
     let start = invoke(
         "start_stack",
         serde_json::json!({

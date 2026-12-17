@@ -27,9 +27,13 @@ struct Prepared {
 /// A populated provider root must contain its own versioned native provenance.
 /// In particular, a CLI checkpoint or a database found at the same path is not an installation.
 pub(super) fn prepared_at(root: &Path, profile: &Profile) -> Result<bool, Problem> {
+    installation_id(root, profile).map(|record| record.is_some())
+}
+
+pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<String>, Problem> {
     let record = root.join(RECORD);
     let Some(metadata) = present(&record)? else {
-        return Ok(false);
+        return Ok(None);
     };
     if !metadata.is_file()
         || metadata.len() > 1_024
@@ -55,7 +59,7 @@ pub(super) fn prepared_at(root: &Path, profile: &Profile) -> Result<bool, Proble
             "The prepared PostgreSQL data directory is unavailable or unsafe.",
         ));
     }
-    Ok(true)
+    Ok(Some(data.installation_id))
 }
 
 pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem> {
@@ -189,7 +193,7 @@ fn private_owned(_: &Path, _: &Path) -> bool {
     false
 }
 
-fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
+pub(super) fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
     let mut create = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -203,7 +207,7 @@ fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
     }
 }
 
-fn private_record(path: &Path) -> Result<File, Problem> {
+pub(super) fn private_record(path: &Path) -> Result<File, Problem> {
     let mut create = fs::OpenOptions::new();
     create.write(true).create_new(true);
     #[cfg(unix)]
