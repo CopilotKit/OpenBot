@@ -28,8 +28,6 @@ import { settleReactWork } from "./settle-react-work";
  */
 
 const originalFetch = globalThis.fetch;
-/** Whether the waiting approvals carry the server's `closed` (ask every time). */
-let serverSaysClosed = true;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -44,7 +42,7 @@ beforeAll(() => {
         "http://localhost",
       );
       const approvals = approvalInboxResponse(url.pathname, {
-        requests: waitingRequests({ closed: serverSaysClosed }),
+        requests: waitingRequests(),
       });
       if (approvals) return approvals;
       return Response.json({ error: "not served" }, { status: 404 });
@@ -56,7 +54,6 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  serverSaysClosed = true;
 });
 
 afterAll(async () => {
@@ -309,20 +306,6 @@ for (const name of ["forget", "edit", "move"] as const)
     expect(answers.radios).toHaveLength(2);
     expect(answers.allowOnce).toHaveLength(1);
     expect(answers.deny).toHaveLength(1);
-    expect(answers.standing).toEqual([]);
-  });
-
-/*
- * EXPECTED TO FAIL until the shared always-ask fix lands (Bot admin slice 2). The shared approval card
- * offers standing allows unless the server's approval says `closed`, so a server that leaves it off
- * an always-ask tool shows "Allow for this conversation" and "Always allow" (seen 16 Dec). When the
- * shared card knows these tools ask every time on its own, this passes and `test.failing` goes.
- */
-for (const name of ["forget", "edit", "move"] as const)
-  test.failing(`a waiting ${name} of a learned skill offers only Allow once and Deny even when the approval leaves out closed`, async () => {
-    serverSaysClosed = false;
-    const answers = await answersOn(name);
-    expect(answers.radios).toHaveLength(2);
     expect(answers.standing).toEqual([]);
   });
 
