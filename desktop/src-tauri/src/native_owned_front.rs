@@ -4,12 +4,15 @@
 //! the attached child and revokes its browser session while the same listener keeps the port.
 
 use crate::native_vnext_process::OwnedChild;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine,
+};
 use bytes::Bytes;
 use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Full, Limited};
-use hyper::body::{Frame, Incoming};
+use hyper::body::{Body as _, Frame, Incoming};
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
-use hyper::{Method, Request, Response, StatusCode, Uri};
+use hyper::{Method, Request, Response, StatusCode, Uri, Version};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use sha2::{Digest, Sha256};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -18,7 +21,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener as AsyncListener;
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 use zeroize::Zeroizing;
 
 const CODES_PATH: &str = "/api/install/codes";
@@ -29,6 +32,12 @@ const SESSION_TTL: Duration = Duration::from_secs(900);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
 
 type Body = UnsyncBoxBody<Bytes, hyper::Error>;
+
+enum Upstream {
+    Public,
+    Protected,
+    Terminal(HeaderValue),
+}
 
 pub struct NativeOwnedFront {
     shared: Arc<Front>,
@@ -155,7 +164,7 @@ impl NativeOwnedFront {
         let request = Request::post(CODES_PATH)
             .body(full(Bytes::new()))
             .map_err(io::Error::other)?;
-        let response = send(&self.shared, &run, request, true).await?;
+        let response = send(&self.shared, &run, request, Upstream::Protected).await?;
         if response.status() != StatusCode::CREATED {
             return Err(io::Error::other(
                 "owned OpenBot refused an installation code",
@@ -235,26 +244,31 @@ async fn serve(listener: AsyncListener, front: Arc<Front>) {
         };
         let front = front.clone();
         tokio::spawn(async move {
-            let _permit = permit;
-            let _ =
-                hyper::server::conn::http1::Builder::new()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(Duration::from_secs(10))
-                    .serve_connection(
-                        TokioIo::new(stream),
-                        hyper::service::service_fn(move |request| {
-                            let front = front.clone();
-                            async move {
-                                Ok::<_, std::convert::Infallible>(handle(&front, request).await)
-                            }
-                        }),
-                    )
-                    .await;
+            let permit = Arc::new(permit);
+            let _ = hyper::server::conn::http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(10))
+                .serve_connection(
+                    TokioIo::new(stream),
+                    hyper::service::service_fn(move |request| {
+                        let front = front.clone();
+                        let permit = permit.clone();
+                        async move {
+                            Ok::<_, std::convert::Infallible>(handle(&front, request, permit).await)
+                        }
+                    }),
+                )
+                .with_upgrades()
+                .await;
         });
     }
 }
 
-async fn handle(front: &Front, request: Request<Incoming>) -> Response<Body> {
+async fn handle(
+    front: &Front,
+    request: Request<Incoming>,
+    permit: Arc<OwnedSemaphorePermit>,
+) -> Response<Body> {
     if request.headers().get_all(header::HOST).iter().count() != 1
         || request.headers().get(header::HOST) != Some(&front.host)
     {
@@ -281,11 +295,19 @@ async fn handle(front: &Front, request: Request<Incoming>) -> Response<Body> {
         return refuse(StatusCode::FORBIDDEN);
     }
     if request.headers().contains_key(header::UPGRADE) {
+        if is_terminal_path(front, request.uri()) {
+            return terminal(front, &run, request, permit).await;
+        }
         return refuse(StatusCode::NOT_IMPLEMENTED);
     }
     let protected =
         path == "/api" || path.starts_with("/api/") || path.starts_with("/.well-known/");
-    let response = send(front, &run, request.map(stream_body), protected).await;
+    let upstream = if protected {
+        Upstream::Protected
+    } else {
+        Upstream::Public
+    };
+    let response = send(front, &run, request.map(stream_body), upstream).await;
     let Ok(response) = response else {
         return refuse(StatusCode::BAD_GATEWAY);
     };
@@ -303,6 +325,148 @@ async fn handle(front: &Front, request: Request<Incoming>) -> Response<Body> {
     Response::from_parts(parts, stream_body(body))
 }
 
+fn is_terminal_path(front: &Front, uri: &Uri) -> bool {
+    let path = uri.path();
+    let Some((org, computer)) = path
+        .strip_prefix("/api/v2/organizations/")
+        .and_then(|path| path.split_once("/computers/"))
+    else {
+        return false;
+    };
+    let Some(computer) = computer.strip_suffix("/terminal") else {
+        return false;
+    };
+    !org.is_empty()
+        && !org.contains('/')
+        && !computer.is_empty()
+        && !computer.contains('/')
+        && uri.query().is_none()
+        && front.origin.join(path).is_ok_and(|url| url.path() == path)
+}
+
+fn one_header(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+    let all = headers.get_all(name);
+    let mut values = all.iter();
+    let first = values.next()?;
+    values.next().is_none().then_some(first)
+}
+
+fn websocket_upgrade(headers: &HeaderMap) -> bool {
+    one_header(headers, header::UPGRADE)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && headers
+            .get_all(header::CONNECTION)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
+}
+
+async fn terminal(
+    front: &Front,
+    run: &Run,
+    mut request: Request<Incoming>,
+    permit: Arc<OwnedSemaphorePermit>,
+) -> Response<Body> {
+    let headers = request.headers();
+    // The ordinary front guard already checked this Origin against the held listener.
+    let Some(origin) = one_header(headers, header::ORIGIN) else {
+        return refuse(StatusCode::FORBIDDEN);
+    };
+    let Some(key) = one_header(headers, header::SEC_WEBSOCKET_KEY).filter(|value| {
+        value.as_bytes().len() == 24
+            && STANDARD
+                .decode(value.as_bytes())
+                .is_ok_and(|bytes| bytes.len() == 16)
+    }) else {
+        return refuse(StatusCode::BAD_REQUEST);
+    };
+    if request.method() != Method::GET
+        || request.version() != Version::HTTP_11
+        || !request.body().is_end_stream()
+        || !websocket_upgrade(headers)
+        || one_header(headers, header::SEC_WEBSOCKET_VERSION)
+            != Some(&HeaderValue::from_static("13"))
+        || headers.contains_key(header::SEC_WEBSOCKET_PROTOCOL)
+    {
+        return refuse(StatusCode::BAD_REQUEST);
+    }
+
+    // The stock browser Terminal carries no subprotocol. Send a fresh handshake so only the
+    // chosen route, exact Origin and handshake key cross to the BFF with its own credential.
+    let upstream = Request::get(request.uri().clone())
+        .header(header::ORIGIN, origin)
+        .body(full(Bytes::new()))
+        .unwrap();
+    let key = key.clone();
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
+    digest.update(key.as_bytes());
+    digest.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    let accept = HeaderValue::from_str(&STANDARD.encode(digest.finish().as_ref())).unwrap();
+    let exchange = async {
+        let mut response = send(front, run, upstream, Upstream::Terminal(key))
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let status = response.status();
+        if status.is_client_error() || status.is_server_error() {
+            return Err(status);
+        }
+        if status != StatusCode::SWITCHING_PROTOCOLS
+            || !websocket_upgrade(response.headers())
+            || one_header(response.headers(), header::SEC_WEBSOCKET_ACCEPT) != Some(&accept)
+            || response
+                .headers()
+                .contains_key(header::SEC_WEBSOCKET_PROTOCOL)
+            || response
+                .headers()
+                .contains_key(header::SEC_WEBSOCKET_EXTENSIONS)
+        {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        hyper::upgrade::on(&mut response)
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)
+    };
+    let mut stopped = run.stopped.subscribe();
+    if run.require_active().is_err() {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let upstream = tokio::select! {
+        biased;
+        _ = stopped.changed() => return refuse(StatusCode::SERVICE_UNAVAILABLE),
+        result = tokio::time::timeout(CONNECT_TIMEOUT, exchange) => match result {
+            Ok(Ok(upstream)) => upstream,
+            Ok(Err(status)) => return refuse(status),
+            Err(_) => return refuse(StatusCode::GATEWAY_TIMEOUT),
+        }
+    };
+    if run.require_active().is_err() {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let browser = hyper::upgrade::on(&mut request);
+    tokio::spawn(async move {
+        // Keep the existing accept slot until the upgraded socket closes or Stop revokes the run.
+        let _permit = permit;
+        tokio::select! {
+            biased;
+            _ = stopped.changed() => (),
+            _ = async {
+                if let Ok(Ok(browser)) = tokio::time::timeout(CONNECT_TIMEOUT, browser).await {
+                    let _ = tokio::io::copy_bidirectional(
+                        &mut TokioIo::new(browser), &mut TokioIo::new(upstream)
+                    ).await;
+                }
+            } => (),
+        }
+    });
+    let mut response = refuse(StatusCode::SWITCHING_PROTOCOLS);
+    let headers = response.headers_mut();
+    headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+    headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+    headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
+    response
+}
+
 async fn enter(front: &Front, run: &Run, request: Request<Incoming>) -> Response<Body> {
     let entry = {
         let mut pending = run.pending.lock().unwrap();
@@ -315,7 +479,7 @@ async fn enter(front: &Front, run: &Run, request: Request<Incoming>) -> Response
         pending.take().unwrap()
     };
     let upstream = Request::get(entry.uri).body(full(Bytes::new())).unwrap();
-    let Ok(response) = send(front, run, upstream, false).await else {
+    let Ok(response) = send(front, run, upstream, Upstream::Public).await else {
         return refuse(StatusCode::BAD_GATEWAY);
     };
     if response.status() != StatusCode::SEE_OTHER
@@ -357,7 +521,7 @@ async fn send(
     front: &Front,
     run: &Run,
     mut request: Request<Body>,
-    protected: bool,
+    upstream: Upstream,
 ) -> io::Result<Response<Incoming>> {
     let child = run.child.clone();
     let deadline = Instant::now() + CONNECT_TIMEOUT;
@@ -376,21 +540,34 @@ async fn send(
                 .await.map_err(io::Error::other)?;
             let mut stopped = run.stopped.subscribe();
             run.require_active()?;
+            let upgrading = matches!(upstream, Upstream::Terminal(_));
             tokio::spawn(async move {
                 tokio::select! {
                     biased;
                     _ = stopped.changed() => (),
-                    _ = connection => (),
+                    _ = async {
+                        if upgrading {
+                            let _ = connection.with_upgrades().await;
+                        } else {
+                            let _ = connection.await;
+                        }
+                    } => (),
                 }
             });
             let headers = request.headers_mut();
             strip_headers(headers, true);
             headers.insert(header::HOST, front.host.clone());
             headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
-            if protected {
+            if !matches!(upstream, Upstream::Public) {
                 let mut token = HeaderValue::from_str(&run.install_token).map_err(io::Error::other)?;
                 token.set_sensitive(true);
                 headers.insert(INSTALL_HEADER, token);
+            }
+            if let Upstream::Terminal(key) = upstream {
+                headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+                headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+                headers.insert(header::SEC_WEBSOCKET_KEY, key);
+                headers.insert(header::SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"));
             }
             sender.send_request(request).await.map_err(io::Error::other)
         } => response,

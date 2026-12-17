@@ -237,12 +237,17 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         assert_eq!(report["licence"], "valid");
         assert_eq!(report["stack"]["urls"]["gateway"], "");
         let id = &report["stack"]["id"];
+        let mut terminal = None;
         if let Some(aimock) = &aimock {
             if check_front {
                 let shown = invoke("show_openbot", serde_json::json!({}));
                 println!("ordinary native Desktop show_openbot {shown:?}");
                 shown.expect("native OpenBot should open its owned frontend");
                 let proven = prove_native_front(&app, &window.url().unwrap());
+                if std::env::var_os("OPENBOT_TEST_NATIVE_TERMINAL").is_some() {
+                    fixture_computer_monitor(profile);
+                    terminal = Some(prove_native_terminal(&proven.0, &proven.1, &proven.2));
+                }
                 if std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_TURN").is_some() {
                     prove_native_front_turn(&proven.0, &proven.1, &proven.2);
                 }
@@ -267,6 +272,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 repeated_start = Some(outcome);
             }
         }
+        if let Some(socket) = terminal.as_mut() {
+            prove_terminal_live(socket);
+        }
         let stopped = invoke(
             "run_local_eval",
             serde_json::json!({
@@ -287,6 +295,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 "Stop must disable the held front before dropping the backend"
             );
             println!("stopped native front held the same origin and refused its session with HTTP {status}");
+            if let Some(mut socket) = terminal.take() {
+                prove_terminal_stopped(&mut socket, app_url, cookie);
+            }
         }
         let restarted = if let Some(aimock) = &aimock {
             let start = start_openbot(aimock);
@@ -624,6 +635,231 @@ fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::U
         event["type"] == "RUN_FINISHED" && event["metadata"]["cpki_event_id"] == id
     }));
     println!("owned native front streamed {} strict aimock deltas and read back the same v2 terminal event", deltas.len());
+}
+
+const TERMINAL: &str = "/api/v2/organizations/default/computers/general-assistant/terminal";
+type TerminalSocket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+async fn terminal_socket(
+    origin: &tauri::Url,
+    path: &str,
+    source: Option<&tauri::Url>,
+    cookie: Option<&str>,
+) -> Result<TerminalSocket, tokio_tungstenite::tungstenite::Error> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut address = origin.join(path).unwrap();
+    address.set_scheme("ws").unwrap();
+    let mut request = address.as_str().into_client_request().unwrap();
+    if let Some(source) = source {
+        request.headers_mut().insert(
+            "origin",
+            source.origin().ascii_serialization().parse().unwrap(),
+        );
+    }
+    if let Some(cookie) = cookie {
+        request
+            .headers_mut()
+            .insert("cookie", cookie.parse().unwrap());
+    }
+    let stream =
+        tokio::net::TcpStream::connect((address.host_str().unwrap(), address.port().unwrap()))
+            .await?;
+    let (socket, response) = tokio::time::timeout(
+        std::time::Duration::from_secs(12),
+        tokio_tungstenite::client_async(request, stream),
+    )
+    .await
+    .expect("native terminal HTTP handshake timed out")?;
+    assert_eq!(response.status(), 101);
+    assert!(!response.headers().contains_key("set-cookie"));
+    Ok(socket)
+}
+
+fn terminal_refusal(
+    origin: &tauri::Url,
+    path: &str,
+    source: Option<&tauri::Url>,
+    cookie: Option<&str>,
+) -> u16 {
+    use tokio_tungstenite::tungstenite::Error;
+    match tauri::async_runtime::block_on(terminal_socket(origin, path, source, cookie)) {
+        Err(Error::Http(response)) => response.status().as_u16(),
+        Err(_) | Ok(_) => panic!("expected an HTTP refusal from the native front"),
+    }
+}
+
+fn prove_native_terminal(
+    client: &reqwest::blocking::Client,
+    origin: &tauri::Url,
+    cookie: &str,
+) -> TerminalSocket {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let computer = TERMINAL.strip_suffix("/terminal").unwrap();
+    let status = client
+        .get(origin.join(computer).unwrap())
+        .header("cookie", cookie)
+        .send()
+        .unwrap()
+        .status();
+    assert_eq!(
+        status, 200,
+        "the stock BFF must have this managed guest computer"
+    );
+    let mut socket = match tauri::async_runtime::block_on(terminal_socket(
+        origin,
+        TERMINAL,
+        Some(origin),
+        Some(cookie),
+    )) {
+        Ok(socket) => {
+            println!("actual signed-in native Terminal handshake HTTP 101");
+            socket
+        }
+        Err(Error::Http(response)) => panic!(
+            "actual signed-in native Terminal handshake returned HTTP {} instead of 101",
+            response.status()
+        ),
+        Err(_) => {
+            panic!("actual signed-in native Terminal did not complete its WebSocket handshake")
+        }
+    };
+    assert_eq!(terminal_refusal(origin, TERMINAL, Some(origin), None), 403);
+    assert_eq!(terminal_refusal(origin, TERMINAL, None, Some(cookie)), 403);
+    let foreign = tauri::Url::parse("http://example.invalid").unwrap();
+    assert_eq!(
+        terminal_refusal(origin, TERMINAL, Some(&foreign), Some(cookie)),
+        403
+    );
+    assert_eq!(
+        terminal_refusal(
+            origin,
+            &format!("{computer}/screen"),
+            Some(origin),
+            Some(cookie)
+        ),
+        501
+    );
+    let ask = |verb: &str, body: serde_json::Value| {
+        let response = client
+            .post(origin.join(&format!("{computer}/control/{verb}")).unwrap())
+            .header("cookie", cookie)
+            .header("origin", origin.origin().ascii_serialization())
+            .header("idempotency-key", uuid::Uuid::new_v4().to_string())
+            .json(&body)
+            .send()
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            200,
+            "the stock Computer control {verb} should succeed"
+        );
+        response.json::<serde_json::Value>().unwrap()
+    };
+    let requested = ask(
+        "request",
+        serde_json::json!({"reason":"Native Terminal transport fixture", "source":"manual"}),
+    );
+    let id = requested["request"]["id"]
+        .as_str()
+        .expect("stock control request ID");
+    let taken = ask("take", serde_json::json!({"requestId":id}));
+    assert_eq!(taken["holder"], "human");
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(18), async {
+            let mut output = Vec::new();
+            let mut sent = false;
+            while let Some(frame) = socket.next().await {
+                match frame.expect("managed terminal frame should arrive") {
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        if value["type"] == "ready" && !sent {
+                            let input = serde_json::json!({"type":"input", "data":"printf 'openbot-native-%s\\n' 'terminal-roundtrip'\r"});
+                            socket.send(Message::Text(input.to_string().into())).await.unwrap();
+                            sent = true;
+                        }
+                    }
+                    Message::Binary(bytes) => {
+                        let ack = serde_json::json!({"type":"ack", "bytes":bytes.len()});
+                        socket.send(Message::Text(ack.to_string().into())).await.unwrap();
+                        output.extend_from_slice(&bytes);
+                        if sent && String::from_utf8_lossy(&output).contains("openbot-native-terminal-roundtrip") {
+                            return;
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("managed terminal closed before the shell output arrived");
+        }).await.expect("managed terminal did not return the stock shell output");
+    });
+    println!(
+        "stock Terminal control accepted one harmless input and returned managed QEMU shell output"
+    );
+    socket
+}
+
+fn prove_terminal_live(socket: &mut TerminalSocket) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            let marker = bytes::Bytes::from_static(b"native-terminal-live");
+            socket.send(Message::Ping(marker.clone())).await.unwrap();
+            while let Some(frame) = socket.next().await {
+                match frame.expect("Terminal must still be live immediately before Stop") {
+                    Message::Pong(payload) if payload == marker => return,
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("Terminal closed before ordinary Stop");
+        })
+        .await
+        .expect("Terminal must answer just before ordinary Stop");
+    });
+}
+
+fn prove_terminal_stopped(socket: &mut TerminalSocket, origin: &tauri::Url, cookie: &str) {
+    use futures_util::StreamExt;
+    use std::io::ErrorKind;
+    use tokio_tungstenite::tungstenite::{error::ProtocolError, Error, Message};
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            loop {
+                match socket.next().await {
+                    None
+                    | Some(Ok(Message::Close(_)))
+                    | Some(Err(Error::ConnectionClosed | Error::AlreadyClosed))
+                    | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))) => {
+                        return
+                    }
+                    Some(Err(Error::Io(error)))
+                        if matches!(
+                            error.kind(),
+                            ErrorKind::ConnectionAborted
+                                | ErrorKind::ConnectionReset
+                                | ErrorKind::UnexpectedEof
+                        ) =>
+                    {
+                        return
+                    }
+                    Some(Err(error)) => {
+                        panic!("unexpected Terminal error after ordinary Stop: {error}")
+                    }
+                    Some(Ok(_)) => (),
+                }
+            }
+        })
+        .await
+        .expect("ordinary Stop must close the live Terminal connection");
+    });
+    assert_eq!(
+        terminal_refusal(origin, TERMINAL, Some(origin), Some(cookie)),
+        503
+    );
+    println!("ordinary Stop closed the live Terminal and refused a new upgrade with HTTP 503");
 }
 
 fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
