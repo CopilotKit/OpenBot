@@ -1,0 +1,340 @@
+//! The packaged profile is chosen at build time. Verified resources do not imply a
+//! provisioned installation, a licence, or ownership of any listener.
+
+use openbot_desktop_lib::{problem::Problem, stack};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom},
+    path::{Component, Path, PathBuf},
+};
+
+const MANIFEST_PIN: Option<&str> = option_env!("OPENBOT_BUNDLED_NATIVE_VNEXT_MANIFEST_SHA256");
+const TARGET: &str = "aarch64-apple-darwin";
+const APP_API: &str = "intelligence/bin/intelligence-api";
+const OPENBOT_SERVER: &str = "openbot/bin/openbot";
+const APPLE_SILICON_MACH_O: [u8; 8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1];
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Provider {
+    EmbeddedPostgres,
+    Pglite,
+}
+
+impl Provider {
+    fn directory(self) -> &'static str {
+        match self {
+            Self::EmbeddedPostgres => "embedded-postgres",
+            Self::Pglite => "pglite",
+        }
+    }
+
+    fn executable(self) -> &'static str {
+        match self {
+            Self::EmbeddedPostgres => "database/bin/postgres",
+            Self::Pglite => "database/pglite-service",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    version: u32,
+    target: String,
+    provider: Provider,
+    intelligence_commit: String,
+    files: BTreeMap<String, Resource>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Resource {
+    sha256: String,
+    executable: bool,
+}
+
+pub(super) struct Profile {
+    provider: Provider,
+    intelligence_commit: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Preflight {
+    pub kind: &'static str,
+    provider: Provider,
+    intelligence_commit: String,
+    installation_root: PathBuf,
+    setup_pending: bool,
+}
+
+pub(super) fn from_build() -> Result<Option<Profile>, Problem> {
+    let Some(pin) = MANIFEST_PIN else {
+        return Ok(None);
+    };
+    let program = std::env::current_exe().map_err(invalid_package)?;
+    let program = program.canonicalize().map_err(invalid_package)?;
+    let root = program
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| invalid_package("This executable is outside an application bundle."))?
+        .join("Resources/native-vnext");
+    if root.canonicalize().map_err(invalid_package)? != root {
+        return Err(invalid_package(
+            "The Native vNext resources must reside inside the application bundle.",
+        ));
+    }
+    Profile::verify(&root, pin).map(Some)
+}
+
+pub(super) fn pending() -> Problem {
+    Problem::refusal(
+        "The native package passed preflight. Self-Contained setup is not available in this build.",
+    )
+}
+
+impl Profile {
+    pub(super) fn verify(directory: &Path, pin: &str) -> Result<Self, Problem> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            return Err(invalid_package(
+                "This native package requires Apple Silicon.",
+            ));
+        }
+        let metadata = fs::symlink_metadata(directory).map_err(invalid_package)?;
+        if !metadata.is_dir() || !owned_like(directory, directory) {
+            return Err(invalid_package(
+                "The native resource directory must be a directory, not a link.",
+            ));
+        }
+        let directory = directory.canonicalize().map_err(invalid_package)?;
+        let manifest_path = directory.join("manifest.json");
+        verify_path(&directory, Path::new("manifest.json"), false)?;
+        let bytes = fs::read(manifest_path).map_err(invalid_package)?;
+        if format!("{:x}", Sha256::digest(&bytes)) != pin {
+            return Err(invalid_package("The manifest does not match this build."));
+        }
+        let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid_package)?;
+        if manifest.version != 1
+            || manifest.target != TARGET
+            || !is_hex(&manifest.intelligence_commit, 40)
+        {
+            return Err(invalid_package(
+                "Unsupported manifest format, target or Intelligence commit.",
+            ));
+        }
+        for required in [APP_API, OPENBOT_SERVER, manifest.provider.executable()] {
+            if !manifest
+                .files
+                .get(required)
+                .is_some_and(|file| file.executable)
+            {
+                return Err(invalid_package(format!(
+                    "Missing required executable {required}."
+                )));
+            }
+        }
+        for (name, resource) in &manifest.files {
+            let path = verify_path(&directory, Path::new(name), resource.executable)?;
+            let mut file = File::open(path).map_err(invalid_package)?;
+            let mut hasher = Sha256::new();
+            if resource.executable && !apple_silicon(&mut file).map_err(invalid_package)? {
+                return Err(invalid_package(format!(
+                    "{name} has no Apple Silicon executable slice."
+                )));
+            }
+            file.rewind().map_err(invalid_package)?;
+            io::copy(&mut file, &mut hasher).map_err(invalid_package)?;
+            if format!("{:x}", hasher.finalize()) != resource.sha256 {
+                return Err(invalid_package(format!(
+                    "{name} does not match this build."
+                )));
+            }
+        }
+        Ok(Self {
+            provider: manifest.provider,
+            intelligence_commit: manifest.intelligence_commit,
+        })
+    }
+
+    pub(super) fn check_bundle_id(&self, identifier: &str) -> Result<(), Problem> {
+        if identifier
+            != format!(
+                "ai.copilotkit.openbot.desktop.native.{}",
+                self.provider.directory()
+            )
+        {
+            return Err(invalid_package(
+                "The application identity does not match the native provider.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn report(&self, selected: Option<&Path>) -> Result<Preflight, Problem> {
+        Ok(Preflight {
+            kind: "native-preflight",
+            provider: self.provider,
+            intelligence_commit: self.intelligence_commit.clone(),
+            installation_root: self.root(selected)?,
+            setup_pending: true,
+        })
+    }
+
+    /// A native provider never inherits a legacy deployment or another provider's root.
+    /// Inspect existing ancestors without creating a fresh installation.
+    pub(super) fn root(&self, selected: Option<&Path>) -> Result<PathBuf, Problem> {
+        let legacy = stack::default_root();
+        let home = legacy.parent().expect("default installation has a home");
+        let canonical_home = home.canonicalize().map_err(invalid_root)?;
+        let relative = Path::new("OpenBot-native").join(self.provider.directory());
+        let root = canonical_home.join(&relative);
+        if selected.is_some_and(|selected| selected != root && selected != home.join(&relative)) {
+            return Err(invalid_root(
+                "The folder belongs to a different installation profile.",
+            ));
+        }
+        let mut address = canonical_home.clone();
+        for part in relative.components() {
+            address.push(part);
+            match fs::symlink_metadata(&address) {
+                Ok(metadata) if metadata.is_dir() && owned_like(&address, &canonical_home) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+                _ => {
+                    return Err(invalid_root(
+                        "The native installation path is not an owned directory.",
+                    ))
+                }
+            }
+        }
+        // No native installation writer exists until this profile has its own state contract.
+        // An existing directory populated by someone else must not become this app's deployment.
+        if root.exists() && fs::read_dir(&root).map_err(invalid_root)?.next().is_some() {
+            return Err(invalid_root(
+                "The native installation folder already contains data.",
+            ));
+        }
+        Ok(root)
+    }
+}
+
+fn is_hex(value: &str, size: usize) -> bool {
+    value.len() == size && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn apple_silicon(file: &mut File) -> io::Result<bool> {
+    let mut header = [0; 8];
+    file.read_exact(&mut header)?;
+    if header == APPLE_SILICON_MACH_O {
+        return Ok(true);
+    }
+    // Apple ships universal Mach-O executables, including the packaged PostgreSQL server.
+    let wide = match header[..4] {
+        [0xca, 0xfe, 0xba, 0xbe] => false,
+        [0xca, 0xfe, 0xba, 0xbf] => true,
+        _ => return Ok(false),
+    };
+    let architectures = u32::from_be_bytes(header[4..].try_into().unwrap());
+    if architectures > 32 {
+        return Ok(false);
+    }
+    for _ in 0..architectures {
+        let mut slice = [0; 32];
+        file.read_exact(&mut slice[..if wide { 32 } else { 20 }])?;
+        if slice[..4] == [1, 0, 0, 0x0c] {
+            let offset = if wide {
+                u64::from_be_bytes(slice[8..16].try_into().unwrap())
+            } else {
+                u64::from(u32::from_be_bytes(slice[8..12].try_into().unwrap()))
+            };
+            file.seek(SeekFrom::Start(offset))?;
+            file.read_exact(&mut header)?;
+            return Ok(header == APPLE_SILICON_MACH_O);
+        }
+    }
+    Ok(false)
+}
+
+fn verify_path(directory: &Path, relative: &Path, executable: bool) -> Result<PathBuf, Problem> {
+    let mut path = directory.to_path_buf();
+    let mut parts = relative.components().peekable();
+    if parts.peek().is_none() {
+        return Err(invalid_package("The manifest names an empty path."));
+    }
+    while let Some(part) = parts.next() {
+        let Component::Normal(part) = part else {
+            return Err(invalid_package(format!(
+                "Unsafe resource path {}.",
+                relative.display()
+            )));
+        };
+        path.push(part);
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| invalid_package(format!("{}: {error}", relative.display())))?;
+        let expected = if parts.peek().is_some() {
+            metadata.is_dir()
+        } else {
+            metadata.is_file()
+        };
+        if !expected || !owned_like(&path, directory) {
+            return Err(invalid_package(format!(
+                "{} is not an owned bundle resource.",
+                relative.display()
+            )));
+        }
+    }
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::PermissionsExt as _;
+        if path
+            .metadata()
+            .map_err(invalid_package)?
+            .permissions()
+            .mode()
+            & 0o111
+            == 0
+        {
+            return Err(invalid_package(format!(
+                "{} is not executable.",
+                relative.display()
+            )));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    Ok(path)
+}
+
+fn owned_like(path: &Path, base: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        base.metadata()
+            .is_ok_and(|base| metadata.uid() == base.uid() && metadata.mode() & 0o022 == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, base);
+        false
+    }
+}
+
+fn invalid_root(detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        "OpenBot cannot use this native installation folder.",
+        detail.to_string(),
+    )
+}
+
+fn invalid_package(detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        "OpenBot cannot verify the bundled native package.",
+        detail.to_string(),
+    )
+}

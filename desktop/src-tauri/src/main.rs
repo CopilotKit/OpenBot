@@ -20,12 +20,15 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
+mod native_vnext;
 mod notice;
 mod outside_links;
 mod page_menu;
 mod window_size;
 mod zoom;
 
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod native_preflight_tests;
 #[cfg(test)]
 mod test_support;
 
@@ -59,6 +62,7 @@ type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
 
 #[derive(Default)]
 struct Shell {
+    native_vnext: std::sync::OnceLock<Result<Option<native_vnext::Profile>, Problem>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -541,6 +545,9 @@ answers.
 #[tauri::command]
 async fn wake_engine(app: tauri::AppHandle, root: String) -> Result<(), Problem> {
     desktop_connected::local_only(&app)?;
+    if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
+        return Ok(());
+    }
     let root = stack::root_from(&root);
     let shell_app = app.clone();
     let up = tauri::async_runtime::spawn_blocking(move || {
@@ -1904,8 +1911,12 @@ fn cleanup_root(shell: &Shell, fallback_root: &Path) -> PathBuf {
 #[tauri::command]
 async fn detect_engine<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
-) -> Result<engine::EngineStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+) -> Result<EngineProbe, Problem> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<EngineProbe, Problem> {
+        if let Some(preflight) = native_preflight(&app, None)? {
+            desktop_connected::local_only(&app)?;
+            return Ok(EngineProbe::Native(preflight));
+        }
         let root = app
             .try_state::<Shell>()
             .and_then(|shell| shell.selected_root.lock().unwrap().clone());
@@ -1913,10 +1924,58 @@ async fn detect_engine<R: tauri::Runtime>(
             &root.unwrap_or_else(stack::default_root),
         ));
         desktop_telemetry::observe_engine(&app, &status);
-        status
+        Ok(EngineProbe::Container(status))
     })
     .await
-    .map_err(|error| format!("the engine could not be asked: {error}"))
+    .map_err(|error| {
+        Problem::with(
+            "OpenBot could not check the installation.",
+            error.to_string(),
+        )
+    })?
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum EngineProbe {
+    Native(native_vnext::Preflight),
+    Container(engine::EngineStatus),
+}
+
+fn native_profile<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Option<&native_vnext::Profile>, Problem> {
+    match app
+        .state::<Shell>()
+        .inner()
+        .native_vnext
+        .get_or_init(native_vnext::from_build)
+    {
+        Ok(profile) => Ok(profile.as_ref()),
+        Err(problem) => Err(problem.clone()),
+    }
+}
+
+/// A preflight-only bundle has no local processes to stop, and must never stop the legacy app.
+fn legacy_engine_profile(shell: &Shell) -> bool {
+    matches!(
+        shell.native_vnext.get_or_init(native_vnext::from_build),
+        Ok(None)
+    )
+}
+
+fn native_preflight<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    requested: Option<&Path>,
+) -> Result<Option<native_vnext::Preflight>, Problem> {
+    let Some(profile) = native_profile(app)? else {
+        return Ok(None);
+    };
+    let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+    if let Some(root) = &selected {
+        profile.root(Some(root))?;
+    }
+    profile.report(requested.or(selected.as_deref())).map(Some)
 }
 
 /**
@@ -4353,8 +4412,11 @@ async fn install_app_update(app: tauri::AppHandle) -> Result<(), Problem> {
 }
 
 #[tauri::command]
-async fn prepare_engine(app: tauri::AppHandle) -> Result<engine::EngineStatus, Problem> {
+async fn prepare_engine(app: tauri::AppHandle) -> Result<EngineProbe, Problem> {
     desktop_connected::local_only(&app)?;
+    if let Some(preflight) = native_preflight(&app, None)? {
+        return Ok(EngineProbe::Native(preflight));
+    }
     let asked = std::time::Instant::now();
     let saved = {
         let shell = app.state::<Shell>();
@@ -4363,16 +4425,23 @@ async fn prepare_engine(app: tauri::AppHandle) -> Result<engine::EngineStatus, P
     };
     let ready = engine_ready(&app, saved).await;
     logging::outcome("engine", asked, &ready);
-    Ok(engine::detect_saved(Some(ready?.engine)))
+    Ok(EngineProbe::Container(engine::detect_saved(Some(
+        ready?.engine,
+    ))))
 }
 
 /// The first setup screen is showing: start the big downloads now, before Install is clicked, for
 /// the installation in `root`. Once per run of the app. See `early_downloads`.
 #[tauri::command]
-fn start_early_downloads(app: tauri::AppHandle, root: String) {
+fn start_early_downloads<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: String,
+) -> Result<(), Problem> {
     // Nothing is downloaded for this computer while the app is connected to another OpenBot.
-    if desktop_connected::is_connected(&app) {
-        return;
+    if desktop_connected::is_connected(&app)
+        || native_preflight(&app, Some(&stack::root_from(&root)))?.is_some()
+    {
+        return Ok(());
     }
     let telemetry_app = app.clone();
     early_downloads::start(
@@ -4386,6 +4455,7 @@ fn start_early_downloads(app: tauri::AppHandle, root: String) {
             }),
         },
     );
+    Ok(())
 }
 
 /// Where the early downloads are now, for a window that opens after they started.
@@ -4397,12 +4467,17 @@ fn early_downloads_now() -> early_downloads::Summary {
 /// Where the early downloads are once they have looked at the free disk, for Install: nothing is
 /// built on a disk too full for OpenBot, even by an Install clicked before they had looked.
 #[tauri::command]
-async fn early_downloads_measured() -> early_downloads::Summary {
-    tauri::async_runtime::spawn_blocking(|| {
+async fn early_downloads_measured<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<early_downloads::Summary, Problem> {
+    if native_preflight(&app, None)?.is_some() {
+        return Ok(early_downloads::Summary::default());
+    }
+    Ok(tauri::async_runtime::spawn_blocking(|| {
         early_downloads::measured(std::time::Duration::from_secs(30))
     })
     .await
-    .unwrap_or_default()
+    .unwrap_or_default())
 }
 
 /**
@@ -4537,6 +4612,10 @@ async fn prepare_installation(
     root: String,
     harness: Option<harness::HarnessChoice>,
 ) -> Result<Option<harness::HarnessChoice>, Problem> {
+    if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
+        desktop_connected::local_only(&app)?;
+        return Err(native_vnext::pending());
+    }
     let bot = harness
         .as_ref()
         .map_or("none", |chosen| chosen.id.as_str())
@@ -5905,6 +5984,9 @@ async fn start_stack<R: tauri::Runtime>(
     // converts to the plain half, so a path without its own sentence reads as it always did.
 ) -> Result<(), openbot_desktop_lib::problem::Problem> {
     desktop_connected::local_only(&app)?;
+    if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
+        return Err(native_vnext::pending());
+    }
     let asked = std::time::Instant::now();
     // The choices, never the values: which provider and how, not the key or the address.
     log::info!(
@@ -6824,6 +6906,9 @@ fn stop_everything_for(shell: &Shell, fallback_root: &Path) -> Stopped {
     shell
         .stopped_in_session
         .store(true, std::sync::atomic::Ordering::SeqCst);
+    if !legacy_engine_profile(shell) {
+        return Stopped::default();
+    }
     let root = root_for_stop(shell, fallback_root);
     let engine = engine_at_stop(shell, &root);
     let on_podman = on_podman_at_stop(shell, &root);
@@ -6861,6 +6946,9 @@ where
 {
     // A ChatGPT sign-in left waiting would keep its loopback port after Quit.
     openbot_desktop_lib::chatgpt_sign_in::cancel();
+    if !legacy_engine_profile(shell) {
+        return Stopped::default();
+    }
     let engine = engine_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
     let on_podman = on_podman_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
     let (down, intelligence) = healed_once_before(
@@ -8281,6 +8369,9 @@ fn last_local_eval_stop_failure<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Option<openbot_desktop_lib::problem::Problem> {
     let shell = app.state::<Shell>();
+    if !legacy_engine_profile(&shell) {
+        return None;
+    }
     take_local_eval_stop_notice(&cleanup_root(&shell, &stack::default_root()))
 }
 
@@ -11969,7 +12060,7 @@ where
 #[tauri::command]
 async fn already_running<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: String) -> bool {
     // Connected to an OpenBot that runs elsewhere, none here is looked for.
-    if desktop_connected::is_connected(&app) {
+    if desktop_connected::is_connected(&app) || !matches!(native_profile(&app), Ok(None)) {
         return false;
     }
     tauri::async_runtime::spawn_blocking(move || already_running_now(&app, &root))
@@ -12474,6 +12565,9 @@ fn last_failure_now<R: tauri::Runtime>(
     if let Some(problem) = shell.last_failure.lock().unwrap().take() {
         return Some(problem);
     }
+    if !matches!(native_profile(app), Ok(None)) {
+        return None;
+    }
     let _startup = shell.startup.lock().unwrap();
     let root = cleanup_root(&shell, &stack::default_root());
     if !quit_cleanup_notice_path(&root).exists() {
@@ -12487,18 +12581,22 @@ fn last_failure_now<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-fn default_root() -> String {
-    stack::default_root().to_string_lossy().into_owned()
+fn default_root<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<String, Problem> {
+    let root = match native_profile(&app)? {
+        Some(profile) => profile.root(None)?,
+        None => stack::default_root(),
+    };
+    Ok(root.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
-fn selected_root(app: tauri::AppHandle) -> Option<String> {
-    app.state::<Shell>()
-        .selected_root
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|root| root.to_string_lossy().into_owned())
+fn selected_root<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Option<String>, Problem> {
+    let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+    let selected = match (native_profile(&app)?, selected) {
+        (Some(profile), Some(root)) => Some(profile.root(Some(&root))?),
+        (_, selected) => selected,
+    };
+    Ok(selected.map(|root| root.to_string_lossy().into_owned()))
 }
 
 /**
@@ -12512,13 +12610,14 @@ anywhere, and only the settings the wizard asks about are read.
 fn already_configured<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     root: String,
-) -> AlreadyConfigured {
+) -> Result<AlreadyConfigured, Problem> {
+    native_preflight(&app, Some(&stack::root_from(&root)))?;
     let mut configured = already_configured_for_root(root);
     configured.auto_start = !app
         .state::<Shell>()
         .stopped_in_session
         .load(std::sync::atomic::Ordering::SeqCst);
-    configured
+    Ok(configured)
 }
 
 fn already_configured_for_root(root: String) -> AlreadyConfigured {
@@ -12818,6 +12917,7 @@ async fn run_local_eval<R: tauri::Runtime>(
     action: local_eval::Action,
     stack: String,
 ) -> Result<local_eval::Report, local_eval::Failure> {
+    need_legacy_local_eval(&app, None)?;
     log::info!(
         "{}",
         window_call_arrived(action, handed_back().as_ref(), std::time::SystemTime::now())
@@ -13477,6 +13577,7 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     accepted_eula_version: Option<String>,
 ) -> Result<local_eval::Report, SetupError> {
     let root = stack::root_from(&root);
+    need_legacy_local_eval(&app, Some(&root))?;
     // Only a version the person accepted in the window, after `local_eval_terms` showed it.
     let accepted = accepted_eula_version
         .as_deref()
@@ -13534,6 +13635,7 @@ async fn sign_in_to_copilotkit<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     attempt: String,
 ) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
+    need_legacy_local_eval(&app, None)?;
     let root = selected_root_or_default(&app);
     let started_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -13664,6 +13766,7 @@ async fn local_eval_terms(
     attempt: String,
     renewal: Option<bool>,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    need_legacy_local_eval(&app, None)?;
     let renewal = renewal.unwrap_or(false);
     // Asked from a window that is not on screen, it is the Account step's wait asking again, never
     // a person: nothing is checked, and the window asks again once it shows. Closing the window
@@ -13726,6 +13829,17 @@ fn selected_root_or_default<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Pat
     let shell = app.state::<Shell>();
     let selected = shell.selected_root.lock().unwrap().clone();
     selected.unwrap_or_else(stack::default_root)
+}
+
+fn need_legacy_local_eval<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: Option<&Path>,
+) -> Result<(), local_eval::Failure> {
+    match native_preflight(app, root) {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err(local_eval::Failure::Unavailable),
+        Err(_) => Err(local_eval::Failure::Unverified),
+    }
 }
 
 /**
@@ -16888,8 +17002,75 @@ fn install_recorder_host_at_start() -> Option<std::thread::JoinHandle<()>> {
     None
 }
 
+/// Select the packaged profile before any read or write tied to the legacy installation.
+fn initialize_local_installation<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    connected: bool,
+) -> Result<Option<String>, Problem> {
+    let native = native_profile(app)?;
+    let selected = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .filter(|_| !connected)
+        .and_then(|config| preparation::selected_root(&config));
+    if let Some(profile) = native {
+        profile.check_bundle_id(&app.config().identifier)?;
+        let root = profile.root(selected.as_deref())?;
+        if !connected {
+            remember_selected_root(&app.state::<Shell>(), &root);
+        }
+        return Ok(None);
+    }
+    if let Some(root) = selected {
+        remember_selected_root(&app.state::<Shell>(), &root);
+    }
+    let root = selected_root_or_default(app);
+    // The installation's engine, said by every event before anything asks it.
+    if !connected {
+        desktop_telemetry::installed_engine(app, &root);
+    }
+    let installed = (!connected)
+        .then(|| deployment::installed(&root))
+        .flatten()
+        .map(|found| found.version);
+    use_engine_folders(
+        &stack::default_root(),
+        app.path().app_local_data_dir().ok().as_deref(),
+    );
+    use_machine_home(&root);
+    if !connected {
+        forget_google_sign_in_at_launch(&root);
+    }
+    Ok(installed)
+}
+
 fn main() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == "--self-contained-native-preflight")
+    {
+        let checked = native_vnext::from_build().and_then(|profile| {
+            profile
+                .ok_or_else(|| Problem::refusal("This build has no bundled native profile."))?
+                .report(None)
+        });
+        match checked {
+            Ok(preflight) => println!(
+                "{}",
+                serde_json::to_string(&preflight).expect("preflight is serializable")
+            ),
+            Err(problem) => {
+                eprintln!(
+                    "{}",
+                    serde_json::to_string(&problem).expect("problem is serializable")
+                );
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // Windows opening a notification's link: pass the foreground on, before the single-instance plugin
     // hands the link to the OpenBot already running and this launch exits. See `notice.rs`.
     #[cfg(windows)]
@@ -17316,41 +17497,9 @@ fn main() {
             if connected {
                 log::info!("[launch] connected to an OpenBot that runs elsewhere");
             }
-            if let Some(root) = app
-                .path()
-                .app_config_dir()
-                .ok()
-                .filter(|_| !connected)
-                .and_then(|config| preparation::selected_root(&config))
-            {
-                remember_selected_root(&app.state::<Shell>(), &root);
-            }
-            // The installation's engine, said by every event before anything asks it.
-            if !connected {
-                desktop_telemetry::installed_engine(
-                    app.handle(),
-                    &selected_root_or_default(app.handle()),
-                );
-            }
-            // The first launch of a new version says the update that brought it, once, with the
-            // installation's release to know where it came from and whether a move is still due.
-            let installed = (!connected)
-                .then(|| deployment::installed(&selected_root_or_default(app.handle())))
-                .flatten()
-                .map(|found| found.version);
+            let installed = initialize_local_installation(app.handle(), connected)
+                .map_err(|problem| problem.detail.unwrap_or(problem.said))?;
             desktop_telemetry::observe_launch(app.handle(), installed.as_deref());
-            // Where the Compose provider OpenBot installs itself lives, OpenBot's own Docker
-            // configuration (the one without the person's credential helper) and the registry
-            // mirror k3d writes into a new back end node. Before anything asks for an engine.
-            use_engine_folders(
-                &stack::default_root(),
-                app.path().app_local_data_dir().ok().as_deref(),
-            );
-            // On Windows, the Podman machine's disk goes in the install folder.
-            use_machine_home(&selected_root_or_default(app.handle()));
-            if !connected {
-                forget_google_sign_in_at_launch(&selected_root_or_default(app.handle()));
-            }
 
             remember_setup_url(app.handle())?;
             // After the setup page's address is known, which the notice is shown at.
@@ -20912,9 +21061,10 @@ mod tests {
         let setup = &main[main.find(".setup(move |app| {\n").unwrap()..];
         let setup = &setup[..setup.find("\n        })\n").unwrap()];
         assert!(
-            setup.contains(
-                "if !connected {\n                forget_google_sign_in_at_launch(&selected_root_or_default(app.handle()));\n            }"
-            ),
+            setup.contains("initialize_local_installation(app.handle(), connected)")
+                && main.contains(
+                    "if !connected {\n        forget_google_sign_in_at_launch(&root);\n    }"
+                ),
             "launch does not delete a saved Google sign-in"
         );
         std::fs::remove_dir_all(google).unwrap();

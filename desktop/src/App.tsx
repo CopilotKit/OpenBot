@@ -795,7 +795,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       })
       .catch(() => null);
     Promise.all([
-      invoke<string | null>("selected_root").catch(() => null),
+      invoke<string | null>("selected_root").catch((error: unknown) => {
+        // Older shells may not implement this read. A profile refusal from this shell must stop
+        // setup rather than send the renderer to its default installation.
+        if (error && typeof error === "object" && "said" in error) throw error;
+        return null;
+      }),
       invoke<string>("default_root"),
       restartOwed,
       interruptedRun,

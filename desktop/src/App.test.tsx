@@ -9423,6 +9423,24 @@ test("same-process setup remount prefers the retained selected root", async () =
   expect(getStartStackPayload().root).toBe(rootB);
 });
 
+test("a native profile refusal cannot open the default installation", async () => {
+    const root = "/tmp/openbot-native/embedded-postgres";
+    setupRootConfiguration(root, async () => {
+        throw new Error("the default installation must not be read after refusal");
+    });
+    const setupHandler = invokeHandler;
+    const reason = "OpenBot cannot use this native installation folder.";
+    invokeHandler = async (command, args) => {
+        if (command === "selected_root") throw { said: reason, detail: null };
+        return setupHandler(command, args);
+    };
+
+    const view = await renderApp();
+    await view.findByText(reason);
+    expect(invokeCalls.some((call) => call.command === "already_configured")).toBe(false);
+    expect(installationCalls()).toHaveLength(0);
+});
+
 test.each([
   "http://",
   "https://",
