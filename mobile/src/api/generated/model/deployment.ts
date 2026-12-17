@@ -64,7 +64,7 @@ export interface Deployment {
   authProviders: DeploymentAuthProvidersItem[];
   /** Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts. */
   tokenUsage?: boolean;
-  /** Whether this OpenBot runs on a CopilotKit licence and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on an Intelligence project key), and a client shows no licence screen. */
+  /** Whether this OpenBot runs on a licence from OpenBot by CopilotKit and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on a project key), and a client shows no licence screen. */
   licence?: boolean;
   /** Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots' Learning tools. False, an app shows none of Learning's screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered. */
   learning?: boolean;

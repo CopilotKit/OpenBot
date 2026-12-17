@@ -177,9 +177,7 @@ export const GetLicenceResponse = zod
       .min(1)
       .max(getLicenceResponseLicensedToMax)
       .optional()
-      .describe(
-        "The organization the licence is issued to, as CopilotKit signed it.",
-      ),
+      .describe("The organization the licence is issued to, as it was signed."),
     expiresAt: zod.iso
       .datetime({ offset: true })
       .describe(
@@ -188,7 +186,7 @@ export const GetLicenceResponse = zod
     renewal: zod
       .string()
       .describe(
-        "automatic: this OpenBot reports to CopilotKit's licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn't report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don't know as by-hand.",
+        "automatic: this OpenBot reports to OpenBot by CopilotKit's licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn't report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don't know as by-hand.",
       ),
     renewedAt: zod.iso
       .datetime({ offset: true })
@@ -200,7 +198,7 @@ export const GetLicenceResponse = zod
       .datetime({ offset: true })
       .optional()
       .describe(
-        "When a report last got through to CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.",
+        "When a report last got through to OpenBot by CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.",
       ),
     lastReportProblem: zod
       .string()
@@ -216,7 +214,7 @@ export const GetLicenceResponse = zod
       ),
   })
   .describe(
-    "The CopilotKit licence this OpenBot runs on now, and whether it renews by itself.",
+    "The licence from OpenBot by CopilotKit that this OpenBot runs on now, and whether it renews by itself.",
   );
 
 /**

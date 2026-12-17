@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * This OpenBot runs on no CopilotKit licence (it runs on an Intelligence project key), or the organization isn't `default`.
+ * This OpenBot runs on no licence (it runs on a project key), or the organization isn't `default`.
  */
 export type LicenceUnavailableResponse = Problem;

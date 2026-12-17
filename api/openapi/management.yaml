@@ -415,8 +415,8 @@ components:
     Licence:
       type: object
       description: >-
-        The CopilotKit licence this OpenBot runs on now, and whether it renews
-        by itself.
+        The licence from OpenBot by CopilotKit that this OpenBot runs on now,
+        and whether it renews by itself.
       required:
         - expiresAt
         - renewal
@@ -425,7 +425,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: The organization the licence is issued to, as CopilotKit signed it.
+          description: The organization the licence is issued to, as it was signed.
         expiresAt:
           type: string
           format: date-time
@@ -439,7 +439,7 @@ components:
             - automatic
             - by-hand
           description: >-
-            automatic: this OpenBot reports to CopilotKit's licensing
+            automatic: this OpenBot reports to OpenBot by CopilotKit's licensing
             service as a registered deployment, and takes each renewal with
             no restart. by-hand: it doesn't report (no deployment ID set, or
             an air-gapped install), so a new licence goes in
@@ -453,7 +453,7 @@ components:
           type: string
           format: date-time
           description: >-
-            When a report last got through to CopilotKit's licensing service,
+            When a report last got through to OpenBot by CopilotKit's licensing service,
             where renewal is automatic. Absent when none has yet.
         lastReportProblem:
           type: string
@@ -535,8 +535,8 @@ components:
                 traceId: trace_example
     LicenceUnavailable:
       description: >-
-        This OpenBot runs on no CopilotKit licence (it runs on an
-        Intelligence project key), or the organization isn't `default`.
+        This OpenBot runs on no licence (it runs on a project key), or the
+        organization isn't `default`.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

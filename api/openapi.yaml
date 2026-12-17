@@ -39533,7 +39533,7 @@ components:
           description: Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.
         licence:
           type: boolean
-          description: 'Whether this OpenBot runs on a CopilotKit licence and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on an Intelligence project key), and a client shows no licence screen.'
+          description: 'Whether this OpenBot runs on a licence from OpenBot by CopilotKit and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on a project key), and a client shows no licence screen.'
         learning:
           type: boolean
           description: 'Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots'' Learning tools. False, an app shows none of Learning''s screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered.'
@@ -59484,7 +59484,7 @@ components:
           description: 'Which refusal lastError is, where a client acts on it. not-entitled: this OpenBot''s licence doesn''t include managed updates (it isn''t a team licence, or managed updates were turned off for its organization), so connecting again fails the same way until they are added to it. invalid-licence: the licence wasn''t accepted (invalid or expired). unreachable: the managed updates service couldn''t be reached when OpenBot last tried to connect by itself; it tries again within the hour. A later OpenBot may add a code; read one you don''t know as no code.'
     Licence:
       type: object
-      description: The CopilotKit licence this OpenBot runs on now, and whether it renews by itself.
+      description: The licence from OpenBot by CopilotKit that this OpenBot runs on now, and whether it renews by itself.
       required:
         - expiresAt
         - renewal
@@ -59493,7 +59493,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: The organization the licence is issued to, as CopilotKit signed it.
+          description: The organization the licence is issued to, as it was signed.
         expiresAt:
           type: string
           format: date-time
@@ -59503,7 +59503,7 @@ components:
           x-extensible-enum:
             - automatic
             - by-hand
-          description: 'automatic: this OpenBot reports to CopilotKit''s licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn''t report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don''t know as by-hand.'
+          description: 'automatic: this OpenBot reports to OpenBot by CopilotKit''s licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn''t report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don''t know as by-hand.'
         renewedAt:
           type: string
           format: date-time
@@ -59511,7 +59511,7 @@ components:
         lastReportedAt:
           type: string
           format: date-time
-          description: When a report last got through to CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.
+          description: When a report last got through to OpenBot by CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.
         lastReportProblem:
           type: string
           x-extensible-enum:
@@ -72993,7 +72993,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     LicenceUnavailable:
-      description: This OpenBot runs on no CopilotKit licence (it runs on an Intelligence project key), or the organization isn't `default`.
+      description: This OpenBot runs on no licence (it runs on a project key), or the organization isn't `default`.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

@@ -193,7 +193,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .optional()
       .describe(
-        "Whether this OpenBot runs on a CopilotKit licence and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on an Intelligence project key), and a client shows no licence screen.",
+        "Whether this OpenBot runs on a licence from OpenBot by CopilotKit and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on a project key), and a client shows no licence screen.",
       ),
     learning: zod
       .boolean()
