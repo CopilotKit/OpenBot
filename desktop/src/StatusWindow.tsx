@@ -184,6 +184,7 @@ export function StatusWindow({
 
   // Each read is numbered: only one asked after a Start or Stop answered can say it is over.
   const reads = useRef(0);
+  const latestNativeRead = useRef(0);
   const awaitedSince = useRef(Number.POSITIVE_INFINITY);
   const awaitedNow = useRef<typeof awaited>(null);
   const awaiting = useCallback((what: typeof awaited) => {
@@ -198,6 +199,11 @@ export function StatusWindow({
       const found = await invoke<DesktopStatus>("desktop_status", {
         memory: true,
       });
+      // A native poll may finish after a newer Refresh.
+      if (found.native) {
+        if (numbered < latestNativeRead.current) return null;
+        latestNativeRead.current = numbered;
+      }
       stack.current = found.intelligenceStack;
       setStatus(found);
       // A Stop is over once the native side stops saying so, and a Start once OpenBot runs.
