@@ -50,7 +50,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             prepare_installation,
             set_up_local_eval,
             start_stack,
-            run_local_eval
+            run_local_eval,
+            connect_local_eval,
+            connect_copilotkit_apps,
+            list_local_eval
         ])
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .unwrap();
@@ -73,6 +76,32 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         .map(|response| response.deserialize::<serde_json::Value>().unwrap())
     };
     let root = invoke("default_root", serde_json::json!({})).unwrap();
+    let legacy = home.join("OpenBot");
+    assert_eq!(
+        invoke(
+            "connect_local_eval",
+            serde_json::json!({"root": legacy, "attempt": "native-connection"}),
+        )
+        .unwrap_err()["said"],
+        "Connecting a separate Intelligence installation is unavailable for this native profile."
+    );
+    assert_eq!(
+        invoke(
+            "connect_copilotkit_apps",
+            serde_json::json!({"root": legacy, "attempt": "native-apps"}),
+        )
+        .unwrap_err()["said"],
+        "Connecting CopilotKit apps is unavailable for this native installation."
+    );
+    assert_eq!(
+        invoke(
+            "list_local_eval",
+            serde_json::json!({"attempt": "native-list"})
+        )
+        .unwrap_err(),
+        "unavailable"
+    );
+    assert!(!legacy.exists());
     let prepare = || {
         invoke(
             "prepare_installation",
@@ -204,4 +233,26 @@ fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
                 .canonicalize()
                 .unwrap()
                 .join("OpenBot-native/embedded-postgres")
+}
+
+#[test]
+fn saved_connected_startup_ignores_missing_native_resources() {
+    let resources = test_support::temp_root("missing-native-resources");
+    fs::create_dir_all(&resources).unwrap();
+    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b452";
+    let missing = native_vnext::Profile::verify(&resources, pin)
+        .err()
+        .expect("the manifest is missing");
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Err(missing)).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let connected = initialize_local_installation(app.handle(), true);
+    println!("saved Connected with missing native resources: {connected:?}");
+    assert!(matches!(connected, Ok(None)));
+    assert!(app.state::<Shell>().selected_root.lock().unwrap().is_none());
+    assert!(initialize_local_installation(app.handle(), false).is_err());
+    fs::remove_dir_all(resources).unwrap();
 }

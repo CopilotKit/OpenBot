@@ -1921,10 +1921,14 @@ fn cleanup_root(shell: &Shell, fallback_root: &Path) -> PathBuf {
 #[tauri::command]
 async fn detect_engine<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
-) -> Result<EngineProbe, Problem> {
-    tauri::async_runtime::spawn_blocking(move || -> Result<EngineProbe, Problem> {
-        if let Some(preflight) = native_preflight(&app, None)? {
-            desktop_connected::local_only(&app)?;
+) -> Result<EngineProbe, EngineProbeError> {
+    let native = native_build_selected(&app);
+    tauri::async_runtime::spawn_blocking(move || -> Result<EngineProbe, EngineProbeError> {
+        if native {
+            desktop_connected::local_only(&app).map_err(EngineProbeError::Native)?;
+            let preflight = native_preflight(&app, None)
+                .map_err(EngineProbeError::Native)?
+                .expect("selected native build has a profile or an error");
             return Ok(EngineProbe::Native(preflight));
         }
         let root = app
@@ -1937,11 +1941,12 @@ async fn detect_engine<R: tauri::Runtime>(
         Ok(EngineProbe::Container(status))
     })
     .await
-    .map_err(|error| {
-        Problem::with(
+    .map_err(|error| match native {
+        true => EngineProbeError::Native(Problem::with(
             "OpenBot could not check the installation.",
             error.to_string(),
-        )
+        )),
+        false => EngineProbeError::Legacy(format!("the engine could not be asked: {error}")),
     })?
 }
 
@@ -1950,6 +1955,21 @@ async fn detect_engine<R: tauri::Runtime>(
 enum EngineProbe {
     Native(native_vnext::Preflight),
     Container(engine::EngineStatus),
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum EngineProbeError {
+    Native(Problem),
+    Legacy(String),
+}
+
+fn native_build_selected<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<Shell>()
+        .and_then(|shell| shell.inner().native_vnext.get())
+        .map_or_else(native_vnext::selected_build, |profile| {
+            !matches!(profile, Ok(None))
+        })
 }
 
 fn native_profile<R: tauri::Runtime>(
@@ -14020,6 +14040,13 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
     attempt: String,
     root: String,
 ) -> Result<(), Problem> {
+    if native_build_selected(&app) {
+        desktop_connected::local_only(&app)?;
+        native_profile(&app)?;
+        return Err(Problem::refusal(
+            "Connecting CopilotKit apps is unavailable for this native installation.",
+        ));
+    }
     let root = stack::root_from(&root);
     if !root.is_absolute() {
         return Err(apps_unavailable());
@@ -14105,6 +14132,13 @@ async fn connect_local_eval<R: tauri::Runtime>(
     attempt: String,
     root: String,
 ) -> Result<local_eval::Connection, ConnectError> {
+    if native_build_selected(&app) {
+        desktop_connected::local_only(&app).map_err(ConnectError::Unconnected)?;
+        native_profile(&app).map_err(ConnectError::Unconnected)?;
+        return Err(ConnectError::Unconnected(Problem::refusal(
+            "Connecting a separate Intelligence installation is unavailable for this native profile.",
+        )));
+    }
     let root = stack::root_from(&root);
     let asked = attempt.clone();
     let connection = tauri::async_runtime::spawn_blocking(move || {
@@ -14258,10 +14292,15 @@ where
 }
 
 #[tauri::command]
-async fn list_local_eval(
-    app: tauri::AppHandle,
+async fn list_local_eval<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     attempt: String,
 ) -> Result<local_eval::Listing, local_eval::Failure> {
+    if native_build_selected(&app) {
+        desktop_connected::local_only(&app).map_err(|_| local_eval::Failure::Unavailable)?;
+        native_profile(&app).map_err(|_| local_eval::Failure::Unverified)?;
+        return Err(local_eval::Failure::Unavailable);
+    }
     let listing =
         tauri::async_runtime::spawn_blocking(move || local_eval::list_installed(&attempt))
             .await
@@ -17172,6 +17211,10 @@ fn initialize_local_installation<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     connected: bool,
 ) -> Result<Option<String>, Problem> {
+    // A saved Connected session can start even if the separate local payload is missing.
+    if connected && native_build_selected(app) {
+        return Ok(None);
+    }
     let native = native_profile(app)?;
     let selected = app
         .path()

@@ -74,6 +74,10 @@ pub(super) struct Preflight {
     setup_pending: bool,
 }
 
+pub(super) fn selected_build() -> bool {
+    MANIFEST_PIN.is_some()
+}
+
 pub(super) fn from_build() -> Result<Option<Profile>, Problem> {
     let Some(pin) = MANIFEST_PIN else {
         return Ok(None);
