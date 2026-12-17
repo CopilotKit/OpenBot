@@ -89,19 +89,90 @@ export const SIGN_UP_ATTRIBUTION_FIELDS = [
  * since anybody can put one on a link.
  */
 const VISITOR_COOKIE_FIELD = "ft_hutk";
-/** The longest value the server keeps of each field; a longer one is left out, not sent. */
+/**
+ * The longest value the server takes of each field. A campaign tag (`ft_utm_*`) longer than that is
+ * cut to it, never left out: the server cuts tags again to its own length. Any other field longer
+ * than the server takes is left out, as the server would leave it.
+ */
 const SIGN_UP_ATTRIBUTION_MAX: Record<
   (typeof SIGN_UP_ATTRIBUTION_FIELDS)[number],
   number
 > = Object.fromEntries(
   SIGN_UP_ATTRIBUTION_FIELDS.map((name) => [
     name,
-    name === "ft_download_id" ? 64 : 512,
+    name === "ft_download_id" ? 64 : name.startsWith("ft_utm_") ? 2048 : 512,
   ]),
 ) as Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], number>;
+
+/** `value` cut to at most `max` UTF-16 code units, never splitting a surrogate pair. */
+function cutTo(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const end = /[\uD800-\uDBFF]/.test(value[max - 1] ?? "") ? max - 1 : max;
+  return value.slice(0, end);
+}
 export type SignUpAttribution = Partial<
   Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], string>
 >;
+
+/** Every name the click is under on an address: the 15 fields and the visitor cookie. */
+const CLICK_NAMES: ReadonlySet<string> = new Set([
+  ...SIGN_UP_ATTRIBUTION_FIELDS,
+  VISITOR_COOKIE_FIELD,
+]);
+
+/** A query's pairs as they are written, each with its name decoded. */
+function pairsOf(search: string): { pair: string; name: string }[] {
+  return search
+    .replace(/^\?/, "")
+    .split("&")
+    .filter(Boolean)
+    .map((pair) => {
+      const written = pair.split("=")[0] ?? "";
+      try {
+        return { pair, name: decodeURIComponent(written.replace(/\+/g, " ")) };
+      } catch {
+        return { pair, name: written };
+      }
+    });
+}
+
+const samePath = (a: string, b: string) => {
+  try {
+    return decodeURI(a) === decodeURI(b);
+  } catch {
+    return a === b;
+  }
+};
+
+/**
+ * `href`, a path on this app as the router wrote it, with the ad click's pairs exactly as the
+ * browser's own address has them, when that address is the same page. The router reads every
+ * search value as JSON and writes it back, so a click it passes on is not always the click that
+ * came: an 18-digit campaign id comes back in quotes, a name given twice as a list. The signed-in
+ * gate takes the click from the address the visitor landed on instead. Any other page, an
+ * address with no click, or no browser address at all, gives `href` back as it is.
+ */
+export function withSignUpAttributionAsSent(
+  href: string,
+  address: { pathname: string; search: string } | undefined,
+): string {
+  // Nothing to take it from (no browser address), or no address to put it on: as it was.
+  if (typeof href !== "string" || !address) return href;
+  const hashAt = href.indexOf("#");
+  const beforeHash = hashAt === -1 ? href : href.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : href.slice(hashAt);
+  const queryAt = beforeHash.indexOf("?");
+  const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
+  if (!samePath(path, address.pathname)) return href;
+  const sent = pairsOf(address.search).filter(({ name }) =>
+    CLICK_NAMES.has(name),
+  );
+  if (sent.length === 0) return href;
+  const kept = pairsOf(queryAt === -1 ? "" : beforeHash.slice(queryAt)).filter(
+    ({ name }) => !CLICK_NAMES.has(name),
+  );
+  return `${path}?${[...kept, ...sent].map(({ pair }) => pair).join("&")}${hash}`;
+}
 
 /**
  * The page sign-in brings the person back to, without the ad click its query carried, and the click
@@ -120,30 +191,32 @@ export function withoutSignUpAttribution(resumeUrl: string): {
   } catch {
     return { returnTo: resumeUrl };
   }
-  const attribution: SignUpAttribution = {};
-  let removed = false;
-  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
-    const value = url.searchParams.get(name);
-    if (value !== null) removed = true;
-    // Within the server's bound for the field, or left out: never a reason for the sign-in to fail.
-    if (
-      value !== null &&
-      value.length > 0 &&
-      value.length <= SIGN_UP_ATTRIBUTION_MAX[name]
-    )
-      attribution[name] = value;
-    url.searchParams.delete(name);
-  }
-  // HubSpot's visitor cookie is taken off and never handed on: anybody can put one on a link.
-  if (url.searchParams.has(VISITOR_COOKIE_FIELD)) {
-    removed = true;
-    url.searchParams.delete(VISITOR_COOKIE_FIELD);
-  }
+  const pairs = pairsOf(url.search);
   // Nothing of the click on it: the address exactly as it was.
-  if (!removed) return { returnTo: resumeUrl };
+  if (!pairs.some(({ name }) => CLICK_NAMES.has(name)))
+    return { returnTo: resumeUrl };
+  const attribution: SignUpAttribution = {};
+  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
+    // A name given twice: its first value.
+    const value = url.searchParams.get(name);
+    if (value === null || value.length === 0) continue;
+    const max = SIGN_UP_ATTRIBUTION_MAX[name];
+    // Within the server's bound for the field, never a reason for the sign-in to fail: a campaign
+    // tag is cut to it, any other field over it is left out.
+    if (name.startsWith("ft_utm_")) attribution[name] = cutTo(value, max);
+    else if (value.length <= max) attribution[name] = value;
+  }
+  // HubSpot's visitor cookie is taken off with the rest and never handed on: anybody can put one on
+  // a link. The rest of the query stays as it was written, never re-encoded (as `restoreParkedReturn`).
+  const rest = pairs
+    .filter(({ name }) => !CLICK_NAMES.has(name))
+    .map(({ pair }) => pair);
+  const search = rest.length > 0 ? `?${rest.join("&")}` : "";
   // Home with nothing left on it is the origin, as every other way home is (`resumeUrlFor`).
   const returnTo =
-    url.pathname === "/" && !url.search && !url.hash ? url.origin : url.href;
+    url.pathname === "/" && !search && !url.hash
+      ? url.origin
+      : `${url.origin}${url.pathname}${search}${url.hash}`;
   // Taken off even when none of it is handed on (only a visitor cookie, say, or only values too long).
   return Object.keys(attribution).length > 0
     ? { returnTo, attribution }

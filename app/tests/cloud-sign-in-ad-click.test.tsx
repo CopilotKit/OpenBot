@@ -13,6 +13,7 @@ import {
   hostedSignInAddress,
   SIGN_UP_ATTRIBUTION_FIELDS,
   withoutSignUpAttribution,
+  withSignUpAttributionAsSent,
 } from "@/lib/auth/hosted";
 import { resumeUrlFor } from "@/lib/auth/resume";
 
@@ -102,7 +103,7 @@ const handedOn = (href: URL) =>
 
 test("open.bot's own link: all 15 ft_ fields reach the hosted sign-in under their names, and they land back without them", () => {
   // The fields are exactly the ones this app hands on, no more and no fewer.
-  expect([...SIGN_UP_ATTRIBUTION_FIELDS].sort()).toEqual(
+  expect(([...SIGN_UP_ATTRIBUTION_FIELDS] as string[]).sort()).toEqual(
     Object.keys(CLICK).sort(),
   );
   const landed = new URL(OPEN_BOT_LINK);
@@ -176,40 +177,93 @@ test("HubSpot's visitor cookie is taken off and never handed on", () => {
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
 });
 
-test("a value longer than the server keeps is left out of the link and off the return address", () => {
+test("a campaign tag longer than the server takes is cut, never left out; any other field too long is left out; all come off the return address", () => {
   const resumeUrl = resumeUrlFor(
     ORIGIN,
     undefined,
-    `/?${query({ ft_utm_content: "x".repeat(513), ft_download_id: "d".repeat(65) })}`,
+    `/?${query({ ft_utm_content: "x".repeat(600), ft_landing_path: `/${"p".repeat(512)}`, ft_download_id: "d".repeat(65) })}`,
   );
   const href = signInLink(resumeUrl);
-  expect(href.searchParams.has("ft_utm_content")).toBe(false);
+  // 600 characters: under the server's 2,048 for a tag, so it goes whole.
+  expect(href.searchParams.get("ft_utm_content")).toBe("x".repeat(600));
+  expect(href.searchParams.has("ft_landing_path")).toBe(false);
   expect(href.searchParams.has("ft_download_id")).toBe(false);
   expect(href.searchParams.get("ft_gclid")).toBe(CLICK.ft_gclid);
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
-  // At the bound, it goes.
-  cleanup();
-  const atBound = signInLink(
-    resumeUrlFor(ORIGIN, undefined, `/?ft_utm_content=${"x".repeat(512)}`),
+  /*
+   * Over 2,048 (only on an address too long to come through the signed-in gate whole, so the
+   * screen's own reading): cut to 2,048, an emoji across the cut left out whole, never split.
+   */
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?ft_utm_term=${"t".repeat(3000)}&ft_utm_campaign=${encodeURIComponent(`${"c".repeat(2047)}\u{1F680}`)}&ft_gclid=${"g".repeat(513)}`,
   );
-  expect(atBound.searchParams.get("ft_utm_content")).toBe("x".repeat(512));
+  expect(attribution).toEqual({
+    ft_utm_term: "t".repeat(2048),
+    ft_utm_campaign: "c".repeat(2047),
+  });
 });
 
 test("only a visitor cookie, or only values too long: nothing is handed on, and none of it stays on the return address", () => {
-  for (const extra of [
-    `ft_hutk=${HUTK}`,
-    `ft_utm_content=${"x".repeat(600)}`,
-  ]) {
+  for (const extra of [`ft_hutk=${HUTK}`, `ft_gclid=${"x".repeat(600)}`]) {
     const resumeUrl = resumeUrlFor(ORIGIN, undefined, `/chat?ask=hi&${extra}`);
     const href = signInLink(resumeUrl);
     const returnTo = new URL(href.searchParams.get("returnTo") ?? "");
     expect(returnTo.pathname).toBe("/chat");
     expect(returnTo.searchParams.get("ask")).toBe("hi");
     expect(returnTo.searchParams.has("ft_hutk")).toBe(false);
-    expect(returnTo.searchParams.has("ft_utm_content")).toBe(false);
+    expect(returnTo.searchParams.has("ft_gclid")).toBe(false);
     expect(handedOn(href)).toEqual({});
     cleanup();
   }
+});
+
+test("the gate takes the click as the visitor's address carried it, not as the router rewrote it", () => {
+  // The router writes an 18-digit id back in quotes and a name given twice as a list.
+  const rewritten =
+    "/chat?ask=hi&ft_utm_campaign=%22120212345678901234%22&ft_gclid=%5B%22a%22%2C%22b%22%5D";
+  const address = {
+    pathname: "/chat",
+    search: "?ask=hi&ft_utm_campaign=120212345678901234&ft_gclid=a&ft_gclid=b",
+  };
+  const asSent = withSignUpAttributionAsSent(rewritten, address);
+  expect(asSent).toBe(
+    "/chat?ask=hi&ft_utm_campaign=120212345678901234&ft_gclid=a&ft_gclid=b",
+  );
+  const { attribution } = withoutSignUpAttribution(`${ORIGIN}${asSent}`);
+  expect(attribution).toEqual({
+    ft_utm_campaign: "120212345678901234",
+    ft_gclid: "a",
+  });
+  // The fragment the router kept stays; ft_hutk is taken from the address too, to be taken off.
+  expect(
+    withSignUpAttributionAsSent("/?ft_gclid=%22x%22#top", {
+      pathname: "/",
+      search: `?ft_gclid=1e3&ft_hutk=${HUTK}`,
+    }),
+  ).toBe(`/?ft_gclid=1e3&ft_hutk=${HUTK}#top`);
+  // Another page (a navigation inside the app), or an address with no click: as the router wrote it.
+  expect(
+    withSignUpAttributionAsSent(rewritten, { ...address, pathname: "/" }),
+  ).toBe(rewritten);
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=%22hi%22", {
+      pathname: "/chat",
+      search: "?ask=hi",
+    }),
+  ).toBe("/chat?ask=%22hi%22");
+});
+
+test("with no browser address to read (a test's or a server's gate), the gate's address is as the router wrote it", () => {
+  expect(withSignUpAttributionAsSent("/?ft_gclid=%22x%22", undefined)).toBe(
+    "/?ft_gclid=%22x%22",
+  );
+});
+
+test("the rest of the return address stays as it was written, never re-encoded", () => {
+  const { returnTo } = withoutSignUpAttribution(
+    `${ORIGIN}/chat?ask=hello%20world&x=a%2Bb&flag&ft_gclid=G#h`,
+  );
+  expect(returnTo).toBe(`${ORIGIN}/chat?ask=hello%20world&x=a%2Bb&flag#h`);
 });
 
 test("no click: the link is exactly what it was", () => {

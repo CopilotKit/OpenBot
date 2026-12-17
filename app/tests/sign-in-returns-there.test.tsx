@@ -89,6 +89,8 @@ const escapeAttribute = (text: string) =>
 class FakeServers {
   /** Every return address the app asked a sign-in for, as the server received it. */
   asked: string[] = [];
+  /** Every hosted sign-in's whole query, as the server received it. */
+  signInQueries: URLSearchParams[] = [];
   /** Ops' handoffs, by code: the return address each was issued with, handed back at the exchange. */
   private handoffs = new Map<string, string | null>();
   /** Better Auth's states, by state: the `callbackURL` each sign-in started with. */
@@ -204,6 +206,7 @@ class FakeServers {
     if (path === "/api/auth/hosted/sign-in" && this.way === "hosted") {
       const returnTo = url.searchParams.get("returnTo");
       this.asked.push(returnTo ?? "");
+      this.signInQueries.push(new URLSearchParams(url.search));
       const start = new URL(`${this.ops}/intelligence/handoff`);
       start.searchParams.set("destinationApp", "openbot");
       start.searchParams.set(
@@ -647,6 +650,97 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
           },
         );
       }, 90_000);
+
+      if (way === "hosted") {
+        /*
+         * A visitor from an ad: the website's own link into OpenBot Cloud (the fixture its link builder
+         * is tested against), through the app's own gate and sign-in screen. The hosted sign-in gets
+         * every ft_ field as the link carried it, and the person lands on home without them.
+         */
+        test(`hosted: the website's ad link opened signed out hands its 15 ft_ fields to the sign-in as sent and lands without them, in ${engine}`, async () => {
+          const link = new URL(
+            JSON.parse(
+              readFileSync(
+                join(import.meta.dir, "fixtures/open-bot-cloud-link.json"),
+                "utf8",
+              ),
+            ).link,
+          );
+          const request = JSON.parse(
+            readFileSync(
+              join(import.meta.dir, "fixtures/hosted-sign-in-request.json"),
+              "utf8",
+            ),
+          ) as { query: Record<string, string> };
+          await withBrowser(
+            way,
+            engine,
+            `/${link.search}`,
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await home(page);
+              expect(landed(page)).toBe("/?ref=openbot.co");
+              expect(servers.signInQueries).toHaveLength(1);
+              const { returnTo, ...fields } = request.query;
+              expect(
+                Object.fromEntries(
+                  [...(servers.signInQueries[0] ?? [])].filter(
+                    ([name]) => name !== "returnTo",
+                  ),
+                ),
+              ).toEqual(fields);
+              expect(servers.asked).toEqual([
+                `${servers.origin}/?ref=openbot.co`,
+              ]);
+              expect(returnTo).toBe("https://my.open.bot/?ref=openbot.co");
+            },
+          );
+        }, 90_000);
+
+        /*
+         * The router reads every search value as JSON and writes it back: an 18-digit campaign id
+         * came back in quotes, `1.0` as `"1.0"`, a name given twice as a list. The gate hands the
+         * click on as the address carried it.
+         */
+        test(`hosted: ad values the router would rewrite (an 18-digit id, 1.0, a list, a name given twice) reach the sign-in as sent, in ${engine}`, async () => {
+          await withBrowser(
+            way,
+            engine,
+            "/settings/api-keys?from=hello%20there&ft_utm_campaign=120212345678901234&ft_utm_content=1.0&ft_utm_term=%5B1%2C%202%5D&ft_referrer_host=%22quoted%22&ft_gclid=Test-a&ft_gclid=Test-b",
+            async (page, servers) => {
+              await page.waitForURL(`${servers.origin}/sign**`);
+              await signIn(page, way);
+              await apiKeysPage(page);
+              // The page they opened, without the click (the router writes its own address).
+              const at = new URL(page.url());
+              expect(at.pathname).toBe("/settings/api-keys");
+              expect(at.searchParams.get("from")).toBe("hello there");
+              expect(
+                [...at.searchParams.keys()].some((name) =>
+                  name.startsWith("ft_"),
+                ),
+              ).toBe(false);
+              const sent = servers.signInQueries[0];
+              expect(sent?.get("ft_utm_campaign")).toBe("120212345678901234");
+              expect(sent?.get("ft_utm_content")).toBe("1.0");
+              expect(sent?.get("ft_utm_term")).toBe("[1, 2]");
+              expect(sent?.get("ft_referrer_host")).toBe('"quoted"');
+              expect(sent?.getAll("ft_gclid")).toEqual(["Test-a"]);
+              // The rest of the page comes back as the router wrote it, without the click.
+              expect(servers.asked).toHaveLength(1);
+              const returnTo = new URL(servers.asked[0] ?? "");
+              expect(returnTo.pathname).toBe("/settings/api-keys");
+              expect(returnTo.searchParams.get("from")).toBe("hello there");
+              expect(
+                [...returnTo.searchParams.keys()].some((name) =>
+                  name.startsWith("ft_"),
+                ),
+              ).toBe(false);
+            },
+          );
+        }, 90_000);
+      }
 
       test(`${way}: home opened signed out lands on home, as before, in ${engine}`, async () => {
         await withBrowser(way, engine, "/", async (page, servers) => {

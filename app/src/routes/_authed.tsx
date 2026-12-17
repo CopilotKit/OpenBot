@@ -26,6 +26,7 @@ import { ResumeAccountDeletion } from "../components/settings/delete-account";
 import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
+import { withSignUpAttributionAsSent } from "../lib/auth/hosted";
 import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
@@ -231,7 +232,15 @@ async function guard({ context, location, preload }: GuardArgs) {
     const next = invitationIn(location.pathname)
       ? undefined
       : signInReturnPath(
-          preload ? location.href : fittedReturnPath(location.href),
+          preload
+            ? location.href
+            : fittedReturnPath(
+                // An ad click goes as the visitor's address carried it, not as the router rewrote it.
+                withSignUpAttributionAsSent(
+                  location.href,
+                  typeof window === "undefined" ? undefined : window.location,
+                ),
+              ),
         );
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
