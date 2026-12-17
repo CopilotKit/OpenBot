@@ -9,9 +9,8 @@
  * every message. The app names a Bot Admin card only where Bot Admin is offered
  * (`app/src/lib/copilot/drawn-cards.ts`), so everyone else's runs are what they were, byte for byte.
  *
- * The server's test holds this list to the tools it marks `botAdmin`, both ways
- * (`server/tests/bot-admin-tools-listed.test.ts`), so a Bot Admin tool added there without being named
- * here fails before it ships.
+ * A test on the server holds this list to the tools it marks `botAdmin`, both ways, so a Bot Admin
+ * tool added there without being named here fails before it ships.
  */
 export const BOT_ADMIN_SETTINGS_TOOLS: readonly string[] = Object.freeze([
   "manage_bot_access",
