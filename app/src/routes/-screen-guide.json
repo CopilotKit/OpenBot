@@ -23,6 +23,38 @@
       "partOf": "artifacts",
       "why": "One artifact full size, opened from Artifacts or a conversation's card."
     },
+    "_authed/_app/bot-admin.$botId.activity.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+    },
+    "_authed/_app/bot-admin.$botId.connectors.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Connectors tab of a Bot in Bot admin: its apps and when it asks first."
+    },
+    "_authed/_app/bot-admin.$botId.index.tsx": {
+      "screen": "bot_admin_bot"
+    },
+    "_authed/_app/bot-admin.$botId.routines.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+    },
+    "_authed/_app/bot-admin.$botId.sharing.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Sharing tab of a Bot in Bot admin: who can use it."
+    },
+    "_authed/_app/bot-admin.$botId.skills.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Instructions & skills tab of a Bot in Bot admin."
+    },
+    "_authed/_app/bot-admin.$botId.tsx": {
+      "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
+    },
+    "_authed/_app/bot-admin.index.tsx": {
+      "screen": "bot_admin"
+    },
+    "_authed/_app/bot-admin.tsx": {
+      "notAScreen": "The frame Bot admin's pages and its sidebar are drawn in, only where Bot admin is offered."
+    },
     "_authed/_app/bot.tsx": {
       "partOf": "conversation",
       "why": "A Bot's own conversation, where a sign-in card and older links open its screen."

@@ -25,6 +25,7 @@ import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
 import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
+import { Route as AuthedAppBotAdminRouteImport } from './routes/_authed/_app/bot-admin'
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
 import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app/reachability'
@@ -82,6 +83,8 @@ import { Route as AuthedSettingsVaultRouteImport } from './routes/_authed/settin
 import { Route as AuthedSignInRequestIdRouteImport } from './routes/_authed/sign-in/$requestId'
 import { Route as AuthedAppAgentsIndexRouteImport } from './routes/_authed/_app/agents/index'
 import { Route as AuthedAppArtifactsArtifactIdRouteImport } from './routes/_authed/_app/artifacts_.$artifactId'
+import { Route as AuthedAppBotAdminIndexRouteImport } from './routes/_authed/_app/bot-admin.index'
+import { Route as AuthedAppBotAdminBotIdRouteImport } from './routes/_authed/_app/bot-admin.$botId'
 import { Route as AuthedAppBotsIndexRouteImport } from './routes/_authed/_app/bots.index'
 import { Route as AuthedAppCapabilitiesIndexRouteImport } from './routes/_authed/_app/capabilities.index'
 import { Route as AuthedAppCapabilitiesMemoryRouteImport } from './routes/_authed/_app/capabilities.memory'
@@ -141,6 +144,12 @@ import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_a
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
 import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
 import { Route as AuthedSettingsTeamsNewRouteImport } from './routes/_authed/settings/teams_.new'
+import { Route as AuthedAppBotAdminBotIdIndexRouteImport } from './routes/_authed/_app/bot-admin.$botId.index'
+import { Route as AuthedAppBotAdminBotIdActivityRouteImport } from './routes/_authed/_app/bot-admin.$botId.activity'
+import { Route as AuthedAppBotAdminBotIdConnectorsRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors'
+import { Route as AuthedAppBotAdminBotIdRoutinesRouteImport } from './routes/_authed/_app/bot-admin.$botId.routines'
+import { Route as AuthedAppBotAdminBotIdSharingRouteImport } from './routes/_authed/_app/bot-admin.$botId.sharing'
+import { Route as AuthedAppBotAdminBotIdSkillsRouteImport } from './routes/_authed/_app/bot-admin.$botId.skills'
 import { Route as AuthedAppBotsAgentIdIndexRouteImport } from './routes/_authed/_app/bots.$agentId.index'
 import { Route as AuthedAppBotsAgentIdAccessRouteImport } from './routes/_authed/_app/bots.$agentId.access'
 import { Route as AuthedAppBotsAgentIdActivityRouteImport } from './routes/_authed/_app/bots.$agentId.activity'
@@ -267,6 +276,11 @@ const AuthedAppArtifactsRoute = AuthedAppArtifactsRouteImport.update({
 const AuthedAppBotRoute = AuthedAppBotRouteImport.update({
   id: '/bot',
   path: '/bot',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppBotAdminRoute = AuthedAppBotAdminRouteImport.update({
+  id: '/bot-admin',
+  path: '/bot-admin',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppBrowserRoute = AuthedAppBrowserRouteImport.update({
@@ -562,6 +576,16 @@ const AuthedAppArtifactsArtifactIdRoute =
     path: '/artifacts/$artifactId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotAdminIndexRoute = AuthedAppBotAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedAppBotAdminRoute,
+} as any)
+const AuthedAppBotAdminBotIdRoute = AuthedAppBotAdminBotIdRouteImport.update({
+  id: '/$botId',
+  path: '/$botId',
+  getParentRoute: () => AuthedAppBotAdminRoute,
+} as any)
 const AuthedAppBotsIndexRoute = AuthedAppBotsIndexRouteImport.update({
   id: '/bots/',
   path: '/bots/',
@@ -892,6 +916,42 @@ const AuthedSettingsTeamsNewRoute = AuthedSettingsTeamsNewRouteImport.update({
   path: '/teams/new',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedAppBotAdminBotIdIndexRoute =
+  AuthedAppBotAdminBotIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdActivityRoute =
+  AuthedAppBotAdminBotIdActivityRouteImport.update({
+    id: '/activity',
+    path: '/activity',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdConnectorsRoute =
+  AuthedAppBotAdminBotIdConnectorsRouteImport.update({
+    id: '/connectors',
+    path: '/connectors',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdRoutinesRoute =
+  AuthedAppBotAdminBotIdRoutinesRouteImport.update({
+    id: '/routines',
+    path: '/routines',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdSharingRoute =
+  AuthedAppBotAdminBotIdSharingRouteImport.update({
+    id: '/sharing',
+    path: '/sharing',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdSkillsRoute =
+  AuthedAppBotAdminBotIdSkillsRouteImport.update({
+    id: '/skills',
+    path: '/skills',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
 const AuthedAppBotsAgentIdIndexRoute =
   AuthedAppBotsAgentIdIndexRouteImport.update({
     id: '/bots/$agentId/',
@@ -1202,6 +1262,7 @@ export interface FileRoutesByFullPath {
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
+  '/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/browser': typeof AuthedAppBrowserRoute
   '/memory': typeof AuthedAppMemoryRoute
   '/reachability': typeof AuthedAppReachabilityRoute
@@ -1257,6 +1318,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AuthedAdminIndexRoute
   '/settings/': typeof AuthedSettingsIndexRoute
   '/artifacts/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
+  '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdRouteWithChildren
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
@@ -1308,6 +1370,7 @@ export interface FileRoutesByFullPath {
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents/': typeof AuthedAppAgentsIndexRoute
+  '/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/bots/': typeof AuthedAppBotsIndexRoute
   '/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
   '/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
@@ -1317,6 +1380,11 @@ export interface FileRoutesByFullPath {
   '/admin/plugins/': typeof AuthedAdminPluginsIndexRoute
   '/settings/components-gallery/': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/settings/connected-accounts/': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
@@ -1350,6 +1418,7 @@ export interface FileRoutesByFullPath {
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
@@ -1486,6 +1555,7 @@ export interface FileRoutesByTo {
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents': typeof AuthedAppAgentsIndexRoute
+  '/bot-admin': typeof AuthedAppBotAdminIndexRoute
   '/bots': typeof AuthedAppBotsIndexRoute
   '/capabilities': typeof AuthedAppCapabilitiesIndexRoute
   '/chief-of-staff': typeof AuthedAppChiefOfStaffIndexRoute
@@ -1495,6 +1565,11 @@ export interface FileRoutesByTo {
   '/admin/plugins': typeof AuthedAdminPluginsIndexRoute
   '/settings/components-gallery': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/settings/connected-accounts': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
@@ -1528,6 +1603,7 @@ export interface FileRoutesByTo {
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
   '/chief-of-staff/settings': typeof AuthedAppChiefOfStaffSettingsIndexRoute
@@ -1562,6 +1638,7 @@ export interface FileRoutesById {
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
+  '/_authed/_app/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
   '/_authed/_app/reachability': typeof AuthedAppReachabilityRoute
@@ -1619,6 +1696,7 @@ export interface FileRoutesById {
   '/_authed/admin/': typeof AuthedAdminIndexRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/_app/artifacts_/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
+  '/_authed/_app/bot-admin/$botId': typeof AuthedAppBotAdminBotIdRouteWithChildren
   '/_authed/_app/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/_authed/_app/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
@@ -1670,6 +1748,7 @@ export interface FileRoutesById {
   '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/_authed/settings/teams_/new': typeof AuthedSettingsTeamsNewRoute
   '/_authed/_app/agents/': typeof AuthedAppAgentsIndexRoute
+  '/_authed/_app/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/_authed/_app/bots/': typeof AuthedAppBotsIndexRoute
   '/_authed/_app/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
   '/_authed/_app/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
@@ -1679,6 +1758,11 @@ export interface FileRoutesById {
   '/_authed/admin/plugins/': typeof AuthedAdminPluginsIndexRoute
   '/_authed/settings/components-gallery/': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/_authed/settings/connected-accounts/': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/_authed/_app/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/_authed/_app/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/_authed/_app/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/_authed/_app/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/_authed/_app/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/_authed/_app/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/_authed/_app/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/_authed/_app/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
@@ -1712,6 +1796,7 @@ export interface FileRoutesById {
   '/_authed/settings/_personal/skills_/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/_authed/settings/_personal/vault_/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/_authed/_app/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/_authed/_app/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
@@ -1746,6 +1831,7 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/artifacts'
     | '/bot'
+    | '/bot-admin'
     | '/browser'
     | '/memory'
     | '/reachability'
@@ -1801,6 +1887,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/settings/'
     | '/artifacts/$artifactId'
+    | '/bot-admin/$botId'
     | '/capabilities/memory'
     | '/capabilities/skills'
     | '/channel/$channelId'
@@ -1852,6 +1939,7 @@ export interface FileRouteTypes {
     | '/settings/teams/$teamId'
     | '/settings/teams/new'
     | '/agents/'
+    | '/bot-admin/'
     | '/bots/'
     | '/capabilities/'
     | '/chief-of-staff/'
@@ -1861,6 +1949,11 @@ export interface FileRouteTypes {
     | '/admin/plugins/'
     | '/settings/components-gallery/'
     | '/settings/connected-accounts/'
+    | '/bot-admin/$botId/activity'
+    | '/bot-admin/$botId/connectors'
+    | '/bot-admin/$botId/routines'
+    | '/bot-admin/$botId/sharing'
+    | '/bot-admin/$botId/skills'
     | '/bots/$agentId/access'
     | '/bots/$agentId/activity'
     | '/bots/$agentId/agents'
@@ -1894,6 +1987,7 @@ export interface FileRouteTypes {
     | '/settings/skills/new'
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
+    | '/bot-admin/$botId/'
     | '/bots/$agentId/'
     | '/bots/templates/'
     | '/chief-of-staff/settings/'
@@ -2030,6 +2124,7 @@ export interface FileRouteTypes {
     | '/settings/teams/$teamId'
     | '/settings/teams/new'
     | '/agents'
+    | '/bot-admin'
     | '/bots'
     | '/capabilities'
     | '/chief-of-staff'
@@ -2039,6 +2134,11 @@ export interface FileRouteTypes {
     | '/admin/plugins'
     | '/settings/components-gallery'
     | '/settings/connected-accounts'
+    | '/bot-admin/$botId/activity'
+    | '/bot-admin/$botId/connectors'
+    | '/bot-admin/$botId/routines'
+    | '/bot-admin/$botId/sharing'
+    | '/bot-admin/$botId/skills'
     | '/bots/$agentId/access'
     | '/bots/$agentId/activity'
     | '/bots/$agentId/agents'
@@ -2072,6 +2172,7 @@ export interface FileRouteTypes {
     | '/settings/skills/new'
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
+    | '/bot-admin/$botId'
     | '/bots/$agentId'
     | '/bots/templates'
     | '/chief-of-staff/settings'
@@ -2105,6 +2206,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/approvals'
     | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
+    | '/_authed/_app/bot-admin'
     | '/_authed/_app/browser'
     | '/_authed/_app/memory'
     | '/_authed/_app/reachability'
@@ -2162,6 +2264,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/'
     | '/_authed/settings/'
     | '/_authed/_app/artifacts_/$artifactId'
+    | '/_authed/_app/bot-admin/$botId'
     | '/_authed/_app/capabilities/memory'
     | '/_authed/_app/capabilities/skills'
     | '/_authed/_app/channel/$channelId'
@@ -2213,6 +2316,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/teams_/$teamId'
     | '/_authed/settings/teams_/new'
     | '/_authed/_app/agents/'
+    | '/_authed/_app/bot-admin/'
     | '/_authed/_app/bots/'
     | '/_authed/_app/capabilities/'
     | '/_authed/_app/chief-of-staff/'
@@ -2222,6 +2326,11 @@ export interface FileRouteTypes {
     | '/_authed/admin/plugins/'
     | '/_authed/settings/components-gallery/'
     | '/_authed/settings/connected-accounts/'
+    | '/_authed/_app/bot-admin/$botId/activity'
+    | '/_authed/_app/bot-admin/$botId/connectors'
+    | '/_authed/_app/bot-admin/$botId/routines'
+    | '/_authed/_app/bot-admin/$botId/sharing'
+    | '/_authed/_app/bot-admin/$botId/skills'
     | '/_authed/_app/bots/$agentId/access'
     | '/_authed/_app/bots/$agentId/activity'
     | '/_authed/_app/bots/$agentId/agents'
@@ -2255,6 +2364,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/_personal/skills_/new'
     | '/_authed/settings/_personal/vault_/new'
     | '/_authed/settings/providers_/$provider_/change'
+    | '/_authed/_app/bot-admin/$botId/'
     | '/_authed/_app/bots/$agentId/'
     | '/_authed/_app/bots/templates/'
     | '/_authed/_app/chief-of-staff/settings/'
@@ -2395,6 +2505,13 @@ declare module '@tanstack/react-router' {
       path: '/bot'
       fullPath: '/bot'
       preLoaderRoute: typeof AuthedAppBotRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bot-admin': {
+      id: '/_authed/_app/bot-admin'
+      path: '/bot-admin'
+      fullPath: '/bot-admin'
+      preLoaderRoute: typeof AuthedAppBotAdminRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/browser': {
@@ -2795,6 +2912,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/artifacts/$artifactId'
       preLoaderRoute: typeof AuthedAppArtifactsArtifactIdRouteImport
       parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bot-admin/': {
+      id: '/_authed/_app/bot-admin/'
+      path: '/'
+      fullPath: '/bot-admin/'
+      preLoaderRoute: typeof AuthedAppBotAdminIndexRouteImport
+      parentRoute: typeof AuthedAppBotAdminRoute
+    }
+    '/_authed/_app/bot-admin/$botId': {
+      id: '/_authed/_app/bot-admin/$botId'
+      path: '/$botId'
+      fullPath: '/bot-admin/$botId'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdRouteImport
+      parentRoute: typeof AuthedAppBotAdminRoute
     }
     '/_authed/_app/bots/': {
       id: '/_authed/_app/bots/'
@@ -3208,6 +3339,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/teams/new'
       preLoaderRoute: typeof AuthedSettingsTeamsNewRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/_app/bot-admin/$botId/': {
+      id: '/_authed/_app/bot-admin/$botId/'
+      path: '/'
+      fullPath: '/bot-admin/$botId/'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdIndexRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/activity': {
+      id: '/_authed/_app/bot-admin/$botId/activity'
+      path: '/activity'
+      fullPath: '/bot-admin/$botId/activity'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdActivityRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/connectors': {
+      id: '/_authed/_app/bot-admin/$botId/connectors'
+      path: '/connectors'
+      fullPath: '/bot-admin/$botId/connectors'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdConnectorsRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/routines': {
+      id: '/_authed/_app/bot-admin/$botId/routines'
+      path: '/routines'
+      fullPath: '/bot-admin/$botId/routines'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdRoutinesRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/sharing': {
+      id: '/_authed/_app/bot-admin/$botId/sharing'
+      path: '/sharing'
+      fullPath: '/bot-admin/$botId/sharing'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdSharingRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/skills': {
+      id: '/_authed/_app/bot-admin/$botId/skills'
+      path: '/skills'
+      fullPath: '/bot-admin/$botId/skills'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdSkillsRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
     }
     '/_authed/_app/bots/$agentId/': {
       id: '/_authed/_app/bots/$agentId/'
@@ -3772,10 +3945,49 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
 const AuthedSettingsRouteRouteWithChildren =
   AuthedSettingsRouteRoute._addFileChildren(AuthedSettingsRouteRouteChildren)
 
+interface AuthedAppBotAdminBotIdRouteChildren {
+  AuthedAppBotAdminBotIdActivityRoute: typeof AuthedAppBotAdminBotIdActivityRoute
+  AuthedAppBotAdminBotIdConnectorsRoute: typeof AuthedAppBotAdminBotIdConnectorsRoute
+  AuthedAppBotAdminBotIdRoutinesRoute: typeof AuthedAppBotAdminBotIdRoutinesRoute
+  AuthedAppBotAdminBotIdSharingRoute: typeof AuthedAppBotAdminBotIdSharingRoute
+  AuthedAppBotAdminBotIdSkillsRoute: typeof AuthedAppBotAdminBotIdSkillsRoute
+  AuthedAppBotAdminBotIdIndexRoute: typeof AuthedAppBotAdminBotIdIndexRoute
+}
+
+const AuthedAppBotAdminBotIdRouteChildren: AuthedAppBotAdminBotIdRouteChildren =
+  {
+    AuthedAppBotAdminBotIdActivityRoute: AuthedAppBotAdminBotIdActivityRoute,
+    AuthedAppBotAdminBotIdConnectorsRoute:
+      AuthedAppBotAdminBotIdConnectorsRoute,
+    AuthedAppBotAdminBotIdRoutinesRoute: AuthedAppBotAdminBotIdRoutinesRoute,
+    AuthedAppBotAdminBotIdSharingRoute: AuthedAppBotAdminBotIdSharingRoute,
+    AuthedAppBotAdminBotIdSkillsRoute: AuthedAppBotAdminBotIdSkillsRoute,
+    AuthedAppBotAdminBotIdIndexRoute: AuthedAppBotAdminBotIdIndexRoute,
+  }
+
+const AuthedAppBotAdminBotIdRouteWithChildren =
+  AuthedAppBotAdminBotIdRoute._addFileChildren(
+    AuthedAppBotAdminBotIdRouteChildren,
+  )
+
+interface AuthedAppBotAdminRouteChildren {
+  AuthedAppBotAdminBotIdRoute: typeof AuthedAppBotAdminBotIdRouteWithChildren
+  AuthedAppBotAdminIndexRoute: typeof AuthedAppBotAdminIndexRoute
+}
+
+const AuthedAppBotAdminRouteChildren: AuthedAppBotAdminRouteChildren = {
+  AuthedAppBotAdminBotIdRoute: AuthedAppBotAdminBotIdRouteWithChildren,
+  AuthedAppBotAdminIndexRoute: AuthedAppBotAdminIndexRoute,
+}
+
+const AuthedAppBotAdminRouteWithChildren =
+  AuthedAppBotAdminRoute._addFileChildren(AuthedAppBotAdminRouteChildren)
+
 interface AuthedAppRouteChildren {
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
   AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
   AuthedAppBotRoute: typeof AuthedAppBotRoute
+  AuthedAppBotAdminRoute: typeof AuthedAppBotAdminRouteWithChildren
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
   AuthedAppReachabilityRoute: typeof AuthedAppReachabilityRoute
@@ -3859,6 +4071,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppApprovalsRoute: AuthedAppApprovalsRoute,
   AuthedAppArtifactsRoute: AuthedAppArtifactsRoute,
   AuthedAppBotRoute: AuthedAppBotRoute,
+  AuthedAppBotAdminRoute: AuthedAppBotAdminRouteWithChildren,
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
   AuthedAppReachabilityRoute: AuthedAppReachabilityRoute,
