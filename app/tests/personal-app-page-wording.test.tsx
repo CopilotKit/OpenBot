@@ -236,7 +236,7 @@ test("the connect card in personal with apps not set up points to Setup, not an 
     }),
   );
   expect(text).toContain(
-    "Connecting apps isn't set up yet, so you can't connect or disconnect this account here. Set it up in Settings under Setup.",
+    "Connecting apps isn't available on this OpenBot yet. You can't connect or disconnect this account here until it is. Set it up in Settings under Setup.",
   );
   expect(text).not.toMatch(TEAM_WORDS);
   expect(text).not.toMatch(/composio|grant/i);

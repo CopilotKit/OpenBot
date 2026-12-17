@@ -34,6 +34,7 @@ import {
   type TablerIcon,
 } from "../src/icons";
 import { queries } from "../src/queries";
+import { gateNotice, gateState } from "../src/shared-copy/feature-gates";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
@@ -108,6 +109,8 @@ export default function BotReachScreen() {
     },
     signedIn,
   );
+  // What this OpenBot has set up, for why a way to reach the person isn't offered.
+  const deployment = useLoad(queries.deployment(), signedIn);
   /*
    * What the screen shows of this Bot's conversations, and no more: the newest 50 to pick from, older ones 50 at a
    * time as the person asks, read again only for a chat they don't have yet (src/queries.ts); and each connected
@@ -161,9 +164,28 @@ export default function BotReachScreen() {
     if (transport !== "sms" && heldLink(transport))
       return "Your link code is ready to send. Open this to see it again.";
     if (opens(transport)) return TRANSPORT[transport].summary;
-    return transport === "sms"
-      ? "Text messages aren't set up yet. An admin has to turn them on first."
-      : "Not set up yet. An admin has to turn on Slack and Teams first.";
+    /*
+     * Not offered: said by the web app's one rule (shared/feature-gates.ts, copied). A transport
+     * this OpenBot doesn't have set up isn't available here, and nobody is sent to an admin for it.
+     * It said "An admin has to turn on Slack and Teams first" on OpenBot Cloud, where no admin can.
+     */
+    const state = gateState(transport, {
+      ...(deployment.data ? { deployment: deployment.data } : {}),
+      before: false,
+    });
+    return (
+      gateNotice(
+        transport,
+        // Not offered, yet set up as far as the deployment says: still not available here.
+        state.kind === "on" ? { kind: "notSetUp", setUpBy: "openbot" } : state,
+        {
+          admin: false,
+          setsUp: false,
+          edition:
+            deployment.data?.edition === "personal" ? "personal" : "team",
+        },
+      )?.text ?? ""
+    );
   };
   const chats = (conversations.data ?? []).filter(
     (conversation) =>
@@ -300,7 +322,7 @@ export default function BotReachScreen() {
           In a Slack or Teams channel that others can read, the Bot replies to
           you in a direct message.
         </Text>
-        {transports.data ? (
+        {transports.data && (deployment.data || deployment.error) ? (
           <Rows>
             {TRANSPORTS.map((transport) => (
               <Row

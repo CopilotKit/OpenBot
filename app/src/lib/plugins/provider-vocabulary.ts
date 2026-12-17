@@ -1,3 +1,4 @@
+import { notAvailableText } from "@openbot/shared/feature-gates";
 import type { AppSetup } from "@/lib/api/generated/model";
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 
@@ -163,12 +164,6 @@ export type MoreAppsRow = {
 /** Where the personal edition's one person turns connecting apps on: Settings, Setup. */
 const PERSONAL_SET_UP = "Set it up in Settings under Setup.";
 
-/**
- * Who sets connecting apps up on a hosted OpenBot (`managePaths().hosted`), where an organization
- * admin holds no environment: OpenBot by CopilotKit, which runs it.
- */
-const HOSTED_SET_UP = "OpenBot by CopilotKit sets it up.";
-
 export function moreAppsRow(
   provider: PluginsProvider,
   configured: boolean,
@@ -183,7 +178,8 @@ export function moreAppsRow(
         edition === "personal"
           ? `Not set up yet. ${PERSONAL_SET_UP}`
           : hosted
-            ? `Not set up yet. ${HOSTED_SET_UP}`
+            ? // OpenBot Cloud (`managePaths().hosted`): its admins hold no environment, and nothing they do turns it on.
+              notAvailableText("appDirectory")
             : `Not set up. Set ${envVar} on this deployment to browse its apps.`,
       linked: false,
     };
@@ -262,12 +258,14 @@ export function brokeredDisconnectNote(_provider: PluginsProvider): string {
 /**
  * What is said where the deployment has no key for the active broker.
  *
- * `reader` is who can act on it, in the team edition. An admin's page names the variable they set; a
- * person's own Connections page names neither the variable nor the vendor in it, and says who to
- * ask, in the server's words for the same state (`BrokerUnconfiguredError`'s person sentence).
+ * `reader` is who can act on it, in the team edition. An admin's page of an OpenBot they run names
+ * the variable they set. Anywhere else it is said by the one rule for a missing feature
+ * (shared/feature-gates.ts), as the server says it (`BrokerUnconfiguredError`'s person sentence):
+ * not available on this OpenBot, and nobody is sent to an admin, who has no switch that turns it on.
+ * On OpenBot Cloud nobody in the organization can set it up at all.
  *
- * The personal edition has no admin to ask and no grants to keep, whichever page it is: the one
- * person sets it up themselves, on Settings' Setup page, whose "More apps" row names what to set.
+ * The personal edition has no grants to keep, whichever page it is: the one person sets it up
+ * themselves, on Settings' Setup page, whose "More apps" row names what to set.
  */
 export function brokeredKeyMissing(
   provider: PluginsProvider,
@@ -275,12 +273,13 @@ export function brokeredKeyMissing(
   reader: "admin" | "person" = "admin",
   hosted = false,
 ): string {
+  const notHere = notAvailableText("appDirectory");
   if (edition === "personal")
-    return `Connecting apps isn't set up yet, so you can't connect or disconnect this account here. ${PERSONAL_SET_UP}`;
+    return `${notHere} You can't connect or disconnect this account here until it is. ${PERSONAL_SET_UP}`;
   if (reader === "person")
-    return "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.";
+    return `${notHere} This account can't be connected or disconnected here.`;
   if (hosted)
-    return `Connecting apps isn't set up yet, so this account can't be connected or disconnected here. ${HOSTED_SET_UP} The app stays turned on, and its tool grants still stand.`;
+    return `${notHere} This account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
   return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
 }
 

@@ -654,6 +654,24 @@ A Windows computer OpenBot is still creating shows as starting too, with "OpenBo
 Windows computer. This takes a few minutes." Creating one takes longer than a wake, up to about 30
 minutes.
 
+## When a feature isn't available
+
+Some features need something set up where OpenBot runs: Slack and Microsoft Teams, text messages, an
+address for email triggers, computers and browsers for Bots, connecting apps from the directory, and
+somewhere to keep artifacts. OpenBot tells you which of two things is in the way:
+
+- **"isn't available on this OpenBot yet".** It isn't set up where your OpenBot runs, for anybody,
+  admins included. No switch in OpenBot turns it on, so there's nobody in your organization to ask. On
+  OpenBot Cloud, OpenBot by CopilotKit decides what's offered. Where your company runs OpenBot itself,
+  whoever runs it sees **Set it up** beside it, which opens **Settings**, **Setup** where that says
+  how ([Configuration](configuration.md)).
+- **"An admin turned off ... for you".** It's set up, and an admin turned it off for you under
+  **Admin**, **Permissions**. Ask an admin to turn it on. If you're an admin, it says it's turned off
+  for you in Permissions, with **Open Permissions** to change it.
+
+A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
+**Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and an app's page.
+
 ## Move around
 
 - **Back.** The back link at the top of a page goes back to where you came from. A page you opened

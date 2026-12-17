@@ -2773,7 +2773,7 @@ test("where OpenBot cannot run a browser for the person, the page says so and op
   const view = draw(<BrowserPage />);
   expect(
     await view.findByText(
-      "OpenBot isn't set up to run a browser for you. Ask an admin.",
+      "A browser for you isn't available on this OpenBot yet.",
     ),
   ).toBeTruthy();
   expect(opens()).toBe(0);
