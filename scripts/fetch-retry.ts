@@ -6,7 +6,9 @@
  * A download in CI failed to connect once on 10 Dec 2026 and turned a main branch red. A request
  * that throws (refused, reset, timed out, DNS) or answers 408 or 5xx is tried again, five tries in
  * all, waiting a random time up to 1, 2, 4 and 8 seconds between them (full jitter, as the AWS
- * Builders' Library draws it); any other answer, good or bad, is returned as it
+ * Builders' Library draws it). So is a good answer whose JSON body ends early or doesn't parse
+ * (readJson): its body is read here, so the caller's `.json()` gets a whole one. Any other answer,
+ * good or bad, is returned as it
  * is for the caller to judge. After the last try the last error is thrown as it was, or the last
  * answer returned, so a caller that needs the request still fails, on the error itself. Each retry
  * says so on stderr (the request, why, the try, the wait), so a job's log shows a blip it rode out.
@@ -165,6 +167,57 @@ function headersOf(headers: Headers): Record<string, string> {
   return out;
 }
 
+/**
+ * A good answer whose body is JSON, read whole and parsed here, inside the retry, so one cut short
+ * is a blip tried again rather than a caller's `await response.json()` failing after the retry is
+ * over. GitHub's servers have closed connections before an answer ended (GraphQL, 26 Jul 2026:
+ * "Requests that failed generally succeeded when retried", githubstatus.com), and the backend's
+ * Guards sweep died on one (gh's "unexpected end of JSON input", 17 Dec 2026). `whole` is the answer
+ * as it came, its body already read and known to parse; `why` says what was wrong with it.
+ */
+async function readJson(
+  response: Response,
+  init: RequestInit,
+): Promise<
+  { whole: Response; why?: undefined } | { whole?: undefined; why: string }
+> {
+  const type = response.headers.get("content-type") ?? "";
+  if (
+    !response.ok ||
+    response.status === 204 ||
+    response.status === 205 ||
+    (init.method ?? "GET").toUpperCase() === "HEAD" ||
+    !/[/+]json\b/i.test(type)
+  )
+    return { whole: response };
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    return {
+      why: `the answer ended before its body did (${error instanceof Error ? error.message : String(error)})`,
+    };
+  }
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    return {
+      why: `the answer's JSON is cut short or broken, ${text.length} characters (${error instanceof Error ? error.message : String(error)})`,
+    };
+  }
+  // The body is decoded text now: its transfer headers no longer describe it.
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  const whole = new Response(text, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+  Object.defineProperty(whole, "url", { value: response.url });
+  return { whole };
+}
+
 const defaultMaxWaitMs = () => {
   const seconds = Number(process.env.GH_RATE_LIMIT_MAX_WAIT);
   return Number.isFinite(seconds) && process.env.GH_RATE_LIMIT_MAX_WAIT !== ""
@@ -239,8 +292,17 @@ export async function fetchWithRetry(
         waitedMs += pause;
         why = `HTTP ${response.status}, a rate limit; waiting as GitHub asks`;
         await response.body?.cancel();
+      } else if (!RETRIED.has(response.status)) {
+        const read = await readJson(response, init);
+        if (read.whole) return read.whole;
+        if (attempt >= tries) {
+          log(`${request}: ${read.why}, ${tries} times in a row.`);
+          throw new Error(
+            `${request}: the answer was cut short ${tries} times in a row: ${read.why}`,
+          );
+        }
+        why = read.why;
       } else {
-        if (!RETRIED.has(response.status)) return response;
         if (attempt >= tries) {
           log(`${request}: HTTP ${response.status}, ${tries} times in a row.`);
           return response;
