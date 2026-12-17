@@ -14,7 +14,11 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
-import { type BotSharingState, botSharingKeys } from "./queries";
+import {
+  type BotSharingState,
+  botSharingKeys,
+  noteBotAdminOff,
+} from "./queries";
 
 const FALLBACK = "Couldn't change this Bot's sharing. Try again in a moment.";
 
@@ -51,6 +55,7 @@ export function updateBotSharingMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       }),
     onSuccess: (sharing) => putSharing(queryClient, sharing),
+    onError: (error) => noteBotAdminOff(queryClient, error),
   });
 }
 
@@ -78,6 +83,7 @@ export function setBotSharingPrincipalMutationOptions(
         { fallback: FALLBACK },
       ),
     onSuccess: (sharing) => putSharing(queryClient, sharing),
+    onError: (error) => noteBotAdminOff(queryClient, error),
   });
 }
 
@@ -100,6 +106,7 @@ export function joinSharedConversationMutationOptions(
         queryClient.invalidateQueries({ queryKey: botSharingKeys.all }),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
       ),
+    onError: (error) => noteBotAdminOff(queryClient, error),
   });
 }
 
@@ -138,5 +145,6 @@ export function setConversationAudienceMutationOptions(
         queryClient.invalidateQueries({ queryKey: botSharingKeys.all }),
       );
     },
+    onError: (error) => noteBotAdminOff(queryClient, error),
   });
 }

@@ -232,8 +232,26 @@ const SCREENS: Screen[] = [
       page.getByRole("button", { name: "Share again" }).waitFor(),
   },
   {
-    name: "chat-cards",
-    path: "/cards",
+    name: "chat-cards-sharing-read-and-approval",
+    path: "/cards?calls=call-sharing-read,call-sharing-update-waiting",
+    ready: (page) =>
+      page
+        .getByRole("link", { name: /Open sharing/ })
+        .first()
+        .waitFor(),
+  },
+  {
+    name: "chat-cards-sharing-changed",
+    path: "/cards?calls=call-sharing-update-done,call-sharing-set-for-done,call-sharing-refused",
+    ready: (page) =>
+      page
+        .getByRole("link", { name: /Open sharing/ })
+        .first()
+        .waitFor(),
+  },
+  {
+    name: "chat-cards-shared-conversations",
+    path: "/cards?calls=call-shared-list,call-shared-join,call-shared-private",
     ready: (page) =>
       page.getByRole("link", { name: /Open shared conversations/ }).waitFor(),
   },
@@ -326,7 +344,7 @@ async function answer(screen: Screen, path: string): Promise<unknown> {
   if (group) return group.json();
   const approvals = approvalInboxResponse(path, {
     enabled: true,
-    requests: screen.path === "/cards" ? waitingRequests() : [],
+    requests: screen.path.startsWith("/cards") ? waitingRequests() : [],
     rules: [],
     teamRules: [],
     questions: [],

@@ -236,7 +236,7 @@ export function ManageBotSharingCard({
           : undefined
       }
       doneTone={action === "read" ? "neutral" : "positive"}
-      fallbackTitle="Your Bot"
+      fallbackTitle="Bot sharing"
       icon={IconUsers}
       {...(done
         ? {

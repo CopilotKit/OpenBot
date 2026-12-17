@@ -70,35 +70,39 @@ function SharedConversation() {
   );
 }
 
+/** The calls `?calls=` names (a comma-separated list of ids), or every call. */
 function messagesOf(): Message[] {
-  return CALLS.flatMap((call): Message[] => [
-    { id: `${call.id}-ask`, role: "user", content: call.ask },
-    {
-      id: `${call.id}-call`,
-      role: "assistant",
-      content: "",
-      toolCalls: [
-        {
-          id: call.id,
-          type: "function",
-          function: {
-            name: `mcp__openbot-settings__${call.tool}`,
-            arguments: JSON.stringify(call.args),
-          },
-        },
-      ],
-    },
-    ...(call.result === undefined
-      ? []
-      : [
+  const ids = new URLSearchParams(location.search).get("calls")?.split(",");
+  return CALLS.filter((call) => !ids || ids.includes(call.id)).flatMap(
+    (call): Message[] => [
+      { id: `${call.id}-ask`, role: "user", content: call.ask },
+      {
+        id: `${call.id}-call`,
+        role: "assistant",
+        content: "",
+        toolCalls: [
           {
-            id: `${call.id}-result`,
-            role: "tool" as const,
-            toolCallId: call.id,
-            content: call.result,
+            id: call.id,
+            type: "function",
+            function: {
+              name: `mcp__openbot-settings__${call.tool}`,
+              arguments: JSON.stringify(call.args),
+            },
           },
-        ]),
-  ]);
+        ],
+      },
+      ...(call.result === undefined
+        ? []
+        : [
+            {
+              id: `${call.id}-result`,
+              role: "tool" as const,
+              toolCallId: call.id,
+              content: call.result,
+            },
+          ]),
+    ],
+  );
 }
 
 function Cards() {

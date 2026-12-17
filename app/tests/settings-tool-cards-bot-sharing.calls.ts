@@ -57,6 +57,7 @@ const RAJ_NONE = {
 };
 
 const TURN_ON = {
+  bot: ATLAS,
   summary: "Turn on Share conversations for Atlas",
   before: OFF,
   after: ON,

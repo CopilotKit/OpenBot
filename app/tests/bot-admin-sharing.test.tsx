@@ -266,6 +266,28 @@ test("turning on Share conversations saves it once, shows its gear, and sets the
   });
 });
 
+test("Bot Admin taken away while the page is open: the refused save closes the sharing screens", async () => {
+  server = freshServer();
+  const user = userEvent.setup({ document });
+  const { view } = sharingPage();
+  const conversations = await view.findByRole("switch", {
+    name: "Share conversations",
+  });
+  // The server stops offering Bot Admin to this person; the page still shows what it read.
+  botAdmin = false;
+  server.offered = false;
+  const deploymentReads = asked.filter((line) =>
+    line.endsWith("/deployment"),
+  ).length;
+
+  await user.click(conversations);
+  await waitFor(() => expect(view.queryByRole("switch")).toBeNull());
+  expect(
+    asked.filter((line) => line.endsWith("/deployment")).length,
+  ).toBeGreaterThan(deploymentReads);
+  expect(server.sharing.shareConversations).toBe(false);
+});
+
 test("a person set to No access, and their Teaches and Benefits, are saved as theirs alone", async () => {
   server = freshServer();
   server.sharing = { ...server.sharing, shareConversations: true };

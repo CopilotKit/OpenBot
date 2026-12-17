@@ -74,7 +74,7 @@ export function LevelMenu({
             className="shrink-0"
             disabled={disabled}
             size="sm"
-            variant="ghost"
+            variant="outline"
           />
         }
       >

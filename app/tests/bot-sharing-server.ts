@@ -11,7 +11,8 @@
  *  - every write needs an Idempotency-Key (400 without one), and is recorded in `writes`;
  *  - listBotSharedConversations answers one page; joinSharedConversation answers the conversation
  *    and the person's level; setConversationAudience answers 409 CONVERSATION_NOT_SHAREABLE for a
- *    conversation that can't be shared.
+ *    conversation that can't be shared;
+ *  - where Bot Admin isn't offered to the caller, every one of them answers 403 BOT_ADMIN_OFF.
  */
 import type {
   BotSharedConversation,
@@ -33,6 +34,8 @@ export type SharingWrite = {
 export type SharingServer = {
   sharing: BotSharing;
   manages: boolean;
+  /** False once Bot Admin is no longer offered to the caller: 403 BOT_ADMIN_OFF to every call. */
+  offered?: boolean;
   conversations: BotSharedConversation[];
   audiences: Map<string, ConversationAudience>;
   writes: SharingWrite[];
@@ -76,6 +79,14 @@ export function answerSharing(
     });
     return { key, body };
   };
+
+  // Bot Admin taken away from the caller: every operation that serves only it says so.
+  const servesBotAdmin =
+    url.pathname.startsWith(sharingPath) ||
+    url.pathname === `${ORG}/bots/${botId}/shared-conversations` ||
+    /\/conversations\/[^/]+\/(join|audience)$/.test(url.pathname);
+  if (servesBotAdmin && server.offered === false)
+    return problem(403, "Bot Admin isn't offered to you.", "BOT_ADMIN_OFF");
 
   if (url.pathname === sharingPath) {
     if (!server.manages)

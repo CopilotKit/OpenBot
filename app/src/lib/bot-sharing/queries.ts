@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import {
   getBotSharing,
   listBotSharedConversations,
@@ -11,6 +11,8 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
+import { queryClient } from "@/query-client";
 
 /**
  * Bot Admin, sharing (slice 6): whether a Bot shares its conversations and what it learns with the
@@ -42,8 +44,34 @@ export const botSharingKeys = {
     ["bot-sharing", "shared-conversations", botId] as const,
 };
 
+/** The server's code when Bot Admin isn't offered to the caller (any more). */
+export const BOT_ADMIN_OFF = "BOT_ADMIN_OFF";
+
+/** The key of the read `useBotAdmin` draws from, every organization's. */
+const BOT_ADMIN_READ = ["deployment", "bot-admin"] as const;
+
+/**
+ * A sharing call refused as Bot Admin isn't offered here: the offer changed since the screen read
+ * it, so `useBotAdmin` reads it again and every Bot Admin screen closes behind it. Any other error
+ * is left to its caller. Returns whether it was that refusal.
+ */
+export function noteBotAdminOff(
+  queryClient: QueryClient,
+  error: unknown,
+): boolean {
+  if (
+    !(error instanceof ClientError) ||
+    error.status !== 403 ||
+    error.code !== BOT_ADMIN_OFF
+  )
+    return false;
+  inBackground(queryClient.invalidateQueries({ queryKey: BOT_ADMIN_READ }));
+  return true;
+}
+
 /** Whether a refusal is the server saying this isn't the caller's to see: an answer, not a fault. */
 function refusedAsNotYours(error: unknown): boolean {
+  noteBotAdminOff(queryClient, error);
   return error instanceof ClientError && error.status === 403;
 }
 
