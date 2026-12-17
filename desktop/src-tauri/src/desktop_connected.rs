@@ -1501,8 +1501,8 @@ fn connect_window_now<R: tauri::Runtime>(
 This installation's usage-data id for the window's sign-in page to tell OpenBot Cloud with its own
 session (`recordDesktopInstallation`), or None. Only when both the address signed in to and the
 origin the window's page runs on are OpenBot Cloud itself (`cloud::links_installation`: never its
-staging copy, never a company's OpenBot), since the page sends it to its own origin; and only while
-the person shares usage data (`desktop_telemetry::installation_id`). A launch that resumes a saved
+staging copy, never a company's OpenBot), since the page sends it to its own origin; and only when
+there is one (`desktop_telemetry::installation_id`). A launch that resumes a saved
 sign-in never comes here, so never hands it over.
 */
 fn window_installation_id<R: tauri::Runtime>(
@@ -2454,19 +2454,11 @@ mod installation_tests {
 
     /**
     The window's sign-in page is handed this installation's id only when the address signed in to
-    and the window's origin, where the page sends it, are both OpenBot Cloud itself, and only while
-    the person shares usage data. Never OpenBot Cloud's staging copy, never a company's OpenBot.
+    and the window's origin, where the page sends it, are both OpenBot Cloud itself. Never OpenBot
+    Cloud's staging copy, never a company's OpenBot.
     */
     #[test]
-    fn the_window_hands_the_id_only_to_openbot_cloud_while_sharing() {
-        if crate::test_support::isolated_process(
-            "desktop_connected::installation_tests::the_window_hands_the_id_only_to_openbot_cloud_while_sharing",
-        ) {
-            return;
-        }
-        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
-        std::env::remove_var("DO_NOT_TRACK");
-        openbot_desktop_lib::usage_data::set_off(false);
+    fn the_window_hands_the_id_only_to_openbot_cloud() {
         let app = tauri::test::mock_builder()
             .manage(crate::desktop_telemetry::DesktopTelemetry::for_tests(
                 crate::test_support::temp_root("window-installation-id"),
@@ -2501,18 +2493,6 @@ mod installation_tests {
         ] {
             assert_eq!(given(address, origin), None, "{address} {origin}");
         }
-
-        // Usage data off: nothing, even for OpenBot Cloud.
-        openbot_desktop_lib::usage_data::set_off(true);
-        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
-        openbot_desktop_lib::usage_data::set_off(false);
-        std::env::set_var("DO_NOT_TRACK", "1");
-        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
-        std::env::remove_var("DO_NOT_TRACK");
-        assert_eq!(
-            given("https://api.open.bot", "https://my.open.bot"),
-            Some(id)
-        );
     }
 
     /// The window's address is built with what the gate gave, and every sign-in of the window comes

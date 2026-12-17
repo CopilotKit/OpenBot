@@ -412,7 +412,7 @@ with no click. Signed 1.2.22 moved but never reopened. Its fix is proven only on
 step is where a real signed build proves it.
 
 It also includes **The first screen's choices wait for their button, and a connection counts once
-signed in**. With usage data on, connect the build to a company's OpenBot, then change where OpenBot
+signed in**. Connect the build to a company's OpenBot, then change where OpenBot
 runs from Settings, so the first screen shows with that connection saved. Click each choice on the
 left, OpenBot
 (Self-Contained) first: each only picks. Nothing signs out, the choice saved stays, and no

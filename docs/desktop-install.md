@@ -115,7 +115,7 @@ sequenceDiagram
    (`shared/ai-providers.ts`). Amazon Bedrock asks for the AWS Region and a Bedrock API key. If Start is later refused because of the model, the person comes
    back here and changes it.
 5. **Start.** Continue starts everything in order: connect OpenBot to the local Intelligence, start
-   Intelligence, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
+   Intelligence, then start OpenBot. This screen is Finishing setup.
    Once the stack answers, it says OpenBot is ready and stays until the person selects **Open
    OpenBot**, so there is time to read the choice and change it. The window then becomes OpenBot.
 
@@ -127,17 +127,12 @@ first screen and keeps its finished install.
 
 ## Usage data and account attribution
 
-The last setup screen, Finishing setup, ends with a usage-data checkbox, checked by default, above
-**Open OpenBot**. Whatever the box says when the person selects Open OpenBot is the setting. It
-says OpenBot shares diagnostics like errors, hangs, updates and available memory, never any
-content, and links [Desktop telemetry](../desktop/TELEMETRY.md). Once the person signs in, the
-data is linked to their OpenBot account (their CopilotKit sign-in), as that document says. The
-checkbox and **Settings > General > Privacy > Share usage data** are one setting, and either turns
-it off. Off is the same opt-out as launching with `COPILOTKIT_TELEMETRY_DISABLED=1`: it is
-kept for the next launch, the desktop's own events and identity are deleted at once, every CLI call
-gets the variable, no `telemetry link` runs, and the server gets it the next time OpenBot starts.
-With `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK` set at launch, the switch shows off and
-cannot be turned on.
+OpenBot Desktop always sends usage data: diagnostics like errors, hangs, updates and available
+memory, never any content ([Desktop telemetry](../desktop/TELEMETRY.md)). There is no switch in
+Settings or on Finishing setup, and a release build does not read `COPILOTKIT_TELEMETRY_DISABLED`
+or `DO_NOT_TRACK`. An installation that turned usage data off in an earlier release starts again
+under a fresh id on its first launch after the update. Once the person signs in, the data is linked
+to their OpenBot account (their CopilotKit sign-in), as that document says.
 
 After a successful CopilotKit sign-in, an existing-account check, app setup, or a successful Start,
 the native shell runs the bundled CLI's `telemetry link --installation-id <UUID> --json` on a
@@ -154,11 +149,11 @@ current UUID through `CPK_TELEMETRY_ID` when it starts. Only the native desktop 
 separate telemetry Compose override; shared Compose and Enterprise charts are unchanged. The handoff
 adds no readable PII or user content. Opaque account linking is pseudonymous, not anonymous.
 
-A sign-in to OpenBot Cloud, while the person shares usage data, also tells OpenBot Cloud the
+A sign-in to OpenBot Cloud also tells OpenBot Cloud the
 installation id (the UUID above) once: OpenBot Cloud's page sends it after the window's sign-in, and the desktop
 sends it after Move to Cloud's. It joins this installation's events with OpenBot Cloud's pseudonym
 for the person. Only OpenBot Cloud's own address is told, never a company's OpenBot or Cloud's
-staging copy, since sharing usage data is consent to CopilotKit
+staging copy, since Desktop's usage data goes to CopilotKit
 ([OpenBot Cloud sign-in link](../desktop/TELEMETRY.md#openbot-cloud-sign-in-link)).
 
 Nothing here can keep OpenBot from opening. Sign-in and Start never wait for `telemetry link`: Start

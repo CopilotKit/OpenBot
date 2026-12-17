@@ -3,7 +3,6 @@
 @import "./setup-progress.css";
 @import "./setup-provider.css";
 @import "./setup-booking.css";
-@import "./setup-diagnostics.css";
 
 /* Opted-in setup pages keep their heading and actions outside the scrolling work area. */
 main > .rail + .sheet.setup-layout {

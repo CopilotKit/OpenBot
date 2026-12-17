@@ -14,8 +14,9 @@ import { desktopShell } from "@/lib/desktop/shell";
  * and the site behave the same:
  *  - never in a GDPR region (the EU and EEA, the UK, Switzerland), nor where the region is unknown;
  *  - never where the browser sends Global Privacy Control;
- *  - and the person's own no: inside OpenBot Desktop's window, its Share usage data, off unless it
- *    says it is on. (Where Desktop turned usage data off the server already says false.)
+ *  - and inside OpenBot Desktop's window, Desktop's own answer (`usage_data`), off unless it says
+ *    usage data is sent. A release build of Desktop always says so; an older Desktop answers by its
+ *    own switch.
  *
  * The region comes from the computer's time zone. open.bot reads its host's country headers; an app
  * on a person's own computer has none, and asking a lookup service would itself be a request to a

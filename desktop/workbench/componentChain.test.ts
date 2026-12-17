@@ -147,12 +147,12 @@ describe("componentChain", () => {
   });
 
   test("names app files served under /__app/src/", () => {
-    const fiber = chainOf(named("UsageData"));
+    const fiber = chainOf(named("ThemeRow"));
     fiber._debugStack = stackError(
-      "Error\n    at UsageData (http://localhost:3021/__app/src/components/settings/usage-data.tsx?t=1:40:7)",
+      "Error\n    at ThemeRow (http://localhost:3021/__app/src/components/settings/theme-row.tsx?t=1:40:7)",
     );
     const [info] = componentChain(dom(fiber));
-    expect(info?.file).toBe("app/src/components/settings/usage-data.tsx");
+    expect(info?.file).toBe("app/src/components/settings/theme-row.tsx");
     expect(info?.at?.line).toBe(40);
   });
 

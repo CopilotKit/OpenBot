@@ -1582,37 +1582,22 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             const footer = sheet.querySelector<HTMLElement>(
               ":scope > .setup-footer",
             )!;
-            const checkbox = footer.querySelector<HTMLInputElement>(
-              'input[type="checkbox"]',
-            )!;
             const b = body.getBoundingClientRect(),
               c = content.getBoundingClientRect(),
-              f = footer.getBoundingClientRect(),
-              a = checkbox.getBoundingClientRect();
-            const hit = document.elementFromPoint(
-              a.x + a.width / 2,
-              a.y + a.height / 2,
-            );
-            const memory = globalThis as unknown as {
-              finishingConsent?: Element;
-            };
-            memory.finishingConsent ??= checkbox;
+              f = footer.getBoundingClientRect();
             return {
-              sameConsent: memory.finishingConsent === checkbox,
-              settingsReads: globalThis
+              // The setup window asks nothing about usage data, and offers no choice of it.
+              usageCalls: globalThis
                 .__workbench!.calls()
-                .filter(
-                  (call) =>
-                    call.command === "plugin:openbot-desktop|usage_data",
-                ).length,
+                .filter((call) => call.command.endsWith("usage_data")).length,
+              checkboxes: sheet.querySelectorAll('input[type="checkbox"]')
+                .length,
               pageWidth: document.documentElement.scrollWidth,
               pageHeight: document.documentElement.scrollHeight,
               horizontalOverflow: body.scrollWidth > body.clientWidth,
               bodyBottom: b.bottom,
               footerTop: f.top,
-              checkbox: { x: a.x, y: a.y },
-              checkboxWhole: a.top >= 0 && a.bottom <= innerHeight,
-              checkboxHit: hit === checkbox,
+              footerWhole: f.top >= 0 && f.bottom <= innerHeight,
               contentWidth: c.width,
               centerX: (c.left + c.right - b.left - b.right) / 2,
               centerY: (c.top + c.bottom - b.top - b.bottom) / 2,
@@ -1632,29 +1617,26 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
               })),
             };
           });
-        let consent: { x: number; y: number } | undefined;
-        let settingsReads: number | undefined;
+        let footerAt: number | undefined;
         const check = async (journey: boolean, state: string) => {
           await settled(page);
           const now = await geometry();
-          expect(now.sameConsent).toBe(true);
-          if (settingsReads === undefined) settingsReads = now.settingsReads;
-          expect(now.settingsReads).toBe(settingsReads);
-          expect(now.settingsReads).toBeGreaterThan(0);
+          expect(now.usageCalls).toBe(0);
+          expect(now.checkboxes).toBe(0);
           expect(now.pageWidth).toBeLessThanOrEqual(width);
           expect(now.pageHeight).toBeLessThanOrEqual(height);
           expect(now.horizontalOverflow).toBe(false);
           expect(now.bodyBottom).toBeLessThanOrEqual(now.footerTop + 1);
-          expect(now.checkboxWhole).toBe(true);
-          expect(now.checkboxHit).toBe(true);
+          expect(now.footerWhole).toBe(true);
           expect(now.contentWidth).toBeLessThanOrEqual(600);
           expect(Math.abs(now.centerX)).toBeLessThanOrEqual(1);
           if (width === 720)
             expect(Math.abs(now.topOffset)).toBeLessThanOrEqual(1);
           else if (now.fits)
             expect(Math.abs(now.centerY)).toBeLessThanOrEqual(1);
-          if (consent) expect(now.checkbox).toEqual(consent);
-          else consent = now.checkbox;
+          // The footer holds its place through every phase.
+          if (footerAt !== undefined) expect(now.footerTop).toBe(footerAt);
+          else footerAt = now.footerTop;
           expect(now.journey).toBe(journey ? 1 : 0);
           expect(now.spinners).toBe(journey ? 1 : 0);
           if (journey)
@@ -1891,35 +1873,6 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             page.getByRole("button", { name: "Retry", exact: true }).count(),
           ).toBe(0);
           await check(false, "leftover");
-          await page.evaluate(() =>
-            document
-              .querySelector<HTMLInputElement>(
-                '.usage-choice input[type="checkbox"]',
-              )!
-              .focus(),
-          );
-          await page.keyboard.press("Space");
-          await settled(page);
-          expect(
-            await page.evaluate(() =>
-              globalThis
-                .__workbench!.calls()
-                .filter(
-                  (call) =>
-                    call.command === "plugin:openbot-desktop|set_usage_data",
-                )
-                .map((call) => call.args?.share),
-            ),
-          ).toEqual([false]);
-          expect(
-            await page.evaluate(
-              () =>
-                document.querySelector<HTMLInputElement>(
-                  '.usage-choice input[type="checkbox"]',
-                )!.checked,
-            ),
-          ).toBe(false);
-          await check(false, "consent-changed");
           expect(logActions).toEqual(["Copy logs", "Save to a file"]);
         } finally {
           await page.close();
@@ -2103,33 +2056,21 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             const footer = sheet.querySelector<HTMLElement>(
               ":scope > .setup-footer",
             )!;
-            const checkbox = footer.querySelector<HTMLInputElement>(
-              'input[type="checkbox"]',
-            )!;
             const b = body.getBoundingClientRect(),
-              f = footer.getBoundingClientRect(),
-              a = checkbox.getBoundingClientRect();
-            const memory = globalThis as unknown as { heldConsent?: Element };
-            memory.heldConsent ??= checkbox;
+              f = footer.getBoundingClientRect();
             return {
-              sameConsent: memory.heldConsent === checkbox,
-              settingsReads: globalThis
+              // The setup window asks nothing about usage data, and offers no choice of it.
+              usageCalls: globalThis
                 .__workbench!.calls()
-                .filter(
-                  (call) =>
-                    call.command === "plugin:openbot-desktop|usage_data",
-                ).length,
+                .filter((call) => call.command.endsWith("usage_data")).length,
+              checkboxes: sheet.querySelectorAll('input[type="checkbox"]')
+                .length,
               width: document.documentElement.scrollWidth,
               height: document.documentElement.scrollHeight,
               overflow: body.scrollWidth > body.clientWidth,
               overlap: b.bottom > f.top + 1,
-              consent: { x: a.x, y: a.y },
-              consentWhole: a.top >= 0 && a.bottom <= innerHeight,
-              consentHit:
-                document.elementFromPoint(
-                  a.x + a.width / 2,
-                  a.y + a.height / 2,
-                ) === checkbox,
+              footerTop: f.top,
+              footerWhole: f.top >= 0 && f.bottom <= innerHeight,
               spinners: sheet.querySelectorAll(".step-spinner").length,
               journeys: sheet.querySelectorAll(".journey").length,
             };
@@ -2233,10 +2174,9 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
           expect(held.height).toBeLessThanOrEqual(height);
           expect(held.overflow).toBe(false);
           expect(held.overlap).toBe(false);
-          expect(held.sameConsent).toBe(true);
-          expect(held.settingsReads).toBeGreaterThan(0);
-          expect(held.consentWhole).toBe(true);
-          expect(held.consentHit).toBe(true);
+          expect(held.usageCalls).toBe(0);
+          expect(held.checkboxes).toBe(0);
+          expect(held.footerWhole).toBe(true);
           expect(held.spinners).toBe(0);
           expect(held.journeys).toBe(0);
           await shot("held");
@@ -2272,15 +2212,6 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
           const lost = await state();
           expect(lost).toEqual(held);
           await shot("stack-lost");
-          // A real Tab traversal reaches diagnostics from the last recovery action.
-          await page.keyboard.press("Tab");
-          expect(
-            await page.evaluate(() =>
-              document.activeElement?.matches(
-                '.usage-choice input[type="checkbox"]',
-              ),
-            ),
-          ).toBe(true);
           await page.evaluate(() =>
             globalThis.__workbench!.setAnswer("set_up_local_eval", {
               mode: "never",
@@ -2293,9 +2224,8 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
           const resumed = await state();
           expect(resumed.journeys).toBe(1);
           expect(resumed.spinners).toBe(1);
-          expect(resumed.consent).toEqual(held.consent);
-          expect(resumed.sameConsent).toBe(true);
-          expect(resumed.settingsReads).toBe(held.settingsReads);
+          expect(resumed.footerTop).toBe(held.footerTop);
+          expect(resumed.usageCalls).toBe(0);
           expect(resumed.overlap).toBe(false);
           expect(resumed.overflow).toBe(false);
           await shot("fresh-recovery");

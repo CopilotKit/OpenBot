@@ -85,7 +85,6 @@ import {
 } from "./telemetry";
 import { choseThisComputer, rememberThisComputer } from "./thisComputer";
 import { AppTooOld, appTooOld, forSecurity } from "./UpdateOpenBot";
-import { UsageDataChoice } from "./UsageDataChoice";
 import { type Hosting, Welcome } from "./Welcome";
 import {
   type Blocker,
@@ -1164,10 +1163,10 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       // Not settled when it hands over: Starting stays on screen as it was, its last row running.
       if (noticed) setSteps((current) => settleProgress(current));
       /*
-       * A first run's Finishing setup stays until the person presses Open OpenBot: it holds the
-       * usage-data choice, and on a Mac the stack came up about 10 seconds after the screen did,
-       * too soon to read the choice or change it. A return (an update over an installation
-       * included) still opens OpenBot by itself.
+       * A first run's Finishing setup stays until the person presses Open OpenBot: on a Mac the
+       * stack came up about 10 seconds after the screen did, and OpenBot opened before the screen
+       * could be read. A return (an update over an installation included) still opens OpenBot by
+       * itself.
        */
       const waitForOpen = !returnedTo && !noticed && !startingForMove.current;
       if (waitForOpen) {
@@ -1358,9 +1357,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   }
 
   /**
-   * Open OpenBot on a first run's Finishing setup, once OpenBot is up. Usage data is whatever the
-   * checkbox above it says by then: the box saves each change as it is made. A handover that fails
-   * stays on this screen, with the failure and the button to try again.
+   * Open OpenBot on a first run's Finishing setup, once OpenBot is up. A handover that fails stays
+   * on this screen, with the failure and the button to try again.
    */
   async function openWhenReady() {
     setReadyToOpen(false);
@@ -2277,10 +2275,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           </div>
           {/* The last setup choice stays separate while progress and recovery details change. */}
           <footer className="setup-footer">
-            {!returning && <UsageDataChoice />}
-            {/* Under the usage-data choice, so it is read before OpenBot opens. Its room is kept
-                while the steps run: the choice never moves when the button arrives, as it did on
-                Windows K when rows arrived above it. */}
+            {/* Its room is kept while the steps run, so nothing moves when the button arrives. */}
             {!returning && (
               <div
                 className="row"

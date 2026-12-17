@@ -29660,30 +29660,9 @@ fn main() {
             ]
         );
 
-        // Opted out in the environment: the same failure, and nothing reaches the ingest.
+        // A developer build opted out in the environment: the same failure, and nothing reaches
+        // the ingest.
         let (app, _, report) = set_up(false, "openbot-local-setup-opted-out");
-        assert_eq!(report.unwrap().outcome, local_eval::Outcome::Failed);
-        app.state::<desktop_telemetry::DesktopTelemetry>().deliver();
-        assert!(sink.next(std::time::Duration::from_secs(2)).is_none());
-
-        // Turned off in Settings after the launch: nothing either.
-        let settings = temp_root("openbot-local-setup-settings");
-        let (app, _, _) = set_up(true, "openbot-local-setup-settings-on");
-        let _ = sink.next(std::time::Duration::from_secs(10));
-        desktop_telemetry::set_usage_data_in(
-            &settings,
-            Some(&app.state::<desktop_telemetry::DesktopTelemetry>()),
-            false,
-        )
-        .unwrap();
-        let report = tauri::async_runtime::block_on(set_up_local_eval(
-            app.handle().clone(),
-            "openbot-local-setup-settings-off".into(),
-            temp_root("openbot-local-setup-settings-root")
-                .display()
-                .to_string(),
-            None,
-        ));
         assert_eq!(report.unwrap().outcome, local_eval::Outcome::Failed);
         app.state::<desktop_telemetry::DesktopTelemetry>().deliver();
         assert!(sink.next(std::time::Duration::from_secs(2)).is_none());

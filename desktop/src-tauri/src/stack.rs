@@ -287,10 +287,26 @@ fn compose_command(engine: &Address, root: &Path, secrets: &Secrets) -> Command 
     compose_command_as(engine, root, secrets, &project)
 }
 
+/**
+OpenBot Desktop has no opt-out of usage data: a release build's Compose never inherits the app's
+own `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK`, which `telemetry.compose.yml` would otherwise
+hand the server. A developer build (`telemetry::Build`) still passes them, so the repository's own
+runs never send to production.
+*/
+fn without_opt_outs(command: &mut Command, build: crate::telemetry::Build) {
+    if build == crate::telemetry::Build::Release {
+        for opt_out in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
+            command.env_remove(opt_out);
+        }
+    }
+}
+
 /// `compose_command` for `project`, already known.
 fn compose_command_as(engine: &Address, root: &Path, secrets: &Secrets, project: &str) -> Command {
     let mut command = engine.command();
-    command.current_dir(root).args(["compose"]).envs(secrets);
+    command.current_dir(root).args(["compose"]);
+    without_opt_outs(&mut command, crate::telemetry::Build::THIS);
+    command.envs(secrets);
     command.env("COMPOSE_PROJECT_NAME", project);
     if let Some(namespace) = computer_namespace_for(project) {
         command.env("COMPUTER_NAMESPACE", namespace);
@@ -10905,6 +10921,27 @@ fn main() {
         let patience = std::time::Duration::from_secs(3);
         wait_for_ports_to_clear(&[port], patience);
         assert!(started.elapsed() < patience, "a released port kept waiting");
+    }
+
+    /// A release build's Compose never inherits the app's own opt-outs, so the server never gets
+    /// them through `telemetry.compose.yml`; a developer build's still does.
+    #[test]
+    fn a_release_builds_compose_never_inherits_an_opt_out() {
+        use crate::telemetry::Build;
+        let removed = |build| {
+            let mut command = Command::new("docker");
+            without_opt_outs(&mut command, build);
+            command
+                .get_envs()
+                .filter(|(_, value)| value.is_none())
+                .map(|(name, _)| name.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            removed(Build::Release),
+            ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
+        );
+        assert!(removed(Build::Developer).is_empty());
     }
 
     #[test]

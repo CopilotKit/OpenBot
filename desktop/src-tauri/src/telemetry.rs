@@ -93,7 +93,10 @@ impl Config {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvOverride {
+    /// The environment's opt-outs, as this build reads them (`Build::THIS`).
     Process,
+    /// The environment's opt-outs, as a build of that kind reads them.
+    ProcessAs(Build),
     Enabled,
     Disabled,
 }
@@ -443,47 +446,22 @@ impl Telemetry {
         self.change_account(None)
     }
 
-    /// Settings' Share usage data, turned off: the same as launching with the opt-out. The
-    /// identity, its account binding and every queued event are deleted, and nothing more is
-    /// recorded or sent.
-    pub fn stop_sharing(&self) -> Result<()> {
-        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
-        *guard = None;
-        // Nothing from before the opt-out names a step for what is said after it. A poisoned lock
-        // never stops the state file being deleted.
-        if let Ok(mut shown) = self.last_step_shown.lock() {
-            *shown = None;
-        }
-        if let Ok(mut viewed) = self.session_last_step_viewed.lock() {
-            *viewed = None;
-        }
-        match fs::remove_file(&self.state_path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    /// Settings' Share usage data, turned back on: a fresh identity, with nothing from before the
-    /// opt-out. Setup is long finished by the time Settings can be reached, so activation is not
-    /// recorded a second time.
-    pub fn resume_sharing(&self) -> Result<()> {
-        if !self.config.enabled || telemetry_disabled(EnvOverride::Process) {
+    /**
+    An installation whose person turned usage data off in Settings or at the end of setup, before
+    that choice went (in an earlier release): turning it off deleted the saved state, identity and all.
+    The choice doesn't carry over. The state starts again in `data_dir` under a fresh identity, as
+    an installation whose setup long finished, so the first launch after the update sends, and says
+    no activation, setup or abandoned setup it never had. Nothing when a state is already saved.
+    */
+    pub fn start_again_after_opt_out(data_dir: impl AsRef<Path>) -> Result<()> {
+        let path = state_path(data_dir);
+        if path.exists() {
             return Ok(());
-        }
-        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
-        if guard.is_some() {
-            return Ok(());
-        }
-        if let Some(parent) = self.state_path.parent() {
-            fs::create_dir_all(parent)?;
         }
         let mut state = PersistedState::new(new_uuid());
         state.activated = true;
         state.setup_finished = Some(true);
-        write_state(&self.state_path, &state)?;
-        *guard = Some(state);
-        Ok(())
+        write_state(&path, &state)
     }
 
     fn change_account(&self, account: Option<&str>) -> Result<()> {
@@ -2918,19 +2896,45 @@ fn normalized_max_queue(configured: usize) -> usize {
     configured.clamp(1, 256)
 }
 
-/// `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK` in this app's own environment. Settings
-/// cannot turn sharing back on over it.
+/**
+Which kind of build this is, for usage data: a release build (`tauri build`, what people install)
+sends it with no opt-out of any kind, as OpenBot Cloud does. A developer build (`cargo build`,
+`cargo test`, the window end-to-end runs: anything with debug assertions) still reads
+`COPILOTKIT_TELEMETRY_DISABLED` and `DO_NOT_TRACK`, so the repository's own runs never send to
+production. The same signal that says `runtime_env` `development` or `production`.
+*/
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    Release,
+    Developer,
+}
+
+impl Build {
+    pub const THIS: Self = if cfg!(debug_assertions) {
+        Self::Developer
+    } else {
+        Self::Release
+    };
+}
+
+/// `COPILOTKIT_TELEMETRY_DISABLED` or `DO_NOT_TRACK` in this app's own environment, in a developer
+/// build. Never in a release build (`Build`).
 pub fn disabled_by_environment() -> bool {
-    telemetry_disabled(EnvOverride::Process)
+    disabled_by_environment_in(Build::THIS)
+}
+
+/// `disabled_by_environment`, as a build of kind `build` reads it.
+pub fn disabled_by_environment_in(build: Build) -> bool {
+    build == Build::Developer
+        && (disabled_value("COPILOTKIT_TELEMETRY_DISABLED") || disabled_value("DO_NOT_TRACK"))
 }
 
 fn telemetry_disabled(env_override: EnvOverride) -> bool {
     match env_override {
         EnvOverride::Enabled => false,
         EnvOverride::Disabled => true,
-        EnvOverride::Process => {
-            disabled_value("COPILOTKIT_TELEMETRY_DISABLED") || disabled_value("DO_NOT_TRACK")
-        }
+        EnvOverride::Process => disabled_by_environment(),
+        EnvOverride::ProcessAs(build) => disabled_by_environment_in(build),
     }
 }
 
@@ -4810,56 +4814,6 @@ mod tests {
         off.shutdown().unwrap();
         assert!(off.snapshot().is_err(), "nothing kept");
         assert!(!state_path(&off_dir).exists());
-    }
-
-    /// Usage data turned off then on in the same run: no step from before names a setup failure
-    /// after it, and the first view after it is said.
-    #[test]
-    fn a_step_shown_before_an_opt_out_names_nothing_after_it() {
-        let telemetry = Telemetry::open_with_env(
-            temp_dir("shown-then-opt-out"),
-            context("1.2.3", Engine::None),
-            Config::disabled_for_tests(),
-            EnvOverride::Enabled,
-        )
-        .unwrap();
-        telemetry.record_step_after_setup(Step::Welcome).unwrap();
-        telemetry.stop_sharing().unwrap();
-        telemetry.resume_sharing().unwrap();
-        assert_eq!(telemetry.last_step_shown().unwrap(), None);
-        telemetry.record_step_after_setup(Step::Welcome).unwrap();
-        assert_eq!(
-            telemetry.snapshot().unwrap().queue[0].data,
-            EventData::StepViewed {
-                step: Step::Welcome
-            }
-        );
-    }
-
-    /// Usage data turned off deletes the saved state even when a panic poisoned the locks on the
-    /// last screen shown: the opt-out never leaves the file behind.
-    #[test]
-    fn an_opt_out_deletes_the_saved_state_even_with_the_step_locks_poisoned() {
-        let dir = temp_dir("opt-out-poisoned-steps");
-        let telemetry = Telemetry::open_with_env(
-            &dir,
-            context("1.2.3", Engine::None),
-            Config::disabled_for_tests(),
-            EnvOverride::Enabled,
-        )
-        .unwrap();
-        telemetry.record_step_after_setup(Step::Welcome).unwrap();
-        assert!(state_path(&dir).exists());
-        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _shown = telemetry.last_step_shown.lock().unwrap();
-            let _viewed = telemetry.session_last_step_viewed.lock().unwrap();
-            panic!("a panic while the step locks are held");
-        }));
-        assert!(poisoned.is_err());
-        assert!(telemetry.last_step_shown.is_poisoned());
-        assert!(telemetry.session_last_step_viewed.is_poisoned());
-        telemetry.stop_sharing().unwrap();
-        assert!(!state_path(&dir).exists(), "the opt-out deleted the state");
     }
 
     /// A launch that knows setup already ended (a connection kept) closes the setup session the

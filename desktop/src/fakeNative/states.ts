@@ -952,11 +952,6 @@ function createStates(where: Where): States {
           logFolder: "/Users/you/Library/Logs/ai.copilotkit.openbot.desktop",
         };
       }
-      // Usage data as a first run finds it: shared until the person says otherwise.
-      case "plugin:openbot-desktop|usage_data":
-        return { shared: true, offByEnvironment: false };
-      case "plugin:openbot-desktop|set_usage_data":
-        return { shared: false, offByEnvironment: false };
       default:
         return null;
     }

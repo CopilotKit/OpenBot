@@ -26,7 +26,15 @@ Bug reports are separate from these events. From OpenBot 1.2.14, a report a pers
 
 ## Configuration and scope
 
-Set `OPENBOT_PRODUCT_TELEMETRY=1` to opt in on self-hosted, organization-hosted and local-evaluation servers. The desktop distribution follows its existing telemetry disclosure, and OpenBot Cloud, which CopilotKit runs, sends them by default; `OPENBOT_PRODUCT_TELEMETRY=0` disables these events. `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true` overrides collection everywhere. Existing `COPILOTKIT_TELEMETRY_URL` configuration still selects the shared sink.
+**Where it is on:**
+
+- **An OpenBot you run yourself** (self-hosted, organization-hosted or a local evaluation) sends these product usage events by default, including a daily aggregate of usage (how many people were active, how many were new and how many came back, retention, and tokens used) and referral events. An admin turns them off with `OPENBOT_PRODUCT_TELEMETRY=0`, or with `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true`.
+- **OpenBot Cloud**, which CopilotKit runs, sends them, with no opt-out.
+- **OpenBot Desktop** sends them, with no opt-out: no switch in Settings or at setup, and no environment variable turns it off in a release build. See [OpenBot Desktop telemetry](../desktop/TELEMETRY.md).
+
+Existing `COPILOTKIT_TELEMETRY_URL` configuration still selects the shared sink.
+
+**What is never sent, anywhere:** no names, email addresses, prompts, messages, Bot content (instructions, tools, files or answers), credentials or keys, and no links or addresses a person used. People and deployments are counted under pseudonymous ids only (below), never a raw account id.
 
 `deployment_id` uses the existing `DEPLOYMENT_ID`, then `CPK_TELEMETRY_ID`, then `openbot-cloud` on OpenBot Cloud, or the literal `unknown`. `user_id` is an HMAC of authenticated actor and deployment scope using the server's already-required `KEY_ENCRYPTION_KEY`; the key and raw actor ID are never exported. Changing that key or deployment identifier changes the pseudonym. Unknown deployment scope is reported separately, not presented as a known deployment or globally unique person. API-key ownership does not establish the identity of an end user.
 
@@ -76,7 +84,7 @@ Nothing personal is sent. A message is scrubbed of secrets (the token shapes and
 
 ## App opens and sign-ups
 
-Each time the web app or OpenBot Desktop's window loads signed in, it sends `POST /api/v2/people/me/app-opens` (`recordAppOpen`) once, with no body, an Idempotency-Key and keepalive, and no retry. Inside Desktop it sends nothing unless the person shares usage data. The server sends `app_opened` under the person's `user_id` pseudonym with `app_surface`, read from the request as a run's `surface` is; its event ID comes from the Idempotency-Key, so a retry of one open counts once. A request signed in with an API key is refused. Where telemetry is off it is answered `204` and dropped.
+Each time the web app or OpenBot Desktop's window loads signed in, it sends `POST /api/v2/people/me/app-opens` (`recordAppOpen`) once, with no body, an Idempotency-Key and keepalive, and no retry. The server sends `app_opened` under the person's `user_id` pseudonym with `app_surface`, read from the request as a run's `surface` is; its event ID comes from the Idempotency-Key, so a retry of one open counts once. A request signed in with an API key is refused. Where telemetry is off it is answered `204` and dropped.
 
 OpenBot Cloud alone sends `signed_up` once per account, under the same pseudonym, with `signed_up_at` (when the account was made) and `signup_source` (`live` as the account is made, or `backfill` for an account made earlier, swept at start and every hour). Its event ID comes from the pseudonym, so it is one event per account. On OpenBot Cloud, `app_opened` and `signed_up` also carry `copilotkit_employee` and `test_account` as booleans, so the counts can leave those accounts out; the address they are read from is never sent.
 
@@ -92,7 +100,6 @@ Where it is true, the app sends it only where the person allows it, by the same 
 
 - Never in the EU or EEA, the UK or Switzerland. An app on a person's own computer has no country to read, so the app goes by the computer's time zone, and treats a time zone it can't place (such as UTC) the same way.
 - Never where the browser sends Global Privacy Control.
-- In OpenBot Desktop's window, only while Share usage data is on (it starts on), read at each load. From OpenBot's next start it also turns `usagePixel` off on the server Desktop runs, so a browser opened at Desktop's address keeps the choice.
 
 ## Onboarding
 
@@ -102,7 +109,7 @@ Onboarding's steps tell the server what happened on them, so the steps where peo
 {"step":"about","action":"left","properties":{"way":"back","secondsOnStep":42}}
 ```
 
-`step` is one of `terms`, `welcome`, `about`, `ai`, `apps`, `preferences`, `business` and `task`. `action` and every property are closed lists the spec names (`OnboardingEvent`, `OnboardingEventProperties`): a fixed value, a number or a yes or no, never a name, an address, a key or anything the person typed. Inside Desktop nothing is sent unless the person shares usage data.
+`step` is one of `terms`, `welcome`, `about`, `ai`, `apps`, `preferences`, `business` and `task`. `action` and every property are closed lists the spec names (`OnboardingEvent`, `OnboardingEventProperties`): a fixed value, a number or a yes or no, never a name, an address, a key or anything the person typed.
 
 The server sends `onboarding_<step>_<action>` (`onboarding_about_left`) under the person's `user_id` pseudonym, with `onboarding_step`, `app_surface` (read from the request as for `app_opened`) and each property under its name in lowercase words joined by underscores (`secondsOnStep` is `seconds_on_step`). Its event ID comes from the Idempotency-Key, so a retry counts once.
 
@@ -175,19 +182,19 @@ The OpenBot for Business calendar, in the web app and in OpenBot Desktop, is Cal
 
 ## Desktop updates and the join with the server
 
-OpenBot Desktop reports its own updates with four events. `oss.desktop.update_started` is sent when the download of a newer release begins, with `from_version` and `to_version`. `update_completed` is sent by the first launch of the new version, with `duration_ms` measured from the start of the download. An update the app did not run itself, such as the move from 1.0.3, which says none of these, is seen by the first launch of the new version: one `update_completed` from the version that last ran (the telemetry state keeps it; for a state saved before it did, the installation's release names it) with `observed_at_first_launch: true` and no duration. Where an older installation is still to be moved to the new release, it is sent once that move goes through; a move that is put back or fails sends `update_restored` or `update_failed` instead, never both. `update_failed` adds `duration_ms` and a closed `failure_class`: `network_unavailable`, `download_failed`, `signature_invalid`, `install_failed`, `permission_denied`, `restart_failed` (the next launch was still the old version), `restore_failed` (what failed could not be put back), `cancelled` or `unknown`. `update_restored` is sent when a Start's move of the installation to the new release fails and the previous release is put back with its database. Versions are app versions in their closed form, never free text, and the events are recorded only while the person shares usage data, like every other Desktop event.
+OpenBot Desktop reports its own updates with four events. `oss.desktop.update_started` is sent when the download of a newer release begins, with `from_version` and `to_version`. `update_completed` is sent by the first launch of the new version, with `duration_ms` measured from the start of the download. An update the app did not run itself, such as the move from 1.0.3, which says none of these, is seen by the first launch of the new version: one `update_completed` from the version that last ran (the telemetry state keeps it; for a state saved before it did, the installation's release names it) with `observed_at_first_launch: true` and no duration. Where an older installation is still to be moved to the new release, it is sent once that move goes through; a move that is put back or fails sends `update_restored` or `update_failed` instead, never both. `update_failed` adds `duration_ms` and a closed `failure_class`: `network_unavailable`, `download_failed`, `signature_invalid`, `install_failed`, `permission_denied`, `restart_failed` (the next launch was still the old version), `restore_failed` (what failed could not be put back), `cancelled` or `unknown`. `update_restored` is sent when a Start's move of the installation to the new release fails and the previous release is put back with its database. Versions are app versions in their closed form, never free text.
 
 An internal build reports its version with an `internal` label, as in `1.1.0-internal`, without the commit count and hash, so it is not counted as the release; the server says the same. Every Desktop event also carries `deployment_id`, the install id it is sent under. The Desktop hands that id to its server as `CPK_TELEMETRY_ID`, which the server's events carry as their `deployment_id`, so Desktop and server events join on it.
 
 ## OpenBot Desktop signed in to OpenBot Cloud
 
-A Desktop that runs its own server joins it through `CPK_TELEMETRY_ID` (above). One signed in to OpenBot Cloud has no server of its own, and OpenBot Cloud's events carry Cloud's own `deployment_id`. So after a sign-in to OpenBot Cloud, while the person shares usage data, the installation id (the install id above) is reported once to `POST /api/v2/people/me/desktop-installations` (`recordDesktopInstallation`):
+A Desktop that runs its own server joins it through `CPK_TELEMETRY_ID` (above). One signed in to OpenBot Cloud has no server of its own, and OpenBot Cloud's events carry Cloud's own `deployment_id`. So after a sign-in to OpenBot Cloud, the installation id (the install id above) is reported once to `POST /api/v2/people/me/desktop-installations` (`recordDesktopInstallation`):
 
 ```json
 {"installationId":"3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
 ```
 
-- **Who sends it.** After the window's sign-in, OpenBot Cloud's `/desktop/signed-in` page, with its new session, once it has traded the code; Desktop hands it the id in the address's fragment. After Move to Cloud's sign-in, Desktop itself, with that sign-in. Only OpenBot Cloud's own address is given the id: never a company's OpenBot or Cloud's staging copy, since sharing usage data is consent to CopilotKit, not to a company's server ([desktop telemetry](../desktop/TELEMETRY.md#openbot-cloud-sign-in-link) says when nothing is sent).
+- **Who sends it.** After the window's sign-in, OpenBot Cloud's `/desktop/signed-in` page, with its new session, once it has traded the code; Desktop hands it the id in the address's fragment. After Move to Cloud's sign-in, Desktop itself, with that sign-in. Only OpenBot Cloud's own address is given the id: never a company's OpenBot or Cloud's staging copy, since Desktop's usage data goes to CopilotKit, not to a company's server ([desktop telemetry](../desktop/TELEMETRY.md#openbot-cloud-sign-in-link) says when nothing is sent).
 - **What the server sends.** `oss.runtime.openbot.desktop_installation_linked`, with the caller's `user_id` pseudonym, `installation_id` (the installation id, in lower case) and `credential` (`session` for the page, `app_token` for Desktop's own sign-in). Nothing else about the person or the computer.
 - **Counted once.** The event id is made from the deployment, the pseudonym and the installation id in lower case, so the same person and installation is one event however often, and by whichever sign-in, it is reported: the window and Move to Cloud both sending it for one person, or a sign-in again, still count once by `event_id`. Another person or another installation is another event.
 - **When it is dropped.** Where product telemetry is off, a valid report is answered `204` and nothing is sent. Each report has its own Idempotency-Key; the sender never retries, so a report sent to a server without the operation (`404`) is lost, not resent.
