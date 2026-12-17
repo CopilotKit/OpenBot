@@ -9,7 +9,6 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -97,6 +96,7 @@ function LabelWords({ field }: { field: PauseField }) {
   return (
     <>
       {field.label}
+      {field.required && field.control !== "check" ? " " : null}
       {field.required && field.control !== "check" ? (
         <span aria-hidden className="text-muted-foreground">
           *
@@ -125,7 +125,8 @@ function PauseFieldControl({
 }) {
   const helpId = field.help ? `${id}-help` : undefined;
   const problemId = problem ? `${id}-problem` : undefined;
-  const describedBy = [helpId, problemId].filter(Boolean).join(" ") || undefined;
+  const describedBy =
+    [helpId, problemId].filter(Boolean).join(" ") || undefined;
   const invalid = problem ? true : undefined;
   const help = field.help ? (
     <FieldDescription className="text-xs" id={helpId}>
@@ -164,16 +165,16 @@ function PauseFieldControl({
   if (field.control === "choices") {
     const picked = Array.isArray(value) ? value : [];
     return (
-      <FieldSet className="gap-2" data-invalid={invalid}>
+      <FieldSet
+        aria-describedby={describedBy}
+        className="gap-2"
+        data-invalid={invalid}
+      >
         <FieldLegend className="mb-0 text-sm" variant="label">
           <LabelWords field={field} />
         </FieldLegend>
         {help}
-        <div
-          aria-describedby={describedBy}
-          className="flex flex-col gap-2"
-          role="group"
-        >
+        <div className="flex flex-col gap-2">
           {options.map((option) => (
             <Field key={option.key} orientation="horizontal">
               <Checkbox
@@ -228,23 +229,21 @@ function PauseFieldControl({
             onValueChange={(next) => onChange(String(next))}
             value={chosen}
           >
+            {/* One line each, as a form's radios are, so a card with a few fields stays short. */}
             {options.map((option) => (
-              <FieldLabel
-                className="font-normal"
-                htmlFor={`${id}-${option.key}`}
-                key={option.key}
-              >
-                <Field orientation="horizontal">
-                  <RadioGroupItem
-                    aria-invalid={invalid}
-                    id={`${id}-${option.key}`}
-                    value={option.key}
-                  />
-                  <FieldContent>
-                    <FieldTitle className="font-normal">{option.label}</FieldTitle>
-                  </FieldContent>
-                </Field>
-              </FieldLabel>
+              <Field key={option.key} orientation="horizontal">
+                <RadioGroupItem
+                  aria-invalid={invalid}
+                  id={`${id}-${option.key}`}
+                  value={option.key}
+                />
+                <FieldLabel
+                  className="font-normal text-sm"
+                  htmlFor={`${id}-${option.key}`}
+                >
+                  {option.label}
+                </FieldLabel>
+              </Field>
             ))}
           </RadioGroup>
           {said}

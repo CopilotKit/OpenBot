@@ -1,0 +1,93 @@
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BotPauses } from "@/components/approvals/inline-approval";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { BotNeedsYou } from "@/components/needs-you/board";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+
+// The organization the fake server answers for, as every test starts in (tests/preload.ts).
+setCurrentOrganization("default");
+
+/**
+ * A conversation where a connected Bot paused its run to ask the person, as a page of its own for
+ * bot-pause-browser.test.tsx to bundle and load in a real browser. The transcript the app draws from
+ * the conversation as the server has it now (`/conversation.json`), with the Bot's pauses where the
+ * conversation page draws them: one about a tool call at that call, the others under the last turn
+ * (`BotPauses`, as ChannelChat mounts it). `/needs-you` is the Bot's Needs you board, and
+ * `/channel/<id>` the conversation again, where the board's Answer leads.
+ */
+
+const THREAD = "thread-1";
+
+function Conversation() {
+  const [messages, setMessages] = useState<Message[] | null>(null);
+  useEffect(() => {
+    void fetch("/conversation.json")
+      .then((answer) => answer.json())
+      .then((loaded: Message[]) => setMessages(loaded));
+  }, []);
+  return (
+    <section
+      aria-label="Conversation"
+      className="mx-auto flex w-full max-w-3xl flex-col px-4"
+    >
+      {messages ? (
+        <ChatTranscript busy={false} messages={messages} restoring={false} />
+      ) : null}
+      <BotPauses threadId={THREAD} />
+    </section>
+  );
+}
+
+function Shell() {
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider runtimeUrl="/api/copilotkit">
+          <ComputerTools />
+          <Outlet />
+        </CopilotKitProvider>
+      </QueryClientProvider>
+    </main>
+  );
+}
+
+const root = createRootRoute({ component: Shell });
+const router = createRouter({
+  routeTree: root.addChildren([
+    createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/channel/$channelId",
+      component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/needs-you",
+      component: () => (
+        <div className="mx-auto w-full max-w-3xl p-4">
+          <BotNeedsYou agentId="finance-agent" />
+        </div>
+      ),
+    }),
+  ]),
+});
+
+const element = document.getElementById("root");
+if (element) createRoot(element).render(<RouterProvider router={router} />);

@@ -420,7 +420,12 @@ export function InlineApproval({
               submitting={decision.isPending}
               title={heading}
               {...(late
-                ? { waitingBadge: { label: "Too late to answer", tone: "neutral" } }
+                ? {
+                    waitingBadge: {
+                      label: "Too late to answer",
+                      tone: "neutral",
+                    },
+                  }
                 : {})}
             >
               {pauseBody ? (
@@ -570,7 +575,11 @@ export function BotPauses({ threadId }: { threadId: string }) {
   return (
     <div className="flex flex-col gap-2" data-slot="bot-pauses">
       {shown.map((request) => (
-        <InlineApproval fallback={null} key={request.id} requestId={request.id} />
+        <InlineApproval
+          fallback={null}
+          key={request.id}
+          requestId={request.id}
+        />
       ))}
     </div>
   );

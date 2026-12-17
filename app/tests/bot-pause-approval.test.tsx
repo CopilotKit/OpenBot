@@ -303,13 +303,20 @@ test("a pause that asks for an answer is a form drawn from its schema, checked b
 
   // The Bot's own words label the form, and its fields carry its labels.
   const form = card.getByRole("form", { name: "Which report?" });
-  expect(within(form).getByRole("radiogroup", { name: /Quarter/ })).toBeTruthy();
-  expect(within(form).getByRole("checkbox", { name: "Include drafts" })).toBeTruthy();
+  expect(
+    within(form).getByRole("radiogroup", { name: /Quarter/ }),
+  ).toBeTruthy();
+  expect(
+    within(form).getByRole("checkbox", { name: "Include drafts" }),
+  ).toBeTruthy();
   expect(within(form).getByRole("spinbutton", { name: "Pages" })).toBeTruthy();
   // Send or don't: never Allow for this conversation or Always allow, which no rule can answer.
-  expect(card.getAllByRole("radio").map((radio) => radio.getAttribute("value")))
-    .toContain("allow_once");
-  expect(card.queryByRole("radio", { name: /Allow for this conversation/ })).toBeNull();
+  expect(
+    card.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toContain("allow_once");
+  expect(
+    card.queryByRole("radio", { name: /Allow for this conversation/ }),
+  ).toBeNull();
   // The server holds this pause: the old notice that answered from this page is not drawn too.
   expect(view.container.querySelector("[data-bot-approval]")).toBeNull();
 
@@ -317,23 +324,32 @@ test("a pause that asks for an answer is a form drawn from its schema, checked b
   await user.click(card.getByRole("button", { name: "Send answer" }));
   await waitFor(() =>
     expect(
-      within(form).getByRole("radio", { name: "Q1" }).getAttribute("aria-invalid"),
+      within(form)
+        .getByRole("radio", { name: "Q1" })
+        .getAttribute("aria-invalid"),
     ).toBe("true"),
   );
   // A number past what the Bot takes is refused before it goes.
   await user.click(within(form).getByRole("radio", { name: "Q4" }));
-  await user.type(within(form).getByRole("spinbutton", { name: "Pages" }), "40");
+  await user.type(
+    within(form).getByRole("spinbutton", { name: "Pages" }),
+    "40",
+  );
   await user.click(card.getByRole("button", { name: "Send answer" }));
   await waitFor(() =>
     expect(
-      within(form).getByRole("spinbutton", { name: "Pages" }).getAttribute("aria-invalid"),
+      within(form)
+        .getByRole("spinbutton", { name: "Pages" })
+        .getAttribute("aria-invalid"),
     ).toBe("true"),
   );
   expect(decided).toHaveLength(0);
 
   await user.clear(within(form).getByRole("spinbutton", { name: "Pages" }));
   await user.type(within(form).getByRole("spinbutton", { name: "Pages" }), "3");
-  await user.click(within(form).getByRole("checkbox", { name: "Include drafts" }));
+  await user.click(
+    within(form).getByRole("checkbox", { name: "Include drafts" }),
+  );
   await user.click(card.getByRole("button", { name: "Send answer" }));
 
   await waitFor(() => expect(decided).toHaveLength(1));
@@ -352,7 +368,8 @@ test("a pause the server refuses an answer to says why, and stays to answer agai
   reset();
   interrupts = [held(reportForm.id, "input_required", "pause-form")];
   requests = [pauseApproval("pause-form", reportForm)];
-  refuse = "This answer doesn't fit what the Bot asked for: quarter is required.";
+  refuse =
+    "This answer doesn't fit what the Bot asked for: quarter is required.";
   const view = mounting();
   const card = await cardIn(view);
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -375,6 +392,38 @@ test("Don't answer lets the pause go without an answer", async () => {
   expect(decided[0]?.body).toEqual({ decision: "deny" });
 });
 
+// An older LangGraph pause gives no schema, or a plain string one: its answer is a line of text.
+for (const [shape, responseSchema] of [
+  ["no schema", undefined],
+  ["a string schema", { type: "string" }],
+] as const)
+  test(`a pause that asks for input with ${shape} takes a line of text`, async () => {
+    reset();
+    const plain = {
+      id: "int_plain",
+      reason: "input_required",
+      message: "Which quarter should I report on?",
+      ...(responseSchema ? { responseSchema } : {}),
+    };
+    interrupts = [held(plain.id, "input_required", "pause-plain")];
+    requests = [pauseApproval("pause-plain", plain)];
+    const view = mounting();
+    const card = await cardIn(view);
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    const box = card.getByRole("textbox");
+    // Empty is no answer: the card says so, and nothing is sent.
+    await user.click(card.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
+    expect(decided).toHaveLength(0);
+    await user.type(box, "Q4");
+    await user.click(card.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(decided).toHaveLength(1));
+    expect(decided[0]?.body).toEqual({
+      decision: "allow_once",
+      response: "Q4",
+    });
+  });
+
 test("a confirmation is a yes or no on the Bot's question: Allow once and Deny", async () => {
   reset();
   const confirm = {
@@ -392,7 +441,9 @@ test("a confirmation is a yes or no on the Bot's question: Allow once and Deny",
   const view = mounting();
   const card = await cardIn(view);
   expect(card.getByText("Archive last quarter's drafts?")).toBeTruthy();
-  const radios = card.getAllByRole("radio").map((radio) => radio.getAttribute("value"));
+  const radios = card
+    .getAllByRole("radio")
+    .map((radio) => radio.getAttribute("value"));
   expect(radios).toEqual(["allow_once", "deny"]);
   expect(card.queryByRole("form")).toBeNull();
   fireEvent.click(card.getByRole("button", { name: "Allow once" }));
@@ -410,7 +461,9 @@ test("a pause about one of the Bot's tool calls is that call's approval card, wi
     title: "Send the report to the board?",
     message: 'Approve "send_report"? Input: {"to":"board@example.com"}',
   };
-  interrupts = [held(pause.id, "tool_call", "pause-tool", { toolCallId: "call-send" })];
+  interrupts = [
+    held(pause.id, "tool_call", "pause-tool", { toolCallId: "call-send" }),
+  ];
   requests = [
     pauseApproval("pause-tool", pause, {
       toolRef: "send_report",
@@ -425,14 +478,15 @@ test("a pause about one of the Bot's tool calls is that call's approval card, wi
   expect(card.getByText("board@example.com")).toBeTruthy();
   // A harness's terminal wording is not shown: the call itself is.
   expect(card.queryByText(/Approve "send_report"/)).toBeNull();
-  expect(card.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
-    "allow_once",
-    "allow_conversation",
-    "allow_always",
-    "deny",
-  ]);
-  fireEvent.click(card.getByRole("radio", { name: "Allow for this conversation" }));
-  fireEvent.click(card.getByRole("button", { name: "Allow for this conversation" }));
+  expect(
+    card.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toEqual(["allow_once", "allow_conversation", "allow_always", "deny"]);
+  fireEvent.click(
+    card.getByRole("radio", { name: "Allow for this conversation" }),
+  );
+  fireEvent.click(
+    card.getByRole("button", { name: "Allow for this conversation" }),
+  );
   await waitFor(() => expect(decided).toHaveLength(1));
   expect(decided[0]?.body).toEqual({ decision: "allow_conversation" });
   expect(view.container.querySelector("[data-bot-approval]")).toBeNull();
@@ -445,9 +499,9 @@ test("a pause past the time the Bot gave says so and offers only Deny", async ()
   requests = [pauseApproval("pause-late", late)];
   const view = mounting();
   const card = await cardIn(view);
-  expect(card.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
-    "deny",
-  ]);
+  expect(
+    card.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toEqual(["deny"]);
   expect(card.queryByRole("form")).toBeNull();
   fireEvent.click(card.getByRole("button", { name: "Deny" }));
   await waitFor(() => expect(decided).toHaveLength(1));
@@ -476,9 +530,9 @@ test("a schema too complex to draw shows the question and offers only to let it 
   const card = await cardIn(view);
   expect(card.getByText("Fill in the line items.")).toBeTruthy();
   expect(card.queryByRole("form")).toBeNull();
-  expect(card.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
-    "deny",
-  ]);
+  expect(
+    card.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+  ).toEqual(["deny"]);
 });
 
 test("opened again, the pause is drawn again from the server's list", async () => {
@@ -514,5 +568,7 @@ test("a server that doesn't hold the pause still gets the notice that answers it
   await waitFor(() =>
     expect(view.container.querySelector("[data-bot-approval]")).not.toBeNull(),
   );
-  expect(view.queryByRole("region", { name: "Waiting for your approval" })).toBeNull();
+  expect(
+    view.queryByRole("region", { name: "Waiting for your approval" }),
+  ).toBeNull();
 });

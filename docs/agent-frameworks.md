@@ -469,6 +469,43 @@ Claude's progress updates this way, and leave out one that talks about its input
 
 Reasoning sent encrypted only (`REASONING_ENCRYPTED_VALUE`) shows nothing; only text does.
 
+## Ask the person and wait
+
+To stop and ask the person something, end the run on an AG-UI interrupt: `RUN_FINISHED` with
+`outcome: { "type": "interrupt", "interrupts": [...] }`, one entry per question. OpenBot turns each
+into an approval: it is drawn on OpenBot's own approval card, saved, listed under **Needs you** until
+the person answers, and answered from any of their devices. Routines wait the same way. When the
+person answers, OpenBot starts the next run on the same thread with `resume`, one entry per
+interrupt: `{ "interruptId": "<id>", "status": "resolved" | "cancelled", "payload": ... }`.
+
+Give each interrupt an `id` and a `reason`:
+
+| `reason` | Asks | Card | `payload` on `resolved` |
+| --- | --- | --- | --- |
+| `tool_call` | Approval for one of your tool calls; set `toolCallId` to the call's id | That call's card, at that step: Allow once, Allow for this conversation, Always allow, Deny, as the approval rules allow | `{ "approved": true }` |
+| `confirmation` | A yes or no not tied to a tool call | Allow once and Deny | `true`, or `{ "<field>": true }` when your `responseSchema` names one required boolean field |
+| `input_required` | Something to fill in, shaped by `responseSchema` | A form drawn from the schema; with no schema, or `{ "type": "string" }`, one text box | The person's answer, matching the schema; a plain string with no schema |
+
+A deny, or Don't answer, resumes with `status: "cancelled"`. A reason of your own is drawn from its `message` and `responseSchema`, like
+`input_required`.
+
+What the card shows comes from you:
+
+- `message`: what you ask, in your words.
+- `metadata.title` and `metadata.description`: the card's heading and the line under it.
+- `responseSchema`: a JSON Schema object of flat fields, the same set MCP elicitation's forms take:
+  `string` (with `enum` for a choice, `maxLength`, and `format` `email`, `uri` or `date`), `number`,
+  `integer` (with `minimum` and `maximum`), `boolean`, and an `array` of `enum` strings for several
+  choices. `required` marks the fields that must be filled in, and `default` fills one in. OpenBot
+  checks the answer against the schema before it sends it, and again on the server. A schema with
+  nested objects or arrays of objects is not drawn as a form: the card shows your message and offers
+  only Don't answer.
+- `metadata.fieldLabels`: a label for each field, by its name in the schema. A field with none is
+  labelled from its `title`, or else its name ("includeDrafts" reads "Include drafts").
+- `expiresAt`: when you stop taking an answer. After it, the card offers only Deny.
+
+The card is always OpenBot's, in its colors and type; you choose the words, not the look.
+
 ## Turn off your model client's own retries
 
 When your Bot calls its model through OpenBot's model gateway, one side retries a failed call, never

@@ -1,0 +1,487 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Browser, BrowserType, Page, Route } from "playwright-core";
+import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  CONVERSATIONS_PATH,
+  conversationPage,
+  TASKS_PATH,
+} from "./conversations-api";
+import { test } from "./renderer-crash";
+import { CHECK_IN_ITEMS_PATH } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
+
+/**
+ * A Bot's own pause, held by the server as an approval, in a real browser: drawn on OpenBot's
+ * approval card in the app's stylesheet, light and dark, at a laptop's width and a phone's.
+ *
+ * - A pause about one of the Bot's tool calls is that call's card, beside an ordinary tool approval.
+ * - A pause that asks for something to fill in is a form drawn from its schema: a choice, a tick box
+ *   and a number, checked in the page before anything is sent, then sent as the decision's response.
+ *   Reloaded before it is answered, it is drawn again.
+ * - A pause past its time offers only Deny.
+ * - Needs you lists them; Answer opens the conversation at the form.
+ *
+ * Nothing scrolls sideways.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-pause-browser.test.tsx
+ *
+ * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
+ * OPENBOT_APP_SHOTS=<dir> each state is saved as pause-<state>-<engine>-<theme>-<width>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+const ORIGIN = "http://openbot.test";
+const THREAD = "thread-1";
+const BOT = "finance-agent";
+
+const ASK = {
+  id: "u1",
+  role: "user",
+  content: "Write the quarterly report and send it to the board.",
+};
+const INVITE_CALL = {
+  id: "a1",
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id: "invite-1",
+      type: "function",
+      function: {
+        name: "mcp__arcade-GoogleCalendar__CreateEvent",
+        arguments: JSON.stringify({
+          summary: "Report review",
+          attendee_emails: ["board@example.com"],
+        }),
+      },
+    },
+  ],
+};
+const SEND_CALL = {
+  id: "a2",
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id: "send-1",
+      type: "function",
+      function: {
+        name: "send_report",
+        arguments: JSON.stringify({ to: "board@example.com", quarter: "Q4" }),
+      },
+    },
+  ],
+};
+const ASKING = {
+  id: "a3",
+  role: "assistant",
+  content: "I can start the report once I know which quarter it covers.",
+};
+
+const policy = {
+  behaviour: "ask",
+  source: "default",
+  reason: "The Bot paused to ask you.",
+};
+
+function pause(
+  id: string,
+  interrupt: Record<string, unknown>,
+  action: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    status: "pending",
+    createdAt: "2026-12-17T09:00:00.000Z",
+    action: {
+      botId: BOT,
+      toolRef: `interrupt/${String(interrupt.reason)}`,
+      effect: "write",
+      scope: BOT,
+      threadId: THREAD,
+      policy,
+      ...action,
+    },
+    interrupt,
+  };
+}
+
+const inviteApproval = {
+  id: "approval-invite",
+  status: "pending",
+  createdAt: "2026-12-17T09:00:00.000Z",
+  action: {
+    botId: BOT,
+    toolRef: "arcade-GoogleCalendar/CreateEvent",
+    effect: "write",
+    scope: "arcade-GoogleCalendar",
+    threadId: THREAD,
+    toolCallId: "invite-1",
+    args: { summary: "Report review", attendee_emails: ["board@example.com"] },
+    target: {},
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      reason: "Sending something to other people asks you first.",
+      kind: "sending",
+    },
+  },
+};
+const toolPause = pause(
+  "pause-tool",
+  {
+    id: "int_send",
+    reason: "tool_call",
+    title: "Send the report to the board?",
+  },
+  {
+    toolRef: "send_report",
+    toolCallId: "send-1",
+    args: { to: "board@example.com", quarter: "Q4" },
+  },
+);
+const formPause = pause("pause-form", {
+  id: "int_report_scope",
+  reason: "input_required",
+  title: "Which report?",
+  description: "Pick the quarter and how long the report should be.",
+  responseSchema: {
+    type: "object",
+    required: ["quarter"],
+    properties: {
+      quarter: { type: "string", enum: ["Q1", "Q2", "Q3", "Q4"] },
+      includeDrafts: { type: "boolean" },
+      pages: { type: "integer", minimum: 1, maximum: 20, default: 4 },
+      notes: { type: "string", maxLength: 500 },
+    },
+  },
+  fieldLabels: {
+    quarter: "Quarter",
+    includeDrafts: "Include drafts",
+    pages: "Pages",
+    notes: "Notes for the report",
+  },
+});
+const confirmPause = pause("pause-confirm", {
+  id: "int_confirm",
+  reason: "confirmation",
+  message: "Archive last quarter's drafts once the report is out?",
+});
+const latePause = pause("pause-late", {
+  id: "int_late",
+  reason: "confirmation",
+  message: "Send the reminder to the board now?",
+  expiresAt: "2020-01-01T00:00:00.000Z",
+});
+
+type Server = {
+  messages: unknown[];
+  requests: Record<string, unknown>[];
+  decided: { id: string; body: unknown }[];
+};
+
+async function fulfil(route: Route, answer: Response) {
+  return route.fulfill({
+    status: answer.status,
+    contentType: answer.headers.get("content-type") ?? "application/json",
+    body: await answer.text(),
+  });
+}
+
+const CHANNEL = {
+  id: "c1",
+  name: "Quarterly report",
+  agentIds: [BOT],
+  threadId: THREAD,
+  active: true,
+  lastMessageAt: "2026-12-17T09:00:00.000Z",
+  summary: null,
+  lastMessage: "Which quarter?",
+  lastMessageAgentId: BOT,
+  createdAt: "2026-12-17T08:50:00.000Z",
+  pinned: false,
+  lastReadAt: null,
+};
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle("bot-pause-browser.fixture.tsx");
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+type Window = { width: number; height: number };
+
+async function open(
+  engine: string,
+  theme: "light" | "dark",
+  window: Window,
+  server: Server,
+  path = "/",
+): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path === "/pause.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (path === "/conversation.json")
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(server.messages),
+      });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (path.startsWith("/api/")) {
+      const method = request.method();
+      const body = request.postData() ?? undefined;
+      const bots = answerBotsList(
+        url.href,
+        { method, body },
+        { visible: [{ id: BOT, name: "Ledger" }] },
+      );
+      if (bots) return fulfil(route, bots);
+      const wrote = approvalWriteResponse(
+        path,
+        { method, body },
+        { requests: server.requests },
+      );
+      if (wrote) {
+        const sent = JSON.parse(body ?? "{}") as { decision: string };
+        const id = decodeURIComponent(path.split("/").at(-2) ?? "");
+        server.decided.push({ id, body: sent });
+        server.requests = server.requests.map((one) =>
+          one.id === id
+            ? {
+                ...one,
+                status: sent.decision === "deny" ? "denied" : "approved",
+                decision: sent.decision,
+                decidedAt: "2026-12-17T09:05:00.000Z",
+              }
+            : one,
+        );
+        return fulfil(route, wrote);
+      }
+      const read = approvalInboxResponse(path, {
+        enabled: true,
+        requests: server.requests,
+        questions: [],
+      });
+      if (read) return fulfil(route, read);
+      if (path === CONVERSATIONS_PATH)
+        return route.fulfill({ json: conversationPage([CHANNEL]) });
+      if (path === TASKS_PATH)
+        return route.fulfill({ json: { tasks: [], nextCursor: null } });
+      if (path === CHECK_IN_ITEMS_PATH)
+        return route.fulfill({ json: { checkInItems: [], nextCursor: null } });
+      return route.fulfill({ status: 404, json: { detail: "Not found." } });
+    }
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/pause.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}${path}`);
+  return page;
+}
+
+/** The app's stylesheet for what is on the page now, added again as new classes come in. */
+async function styled(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({
+    content: await stylesheet([...new Set(classes)]),
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations())
+      if (
+        animation.effect?.getComputedTiming().iterations !==
+        Number.POSITIVE_INFINITY
+      )
+        animation.finish();
+  });
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
+}
+
+async function scrollsSideways(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+}
+
+const cards = (page: Page) =>
+  page.getByRole("region", { name: "Waiting for your approval" });
+
+const WINDOWS: Window[] = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+];
+
+describe.skipIf(!asked)("a Bot's pause as an approval", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of WINDOWS) {
+        const name = `${engine}-${theme}-${window.width}`;
+
+        test(`is OpenBot's card, checked and sent, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          // A pause about the Bot's own tool call, under an ordinary tool approval.
+          const server: Server = {
+            messages: [ASK, INVITE_CALL, SEND_CALL],
+            requests: [inviteApproval, toolPause],
+            decided: [],
+          };
+          let page = await open(engine, theme, window, server);
+          try {
+            await expectSettled(() => cards(page).count()).toBe(2);
+            const toolCard = cards(page).filter({
+              hasText: "Send the report to the board?",
+            });
+            await expectSettled(() => toolCard.getByRole("radio").count()).toBe(
+              4,
+            );
+            await styled(page);
+            await shoot(page, `pause-1-tool-call-${name}`);
+            expect(await scrollsSideways(page)).toBe(false);
+            await page.close();
+
+            // A question to fill in, and a yes or no, where the Bot stopped.
+            server.messages = [ASK, ASKING];
+            server.requests = [formPause, confirmPause];
+            page = await open(engine, theme, window, server);
+            const form = page.getByRole("form", { name: "Which report?" });
+            await form.waitFor({ timeout: 15_000 });
+            await expectSettled(() => cards(page).count()).toBe(2);
+            await styled(page);
+            await shoot(page, `pause-2-form-and-confirm-${name}`);
+            expect(await scrollsSideways(page)).toBe(false);
+
+            // Reloaded before it is answered: drawn again, from the server's list.
+            await page.close();
+            page = await open(engine, theme, window, server);
+            const again = page.getByRole("form", { name: "Which report?" });
+            await again.waitFor({ timeout: 15_000 });
+            await styled(page);
+            await shoot(page, `pause-3-reloaded-${name}`);
+
+            // Nothing picked for the required choice, and a number past what the Bot takes: the
+            // card says so, and nothing is sent.
+            const formCard = cards(page).filter({ has: again });
+            const pages = again.getByRole("spinbutton", { name: "Pages" });
+            await pages.fill("40");
+            await formCard.getByRole("button", { name: "Send answer" }).click();
+            await expectSettled(() => pages.getAttribute("aria-invalid")).toBe(
+              "true",
+            );
+            await expectSettled(() =>
+              again
+                .getByRole("radio", { name: "Q1" })
+                .getAttribute("aria-invalid"),
+            ).toBe("true");
+            await styled(page);
+            await shoot(page, `pause-4-form-problems-${name}`);
+            expect(server.decided).toEqual([]);
+
+            await again.getByRole("radio", { name: "Q4" }).click();
+            await pages.fill("6");
+            await again
+              .getByRole("checkbox", { name: "Include drafts" })
+              .click();
+            await again
+              .getByRole("textbox", { name: "Notes for the report" })
+              .fill("Lead with the cash position.");
+            await formCard.getByRole("button", { name: "Send answer" }).click();
+            await expectSettled(() => server.decided.length).toBe(1);
+            expect(server.decided[0]).toEqual({
+              id: "pause-form",
+              body: {
+                decision: "allow_once",
+                response: {
+                  quarter: "Q4",
+                  includeDrafts: true,
+                  pages: 6,
+                  notes: "Lead with the cash position.",
+                },
+              },
+            });
+            await again.waitFor({ state: "detached", timeout: 15_000 });
+            await styled(page);
+            await shoot(page, `pause-5-answered-${name}`);
+            await page.close();
+
+            // Past the time the Bot gave: Deny only.
+            server.requests = [latePause];
+            page = await open(engine, theme, window, server);
+            await expectSettled(() => cards(page).count()).toBe(1);
+            await expectSettled(() =>
+              cards(page).getByRole("radio").count(),
+            ).toBe(1);
+            await styled(page);
+            await shoot(page, `pause-6-too-late-${name}`);
+            await page.close();
+
+            // Needs you: the yes or no answered on its row, the form opened in its conversation.
+            server.requests = [{ ...formPause }, confirmPause];
+            page = await open(engine, theme, window, server, "/needs-you");
+            const answer = page.getByRole("button", {
+              name: "Answer: Which report?",
+            });
+            await answer.waitFor({ timeout: 15_000 });
+            await styled(page);
+            await shoot(page, `pause-7-needs-you-${name}`);
+            expect(await scrollsSideways(page)).toBe(false);
+            await answer.click();
+            await page
+              .getByRole("form", { name: "Which report?" })
+              .waitFor({ timeout: 15_000 });
+            expect(new URL(page.url()).pathname).toBe("/channel/c1");
+            await styled(page);
+            await shoot(page, `pause-8-opened-from-needs-you-${name}`);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
+});

@@ -6,11 +6,7 @@ import {
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -277,7 +273,11 @@ function RequestRow({
     return (
       <Item size="sm">
         <ItemMedia variant="icon">
-          {isToolCallPause(request) ? <IconHandStop /> : <IconMessageQuestion />}
+          {isToolCallPause(request) ? (
+            <IconHandStop />
+          ) : (
+            <IconMessageQuestion />
+          )}
         </ItemMedia>
         <ItemContent className="min-w-0">
           <ItemTitle className="line-clamp-none">
@@ -602,8 +602,7 @@ function RequestAnswers({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
-  if (request.interrupt)
-    return <PauseAnswers more={more} request={request} />;
+  if (request.interrupt) return <PauseAnswers more={more} request={request} />;
   return (
     <>
       {decision.error ? (

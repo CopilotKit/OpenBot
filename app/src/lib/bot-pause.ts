@@ -136,7 +136,8 @@ function choicesOf(schema: Schema): PauseField["options"] | undefined {
     return (listed as Schema[]).map((entry, index) => ({
       key: String(index),
       value: entry.const,
-      label: typeof entry.title === "string" ? entry.title : String(entry.const),
+      label:
+        typeof entry.title === "string" ? entry.title : String(entry.const),
     }));
   return undefined;
 }
@@ -252,6 +253,16 @@ function fieldOf(
  * an object whose one field is a required true-or-false and nothing else. The answer is then the
  * decision itself (Allow once or Deny), as the API says.
  */
+/**
+ * The schema the answer must match. A pause that asks for input and gives no schema takes a line of
+ * text, as an older LangGraph pause does (`ag-ui-langgraph`'s default interrupt): the server reads
+ * its answer as a plain string. Any other pause without one is a yes or no.
+ */
+function answerSchema(pause: BotPause): Schema | undefined {
+  if (isSchema(pause.responseSchema)) return pause.responseSchema;
+  return pause.reason === "input_required" ? { type: "string" } : undefined;
+}
+
 function asksYesNo(schema: Schema | undefined): boolean {
   if (!schema) return true;
   if (typeOf(schema) === "boolean") return true;
@@ -274,10 +285,9 @@ function asksYesNo(schema: Schema | undefined): boolean {
  * A tool call's pause is always a yes or no on that call.
  */
 export function pauseAsk(pause: BotPause): PauseAsk {
-  const schema = isSchema(pause.responseSchema)
-    ? pause.responseSchema
-    : undefined;
-  if (pause.reason === "tool_call" || asksYesNo(schema)) return { kind: "yes_no" };
+  const schema = answerSchema(pause);
+  if (pause.reason === "tool_call" || asksYesNo(schema))
+    return { kind: "yes_no" };
   if (!schema) return { kind: "yes_no" };
   const type = typeOf(schema);
   if (type === "object") {
@@ -391,8 +401,7 @@ export function pauseProblems(
     }
     if (field.control === "number" || field.control === "integer") {
       const number = Number(value);
-      if (!Number.isFinite(number))
-        problems[field.name] = "Enter a number.";
+      if (!Number.isFinite(number)) problems[field.name] = "Enter a number.";
       else if (field.control === "integer" && !Number.isInteger(number))
         problems[field.name] = "Enter a whole number.";
       else if (field.min !== undefined && number < field.min)
@@ -408,8 +417,8 @@ export function pauseProblems(
         `Use ${field.maxLength.toLocaleString()} characters or fewer.`;
   }
   if (Object.keys(problems).length > 0) return problems;
-  const schema = pause.responseSchema;
-  if (!isSchema(schema)) return problems;
+  const schema = answerSchema(pause);
+  if (!schema) return problems;
   let check: z.ZodType;
   try {
     check = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
