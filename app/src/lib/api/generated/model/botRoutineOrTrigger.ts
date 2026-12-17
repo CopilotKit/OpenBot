@@ -54,4 +54,6 @@ export interface BotRoutineOrTrigger {
   nextRunAt: string | null;
   /** False for one that can't be switched back on, such as a completed goal. */
   canResume: boolean;
+  /** True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false. */
+  draft?: boolean;
 }

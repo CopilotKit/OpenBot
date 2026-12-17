@@ -188,6 +188,12 @@ export const ListBotRoutinesAndTriggersResponse = zod.object({
             .describe(
               "False for one that can't be switched back on, such as a completed goal.",
             ),
+          draft: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false.",
+            ),
         })
         .describe(
           "One thing that starts a Bot on its own, as Bot Admin lists it. Never what anybody said in a conversation.",
@@ -380,6 +386,12 @@ export const PauseBotRoutineOrTriggerResponse = zod.object({
         .describe(
           "False for one that can't be switched back on, such as a completed goal.",
         ),
+      draft: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false.",
+        ),
     })
     .describe(
       "One thing that starts a Bot on its own, as Bot Admin lists it. Never what anybody said in a conversation.",
@@ -559,6 +571,12 @@ export const ResumeBotRoutineOrTriggerResponse = zod.object({
         .boolean()
         .describe(
           "False for one that can't be switched back on, such as a completed goal.",
+        ),
+      draft: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false.",
         ),
     })
     .describe(

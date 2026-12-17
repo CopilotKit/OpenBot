@@ -391,6 +391,9 @@ components:
         canResume:
           type: boolean
           description: False for one that can't be switched back on, such as a completed goal.
+        draft:
+          type: boolean
+          description: True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false.
     BotRoutineOrTriggerLastRun:
       type: object
       description: How an item's newest run went.
