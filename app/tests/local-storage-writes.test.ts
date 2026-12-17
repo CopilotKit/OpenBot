@@ -158,10 +158,6 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person moves an app (sessionStorage)",
   },
   "app/src/lib/notices.ts": { calls: 1, when: "a person reads their notices" },
-  "app/src/lib/onboarding/preview.ts": {
-    calls: 1,
-    when: "a person previews onboarding (sessionStorage)",
-  },
   "app/src/lib/organizations/invitation-link.ts": {
     calls: 1,
     when: "once, an invitation opened (sessionStorage)",

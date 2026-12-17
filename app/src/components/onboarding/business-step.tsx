@@ -5,7 +5,6 @@ import { appConfig } from "@/lib/generated/application-config";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { BookingCalendar } from "./booking-calendar";
 import PrismaticBurst from "./prism-burst";
-import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import { StepHeading, StepReveal } from "./step-content";
 import type { StepProps } from "./step-props";
@@ -16,7 +15,6 @@ const BURST_COLORS = ["#A855F7", "#7C3AED", "#6366F1"];
 type OfferState = "offer" | "calendar" | "booked" | "failed";
 
 export function BusinessStep({ next, back }: StepProps) {
-  const preview = useSetup()?.previewOnly;
   const reduceMotion = useReducedMotionConfig() ?? false;
   const [offer, setOffer] = React.useState<OfferState>("offer");
   const heading = React.useRef<HTMLHeadingElement>(null);
@@ -142,10 +140,8 @@ export function BusinessStep({ next, back }: StepProps) {
                 Maybe later
               </Button>
               <Button
-                disabled={preview}
                 ref={bookButton}
                 onClick={() => {
-                  if (preview) return;
                   if (offer === "failed") {
                     window.open(BUSINESS_URL, "_blank", "noopener,noreferrer");
                     next();

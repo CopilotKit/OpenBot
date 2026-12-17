@@ -502,7 +502,6 @@ export function ChooseConnection({
   onProviderChosen,
   onProviderSelectionChange,
   onSelectConnected,
-  previewOnly = false,
   scopeOptions,
 }: {
   /**
@@ -538,8 +537,6 @@ export function ChooseConnection({
   scopeOptions?: ReactNode;
   /** Onboarding returns to the summary when a working provider is selected. */
   onSelectConnected?: () => void;
-  /** The dev onboarding preview may offer methods the server does not support. */
-  previewOnly?: boolean;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const initialFocusRow = useRef<HTMLButtonElement>(null);
@@ -736,7 +733,7 @@ export function ChooseConnection({
       own && nextLogins.includes(own) ? own : (nextLogins[0] ?? null);
     const startLogin = onboarding && nextLogins.length > 1 ? null : nextLogin;
     setLogin(startLogin);
-    if (next && byPerson && !previewOnly)
+    if (next && byPerson)
       onProviderChosen?.({ provider: next.id, login: startLogin });
     const nextPreset = next ? ENDPOINT_PRESETS[next.id] : undefined;
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
@@ -788,7 +785,7 @@ export function ChooseConnection({
       setPasteBack(false);
     }
     setLogin(next);
-    if (provider && next && !previewOnly)
+    if (provider && next)
       onProviderChosen?.({ provider: provider.id, login: next });
   }
 
@@ -851,7 +848,6 @@ export function ChooseConnection({
   }
 
   const ready =
-    !previewOnly &&
     !!provider &&
     !!login &&
     (login === "api-key"
@@ -1004,7 +1000,7 @@ export function ChooseConnection({
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
   async function signIn(method?: AiSignInInputMethod) {
-    if (previewOnly || !provider || !login) return;
+    if (!provider || !login) return;
     stopSignIn();
     const mine = run.current;
     const current = () => run.current === mine;
@@ -1656,7 +1652,6 @@ export function ChooseConnection({
             <SignInButton
               busy={busy || signingIn}
               chatGptPlan={chatGptPlan}
-              disabled={previewOnly}
               onClick={startSignIn}
               primary
               provider={provider}

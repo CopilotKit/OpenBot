@@ -43,8 +43,7 @@ export function Stage({
   return (
     <div
       className={cn(
-        "grid w-full flex-1",
-        !setup?.previewOnly && "min-h-dvh",
+        "grid min-h-dvh w-full flex-1",
         right && "gap-3 lg:gap-4 lg:p-4 xl:p-5",
         right &&
           (booking

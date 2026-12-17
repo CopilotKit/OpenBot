@@ -54,7 +54,6 @@ function aiRows(
 export function useSetupActivity(
   facts: OnboardingFacts,
   notificationsConfirmed: boolean,
-  enabled: boolean,
 ) {
   const { data: user } = useQuery(currentUserQueryOptions());
   const organizationName = useCurrentOrganizationName();
@@ -63,29 +62,29 @@ export function useSetupActivity(
   const canAdd = facts.edition === "personal" || admin;
   const personalList = useQuery({
     ...aiConnectionsQueryOptions("personal"),
-    enabled: enabled && own?.available === true,
+    enabled: own?.available === true,
   });
   const organizationList = useQuery({
     ...aiConnectionsQueryOptions("organization"),
-    enabled: enabled && admin,
+    enabled: admin,
   });
   const organizationAi = useQuery({
     ...aiConnectionQueryOptions(),
-    enabled: enabled && admin,
+    enabled: admin,
   });
-  const apps = useQuery({ ...onboardingAppsQueryOptions(canAdd), enabled });
+  const apps = useQuery(onboardingAppsQueryOptions(canAdd));
   const connected = useQuery({
     ...connectionsQueryOptions(),
-    enabled: enabled && facts.appsToOffer > 0,
+    enabled: facts.appsToOffer > 0,
   });
   const approvals = useQuery({
     ...approvalSettingsOptions(),
-    enabled: enabled && facts.customRules,
+    enabled: facts.customRules,
   });
   const webPush = webPushSupport() === "supported";
   const browser = useQuery({
     ...thisBrowserQueryOptions(),
-    enabled: enabled && webPush,
+    enabled: webPush,
   });
   const permission = useNotificationPermission();
 

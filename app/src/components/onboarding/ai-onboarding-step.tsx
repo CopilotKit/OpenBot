@@ -37,8 +37,6 @@ import {
 } from "./step-content";
 import type { StepProps } from "./step-props";
 
-const PREVIEW_SIGN_INS: AiConnectionProvider[] = ["openai", "anthropic", "xai"];
-
 type ScopedConnection = {
   scope: ConnectionScope;
   entry: AiConnection | AiConnectionEntry;
@@ -59,14 +57,11 @@ export function AiOnboardingStep({
   back,
   kind,
   holdsBack,
-  previewSignIn = false,
 }: StepProps & {
   kind: AiStepKind;
   holdsBack: boolean;
-  previewSignIn?: boolean;
 }) {
   const setup = useSetup();
-  const previewOnly = setup?.previewOnly === true || previewSignIn;
   const own = useQuery(personalAiConnectionQueryOptions()).data;
   const organization = useQuery({
     ...aiConnectionQueryOptions(),
@@ -76,12 +71,8 @@ export function AiOnboardingStep({
     ...desktopAiSupportQueryOptions(),
     enabled: kind === "desktop",
   });
-  const simulated = setup?.simulatedEdition;
-  const inDesktop =
-    kind === "desktop" && (simulated?.inDesktop ?? support.data === "in-place");
-  const canShare =
-    kind === "organization" &&
-    (simulated?.ai.personalAllowed ?? own?.available === true);
+  const inDesktop = kind === "desktop" && support.data === "in-place";
+  const canShare = kind === "organization" && own?.available === true;
   const [selectedScope, setScope] = React.useState<ConnectionScope>();
   const scope =
     selectedScope ??
@@ -94,11 +85,11 @@ export function AiOnboardingStep({
 
   const mine = useQuery({
     ...aiConnectionsQueryOptions("personal"),
-    enabled: !previewOnly && (kind === "personal" || canShare),
+    enabled: kind === "personal" || canShare,
   });
   const shared = useQuery({
     ...aiConnectionsQueryOptions("organization"),
-    enabled: !previewOnly && kind !== "personal",
+    enabled: kind !== "personal",
   });
   const [adding, setAdding] = React.useState(false);
   const [selected, setSelected] = React.useState<AiConnectionProvider | null>(
@@ -117,11 +108,9 @@ export function AiOnboardingStep({
   const rows = [...personalRows, ...organizationRows];
   const usable =
     !holdsBack &&
-    (simulated
-      ? simulated.ai.uses !== "none"
-      : own?.uses === "personal" ||
-        own?.uses === "organization" ||
-        rows.some(({ entry }) => entry.ready));
+    (own?.uses === "personal" ||
+      own?.uses === "organization" ||
+      rows.some(({ entry }) => entry.ready));
   const summary = usable && !adding;
   const availableScopes: ConnectionScope[] = canShare
     ? ["personal", "organization"]
@@ -129,15 +118,12 @@ export function AiOnboardingStep({
   const canAdd = availableScopes.some(
     (candidate) => (candidate === "personal" ? mine : shared).data != null,
   );
-  const listFailed =
-    !previewOnly &&
-    availableScopes.some(
-      (candidate) => (candidate === "personal" ? mine : shared).isError,
-    );
+  const listFailed = availableScopes.some(
+    (candidate) => (candidate === "personal" ? mine : shared).isError,
+  );
 
-  const share = previewSignIn
-    ? { signIns: PREVIEW_SIGN_INS, mine: null }
-    : canShare && own
+  const share =
+    canShare && own
       ? {
           signIns: own.signIns,
           mine:
@@ -158,7 +144,7 @@ export function AiOnboardingStep({
   } else if (scope === "personal") {
     mode = {
       kind: "personal",
-      signIns: previewSignIn ? PREVIEW_SIGN_INS : (own?.signIns ?? []),
+      signIns: own?.signIns ?? [],
     };
   } else {
     mode = {
@@ -171,17 +157,16 @@ export function AiOnboardingStep({
   const showChooser = !summary && (!adding || currentList.data != null);
   const viewed = React.useRef(false);
   React.useEffect(() => {
-    if (!showChooser || previewOnly || viewed.current) return;
+    if (!showChooser || viewed.current) return;
     viewed.current = true;
     void reportAiStep({ action: "viewed", connects });
-  }, [showChooser, previewOnly, connects]);
+  }, [showChooser, connects]);
 
   function providerChosen(chosen: {
     provider: AiConnectionProvider;
     login: AiConnectionLogin | null;
   }) {
-    if (!previewOnly)
-      void reportAiStep({ action: "provider_clicked", connects, ...chosen });
+    void reportAiStep({ action: "provider_clicked", connects, ...chosen });
   }
 
   function selectProvider(provider: AiConnectionProvider | null) {
@@ -271,7 +256,6 @@ export function AiOnboardingStep({
                   onProviderChosen={providerChosen}
                   onProviderSelectionChange={selectProvider}
                   onSelectConnected={adding ? closeChooser : undefined}
-                  previewOnly={previewOnly}
                   scopeOptions={
                     canShare ? (
                       <>
@@ -364,7 +348,7 @@ export function AiOnboardingStep({
             )}
           </StepActions>
         )}
-        {!previewOnly && !usable && <AiWayOut />}
+        {!usable && <AiWayOut />}
       </div>
     </Stage>
   );

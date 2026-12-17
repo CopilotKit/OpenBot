@@ -263,13 +263,11 @@ export function FirstTaskStep({ finish }: StepProps) {
      * draws them while it loads (`FrameSkeleton`), unseen while the Bot and the greeting play in the
      * middle, and fading in as they travel to their places. When the first task is sent the real
      * frame takes the placeholder's place, so only its rows fill in.
-     *
-     * The dev server's preview bar lies over the top: room for it.
      */
     <FrameSkeleton
       busy={false}
       // Still, not pulsing: nothing here is loading, the frame only stands for the app.
-      className="in-data-[onboarding-preview]:pt-10 [&_[data-slot=skeleton]]:animate-none"
+      className="[&_[data-slot=skeleton]]:animate-none"
       insetClassName="overflow-visible"
       section={CONVERSATIONS}
     >

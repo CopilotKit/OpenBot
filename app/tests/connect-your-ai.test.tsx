@@ -1747,83 +1747,41 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
 
 describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
   for (const engine of engines)
-    test(`the dev preview shows sign-in options on a key-only server, in ${engine}`, async () => {
+    test(`an old debugger link opens interactive onboarding in ${engine}`, async () => {
       const server = new FakeServer("none");
       server.personal.signIns = [];
       const page = await open(
-        "/onboarding?step=ai&preview",
+        "/onboarding?step=ai&preview=1",
         server,
         engine,
         "dark",
         WIDE,
       );
       try {
+        await page.evaluate(() => {
+          sessionStorage.setItem(
+            "openbot:onboarding-preview",
+            JSON.stringify({ edition: "cloud-admin", ai: false, signIn: true }),
+          );
+        });
+        await page.reload();
         const chooser = chooserOf(page);
-        const openAi = chooser.getByRole("button", {
-          name: "OpenAI",
-          exact: true,
-        });
-        const previewSignIn = page.getByRole("switch", {
-          name: "Preview sign-in",
-        });
-        await openAi.click();
-        await chooser.getByLabel("OpenAI API key").waitFor();
-        await expectSettled(() => chooser.getByRole("tab").count()).toBe(0);
-
-        await style(page);
-        await previewSignIn.click();
-        await openAi.click();
+        await chooser.getByRole("button", { name: "More providers" }).click();
         await chooser
-          .getByRole("heading", { name: "Choose how to connect" })
+          .getByRole("button", { name: "OpenRouter", exact: true })
           .waitFor();
-        await style(page);
-        const methods = chooser.getByRole("region", {
-          name: "Choose how to connect",
-        });
-        const planMethod = methods.getByRole("button", {
-          name: "Sign in with my plan",
-        });
-        const keyMethod = methods.getByRole("button", {
-          name: "Use an API key",
-        });
-        const planHeight = (await planMethod.boundingBox())?.height;
-        expect(planHeight ?? 0).toBeGreaterThan(60);
-        expect((await keyMethod.boundingBox())?.height).toBe(planHeight);
-        const mark = chooser.locator('fieldset [data-mark="OpenAI"]');
-        expect((await mark.boundingBox())?.width).toBe(32);
-        const card = page.locator("[data-ai-chooser]");
-        const methodHeight = (await card.boundingBox())?.height ?? 0;
-        await shoot(page, "onboarding-method", engine, "dark", WIDE);
         await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
+          .getByRole("button", { name: "ChatGPT", exact: true })
           .click();
-        const signIn = chooser.getByRole("button", {
-          name: "Sign in with ChatGPT",
-          exact: true,
-        });
-        await signIn.waitFor();
-        await expectSettled(() => signIn.isDisabled()).toBe(true);
-        await style(page);
-        const signInHeight = (await card.boundingBox())?.height;
-        expect(signInHeight ?? 0).toBeGreaterThan(methodHeight);
-        expect(signInHeight ?? 0).toBeGreaterThan(550);
-        await shoot(page, "onboarding-sign-in", engine, "dark", WIDE);
-        await chooser.getByRole("button", { name: "Back" }).click();
-        await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("OpenAI API key").fill(GOOD_KEY);
-        await expectSettled(() =>
-          chooser.getByRole("button", { name: "Connect" }).isDisabled(),
+        expect(
+          await chooser
+            .getByRole("button", { name: "Connect", exact: true })
+            .isEnabled(),
         ).toBe(true);
-        await style(page);
-        expect((await card.boundingBox())?.height).toBe(signInHeight);
-        await shoot(page, "onboarding-api-key", engine, "dark", WIDE);
-
-        await previewSignIn.click();
-        await openAi.click();
-        await chooser.getByLabel("OpenAI API key").waitFor();
-        await expectSettled(() => chooser.getByRole("tab").count()).toBe(0);
-        expect(server.signIns).toEqual([]);
-        expect(server.replaces).toEqual([]);
+        expect(
+          await page.getByText("Onboarding debugger", { exact: true }).count(),
+        ).toBe(0);
       } finally {
         await page.close();
       }

@@ -15,10 +15,6 @@ import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
-import {
-  OpenOnboardingDebugger,
-  PreviewBar,
-} from "@/components/onboarding/preview-bar";
 import { SetupContext } from "@/components/onboarding/setup-context";
 import {
   FollowSystemMotion,
@@ -49,14 +45,6 @@ import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
-import {
-  type Preview,
-  previewAvailable,
-  previewFacts,
-  previewStepsFor,
-  readPreview,
-  writePreview,
-} from "@/lib/onboarding/preview";
 import {
   type AiStepKind,
   aiHoldsBack,
@@ -89,7 +77,7 @@ export const Route = createFileRoute("/_authed/onboarding")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { step?: StepId; next?: string; preview?: true } => ({
+  ): { step?: StepId; next?: string } => ({
     // Named even when absent: the router lays this over the raw search, so a key left out would
     // keep whatever was typed into the address.
     step: isStepId(search.step) ? search.step : undefined,
@@ -98,9 +86,6 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * and followed when onboarding is done. Only a page of this app.
      */
     next: onboardingDestination(search.next),
-    // The dev server's preview (`lib/onboarding/preview.ts`): `?preview` turns it on in this tab.
-    preview:
-      previewAvailable && search.preview !== undefined ? true : undefined,
   }),
   beforeLoad: async ({ context, search }) => {
     const user = await context.queryClient.ensureQueryData(
@@ -112,10 +97,6 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * somebody who finished onboarding before it existed.
      */
     if (!user) throw redirect({ to: "/" });
-    if (search.preview && !readPreview())
-      writePreview({ edition: "server", ai: true });
-    // Previewing, somebody who finished sees onboarding again.
-    if (previewAvailable && readPreview()) return;
     const aiRequired = await aiConnectionRequired(context.queryClient);
     if (!needsOnboarding(user) && !aiRequired) {
       throw redirect({ href: afterOnboarding(search.next) });
@@ -142,19 +123,10 @@ function RouteComponent() {
    */
   const organization = useCurrentOrganizationId() ?? "";
   if (startedIn === undefined && organization !== "") startedIn = organization;
-  const [preview, setPreview] = React.useState(() =>
-    previewAvailable ? readPreview() : null,
-  );
-  const choose = (next: Preview | null) => {
-    writePreview(next);
-    setPreview(next);
-  };
   return (
     <FollowSystemMotion>
       <DecidedSteps
         key={organization}
-        onPreview={choose}
-        preview={preview}
         switched={startedIn !== undefined && organization !== startedIn}
       />
     </FollowSystemMotion>
@@ -167,29 +139,11 @@ function RouteComponent() {
  */
 let startedIn: string | undefined;
 
-function DecidedSteps({
-  switched,
-  preview,
-  onPreview,
-}: {
-  switched: boolean;
-  preview: Preview | null;
-  onPreview: (preview: Preview | null) => void;
-}) {
+function DecidedSteps({ switched }: { switched: boolean }) {
   const { facts, error, retry } = useOnboardingFacts();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
   if (facts && !decided) setDecided(facts);
-  if (decided)
-    return (
-      <OnboardingSteps
-        // Another edition in the preview decides the steps again.
-        facts={preview ? previewFacts(decided, preview) : decided}
-        key={preview ? `${preview.edition}:${preview.ai}` : "server"}
-        onPreview={onPreview}
-        preview={preview}
-        switched={switched}
-      />
-    );
+  if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
   /*
    * Sign out is drawn from the wait on, not only once a read has failed: drawn first at the
    * failure, its read of the deployment would be a new one, which asks a failed read again and
@@ -228,15 +182,10 @@ function withoutAi(facts: OnboardingFacts): OnboardingFacts {
 function OnboardingSteps({
   facts,
   switched,
-  preview,
-  onPreview,
 }: {
   facts: OnboardingFacts;
   /** Working in another organization than the one this page started in. */
   switched: boolean;
-  /** The dev server's preview, or null. */
-  preview: Preview | null;
-  onPreview: (preview: Preview | null) => void;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -246,13 +195,7 @@ function OnboardingSteps({
   const personal = useQuery(personalAiConnectionQueryOptions());
   const [notificationsConfirmed, setNotificationsConfirmed] =
     React.useState(false);
-  const activity = useSetupActivity(facts, notificationsConfirmed, !preview);
-  const simulatedEdition =
-    preview && preview.edition !== "server" ? facts : undefined;
-  const rows =
-    simulatedEdition?.ai.uses === "none"
-      ? activity.rows.filter(({ id }) => !id.startsWith("ai:"))
-      : activity.rows;
+  const activity = useSetupActivity(facts, notificationsConfirmed);
   const advance = useMutation(advanceOnboardingMutationOptions(queryClient));
   const complete = useMutation(completeOnboardingMutationOptions(queryClient));
 
@@ -269,11 +212,8 @@ function OnboardingSteps({
     () =>
       me.data !== undefined && me.data !== null && !needsOnboarding(me.data),
   );
-  // Previewing, somebody who finished walks every step again, and nothing of it is saved.
-  const onboarded = finished && !preview;
   const [ids] = React.useState<StepId[]>(() => {
-    if (preview) return previewStepsFor(facts);
-    if (onboarded) return ["ai"];
+    if (finished) return ["ai"];
     const list = stepsFor(facts);
     if (
       !switched &&
@@ -293,10 +233,9 @@ function OnboardingSteps({
    * HELD ON YOUR AI ONLY ON OPENBOT CLOUD, AND ONLY WHILE NOTHING IS CONNECTED. Read live: the
    * moment an AI is connected the person can go on.
    */
-  const aiConnected = simulatedEdition
-    ? simulatedEdition.ai.uses !== "none"
-    : personal.data?.uses === "personal" ||
-      personal.data?.uses === "organization";
+  const aiConnected =
+    personal.data?.uses === "personal" ||
+    personal.data?.uses === "organization";
   const holdsBack = aiHoldsBack(facts) && !aiConnected;
 
   /*
@@ -310,10 +249,8 @@ function OnboardingSteps({
       ? step
       : (ids.find((id) => STEP_ORDER.indexOf(id) > STEP_ORDER.indexOf(step)) ??
         ids[ids.length - 1]);
-    // The debugger can inspect later screens while showing an unconnected AI.
     if (
       found &&
-      !preview &&
       holdsBack &&
       ids.includes("ai") &&
       ids.indexOf(found) > ids.indexOf("ai")
@@ -340,7 +277,7 @@ function OnboardingSteps({
   const { mutate: save } = advance;
   React.useEffect(() => {
     // Somebody who finished onboarding has no place in it to keep.
-    if (finished || preview) return;
+    if (finished) return;
     if (savedStep === undefined || savedStep === STEP_NUMBER[current]) return;
     /*
      * A save that fails is tried again on the next move, since the saved step still differs. It is
@@ -351,7 +288,7 @@ function OnboardingSteps({
       onError: (error) =>
         console.warn("Your place in onboarding was not saved.", error),
     });
-  }, [current, savedStep, save, finished, preview]);
+  }, [current, savedStep, save, finished]);
 
   /*
    * CONTINUE PUSHES, AND BACK RETURNS THROUGH HISTORY WHEN IT CAN. Continue adds an entry carrying
@@ -388,7 +325,6 @@ function OnboardingSteps({
     then: () => void,
     { fade = true }: { fade?: boolean } = {},
   ) => {
-    if (preview) return;
     if (!finished) await complete.mutateAsync(undefined);
     if (fade) {
       setLeaving(true);
@@ -413,24 +349,12 @@ function OnboardingSteps({
   const screen = (() => {
     switch (current) {
       case "welcome":
-        return (
-          <WelcomeStep
-            {...props}
-            cloud={facts.terms}
-            company={selfHosted(facts)}
-          />
-        );
+        return <WelcomeStep {...props} company={selfHosted(facts)} />;
       case "about":
         return <AboutStep {...props} />;
       case "ai":
         return (
-          <AiOnboardingStep
-            {...props}
-            holdsBack={holdsBack}
-            key={preview?.signIn === true ? "sign-in-preview" : "server"}
-            kind={aiKind}
-            previewSignIn={preview?.signIn === true}
-          />
+          <AiOnboardingStep {...props} holdsBack={holdsBack} kind={aiKind} />
         );
       case "apps":
         return <AppsStep {...props} />;
@@ -451,30 +375,6 @@ function OnboardingSteps({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-background">
-      {preview && (
-        <PreviewBar
-          current={current}
-          hasAi={aiConnected || facts.ai.organizationReady}
-          onLeave={() => {
-            onPreview(null);
-            void navigate({ href: afterOnboarding(next) });
-          }}
-          onPreview={onPreview}
-          onStep={(step) =>
-            void navigate({
-              to: "/onboarding",
-              search: next ? { step, next } : { step },
-            })
-          }
-          preview={preview}
-          steps={ids}
-        />
-      )}
-      {previewAvailable && !preview && !leaving && (
-        <OpenOnboardingDebugger
-          onOpen={() => onPreview({ edition: "server", ai: aiConnected })}
-        />
-      )}
       {/* Outside `_app` on purpose: no sidebar and no app frame until onboarding is done. */}
       {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
@@ -494,20 +394,13 @@ function OnboardingSteps({
           value={{
             step: current,
             identity: activity.identity,
-            rows,
-            simulatedEdition,
-            previewOnly: preview !== null,
-            progress: onboarded
+            rows: activity.rows,
+            progress: finished
               ? undefined
               : setupProgress(ids, current, facts.terms),
             confirmNotifications: () => setNotificationsConfirmed(true),
           }}
         >
-          {preview && (
-            <p className="px-4 py-2 text-center text-xs text-muted-foreground">
-              Preview only. Use the preview bar to change steps.
-            </p>
-          )}
           <AnimatePresence mode="wait">
             <motion.div
               animate={{
@@ -524,7 +417,7 @@ function OnboardingSteps({
                   ? { duration: 0 }
                   : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
               }}
-              inert={preview !== null || leaving}
+              inert={leaving}
               initial={STEP_COMING}
               key={current}
             >
@@ -533,7 +426,7 @@ function OnboardingSteps({
           </AnimatePresence>
         </SetupContext.Provider>
         {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
-        <PageSignOut className={preview ? "top-9" : undefined} />
+        <PageSignOut />
       </motion.div>
     </div>
   );
