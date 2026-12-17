@@ -123,6 +123,30 @@ stopping show a card with the role before and after and ask every time, and a ro
 either. A Bot connected over AG-UI is shared and answered exactly as a built-in one. Where Bot Admin
 isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots are shared as above.
 
+### A Bot's monthly spend limit (Bot Admin)
+
+Where Bot Admin is offered, an organization's administrators can give a Bot a monthly spend limit, in
+US dollars (`/api/v2/organizations/{organizationId}/bots/{botId}/spend-limit`). Its owner and its
+Bot admins read it and can't change it. Spend is estimated as Bot Admin's usage estimates it, over the
+calendar month in UTC. The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
+the app draws the bar amber, and `reached` at the limit.
+
+At the limit the Bot starts no new run of its own until the first of next month or until an
+administrator raises the limit, whoever or whatever starts it: a person in the app, a message from
+Slack, Teams, email or text, a shared conversation, a voice call, a routine, a trigger, a proactive
+check, another Bot's hand-off or helper, or a Bot connected over AG-UI calling OpenBot's model gateway
+outside a run. Each is refused with `BOT_SPEND_LIMIT_REACHED` (429, with `resetsAt`; 402 from the
+model gateway) and the sentence "This Bot has reached its monthly spend limit, so it can't start
+anything new until {date}. An admin in your organization can raise the limit." A refused turn is kept,
+so it shows again after a reload. What continues a run already started rides: an approval answered,
+an answer to the Bot's question, a hand-back, a carry-on, a tool result, and a connected Bot's model
+calls inside its run. So a reply under way finishes.
+
+Ask any Bot to read a Bot's limit, or as an administrator to set, change or remove it
+(`manage_bot_spend_limit`). A change asks on a card every time, showing the limit before and after,
+and never runs in a routine. Anybody else is refused before any card. The limit moves and duplicates
+with the Bot.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the
