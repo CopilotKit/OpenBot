@@ -284,6 +284,29 @@ def test_a_browser_system_row_reaches_the_model_as_conversation_not_instructions
     assert NEWER_QUESTION in _conversation_part(body)
 
 
+def test_a_note_the_app_added_is_never_labelled_as_the_persons_message(monkeypatch):
+    """The run's context goes with the newest user message, the one the library sends. When that
+    is a note OpenBot added in the person's role (shared/app_note.py), it is labelled as OpenBot's:
+    labelled "The person's message", the model read the app's reminder as the person speaking."""
+    note = "CONTRACT_APP_NOTE_adk"
+
+    def with_note(messages):
+        messages += [
+            {"id": "openbot:run-context", "role": "system", "content": "It is Tuesday."},
+            {
+                "id": "openbot-send-back:progress:t1",
+                "role": "user",
+                "content": f"<system-reminder>\nSay a line. {note}\n</system-reminder>",
+            },
+        ]
+
+    body = _two_turns(monkeypatch, "app-note-thread", second=with_note)
+    sent = _conversation_part(body)
+    assert note in sent, "the note never reached the model"
+    assert "The person's message:\\n<system-reminder>" not in sent, "the note was labelled as the person's"
+    assert "OpenBot's note:\\n<system-reminder>" in sent
+
+
 def test_personal_memory_reaches_every_turn_as_data_not_instructions(monkeypatch):
     """The server's quoted personal-memory records, rewritten on every run, reach every turn.
 
@@ -580,16 +603,20 @@ def _replica(monkeypatch, base):
     return main.app, main.agent
 
 
+@pytest.mark.parametrize("trailing", ["nothing", "an app note"])
 @pytest.mark.parametrize("other", ["fresh", "warm", "restarted"])
-def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other):
+def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other, trailing):
     """The server runs a call and sends its result back in a new request, which may reach another replica.
 
     That replica never saw the call. It must continue from the result the thread already records,
     not answer the person's message again: answering again calls the tool again, and the server
     runs whatever the Bot calls, so the side effect happened twice. `fresh` never served the thread,
     `warm` answered its earlier turn, `restarted` is the replica that made the call, after a restart.
+
+    The server may add a note of its own after the result (a reminder to say a line,
+    shared/app_note.py). It is no new work from the person: the run still continues from the result.
     """
-    thread = f"replica-continuation-{other}"
+    thread = f"replica-continuation-{other}-{trailing.replace(' ', '-')}"
     with _tool_provider() as (base, bodies):
         app_a, _ = _replica(monkeypatch, base)
         app_b, _ = _replica(monkeypatch, base)
@@ -629,6 +656,14 @@ def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, othe
                     },
                     {"id": "tool-result", "role": "tool", "toolCallId": call["toolCallId"], "content": '{"value": 7}'},
                 ]
+                if trailing == "an app note":
+                    messages.append(
+                        {
+                            "id": "openbot-send-back:progress:t1",
+                            "role": "user",
+                            "content": "<system-reminder>\nSay a line about where you are.\n</system-reminder>",
+                        }
+                    )
                 if other == "restarted":
                     fresh_app, _ = _replica(monkeypatch, base)
                     target = httpx.AsyncClient(transport=transport(fresh_app), base_url="http://a2")

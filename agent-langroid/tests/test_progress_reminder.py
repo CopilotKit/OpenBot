@@ -2,10 +2,9 @@
 
 Live, Claude Sonnet 5.5 on this Bot showed no line at all on a 30-step job: ag-ui-langroid drops
 the words a model writes alongside a tool call, and the model wrote few. The words now go out with
-the call, and after five silent tool steps in a row the next model call is sent a short reminder to
-say a line, right after the latest results (Anthropic's harness reminder, shared/silent_steps.py).
-One per silent stretch, none on a short job, a line from the model starts the count again, and the
-person never sees it.
+the call. Progress reminders have one home: OpenBot's server, which adds a note in the person's
+turn after five silent tool steps in a row, for every Bot it runs over AG-UI. This Bot used to add
+its own copy too, so it was reminded twice; now it adds none.
 
 Driven as OpenBot's server drives a long job: each step is a run of its own, whose call is handed
 back, answered, and sent back with the whole thread. The real Langroid and litellm stack, with only
@@ -26,9 +25,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
-from silent_steps import REMINDER, REMINDER_IN_TURN  # noqa: E402
-
 TOKEN = "test-token"
+# The words every progress reminder carries, the host's and this Bot's old one alike.
+HEARD = "hasn't heard from you"
 LINE = "Ten records read so far; all paid. Carrying on."
 TOOL = {
     "name": "read_record",
@@ -216,74 +215,25 @@ def _text(content):
     return "".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
 
 
-def _plain(messages):
-    """Messages without a cache breakpoint, which a client may move to the latest turn on each call."""
-    plain = []
-    for message in messages:
-        content = message.get("content")
-        if isinstance(content, list):
-            content = [{k: v for k, v in part.items() if k != "cache_control"} for part in content]
-            if len(content) == 1 and content[0].get("type") == "text":
-                content = content[0]["text"]
-        plain.append({**message, "content": content})
-    return plain
-
-
 def reminders_in(request):
-    """The index of each message of a request that carries the reminder."""
-    return [i for i, m in enumerate(request["messages"]) if REMINDER in _text(m.get("content"))]
+    """The index of each message of a request that carries a progress reminder."""
+    return [i for i, m in enumerate(request["messages"]) if HEARD in _text(m.get("content"))]
 
 
 def assert_never_shown(events):
     streamed = json.dumps(events)
-    assert "hasn't heard" not in streamed, "no reminder in what the person is sent"
+    assert HEARD not in streamed, "no reminder in what the person is sent"
 
 
-def test_a_30_step_job_that_stays_silent_is_reminded_once_after_the_fifth_silent_step_and_it_stays_where_it_was_sent(monkeypatch):
-    requests, events = run_job(monkeypatch, steps=30)
-    assert len(requests) == 31, "30 steps and the answer"
-    # Requests 0 to 4 make steps 1 to 5: nothing yet.
-    for request in requests[:5]:
-        assert reminders_in(request) == []
-    # Request 5 makes step 6, the first after five silent steps: the reminder ends what it is sent,
-    # in the person's turn and said to be the app's, right after step 5's result.
-    # litellm sends it in the same turn as the results, after them.
-    first = requests[5]["messages"]
-    [at] = reminders_in(requests[5])
-    assert at == len(first) - 1, "after the latest results"
-    assert first[at]["role"] == "user"
-    assert REMINDER_IN_TURN in _text(first[at]["content"])
-    sent = json.dumps(first[at - 1 :])
-    assert sent.index("result of step 5") < sent.index(REMINDER_IN_TURN), "it follows step 5's result"
-    # Every later request keeps it in the same place, everything before it unchanged, and gets no
-    # second one: one per silent stretch.
-    for request in requests[6:]:
-        assert reminders_in(request) == [at]
-        assert _plain(request["messages"][: at + 1]) == _plain(first), "an unchanged prefix, so the cache holds"
-    assert_never_shown(events)
-
-
-def test_a_short_job_is_never_reminded(monkeypatch):
-    requests, events = run_job(monkeypatch, steps=4)
-    assert len(requests) == 5
-    for request in requests:
-        assert reminders_in(request) == []
-    assert_never_shown(events)
-
-
-def test_a_line_from_the_model_starts_the_count_again(monkeypatch):
-    # Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
-    requests, events = run_job(monkeypatch, steps=20, lines=(5, 12))
-    first_reminded = next(i for i, r in enumerate(requests) if reminders_in(r))
-    assert first_reminded == 10, "the call after step 10, not after step 5"
-    [first] = reminders_in(requests[10])
-    assert "result of step 10" in json.dumps(requests[10]["messages"][first - 1 : first + 1])
-    for request in requests[11:17]:
-        assert reminders_in(request) == [first]
-    # After step 12's line, five more silent steps (13-17) earn a second one, after step 17.
-    second = reminders_in(requests[17])
-    assert len(second) == 2
-    assert "result of step 17" in json.dumps(requests[17]["messages"][second[1] - 1 : second[1] + 1])
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [("anthropic", "claude-sonnet-5-5"), ("openai", "gpt-4.1")],
+)
+def test_a_silent_job_gets_no_progress_reminder_from_this_bot(monkeypatch, provider, model):
+    requests, events = run_job(monkeypatch, steps=8, provider=provider, model=model)
+    assert len(requests) == 9, "8 steps and the answer"
+    for at, request in enumerate(requests):
+        assert reminders_in(request) == [], f"request {at} carried a reminder from the Bot"
     assert_never_shown(events)
 
 
@@ -299,20 +249,6 @@ def test_the_words_a_model_says_with_a_call_reach_the_person(monkeypatch):
     assert LINE in json.dumps(requests[2]["messages"])
 
 
-@pytest.mark.parametrize("model", ["gpt-4.1"])
-def test_an_openai_model_is_reminded_with_a_system_message(monkeypatch, model):
-    requests, events = run_job(monkeypatch, steps=7, provider="openai", model=model)
-    for request in requests[:5]:
-        assert reminders_in(request) == []
-    for request in requests[5:]:
-        assert len(reminders_in(request)) == 1
-    sent = requests[5]["messages"]
-    [at] = reminders_in(requests[5])
-    assert sent[at - 1]["role"] == "tool"
-    assert sent[at] == {"role": "system", "content": REMINDER}
-    assert_never_shown(events)
-
-
 SANITISED = "sanitised to satisfy protocol"
 
 
@@ -322,7 +258,7 @@ def test_a_silent_step_reaches_claude_as_its_tool_call_and_nothing_said(monkeypa
     The thread hands back a step that only called a tool with empty words, and LiteLLM sends Claude
     an empty turn as "[System: Empty message content sanitised to satisfy protocol]", as though the
     model had said it (BerriAI/litellm#24498). Claude then copies the line from its own history and
-    says it to the person, and each copy, being a line, starts the reminder's count again.
+    says it to the person.
     """
     requests, events = run_job(monkeypatch, steps=7)
     for index, request in enumerate(requests):
@@ -333,5 +269,4 @@ def test_a_silent_step_reaches_claude_as_its_tool_call_and_nothing_said(monkeypa
     assert all(
         [block["type"] for block in content] == ["tool_use"] for content in steps
     ), steps
-    assert len(reminders_in(requests[5])) == 1, "the stretch was counted as silent"
     assert SANITISED not in json.dumps(events)

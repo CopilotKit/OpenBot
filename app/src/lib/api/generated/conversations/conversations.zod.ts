@@ -357,7 +357,7 @@ export const ListConversationsResponse = zod.object({
 });
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
  * @summary Start a conversation
  */
 
@@ -416,6 +416,12 @@ export const CreateConversationBody = zod.object({
     .describe(
       "True for a group conversation: two or more Bots answering in the order given, on one transcript.",
     ),
+  run: zod
+    .record(zod.string(), zod.unknown())
+    .optional()
+    .describe(
+      "The conversation's first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime's run (`/api/copilotkit/agent/{botId}/run`) for the conversation's first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation's thread. The run goes through the runtime exactly as that request would, with the caller's own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer's `run` says how it went. Leave it out to post the first run yourself, as before.",
+    ),
   shared: zod
     .boolean()
     .default(createConversationBodySharedDefault)
@@ -444,6 +450,9 @@ export const CreateConversationBody = zod.object({
       "The group or shared conversation, by its id, that the new shared conversation was started from. Where it came from, and nothing more: nothing is copied from it (no people, Bots or history), so name every Bot and person in botIds and people. The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed. Read only with shared.",
     ),
 });
+
+export const createConversationResponseRunStatusMin = 100;
+export const createConversationResponseRunStatusMax = 599;
 
 export const CreateConversationResponse = zod.object({
   conversation: zod
@@ -562,10 +571,23 @@ export const CreateConversationResponse = zod.object({
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
+  run: zod
+    .object({
+      status: zod
+        .int()
+        .min(createConversationResponseRunStatusMin)
+        .max(createConversationResponseRunStatusMax)
+        .describe("The HTTP status the runtime answered the run with."),
+      body: zod.unknown().describe("The runtime's JSON answer, as it gave it."),
+    })
+    .optional()
+    .describe(
+      "How the first run sent with the conversation (`run`) started: the status and JSON body the chat runtime answered its run request with, as they are. A 200 carries what joins the run (`threadId`, `runId`, `joinToken` and `realtime`, as the runtime answers every run); any other status is the runtime's refusal, and nothing runs. Hand it to your run client as the answer to the run it would have posted, so a refusal reads exactly as it would have. The conversation is made either way.",
+    ),
 });
 
 /**
- * Say which of the caller's Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller's default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.
+ * Say which of the caller's Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller's default Bot: their own General Assistant, or in the personal edition its everyday Bot (the Bot that carries instructions), whichever Bot they talked to last. A caller with neither gets the Bot they last talked to, else their own first Bot, else the organization's. No model is asked, and a Bot's name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.
  * @summary Choose the Bot for a message
  */
 
@@ -633,13 +655,15 @@ export const RouteConversationMessageResponse = zod.object({
   reason: zod.string().describe("Why it was chosen, in a few words."),
   fallback: zod
     .boolean()
-    .describe("True when nothing decided and the default Bot was taken."),
-  viaMention: zod.boolean().describe("True when the message named the Bot."),
+    .describe("True when no Bot was chosen and the default Bot was taken."),
+  viaMention: zod
+    .boolean()
+    .describe("True when the caller chose the Bot (botId)."),
   undecided: zod
     .string()
     .nullish()
     .describe(
-      "Why the choice fell back to the default Bot, when it did and a model was asked. Absent when the person chose the Bot.",
+      "Why a model's choice fell back to the default Bot, from servers that asked a model. Absent now that no model is asked.",
     ),
 });
 
@@ -1310,6 +1334,8 @@ export const DecideConversationApprovalBody = zod.object({
     ),
 });
 
+export const decideConversationApprovalResponseActionPolicySiteMax = 253;
+
 export const DecideConversationApprovalResponse = zod
   .object({
     id: zod.string().min(1),
@@ -1411,7 +1437,7 @@ export const DecideConversationApprovalResponse = zod
               .string()
               .min(1)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
               ),
             reason: zod.string(),
             kind: zod
@@ -1433,6 +1459,14 @@ export const DecideConversationApprovalResponse = zod
               .optional()
               .describe(
                 "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+              ),
+            site: zod
+              .string()
+              .min(1)
+              .max(decideConversationApprovalResponseActionPolicySiteMax)
+              .optional()
+              .describe(
+                "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
               ),
           })
           .optional()
@@ -1795,6 +1829,8 @@ export const ListConversationWaitsQueryParams = zod.object({
     ),
 });
 
+export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMax = 253;
+
 export const listConversationWaitsResponseWaitsMax = 200;
 
 export const listConversationWaitsResponseNextCursorMax = 4096;
@@ -1976,7 +2012,7 @@ export const ListConversationWaitsResponse = zod.object({
                         .string()
                         .min(1)
                         .describe(
-                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.",
+                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                         ),
                       reason: zod.string(),
                       kind: zod
@@ -1998,6 +2034,16 @@ export const ListConversationWaitsResponse = zod.object({
                         .optional()
                         .describe(
                           "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                        ),
+                      site: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMax,
+                        )
+                        .optional()
+                        .describe(
+                          "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
                         ),
                     })
                     .optional()

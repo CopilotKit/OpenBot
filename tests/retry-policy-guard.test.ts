@@ -119,6 +119,46 @@ describe("no retry loop outside the one retry policy", () => {
     ).toEqual([]);
   });
 
+  test("a copy of the policy's settings fails; a read of the policy passes", () => {
+    // A setting of the policy, written again (run-carry-on kept the 32 s ceiling so).
+    expect(
+      flagged("agent-x/src/wait.ts", [
+        "const timing = { firstWaitMs: 500, longestWaitMs: 32_000 };",
+      ]),
+    ).toEqual([{ line: 1, kind: "policy-copy" }]);
+    expect(
+      flagged("agent-x/src/wait.py", [
+        "timing = Retries(longest_wait_ms=32000)",
+      ]),
+    ).toEqual([{ line: 1, kind: "policy-copy" }]);
+    expect(
+      flagged("agent-x/src/wait.ts", [
+        "const ceilings = { longestAskedWaitMs: { attended: 60_000 } };",
+      ]),
+    ).toEqual([{ line: 1, kind: "policy-copy" }]);
+    // Claude Code's own retries, counted again beside the policy's.
+    expect(
+      flagged("agent-x/src/run.py", ['env["CLAUDE_CODE_MAX_RETRIES"] = "10"']),
+    ).toEqual([{ line: 1, kind: "client-retries" }]);
+    // Read from the policy, off, or said in a comment: no copy.
+    expect(
+      flagged("agent-x/src/wait.ts", [
+        "const ceiling = { longestWaitMs: RETRY_POLICY.longestWaitMs };",
+        "const asked = { longestAskedWaitMs: { ...RETRY_POLICY.longestAskedWaitMs } };",
+        "// the policy's ceiling is longestWaitMs: 32_000",
+      ]),
+    ).toEqual([]);
+    expect(
+      flagged("agent-x/src/run.py", ['env["CLAUDE_CODE_MAX_RETRIES"] = "0"']),
+    ).toEqual([]);
+    // The policy's own file holds its numbers.
+    expect(
+      flagged("shared/model-retry.ts", [
+        "const timing = { longestWaitMs: 32_000 };",
+      ]),
+    ).toEqual([]);
+  });
+
   test("a Python loop that asks again by its own rule fails", () => {
     expect(
       flagged("agent-x/src/name.py", [

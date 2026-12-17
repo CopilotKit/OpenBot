@@ -6,9 +6,17 @@ import {
   test,
   setDefaultTimeout,
 } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { compareGoVersions, goDirective } from "./go-pins";
 import {
   cargoRerun,
   goReruns,
@@ -33,8 +41,9 @@ setDefaultTimeout(15_000);
  * aside that fails does not fail the step; any other failure does; and the watch opens one issue
  * for the flaky test.
  *
- * Real runs of the fixtures in scripts/flaky-tests.fixtures where the runner is installed (cargo
- * and go are on GitHub's runner images; FLAKY_TESTS_PYTHON or python3 with pytest-rerunfailures).
+ * Real runs of the fixtures in scripts/flaky-tests.fixtures where the runner is installed (cargo is
+ * on GitHub's runner images; go is the pinned Go each job installs, scripts/go-pins.test.ts, never
+ * the image's; FLAKY_TESTS_PYTHON or python3 with pytest-rerunfailures).
  * pytest falls back to the reports real runs wrote (scripts/flaky-tests.fixtures/junit). Where
  * FLAKY_TESTS_REQUIRE names a runner (desktop-build.yml's macOS job names go), its absence fails.
  */
@@ -61,9 +70,45 @@ function has(command: string[]): boolean {
   }
 }
 const python = process.env.FLAKY_TESTS_PYTHON || "python3";
+
+/**
+ * Go runs the fixture with GOTOOLCHAIN=local: the Go on the PATH, or nothing. With Go's default
+ * (auto), a Go older than the fixture's `go` line downloads the newer toolchain from Go's module
+ * proxy on every run (https://go.dev/doc/toolchain), and on 17 Dec 2026 that download failed the
+ * guards check on pull request after pull request, with exit code 1 and nothing said. A job pins its
+ * Go instead (scripts/go-pins.test.ts), and a Go older than the fixture asks for fails by name.
+ */
+const GO_ENV = { GOTOOLCHAIN: "local" };
+const GO_FIXTURE_MOD = "scripts/flaky-tests.fixtures/gotest/go.mod";
+const goWants = goDirective(readFileSync(join(ROOT, GO_FIXTURE_MOD), "utf8"));
+const goHere = localGoVersion();
+/** Why the Go here cannot run the fixture, or null when it can (or there is none). */
+const goGap =
+  goHere && goWants && compareGoVersions(goHere, goWants) < 0
+    ? `go ${goHere} on the PATH is older than the go ${goWants} that ${GO_FIXTURE_MOD} asks for, and with GOTOOLCHAIN=local it fetches no newer one: install the pinned Go in this job (.github/actions/cached-tool, name go; scripts/go-pins.test.ts)`
+    : null;
+
+/** The version of the Go on the PATH, as itself, without switching to another toolchain. */
+function localGoVersion(): string | null {
+  try {
+    const run = Bun.spawnSync(["go", "env", "GOVERSION"], {
+      cwd: tmpdir(),
+      env: { ...process.env, ...GO_ENV },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    if (run.exitCode !== 0) return null;
+    return run.stdout.toString().trim().replace(/^go/, "") || null;
+  } catch {
+    return null;
+  }
+}
+
 const HERE = {
   cargo: has(["cargo", "--version"]),
-  go: has(["go", "version"]),
+  // A Go too old for the fixture is not one that can run it: it fails by name where the job needs
+  // go (FLAKY_TESTS_REQUIRE), and is passed over elsewhere, as a missing one is.
+  go: goHere !== null && goGap === null,
   pytest: has([python, "-c", "import pytest_rerunfailures"]),
 };
 
@@ -198,6 +243,7 @@ async function wrapped(runner: Runner, which: string, setAside: string[] = []) {
   );
   const env: Record<string, string | undefined> = {
     ...readableBunEnv(),
+    ...(runner.name === "go" ? GO_ENV : {}),
     FIXTURE_CASE: which,
     FLAKY_FIXTURE_DIR: mark,
     FLAKY_TESTS_QUARANTINE: list,
@@ -207,7 +253,7 @@ async function wrapped(runner: Runner, which: string, setAside: string[] = []) {
     ["bun", join(ROOT, "scripts/flaky-tests.ts"), "run", ...args],
     { cwd, env, stdout: "pipe", stderr: "pipe" },
   );
-  const [stdout] = await Promise.all([
+  const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
   ]);
@@ -221,6 +267,19 @@ async function wrapped(runner: Runner, which: string, setAside: string[] = []) {
       ),
     )
     .map(({ outcome, name }) => ({ outcome, name }));
+  // Every case here runs the fixture's flaky test, so a run that failed with no note ran no test:
+  // the runner itself died (a toolchain it could not get, a build that broke). Say what it said,
+  // rather than a bare exit code 1.
+  if (exitCode !== 0 && notes.length === 0) {
+    const said = `${stderr}\n${stdout}`
+      .trim()
+      .split("\n")
+      .slice(-30)
+      .join("\n");
+    throw new Error(
+      `${runner.name} ran no test under scripts/flaky-tests.ts (exit code ${exitCode}). It said:\n${said}`,
+    );
+  }
   return { exitCode, notes, stdout };
 }
 
@@ -229,10 +288,13 @@ const byName = (a: { name: string }, b: { name: string }) =>
 
 for (const runner of RUNNERS) {
   test(`${runner.name} is here when this job needs it`, () => {
+    const needed = REQUIRED.includes(runner.name);
     expect({
       runner: runner.name,
-      absent: runner.how === "absent" && REQUIRED.includes(runner.name),
-    }).toEqual({ runner: runner.name, absent: false });
+      absent: runner.how === "absent" && needed,
+      // A runner that is here but too old for its fixture, by name and version.
+      tooOld: needed && runner.name === "go" ? goGap : null,
+    }).toEqual({ runner: runner.name, absent: false, tooOld: null });
   });
 
   describe.skipIf(runner.how === "absent")(

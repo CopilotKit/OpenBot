@@ -46,8 +46,8 @@ from uuid import uuid4
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from app_note import app_note_text, is_app_note, is_person_message, notes_after_results
 from empty_turns import without_empty_turns
-from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
@@ -209,6 +209,27 @@ from pydantic import (
 # run: the Bot's log was those panels and little else. Their console is quiet. Errors are logged,
 # not drawn, and the trace link (with tracing on) is written on its own, so both still reach it.
 event_listener.formatter.console.quiet = True
+
+# THE TURN'S TASK IS THE PERSON'S. CrewAI promotes the newest user message of a conversation to
+# the turn's task ("Current Task: ..."), and keeps the rest as history (`_request_index` in
+# crewai.agent.core). OpenBot adds user messages the person never wrote (a reminder to say a line,
+# a nudge to carry on: shared/app_note.py), and one after the person's request became the task,
+# with the person's own request demoted to history. The task is the person's newest message; the
+# notes after it stay where they are, after it. A conversation with no message of the person's
+# keeps CrewAI's own choice.
+import crewai.agent.core as _crewai_agent_core  # noqa: E402
+
+_crewai_request_index = _crewai_agent_core._request_index
+
+
+def _persons_request_index(carried: list[Any]) -> int:
+    for index in range(len(carried) - 1, -1, -1):
+        if is_person_message(carried[index]):
+            return index
+    return _crewai_request_index(carried)
+
+
+_crewai_agent_core._request_index = _persons_request_index
 
 # The one header OpenBot's server sends when it calls a managed Bot. Same name the TypeScript Bots
 # check, because a Bot is a Bot whatever it is written in.
@@ -417,8 +438,8 @@ class StepWords:
     """What the model said in each of its calls in one turn, from the words it streamed.
 
     CrewAI keeps a step that called tools with `content: None`, whatever the model said with the
-    calls, so a line on a long job ("Ten records read so far") never reached the person, and the
-    progress reminder counted the step as silent. The words still stream past as the model's chunks,
+    calls, so a line on a long job ("Ten records read so far") never reached the person. The words
+    still stream past as the model's chunks,
     which CrewAI sends in order, as they arrive (`call_id` tells its calls apart).
     """
 
@@ -830,6 +851,10 @@ def _message_dict(message: Any) -> dict[str, Any] | None:
             for call in kept["tool_calls"]
             if isinstance(call, dict)
         ]
+    # A note OpenBot added in the person's role keeps its mark in its words, the one place a
+    # message CrewAI takes carries it: its id and metadata go no further (shared/app_note.py).
+    if is_app_note(message) and isinstance(kept.get("content"), str):
+        kept["content"] = app_note_text(kept["content"])
     # `content` stays even when empty: CrewAI requires it, and a message that only calls tools
     # has none.
     kept.setdefault("content", None)
@@ -928,7 +953,8 @@ def _with_request_media(conversation: list[dict[str, Any]]) -> list[dict[str, An
     """
     for index in range(len(conversation) - 1, -1, -1):
         message = conversation[index]
-        if message.get("role") != "user":
+        # The request is the person's newest message, never a note after it (shared/app_note.py).
+        if not is_person_message(message):
             continue
         content = message.get("content")
         if not isinstance(content, list):
@@ -1053,29 +1079,6 @@ def _for_provider(conversation: list[dict[str, Any]], provider: str) -> list[dic
     return shaped
 
 
-def _with_reminders(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
-    """The conversation with the progress reminder in it, where CrewAI keeps it in place.
-
-    `with_litellm_reminders` places it after the latest results: as a system message for OpenAI's
-    own models, and otherwise as a note in the person's turn, a user message. CrewAI takes the
-    newest user message for the turn's request ("Current Task"), so as a user message the note would
-    become the task and the person's request history. In that form it is added to the result it
-    follows instead, which Claude reads in the same turn as the results, as LiteLLM sends it.
-    """
-    originals = {id(message) for message in conversation}
-    sent: list[dict[str, Any]] = []
-    for message in with_litellm_reminders(conversation, model):
-        note = id(message) not in originals and message.get("role") == "user"
-        if note and sent and sent[-1].get("role") == "tool":
-            result = sent[-1]
-            words = result.get("content")
-            words = words if isinstance(words, str) else _text(words)
-            sent[-1] = {**result, "content": f"{words}\n\n{message['content']}"}
-            continue
-        sent.append(message)
-    return sent
-
-
 def _signed_calls(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
     """Each call's thought signature where the model reads one, and on no other request.
 
@@ -1130,7 +1133,7 @@ def _with_instructions(
         for instruction in instructions
         if not instruction.get("after") or id(instruction) in unplaced
     ]
-    return [*leading, *placed]
+    return [*leading, *notes_after_results(placed)]
 
 
 def _requests_as_sent(conversation: list[dict[str, Any]], agent: Agent) -> list[dict[str, Any]]:
@@ -1145,7 +1148,9 @@ def _requests_as_sent(conversation: list[dict[str, Any]], agent: Agent) -> list[
     preserved-thinking/prefix-checks). Each earlier request goes in the framing it was sent in,
     built from the same template CrewAI frames this turn's request with.
     """
-    users = [at for at, message in enumerate(conversation) if message.get("role") == "user"]
+    # The person's requests only: a note OpenBot added in their role (shared/app_note.py) was never
+    # a turn's request, so it is never framed as one.
+    users = [at for at, message in enumerate(conversation) if is_person_message(message)]
     if len(users) < 2:
         return conversation
     prompt, _, _ = agent._build_execution_prompt(agent.tools or [])
@@ -1208,12 +1213,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
         if not any(message.get("role") != "system" for message in conversation):
             raise ValueError("A turn needs at least one message")
         model = _model()
-        # Each step with only the words the model said (shared/empty_turns.py), and after five
-        # silent tool steps in a row a reminder to say a line, in what the model is sent only
-        # (shared/progress_reminder.py).
-        conversation = _with_reminders(
-            without_empty_turns(_with_request_media(conversation)), model
-        )
+        # Each step with only the words the model said (shared/empty_turns.py).
+        conversation = without_empty_turns(_with_request_media(conversation))
         conversation = _signed_calls(
             _for_provider(conversation, bot_settings("agent-crewai").provider), model
         )

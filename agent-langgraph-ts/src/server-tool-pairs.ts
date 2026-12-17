@@ -5,10 +5,9 @@
  * `server_tool_use` and its `*_tool_result`, which ride on the step's reasoning value (reasoning.ts).
  * Called beside one of the Bot's own tools, the call comes in one response and its result opens the
  * next, and the pair is valid only as Anthropic laid it out (shared/server-tool-pairs.ts has the rule
- * and its sources). Everything this engine does to what a step sends can break that: the room leaves
- * a step out by its own calls (context-room.ts, and the server's room before it), a hard stage
- * summarizes the earlier part, a reminder joins the person's turn after the results
- * (progress-reminder.ts), a try that broke carries on after its words (`CONTINUE`). FOUND ON STAGING
+ * and its sources). What a step is sent and what it adds can break that: the host's room leaves a
+ * step out by its own calls, the caller's progress reminder joins the person's turn after the
+ * results, a try that broke carries on after its words (`CONTINUE`). FOUND ON STAGING
  * (PX-57, 12 Dec 2026): the room left out the step that opened with the search's result and kept the
  * step that searched, and Claude refused every step after with a 400.
  *

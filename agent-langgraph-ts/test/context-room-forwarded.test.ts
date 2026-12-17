@@ -1,16 +1,17 @@
 /**
- * The server's room in front of every Bot, as this engine meets it over plain AG-UI.
+ * The host's room in front of every Bot, as this engine meets it over plain AG-UI.
  *
- * OpenBot's server makes room in what it sends every Bot by the one shared rule
- * (shared/context-room.ts), counted in the provider's own tokens, keeps the thread's room in its
- * database, and forwards each run what it applied (`forwardedProps.openbotContextRoom`). The engine:
- *  - sends a step's first try as it came, instead of clearing it again by its own count;
- *  - asks Anthropic for its own clearing only where the server stepped aside for it;
- *  - starts at the level the server kept for the turn after a refusal, and hands back a new level,
- *    and what its first model call came to, as a CUSTOM `openbot.context_room` event.
- * FOUND IN THE PARITY RUNS, 11 Dec 2026: the level lived in one engine copy's memory, so a step on
- * another copy was refused first again; and the engine cleared what the server had already made room
- * in, at other places, so the provider's cache broke twice as often.
+ * OpenBot's host makes room in what it sends every Bot by the one shared rule (shared/context-room.ts),
+ * counted in the provider's own tokens, keeps the thread's room and the turn's level in its database,
+ * and forwards each run what it applied (`forwardedProps.openbotContextRoom`). The engine makes no room
+ * of its own (one home per job, harness round 15 Dec 2026):
+ *  - every step is sent as it came, whatever was forwarded or not;
+ *  - it never asks Anthropic for its clearing;
+ *  - it hands back only what its first model call came to, as a CUSTOM `openbot.context_room` event,
+ *    never a level: after a too-long refusal the run ends with the provider's words, and the host
+ *    asks again, cleared harder, and keeps the turn's level itself;
+ *  - where the host edited what it sent after a refusal (the turn's level forwarded), Claude's thinking
+ *    goes with its binding control, as Anthropic says to send it on a changed prefix.
  *
  * Driven through the real AG-UI endpoint against providers that speak their real wire.
  */
@@ -25,7 +26,6 @@ import {
   readRoomReport,
 } from "../../shared/context-room.ts";
 import { MOST_TRIGGER_TOKENS } from "../../shared/context-window.ts";
-import { forgetLearned } from "../../shared/learned-window.ts";
 import { routePolicy } from "../../shared/model-call-policy.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import { conversation, type Event, run, withEngine } from "./helpers.ts";
@@ -38,7 +38,8 @@ const LOOKUP = {
   description: "Look something up.",
   parameters: { type: "object", properties: { q: { type: "string" } } },
 };
-const OPENAI_MODEL = { model: "gpt-5.2" };
+/** A model on an OpenAI-compatible address, on Chat Completions, whose request these tests read. */
+const OPENAI_MODEL = { model: "llama-4-maverick" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
 
 const resultBody = (i: number) =>
@@ -93,6 +94,14 @@ const forwarded = (room: ForwardedRoom, model: unknown) => ({
   [CONTEXT_ROOM_PROP]: room,
 });
 const SLIM: ForwardedRoom = { held: { v: 1, cleared: [] } };
+/** The turn's level after the host asked again cleared harder: this turn's, stage 2. */
+const LEVEL = (turn: string): ForwardedRoom => ({
+  held: {
+    v: 1,
+    cleared: [],
+    level: { turn, stage: 2, trigger: 20_000, accepted: 0 },
+  },
+});
 
 type Block = Record<string, unknown>;
 /** The tool results a request carried, by call id, in either provider's shape. */
@@ -117,6 +126,19 @@ function sentResults(body: Record<string, unknown>): Map<string, string> {
 const notesIn = (body: Record<string, unknown>) =>
   [...sentResults(body).values()].filter(isRoomNote).length;
 
+/** Every result of the thread, whole and as it came. */
+function assertSentAsItCame(request: Recorded, name: string) {
+  const sent = sentResults(request.body);
+  assert.equal(sent.size, RESULTS, `${name}: every result`);
+  for (let i = 0; i < RESULTS; i += 1)
+    assert.equal(
+      sent.get(`call_${i}`),
+      resultBody(i),
+      `${name}: call_${i} as it came`,
+    );
+  assert.equal(notesIn(request.body), 0, `${name}: no note of a cut`);
+}
+
 const reports = (events: Event[]) =>
   events
     .filter(
@@ -135,43 +157,44 @@ const anthropicEnv = (base: string) => ({
   ANTHROPIC_BASE_URL: base,
 });
 
-test("A run the server made room for is sent as it came, and hands back what its first call came to", async () => {
+/*
+ * ONE HOME FOR CLEARING. FOUND ON THE RECORDED LONG RUN (harness round, 15 Dec 2026): after a
+ * refusal the host asked again cleared harder, and this engine cleared that request again by its own
+ * count (its stage-1 clearing), so one request was cut by two layers. GE52's 897,000-token request
+ * came from the same class: two layers acting on one request. Now the engine sends what it is sent.
+ */
+test("Whatever the host forwarded, or nothing, a step is sent as it came, and hands back only what its first call came to", async () => {
   const provider = await fakeProvider(() => ({ text: "ok" }));
   try {
-    const input = longThread();
-    input.forwardedProps = forwarded(SLIM, OPENAI_MODEL);
-    const result = await withEngine({ env: openAIEnv(provider.base) }, (base) =>
-      run(base, input),
-    );
-    assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
-    assert.equal(provider.requests.length, 1);
-    const sent = sentResults(provider.requests[0]!.body);
-    assert.equal(sent.size, RESULTS);
-    for (let i = 0; i < RESULTS; i += 1)
-      assert.equal(
-        sent.get(`call_${i}`),
-        resultBody(i),
-        `call_${i} as it came`,
-      );
-    // The provider's own count of the first call, for the server to count the thread by, and the
-    // largest request the turn has had taken, for a later refusal to clear just under.
-    const [report, ...more] = reports(result.events);
-    assert.equal(more.length, 0);
-    assert.equal(report?.firstCallTokens, 3);
-    assert.equal(report?.level?.stage, 0);
-    assert.ok((report?.level?.accepted ?? 0) > 0);
-
-    // The same thread with nothing forwarded: the engine makes room itself.
-    const own = await fakeProvider(() => ({ text: "ok" }));
-    try {
-      const alone = longThread();
-      alone.forwardedProps = { openbotModel: OPENAI_MODEL };
-      await withEngine({ env: openAIEnv(own.base) }, (base) =>
-        run(base, alone),
-      );
-      assert.ok(notesIn(own.requests[0]!.body) > 0);
-    } finally {
-      await own.close();
+    const runs: [string, Record<string, unknown>][] = [
+      ["a slim room", forwarded(SLIM, OPENAI_MODEL)],
+      [
+        "nothing forwarded, past every trigger of a 133,000 window",
+        { openbotModel: OPENAI_MODEL, openbotContextWindow: 133_000 },
+      ],
+      [
+        "this turn's level after a refusal",
+        forwarded(LEVEL("u2"), OPENAI_MODEL),
+      ],
+    ];
+    const handedBack: Event[][] = [];
+    await withEngine({ env: openAIEnv(provider.base) }, async (base) => {
+      for (const [, props] of runs) {
+        const input = longThread();
+        input.forwardedProps = props;
+        const result = await run(base, input);
+        assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+        handedBack.push(result.events);
+      }
+    });
+    assert.equal(provider.requests.length, runs.length);
+    for (const [index, [name]] of runs.entries()) {
+      assertSentAsItCame(provider.requests[index]!, name);
+      // The provider's own count of the first call, for the host to count the thread by; no level.
+      const [report, ...more] = reports(handedBack[index]!);
+      assert.equal(more.length, 0, name);
+      assert.equal(report?.firstCallTokens, 3, name);
+      assert.equal(report?.level, undefined, name);
     }
   } finally {
     await provider.close();
@@ -258,10 +281,9 @@ test("Claude: what the first call came to is one reading of the conversation, ne
 });
 
 /*
- * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run, so
- * Anthropic is never asked to clear, even by a forwarded room that says the server stepped aside for
- * it (a server from before the rule), and what the server sent goes as it came. The one edit sent is
- * Claude Code's: every earlier thought kept.
+ * Never Anthropic's clearing, on any route: Claude Code sends none, and clearing is the host's. Not
+ * even where a forwarded room says the server stepped aside for it (a server from before the rule).
+ * The one edit sent is Claude Code's: every earlier thought kept.
  */
 test("Claude: never Anthropic's clearing, even where a forwarded room says the server stepped aside for it", async () => {
   const provider = await fakeProvider(() => ({ text: "ok" }));
@@ -297,6 +319,42 @@ test("Claude: never Anthropic's clearing, even where a forwarded room says the s
   }
 });
 
+/*
+ * WHERE THE HOST EDITED WHAT IT SENT, CLAUDE'S THINKING GOES WITH ITS BINDING CONTROL. A harder try
+ * after a refusal is not what an earlier request was sent, so a thinking block's prefix changed:
+ * Anthropic says to send `drop_block` on it (platform.claude.com/docs/en/build-with-claude/
+ * preserved-thinking/prefix-checks). The host forwards the turn's level; the cleared results it no
+ * longer lists (`forwardedRoom` slims them), so the level is what says so. A level kept for an
+ * earlier turn is not this one's.
+ */
+test("Claude: a forwarded level for this turn sends the thinking binding control; a slim room or an earlier turn's level sends none", async () => {
+  const provider = await fakeProvider(() => ({ text: "ok" }));
+  try {
+    const runs: [string, ForwardedRoom, boolean][] = [
+      ["a slim room", SLIM, false],
+      ["this turn's level", LEVEL("u2"), true],
+      ["an earlier turn's level", LEVEL("u1"), false],
+    ];
+    await withEngine({ env: anthropicEnv(provider.base) }, async (base) => {
+      for (const [index, [, room]] of runs.entries()) {
+        const input = longThread();
+        input.threadId = `thread-binding-${index}`;
+        input.forwardedProps = forwarded(room, { model: "claude-opus-5-5" });
+        const result = await run(base, input);
+        assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+      }
+    });
+    for (const [index, [name, , bound]] of runs.entries()) {
+      const thinking = provider.requests[index]!.body.thinking as
+        | { block_binding?: unknown }
+        | undefined;
+      assert.equal(thinking?.block_binding !== undefined, bound, name);
+    }
+  } finally {
+    await provider.close();
+  }
+});
+
 /** A provider behind a window: over it (three characters a token), OpenAI's refusal. */
 function behindWindow(window: number) {
   return (request: Recorded): Turn => {
@@ -317,48 +375,33 @@ function behindWindow(window: number) {
   };
 }
 
-test("A refusal's level is handed back for the turn, and a run forwarded it starts there", async () => {
+/*
+ * ONE HOME FOR THE HARDER TRIES. A too-long refusal the answer's budget can't help ends the run at once
+ * with the provider's words and status, as a stock AG-UI Bot's run does, so the host reads it, asks
+ * again cleared harder and keeps the turn's level. The engine asks once, cuts nothing and hands back
+ * no level of its own.
+ */
+test("A too-long refusal ends the run with the provider's words, asked once, nothing cut here and no level handed back", async () => {
   const provider = await fakeProvider(behindWindow(40_000));
   try {
-    await withEngine({ env: openAIEnv(provider.base) }, async (base) => {
-      const first = longThread();
-      first.threadId = "thread-level";
-      first.forwardedProps = forwarded(SLIM, OPENAI_MODEL);
-      const result = await run(base, first);
-      assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
-      assert.equal(provider.requests.length, 2, "refused once, then fitted");
-      const level = reports(result.events).find(
-        (report) => report?.level,
-      )?.level;
-      assert.ok(level && level.stage >= 1, JSON.stringify(level));
-      assert.ok(level.trigger < 100_000);
-      // What the refusal taught about the model's window is forgotten, so only the level is carried.
-      forgetLearned();
-
-      // The server keeps it with the turn (the person's latest message) and forwards it.
-      const next = longThread(1);
-      next.threadId = "thread-level";
-      next.runId = "run-2";
-      next.forwardedProps = forwarded(
-        { held: { v: 1, cleared: [], level: { turn: "u2", ...level } } },
-        OPENAI_MODEL,
-      );
-      const carried = await run(base, next);
-      assert.equal(carried.events.at(-1)!.type, "RUN_FINISHED");
-      assert.equal(provider.requests.length, 3, "not refused first");
-      assert.ok(notesIn(provider.requests[2]!.body) > 0, "cleared harder");
-
-      // A level kept for an earlier turn is not this one's: stage 0, as it came.
-      forgetLearned();
-      const newTurn = longThread(1);
-      newTurn.runId = "run-3";
-      newTurn.forwardedProps = forwarded(
-        { held: { v: 1, cleared: [], level: { turn: "u1", ...level } } },
-        OPENAI_MODEL,
-      );
-      await run(base, newTurn);
-      assert.equal(notesIn(provider.requests[3]!.body), 0);
-    });
+    const input = longThread();
+    input.forwardedProps = forwarded(SLIM, OPENAI_MODEL);
+    const result = await withEngine({ env: openAIEnv(provider.base) }, (base) =>
+      run(base, input),
+    );
+    const end = result.events.at(-1)!;
+    assert.equal(end.type, "RUN_ERROR");
+    assert.equal(end.code, "OPENBOT_MODEL_REFUSED");
+    assert.match(
+      String(end.message),
+      /^Error code: 400 - This model's maximum context length is 40000 tokens\. However, your messages resulted in \d+ tokens/,
+    );
+    assert.equal(provider.requests.length, 1, "asked once");
+    assertSentAsItCame(provider.requests[0]!, "the refused request");
+    assert.ok(
+      reports(result.events).every((report) => report?.level === undefined),
+      "no level of its own",
+    );
   } finally {
     await provider.close();
   }

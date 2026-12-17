@@ -5,8 +5,10 @@
  * caller's thread rebuilt by @ag-ui/client from the run's events, each handed-back call answered in
  * the next run): a `search_tools` call whose found tool comes back in the search's answer and is
  * called through `call_found_tool` (the server turns that call into one of the tool itself, so the
- * next run's history names the tool), two parallel calls, a `recall_earlier_results` answered inside the engine, a stretch of silent steps long enough
- * for the progress reminder, the turn's answer, and a second turn from the person. Each provider is
+ * next run's history names the tool), two parallel calls, a `recall_earlier_results` the caller
+ * offers and answers (the host's, as every Bot gets it; the engine answers none), a stretch of silent steps long enough
+ * for the progress reminder (added by the caller, in the person's turn, as OpenBot's server adds it;
+ * the engine adds none of its own), the turn's answer, and a second turn from the person. Each provider is
  * spoken to on its own wire (test/fake-provider.ts), with Claude's signed thinking and Gemini's
  * thought signatures in its answers.
  *
@@ -35,6 +37,10 @@ import {
   withEngine,
 } from "./helpers.ts";
 
+/** The progress reminder OpenBot's server adds after five silent tool steps, in the person's turn. */
+const HOST_REMINDER =
+  "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
+
 const SEARCH_TOOL = {
   name: "search_tools",
   description: "Find more tools by what they do.",
@@ -60,6 +66,30 @@ const CALL_FOUND_TOOL = {
       arguments: { type: "object", additionalProperties: true },
     },
     required: ["name"],
+  },
+};
+
+/**
+ * The read-back the host offers every Bot and answers itself (toolkit context-room.ts): offered by the
+ * caller, handed back like any of its tools.
+ */
+const RECALL_TOOL = {
+  name: "recall_earlier_results",
+  description:
+    "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+  parameters: {
+    type: "object",
+    properties: {
+      call_id: {
+        type: "string",
+        description: "The call_id a cleared result names.",
+      },
+      words: {
+        type: "string",
+        description:
+          "A few words the earlier call or its result contains, to find it by.",
+      },
+    },
   },
 };
 
@@ -167,7 +197,7 @@ const SCRIPT: Step[] = [
       },
     ],
   },
-  // Run 3: a recall the engine answers itself, then a call of the caller's in the same run.
+  // Run 3: a recall, handed back to the caller, which answers it.
   {
     calls: [
       {
@@ -177,20 +207,21 @@ const SCRIPT: Step[] = [
       },
     ],
   },
+  // Run 4: a call of the caller's.
   { calls: [{ id: "call-rome", name: "get_weather", args: { city: "Rome" } }] },
-  // Runs 4 and 5: still nothing said to the person, so the reminder comes due.
+  // Runs 5 and 6: still nothing said to the person, so the caller's reminder comes due.
   { calls: [{ id: "call-oslo", name: "get_weather", args: { city: "Oslo" } }] },
   { calls: [{ id: "call-lima", name: "get_weather", args: { city: "Lima" } }] },
-  // Run 6: the turn's answer.
+  // Run 7: the turn's answer.
   { text: "Paris is sunny, the email is sent." },
-  // Turn 2, run 7: a line and a call.
+  // Turn 2, run 8: a line and a call.
   {
     text: "Checking tomorrow.",
     calls: [
       { id: "call-tomorrow", name: "get_weather", args: { city: "Paris" } },
     ],
   },
-  // Run 8: the answer.
+  // Run 9: the answer.
   { text: "Tomorrow is rainy." },
 ];
 
@@ -236,7 +267,9 @@ function results(events: Event[]): Record<string, unknown>[] {
         ? `Tools found: send_email\nYou can call them from your next step, for "email".\nWhat each one does:\n- send_email: ${FOUND_TOOL.description}\n  Arguments: ${JSON.stringify(FOUND_TOOL.parameters)}`
         : id === "call-email"
           ? "Sent."
-          : `Weather for ${id}: sunny, 21C.`,
+          : id === "call-recall"
+            ? `Result of get_weather (call_id "call-paris"):\nWeather for call-paris: sunny, 21C.`
+            : `Weather for ${id}: sunny, 21C.`,
   }));
 }
 
@@ -248,13 +281,13 @@ async function converse(provider: Provider): Promise<Recorded[]> {
   try {
     await withEngine({ env: provider.env(fake.base) }, async (base) => {
       let input = conversation({
-        tools: [WEATHER_TOOL, SEARCH_TOOL, CALL_FOUND_TOOL],
+        tools: [WEATHER_TOOL, SEARCH_TOOL, CALL_FOUND_TOOL, RECALL_TOOL],
         forwardedProps: {
           openbotModel: provider.model,
           ...(provider.route ? { openbotModelRoute: provider.route } : {}),
         },
       });
-      for (let runIndex = 1; runIndex <= 8; runIndex += 1) {
+      for (let runIndex = 1; runIndex <= SCRIPT.length; runIndex += 1) {
         const { status, events } = await run(base, input);
         assert.equal(status, 200);
         assert.equal(
@@ -266,8 +299,15 @@ async function converse(provider: Provider): Promise<Recorded[]> {
         const thread = (await threadAfter(input, events)).map(asFoundTool);
         const answered = results(events);
         const messages: unknown[] = [...thread, ...answered];
-        // Turn 2 starts after run 6's answer.
-        if (runIndex === 6)
+        // Five silent steps by run 5's results: the server adds its note in the person's turn.
+        if (runIndex === 5)
+          messages.push({
+            id: "host-progress-reminder",
+            role: "user",
+            content: HOST_REMINDER,
+          });
+        // Turn 2 starts after run 7's answer.
+        if (runIndex === 7)
           messages.push({
             id: "u3",
             role: "user",

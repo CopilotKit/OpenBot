@@ -29,7 +29,6 @@ import {
 } from "../../../shared/model-providers";
 import { reasoningTagsFetch } from "../../../shared/reasoning-tags";
 import { signingFetch } from "./gemini-signatures";
-import { progressReminder } from "./progress-reminder";
 import { withPromptCache } from "./prompt-cache";
 import {
   routeAt,
@@ -351,10 +350,8 @@ const openbot = new Agent({
     return pass ? buildModel(pass) : deploymentModel;
   },
   /*
-   * A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
-   * adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
-   * error processors alongside it, except its stream retry, which this one takes the place of (the
-   * same id).
+   * Mastra keeps its own stability error processors alongside this one, except its stream retry,
+   * which this one takes the place of (the same id).
    *
    * NO RETRY BENEATH OPENBOT'S. Mastra and the AI SDK each ask a 429 or 5xx again by status alone
    * (Mastra's stream retry twice more after 3 s, the AI SDK twice more), and neither reads
@@ -364,7 +361,6 @@ const openbot = new Agent({
    * answer asked for again, not a provider's failure.
    */
   errorProcessors: [
-    progressReminder,
     new StreamErrorRetryProcessor({
       maxRetries: 0,
       // retry-policy: a malformed tool call is the model's answer asked again, never a provider failure
