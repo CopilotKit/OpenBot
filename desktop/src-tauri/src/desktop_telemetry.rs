@@ -257,7 +257,7 @@ Only when every one of these holds:
 A browser that does not open it is logged, never shown to the person and never asked again. Neither
 log line carries the id.
 */
-fn open_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+pub(crate) fn open_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(state) = app.try_state::<DesktopTelemetry>() else {
         return;
     };

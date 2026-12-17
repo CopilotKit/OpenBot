@@ -789,6 +789,7 @@ mod connected_ipc {
         };
         assert_eq!(*opened.lock().unwrap(), expected, "the first launch");
         desktop_telemetry::launched(first.handle());
+        desktop_telemetry::open_welcome_page(first.handle());
         assert_eq!(*opened.lock().unwrap(), expected, "once in a launch");
 
         let next = launched_for_the_welcome_page(None, Some(&first), &data);
