@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { IconLock, IconTrash } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { LostBotItems } from "@/lib/api/generated/model";
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
  * As the leaders do when access goes: Gemini takes a Gem off the person's Drive, Claude's project
  * leaves their list, and Microsoft Copilot Studio says to contact the owner. Nothing here is thrown at
  * the person on a press: the list says it once, in place.
+ *
+ * Each line is named by its title (`aria-labelledby`), so a screen reader names it by its Bot.
  */
 export function UnavailableBots({
   bots,
@@ -19,6 +22,7 @@ export function UnavailableBots({
   bots: readonly LostBotItems[];
   className?: string;
 }) {
+  const baseId = useId();
   if (bots.length === 0) return null;
   return (
     <div className={cn("flex flex-col gap-2", className)}>
@@ -29,8 +33,10 @@ export function UnavailableBots({
           bot.items === 1
             ? `1 item from ${bot.botName} is off your list`
             : `${bot.items} items from ${bot.botName} are off your list`;
+        const titleId = `${baseId}-${bot.botId}`;
         return (
           <Alert
+            aria-labelledby={titleId}
             data-reason={bot.reason}
             data-slot="unavailable-bot"
             key={bot.botId}
@@ -38,7 +44,7 @@ export function UnavailableBots({
             variant="warning"
           >
             <Icon />
-            <AlertTitle>{title}</AlertTitle>
+            <AlertTitle id={titleId}>{title}</AlertTitle>
             <AlertDescription>{bot.sentence}</AlertDescription>
           </Alert>
         );

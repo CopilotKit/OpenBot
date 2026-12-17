@@ -216,9 +216,10 @@ const SCREENS: Record<string, Screen> = {
     ready: "3 items from Pipeline Bot are off your list",
     check: async (page) => {
       await header(page);
+      // Named by its Bot, so a screen reader says which Bot it is about.
       await expectSettled(() =>
         page
-          .locator('[data-slot="unavailable-bot"]')
+          .getByRole("status", { name: /Pipeline Bot/ })
           .getAttribute("data-reason"),
       ).toBe("unshared");
       // The list starts a section's gap (48px) under it, never the notice's margin on top of that.
