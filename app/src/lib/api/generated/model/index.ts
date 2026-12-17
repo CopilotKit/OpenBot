@@ -1597,6 +1597,7 @@ export * from "./modelAllowlist";
 export * from "./modelAllowlistChange";
 export * from "./modelCatalogue";
 export * from "./modelCatalogueConnection";
+export * from "./modelCatalogueConversationParameter";
 export * from "./modelCatalogueExposure";
 export * from "./modelCatalogueProvider";
 export * from "./modelCatalogueSource";
