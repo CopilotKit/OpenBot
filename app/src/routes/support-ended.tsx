@@ -21,8 +21,8 @@ export function SupportEndedPage() {
           Support session ended
         </h1>
         <p className="mt-3 text-pretty text-center text-muted-foreground text-sm">
-          You've left this organization. To help it again, its admin turns on
-          support access, and you enter from the support console.
+          You're no longer in this organization. To help it again, its admin
+          turns on support access, and you enter from the support console.
         </p>
       </div>
     </main>

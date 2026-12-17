@@ -66,11 +66,14 @@ export function SupportSessionBanner() {
       )}
       data-support-session=""
     >
-      {/* One line, as tall as its button, like the other bars. Cut short on a narrow window, whole on hover. */}
-      <div className="flex h-7 min-w-0 items-center gap-x-2">
+      {/*
+       * One line, as tall as its button, like the other bars. Never cut short: who is in and when it
+       * ends are the point of it, so on a phone's width it wraps onto a second line.
+       */}
+      <div className="flex min-h-7 min-w-0 items-center gap-x-2">
         <IconLifebuoy aria-hidden className="size-4 shrink-0 text-warning" />
         <p
-          className="min-w-0 flex-1 truncate text-foreground"
+          className="min-w-0 flex-1 text-pretty text-foreground"
           title={sentence(data)}
         >
           <span className="font-medium">Support session</span> in{" "}

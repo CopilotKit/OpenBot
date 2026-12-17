@@ -788,6 +788,30 @@ I added last week". The Bot shows the change on a card, before and after.
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
 
+## Let support into your organization
+
+Where your organization has Bot Admin, an admin can let OpenBot by CopilotKit support into it for a
+set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
+**7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
+**Turn off** ends it at once, along with any support session under way.
+
+While it's on, support can set up Bots, their models and who can use them. Support can never read
+conversations, credentials or traces, nor turn support access on or off. Everything support does is
+on the audit trail, under Admin → Activity, marked as support, and so is each time support access is
+turned on or off.
+
+Support access lists each time it was on: who turned it on, for how long, how it ended, and which
+support staff came in under it and when.
+
+You can also ask your Bot, for example "Is support access on?", "Turn on support access for 4 hours"
+or "Turn off support access". It shows a card in the conversation, before and after. Turning it on
+asks you on the approval card every time, and never happens in a routine; turning it off and reading
+it don't ask. Only an admin's Bot can do either.
+
+Support staff in a session see a bar across the top of every screen with your organization's name,
+their own and when the session ends, with **Exit**. When the session ends (they exit, you turn it
+off, or its time runs out), their browser shows that the support session has ended.
+
 ## Where you're signed in
 
 Settings → **Where you're signed in**, in the team edition, lists every browser and device signed in

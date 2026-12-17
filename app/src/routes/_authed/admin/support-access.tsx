@@ -151,11 +151,11 @@ function OnRow({
     <Item data-support-access="on" size="sm">
       <ItemContent>
         <ItemTitle>
-          On until {whenWords(grant.expiresAt)}
+          {SUPPORT_ACCESS_TITLE}
           <Badge variant="warning">On</Badge>
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {`Turned on by ${grant.turnedOnBy.name} on ${whenWords(grant.turnedOnAt)}. It turns off by itself then.`}
+          {`On until ${whenWords(grant.expiresAt)}, turned on by ${grant.turnedOnBy.name}. It turns off by itself then.`}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -184,7 +184,7 @@ function OffRows({
       <Item data-support-access="off" size="sm">
         <ItemContent>
           <ItemTitle>
-            Off
+            {SUPPORT_ACCESS_TITLE}
             <Badge variant="muted">Off</Badge>
           </ItemTitle>
           <ItemDescription className="line-clamp-none">
