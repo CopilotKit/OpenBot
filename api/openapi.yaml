@@ -1209,6 +1209,20 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - name: OpenBot-Onboarding-Attempt-Id
+          in: header
+          required: false
+          description: Optional telemetry correlation for this completion.
+          schema:
+            type: string
+            format: uuid
+        - name: OpenBot-Onboarding-Version
+          in: header
+          required: false
+          description: Optional version of the onboarding flow that was completed.
+          schema:
+            type: string
+            pattern: ^split_v[1-9][0-9]{0,2}$
       responses:
         '200':
           description: Onboarding, finished.
@@ -56637,6 +56651,21 @@ components:
       additionalProperties: false
       description: The facts of an onboarding report, each sent only where it applies. Never a name, an address, a key or anything the person typed.
       properties:
+        onboardingAttemptId:
+          type: string
+          format: uuid
+          description: An opaque ID shared by the reports from one onboarding attempt.
+        onboardingVersion:
+          type: string
+          pattern: ^split_v[1-9][0-9]{0,2}$
+          description: The version of the onboarding flow.
+        resumed:
+          type: boolean
+          description: On the first step shown when the wizard reopens with saved progress.
+        runId:
+          type: string
+          format: uuid
+          description: On task sent, the ID reserved for the run that will send the first message.
         position:
           type: integer
           minimum: 1
