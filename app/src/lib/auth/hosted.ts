@@ -1,5 +1,7 @@
 /** A hosted OpenBot's sign-in: with the person's account with OpenBot by CopilotKit. */
 
+import { parseSearchText } from "@/lib/search-text";
+
 /** Where a hosted OpenBot's sign-in starts: the server sends the browser on to that sign-in and back. */
 export const HOSTED_SIGN_IN_PATH = "/api/auth/hosted/sign-in";
 
@@ -164,13 +166,26 @@ export function withSignUpAttributionAsSent(
   const queryAt = beforeHash.indexOf("?");
   const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
   if (!samePath(path, address.pathname)) return href;
-  const sent = pairsOf(address.search).filter(({ name }) =>
-    CLICK_NAMES.has(name),
-  );
+  const fromAddress = pairsOf(address.search);
+  const sent = fromAddress.filter(({ name }) => CLICK_NAMES.has(name));
   if (sent.length === 0) return href;
   const kept = pairsOf(queryAt === -1 ? "" : beforeHash.slice(queryAt)).filter(
     ({ name }) => !CLICK_NAMES.has(name),
   );
+  /*
+   * The same page only when the rest of its query reads the same to the router as the router's own
+   * (its rewrite reads back as what it read): an address that hasn't caught up with a navigation to
+   * the same path with another query is another page, and its click is not this one's.
+   */
+  const read = (pairs: { pair: string }[]) =>
+    JSON.stringify(
+      parseSearchText(`?${pairs.map(({ pair }) => pair).join("&")}`),
+    );
+  if (
+    read(kept) !==
+    read(fromAddress.filter(({ name }) => !CLICK_NAMES.has(name)))
+  )
+    return href;
   return `${path}?${[...kept, ...sent].map(({ pair }) => pair).join("&")}${hash}`;
 }
 

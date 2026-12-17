@@ -253,6 +253,29 @@ test("the gate takes the click as the visitor's address carried it, not as the r
   ).toBe("/chat?ask=%22hi%22");
 });
 
+test("an address that hasn't caught up with a navigation to the same path with another query lends the gate no click", () => {
+  // The router is on /chat?ask=new; the browser's address still shows the page before, with its click.
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=new", {
+      pathname: "/chat",
+      search: `?ask=old&ft_gclid=X&ft_hutk=${HUTK}`,
+    }),
+  ).toBe("/chat?ask=new");
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=new&from=x", {
+      pathname: "/chat",
+      search: "?ask=old&ft_gclid=X",
+    }),
+  ).toBe("/chat?ask=new&from=x");
+  // The same names with values the router rewrote: the same page.
+  expect(
+    withSignUpAttributionAsSent("/chat?ask=%221.0%22", {
+      pathname: "/chat",
+      search: "?ask=1.0&ft_gclid=X",
+    }),
+  ).toBe("/chat?ask=%221.0%22&ft_gclid=X");
+});
+
 test("with no browser address to read (a test's or a server's gate), the gate's address is as the router wrote it", () => {
   expect(withSignUpAttributionAsSent("/?ft_gclid=%22x%22", undefined)).toBe(
     "/?ft_gclid=%22x%22",
