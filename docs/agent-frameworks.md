@@ -333,6 +333,7 @@ taken as not declared.
 | `openbot.toolsOff` | `{"version": 1}` | Sends the last request of a turn that has to end with the step's tools and `openbotToolsOff: true`, in place of no tools. |
 | `openbot.modelGateway` | `{"version": 1}` | Once an admin also turned on **Use this OpenBot's models** for the Bot, sends each run `openbotModel` and `openbotModelRoute`, with the gateway's address as `url`, so your endpoint runs on this OpenBot's models. See [Run on this OpenBot's models](#run-on-this-openbots-models). |
 | `openbot.searchesOwnTools` | `{"version": 1}` | For an endpoint that defers every tool it is sent and finds them with a search of its own, as Claude Code's `ToolSearch` does: sends every tool the Bot holds, under their OpenBot names, with no `search_tools` or `call_found_tool` of its own, and cuts none to a count. Your endpoint keeps them out of its model's context until its search finds them. |
+| `openbot.clientExecutedTools` | `{"version": 1}` | For an endpoint that hands back every call to OpenBot's tools and never answers one itself (no run through OpenBot's callback, no `TOOL_CALL_RESULT` of its own for them), as AG-UI 1.1's draft asks of every agent: starts each call as soon as its `TOOL_CALL_END` arrives, while your model writes the rest of the step, as OpenBot's own engine's calls start. Approvals, questions to the person and the order of the step's calls work as before, and results come back in the order the calls were made. Undeclared, each call starts once the step has ended. |
 
 ### What OpenBot puts in `forwardedProps`
 
