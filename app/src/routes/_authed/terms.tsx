@@ -135,7 +135,10 @@ function TermsScreen() {
   if (terms.data && firstAnswer.current === null)
     firstAnswer.current = Boolean(terms.data.accepted);
   const changed = firstAnswer.current ?? false;
-  const welcome = !changed && !showAgreement && !terms.isError;
+  // Only a read that left nothing to show leaves the welcome: a failed refetch keeps the terms it
+  // had, so the screen stays where the person is.
+  const failed = terms.error && !terms.data;
+  const welcome = !changed && !showAgreement && !failed;
   React.useLayoutEffect(() => {
     if (!moved.current) return;
     moved.current = false;
@@ -147,7 +150,6 @@ function TermsScreen() {
   const current = terms.data?.current ?? null;
   const checked = current !== null && agreedTo === current.version;
 
-  const failed = terms.error && !terms.data;
   const notice = failed ? (
     <div className="flex flex-col items-start gap-1">
       <p className="text-sm text-destructive" role="alert">
