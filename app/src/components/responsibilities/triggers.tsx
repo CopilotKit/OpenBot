@@ -364,9 +364,12 @@ function TriggerRow({
         )}
       </ItemActions>
       <ItemFooter className="flex-col items-stretch">
-        <p className="text-muted-foreground text-xs">
-          {KIND_HELP[trigger.kind]}
-        </p>
+        {/* An email trigger with no address has none to send to: its note below says why instead. */}
+        {(trigger.kind !== "email" || trigger.address) && (
+          <p className="text-muted-foreground text-xs">
+            {KIND_HELP[trigger.kind]}
+          </p>
+        )}
         {url && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs">POST to</span>
