@@ -47,6 +47,9 @@ const LOOKS: readonly Look[] = [
   { width: 800, height: 700, theme: "dark" },
   { width: 390, height: 844, theme: "light" },
   { width: 390, height: 844, theme: "dark" },
+  // The narrowest phone width in common use (320), where the sheet leaves the least room.
+  { width: 320, height: 568, theme: "light" },
+  { width: 320, height: 568, theme: "dark" },
 ];
 
 /** A build's, a commit's and a release's, as the server names them and as the strip shows them. */
@@ -294,8 +297,10 @@ describe.concurrent.skipIf(!asked)("the version on the strip", () => {
             await page.close();
           }
         }
-        expect(widths).toHaveLength(2);
-        expect(widths[1]).toBeCloseTo(widths[0] ?? 0, 1);
+        // Beside the page at 800, then in the sheet at each phone's width.
+        const [beside, ...inSheet] = widths;
+        expect(inSheet.length).toBeGreaterThan(0);
+        for (const width of inSheet) expect(width).toBeCloseTo(beside ?? 0, 1);
       }, 60_000);
     }
 });
