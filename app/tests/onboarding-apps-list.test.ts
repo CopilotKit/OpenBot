@@ -36,6 +36,7 @@ test("the most used come first, in their own order, then the rest", () => {
   expect(offered[0]).toEqual({
     key: "composio-gmail",
     serverId: "composio-gmail",
+    directoryEntryId: "directory:gmail",
     title: "Gmail",
     logo: null,
   });
@@ -105,7 +106,13 @@ test("catalogue entries not added yet are offered only to whoever may add them",
   });
   expect(onboardingApps({ apps: [], catalogue, canAdd: false })).toEqual([]);
   expect(onboardingApps({ apps: [], catalogue, canAdd: true })).toEqual([
-    { key: "notion", serverId: null, title: "Notion", logo: null },
+    {
+      key: "notion",
+      serverId: null,
+      directoryEntryId: "catalogue:notion",
+      title: "Notion",
+      logo: null,
+    },
   ]);
 });
 
@@ -124,7 +131,13 @@ test("an added app is not offered twice from the catalogue", () => {
     ],
   });
   expect(onboardingApps({ apps, catalogue, canAdd: true })).toEqual([
-    { key: "notion", serverId: "notion", title: "Notion", logo: null },
+    {
+      key: "notion",
+      serverId: "notion",
+      directoryEntryId: "catalogue:notion",
+      title: "Notion",
+      logo: null,
+    },
   ]);
 });
 

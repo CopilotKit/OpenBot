@@ -7,6 +7,7 @@ import {
   personBody,
 } from "./accounts-api";
 import {
+  APPS_SETTING_PATH,
   CAPABILITIES_PATH,
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -18,7 +19,13 @@ import {
   approvalInboxResponse,
   approvalPreferencesBody,
 } from "./approvals-api";
-import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
+import {
+  APPS_PATH,
+  type AppsFixture,
+  answerAppsApi,
+  appBody,
+  type TodayServer,
+} from "./apps-api";
 import { answerBotsList } from "./bots-api";
 import {
   confirmationResponse,
@@ -85,6 +92,7 @@ export type OnboardingState = {
   };
   capabilities: Record<string, boolean>;
   apps: AppsFixture;
+  appsLockedDown: boolean;
   /** Scoped multi-provider support. Undefined simulates an older server. */
   personalConnections?: AiConnectionEntry[];
   /** The ids of the apps this person has connected. */
@@ -118,6 +126,8 @@ export type OnboardingServer = {
   requests: string[];
   /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
   connects: string[];
+  /** App directory entries added through the Apps step. */
+  addedApps: string[];
   /** The app of each confirm asked after a sign-in, which records it as connected. */
   confirms: string[];
   /** What each onboarding report said (recordOnboardingEvent), with its Idempotency-Key. */
@@ -179,6 +189,7 @@ function base(): OnboardingState {
     organizationAi: { ready: false, editable: true, source: "none" },
     capabilities: { customRules: true, proactive: true },
     apps: { servers: [GMAIL, SLACK], catalogue: [] },
+    appsLockedDown: true,
     connected: [],
     bots: [GENERAL_ASSISTANT],
     askFirst: false,
@@ -271,6 +282,7 @@ export function serveOnboarding(
     renames: [],
     askFirstChanges: [],
     connects: [],
+    addedApps: [],
     confirms: [],
     onboardingEvents: [],
     accepted: 0,
@@ -500,9 +512,38 @@ export function serveOnboarding(
         path.startsWith(`${ORGANIZATION}/app-`)
       ) {
         if (server.failing.has("apps")) return unavailable();
+        if (path === APPS_PATH && method === "POST") {
+          if (state.user.role === "member" && state.appsLockedDown)
+            return NativeResponse.json(
+              { detail: "Apps are locked down." },
+              { status: 403 },
+            );
+          const entryId = body().directoryEntryId;
+          const entry = state.apps.directory?.find(
+            (app) => entryId === `directory:${app.slug}`,
+          );
+          if (!entry)
+            return NativeResponse.json(
+              { detail: "No such app." },
+              { status: 404 },
+            );
+          const provider = state.apps.provider ?? "composio";
+          const app: TodayServer = {
+            id: `${provider}-${entry.slug}`,
+            title: entry.name,
+            provenance: provider,
+            accountMode: "personal",
+            authScheme: "OAUTH2",
+          };
+          server.addedApps.push(`directory:${entry.slug}`);
+          state.apps.servers = [...(state.apps.servers ?? []), app];
+          return NativeResponse.json(appBody(app), { status: 201 });
+        }
         const apps = answerAppsApi(input, init, state.apps);
         if (apps) return apps;
       }
+      if (path === APPS_SETTING_PATH && method === "GET")
+        return NativeResponse.json({ lockedDown: state.appsLockedDown });
       const bots = answerBotsList(input, init, { visible: state.bots });
       if (bots) {
         if (server.botsHeld) await server.botsHeld;

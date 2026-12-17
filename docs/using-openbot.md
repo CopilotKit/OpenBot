@@ -21,7 +21,10 @@ set them up. The dashes show your progress through the screens that apply to you
    your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
    installations may offer **Skip for now**.
 4. **Apps.** Connect the available apps you want your Bots to use. An app opens its sign-in in a new
-   tab when possible. You can also connect accounts later in Apps in the sidebar.
+   tab when possible. On OpenBot Cloud, setup offers up to ten popular apps available here. If you
+   can add apps to your organization, you can add an app and sign in with one press. In an
+   organization with locked-down apps, members can connect accounts for apps an admin has already
+   added. You can also connect accounts later in Apps in the sidebar.
 5. **Preferences.** Turn on **Extra vigilant** to approve changes a Bot makes to your apps, websites
    and files, including routine edits. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.

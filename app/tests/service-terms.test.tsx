@@ -15,7 +15,13 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalPreferencesBody, approvalSettingsBody } from "./approvals-api";
-import { appBody } from "./apps-api";
+import {
+  type AppsFixture,
+  appBody,
+  appDirectoryEntries,
+  appSetupBody,
+  popularCloudApps,
+} from "./apps-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -116,7 +122,7 @@ class FakeServer {
   termsReads = 0;
   allowPersonalAi = false;
   personalAiConnection: AiConnection | null = null;
-  apps: ReturnType<typeof appBody>[] = [];
+  apps: AppsFixture = {};
   personImage: string | null = null;
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
@@ -224,9 +230,29 @@ class FakeServer {
         json: { capabilities: { customRules: true }, enforced: true },
       };
     if (path === `${ORGANIZATION}/apps`)
-      return { status: 200, json: { apps: this.apps, nextCursor: null } };
+      return {
+        status: 200,
+        json: {
+          apps: (this.apps.servers ?? []).map(appBody),
+          nextCursor: null,
+        },
+      };
+    if (path === `${ORGANIZATION}/app-setup`)
+      return { status: 200, json: appSetupBody(this.apps) };
     if (path === `${ORGANIZATION}/app-directory`)
-      return { status: 200, json: { entries: [], nextCursor: null } };
+      return {
+        status: 200,
+        json: {
+          entries: appDirectoryEntries(
+            this.apps,
+            url.searchParams.get("source") === "directory"
+              ? "directory"
+              : "catalogue",
+            url.searchParams.get("search") ?? "",
+          ),
+          nextCursor: null,
+        },
+      };
     if (path === `${ME}/approval-preferences`)
       return { status: 200, json: approvalPreferencesBody({}) };
     if (path === `${ORGANIZATION}/approval-settings`)
@@ -1031,17 +1057,10 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 describe.skipIf(!asked)("Onboarding after accepting terms", () => {
   for (const engine of engines) {
     for (const window of [WIDE, PHONE]) {
-      test(`Apps and preferences fit at ${window.width}, in ${engine}`, async () => {
+      test(`the ten Cloud apps and preferences fit at ${window.width}, in ${engine}`, async () => {
         const server = new FakeServer("toAgree");
         server.terms.acceptanceNeeded = false;
-        server.apps = ["Gmail", "Slack"].map((title) =>
-          appBody({
-            id: `composio-${title.toLowerCase()}`,
-            title,
-            provenance: "composio",
-            accountMode: "personal",
-          }),
-        );
+        server.apps = { composioConfigured: true, directory: popularCloudApps };
         const page = await open(
           "/onboarding?step=apps",
           server,
@@ -1051,7 +1070,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
         );
         try {
           await heading(page, "Connect your apps");
-          await page.getByRole("button", { name: /^Gmail/ }).waitFor();
+          await expectSettled(() =>
+            page.locator("[data-app]").allTextContents(),
+          ).toEqual(popularCloudApps.map(({ name }) => name));
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "apps", engine, "light", window);
           await page.getByRole("button", { name: "Continue" }).click();

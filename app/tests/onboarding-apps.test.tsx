@@ -11,6 +11,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { BRAND_MARK } from "@/components/onboarding/brand-marks";
 import { readConsentHandoff } from "@/lib/plugins/consent-handoff";
 import { queryClient } from "@/query-client";
+import { popularCloudApps } from "./apps-api";
 import { serveOnboarding } from "./onboarding-api";
 import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
@@ -164,6 +165,78 @@ test("Continue is always there, with nothing connected", async () => {
   fireEvent.click(next);
   await atStep(view, "preferences");
   expect(server.connects).toEqual([]);
+});
+
+test("a fresh Cloud organization gets the ten popular apps and adds one only when pressed", async () => {
+  const server = serveOnboarding("cloud-member", {
+    user: { role: "owner" },
+    apps: {
+      servers: [],
+      catalogue: [
+        { key: "notion", title: "Notion", auth: "user-oauth", oneStep: true },
+      ],
+      composioConfigured: true,
+      directory: [...popularCloudApps].reverse(),
+    },
+  });
+  const browser = tabs();
+  const view = openOnboarding("/onboarding?step=apps");
+  const apps = await grid(view);
+  expect(
+    [...apps.querySelectorAll("[data-app]")].map((app) => app.textContent),
+  ).toEqual(popularCloudApps.map(({ name }) => name));
+  expect(server.addedApps).toEqual([]);
+  expect(server.connects).toEqual([]);
+
+  fireEvent.click(await card(view, "Google Calendar"));
+  expect(browser.claimed()).toBe(1);
+  await waitFor(() =>
+    expect(server.addedApps).toEqual(["directory:googlecalendar"]),
+  );
+  await waitFor(() =>
+    expect(server.connects).toEqual(["composio-googlecalendar"]),
+  );
+  await waitFor(() => expect(browser.sentTo).toHaveLength(1));
+  await queryClient.invalidateQueries();
+  expect((await card(view, "Google Calendar")).textContent).toContain(
+    "Finish in the other tab",
+  );
+  server.state.connected.push("composio-googlecalendar");
+  await queryClient.invalidateQueries();
+  await waitFor(async () =>
+    expect((await card(view, "Google Calendar")).textContent).toContain(
+      "Connected",
+    ),
+  );
+  expect(apps.querySelectorAll("[data-app]")).toHaveLength(10);
+});
+
+test("Cloud members get the popular sign-ins when apps are open", async () => {
+  serveOnboarding("cloud-member", {
+    appsLockedDown: false,
+    apps: {
+      servers: [],
+      composioConfigured: true,
+      directory: popularCloudApps,
+    },
+  });
+  const view = openOnboarding("/onboarding?step=apps");
+  expect((await grid(view)).querySelectorAll("[data-app]")).toHaveLength(10);
+});
+
+test("Cloud members with locked-down apps see only the apps already added", async () => {
+  const server = serveOnboarding("cloud-member");
+  server.state.apps = {
+    ...server.state.apps,
+    composioConfigured: true,
+    directory: popularCloudApps,
+  };
+  const view = openOnboarding("/onboarding?step=apps");
+  expect(
+    [...(await grid(view)).querySelectorAll("[data-app]")].map(
+      (app) => app.textContent,
+    ),
+  ).toEqual(["Gmail", "Slack"]);
 });
 
 /** The picture a card draws, or null where it draws a letter. */

@@ -1,12 +1,17 @@
-import { appName } from "@openbot/shared/app-name";
-import { queryOptions } from "@tanstack/react-query";
+import { appName, vendorName } from "@openbot/shared/app-name";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { App } from "@/lib/api/generated/model";
 import {
+  appSetupQueryOptions,
   appsQueryOptions,
   type CatalogueItem,
   catalogueQueryOptions,
+  type DirectoryApp,
+  directorySlug,
+  popularAppQueryOptions,
 } from "@/lib/apps/queries";
-import { queryClient } from "@/query-client";
+import { appsSettingQueryOptions } from "@/lib/enterprise/queries";
+import { serviceTermsQueryOptions } from "@/lib/service-terms/queries";
 
 /**
  * The apps Your apps offers: the ones this person can connect now with their own sign-in, the most
@@ -35,8 +40,9 @@ const MOST = 10;
 
 export type OnboardingApp = {
   key: string;
-  /** The app's id once it is added; null for a catalogue entry the press adds first. */
+  /** The app's id once it is added. */
   serverId: string | null;
+  directoryEntryId?: string;
   title: string;
   logo: string | null;
 };
@@ -55,7 +61,8 @@ export function mostUsedKey(app: {
   key: string;
   title?: string;
 }): MostUsed | null {
-  const keys = [squashed(app.key.replace(/^(?:composio|arcade)-/, ""))];
+  const key = directorySlug(app.key) ?? app.key;
+  const keys = [squashed(key.replace(/^(?:composio|arcade)-/, ""))];
   if (app.title) keys.push(squashed(app.title));
   return MOST_USED.find((used) => keys.includes(used)) ?? null;
 }
@@ -76,7 +83,12 @@ function connectsOwnNow(
   app: App,
   catalogue: Map<string, CatalogueItem>,
 ): boolean {
-  if (app.source === "directory") return app.accountMode === "personal";
+  if (app.source === "directory")
+    return (
+      app.accountMode === "personal" &&
+      app.connectsWith !== "key" &&
+      app.connectsWith !== "nothing"
+    );
   const ownSignIn =
     app.source === "catalogue"
       ? catalogue.get(app.id)?.auth === "user-oauth"
@@ -88,11 +100,14 @@ export function onboardingApps({
   apps,
   catalogue,
   canAdd,
+  directory = [],
 }: {
   apps: App[];
   catalogue: CatalogueItem[];
   /** The person may add an app from the catalogue (an admin, or the personal edition). */
   canAdd: boolean;
+  /** Popular directory entries, read only where the person can add them. */
+  directory?: DirectoryApp[];
 }): OnboardingApp[] {
   const byKey = new Map(catalogue.map((item) => [item.key, item]));
   const added = new Set(apps.map((app) => app.id));
@@ -101,6 +116,9 @@ export function onboardingApps({
     .map((app) => ({
       key: app.id,
       serverId: app.id,
+      ...(app.directoryEntryId
+        ? { directoryEntryId: app.directoryEntryId }
+        : {}),
       // One naming rule for an app on every surface (shared/app-name.ts).
       title: appName(app.id, app.title),
       logo: app.logo,
@@ -109,13 +127,35 @@ export function onboardingApps({
     for (const item of catalogue) {
       if (added.has(item.key) || item.auth !== "user-oauth" || !item.oneStep)
         continue;
+      const popular = mostUsedKey(item);
+      if (popular && offered.some((app) => mostUsedKey(app) === popular))
+        continue;
       offered.push({
         key: item.key,
         serverId: null,
+        directoryEntryId: `catalogue:${item.key}`,
         title: appName(item.key, item.title),
         logo: null,
       });
     }
+  }
+  const addedEntries = new Set(apps.map((app) => app.directoryEntryId));
+  for (const entry of directory) {
+    const popular = mostUsedKey({ key: entry.id, title: entry.title });
+    if (
+      !popular ||
+      entry.appId !== null ||
+      addedEntries.has(entry.id) ||
+      offered.some((app) => mostUsedKey(app) === popular)
+    )
+      continue;
+    offered.push({
+      key: popular,
+      serverId: null,
+      directoryEntryId: entry.id,
+      title: vendorName(popular),
+      logo: entry.logo,
+    });
   }
   // Catalogue order for the rest: an added app sits where its catalogue entry does.
   const place = (app: OnboardingApp) => {
@@ -137,19 +177,59 @@ export function onboardingApps({
 export const onboardingAppsKey = (canAdd: boolean) =>
   ["plugins", "apps", "onboarding", { canAdd }] as const;
 
+/** Cloud can offer the popular apps before the organization has added them. */
+async function cloudDirectoryApps(
+  client: QueryClient,
+  canAdd: boolean,
+): Promise<DirectoryApp[]> {
+  const terms = await client.ensureQueryData(serviceTermsQueryOptions());
+  if (!terms.current) return [];
+
+  const setup = await client
+    .fetchQuery(appSetupQueryOptions())
+    .catch(() => null);
+  if (!setup?.directoryAvailable) return [];
+  if (!canAdd) {
+    const setting = await client
+      .fetchQuery(appsSettingQueryOptions())
+      .catch(() => null);
+    if (setting?.lockedDown !== false) return [];
+  }
+
+  // Reuse Browse apps' cached, bounded name lookups. A broker outage can leave the apps
+  // already configured in OpenBot available to connect.
+  const results = await Promise.allSettled(
+    MOST_USED.map((key) =>
+      client.fetchQuery(popularAppQueryOptions(vendorName(key))),
+    ),
+  );
+  return results.flatMap((result, index) => {
+    if (result.status !== "fulfilled") return [];
+    const match = result.value.apps.find(
+      (entry) =>
+        mostUsedKey({ key: entry.id, title: entry.title }) ===
+          MOST_USED[index] &&
+        entry.connectsWith === "sign-in" &&
+        !entry.cannotConnect,
+    );
+    return match ? [match] : [];
+  });
+}
+
 /**
- * The apps Your apps offers, from the apps added here and, for whoever may add one, the catalogue.
+ * Already added apps, one-step catalogue apps and Cloud's popular directory sign-ins.
  * Under `["plugins"]`, so an app change refreshes it with everything else.
  */
 export function onboardingAppsQueryOptions(canAdd: boolean) {
   return queryOptions({
     queryKey: onboardingAppsKey(canAdd),
-    queryFn: async (): Promise<OnboardingApp[]> => {
-      const [apps, catalogue] = await Promise.all([
-        queryClient.fetchQuery(appsQueryOptions()),
-        queryClient.fetchQuery(catalogueQueryOptions()),
+    queryFn: async ({ client }): Promise<OnboardingApp[]> => {
+      const [apps, catalogue, directory] = await Promise.all([
+        client.fetchQuery(appsQueryOptions()),
+        client.fetchQuery(catalogueQueryOptions()),
+        cloudDirectoryApps(client, canAdd),
       ]);
-      return onboardingApps({ apps, catalogue, canAdd });
+      return onboardingApps({ apps, catalogue, canAdd, directory });
     },
   });
 }

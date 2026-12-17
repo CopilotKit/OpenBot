@@ -5,7 +5,7 @@ import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
-import { addCuratedServerMutationOptions } from "@/lib/apps/mutations";
+import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -37,7 +37,7 @@ const CHECK_EVERY_MS = 2000;
  *
  * A card connects the way the chat's Connect card does (`useConnectInNewTab`): the sign-in opens in
  * a new tab, this one stays on the step, and the card says Connected once the server lists it. An
- * app from the catalogue that isn't added yet is added on the same press, first. Continue is always
+ * app that isn't added yet is added on the same press, first. Continue is always
  * there: apps are optional.
  */
 export function AppsStep({ next, back }: StepProps) {
@@ -76,7 +76,7 @@ export function AppsStep({ next, back }: StepProps) {
             data-apps
           >
             {apps.data.map((app, index) => (
-              <li key={app.key}>
+              <li key={app.directoryEntryId ?? app.key}>
                 <StepReveal delay={0.14 + Math.min(index, 5) * 0.045}>
                   <AppCard app={app} />
                 </StepReveal>
@@ -108,17 +108,15 @@ export function AppsStep({ next, back }: StepProps) {
 function AppCard({ app }: { app: OnboardingApp }) {
   const queryClient = useQueryClient();
   const connect = useConnectInNewTab();
-  const add = useMutation(addCuratedServerMutationOptions(queryClient));
-  // A catalogue entry gets its id once the press has added it.
-  const [serverId, setServerId] = React.useState(app.serverId);
+  const add = useMutation(addDirectoryAppMutationOptions(queryClient));
+  // The response supplies the id immediately, before the app list catches up.
+  const [addedId, setAddedId] = React.useState<string | null>(null);
+  const serverId = app.serverId ?? addedId;
   const connections = useQuery({
     ...connectionsQueryOptions(),
     refetchInterval: connect.waiting ? CHECK_EVERY_MS : false,
   });
-  const connected = isActiveApp(
-    serverId ?? app.serverId,
-    connections.data?.connections ?? [],
-  );
+  const connected = isActiveApp(serverId, connections.data?.connections ?? []);
   const { waiting, stopWaiting } = connect;
   React.useEffect(() => {
     if (connected && waiting) stopWaiting();
@@ -130,12 +128,13 @@ function AppCard({ app }: { app: OnboardingApp }) {
       connect.open(serverId);
       return;
     }
-    void connect.openAfter(() =>
-      add.mutateAsync({ key: app.key }).then((added) => {
-        setServerId(added.id);
-        return added.id;
-      }),
-    );
+    const { directoryEntryId } = app;
+    if (!directoryEntryId) return;
+    void connect.openAfter(async () => {
+      const id = await add.mutateAsync({ directoryEntryId });
+      setAddedId(id);
+      return id;
+    });
   };
 
   const failure = add.error
