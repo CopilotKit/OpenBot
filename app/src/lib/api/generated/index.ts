@@ -12,6 +12,7 @@ export * from "./artifact-sharing/artifact-sharing";
 export * from "./artifacts/artifacts";
 export * from "./audit-events/audit-events";
 export * from "./bot-grants/bot-grants";
+export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
 export * from "./bots/bots";
 export * from "./boundaries/boundaries";
 export * from "./browsers/browsers";
