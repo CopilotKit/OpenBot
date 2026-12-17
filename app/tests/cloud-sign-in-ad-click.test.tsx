@@ -19,6 +19,9 @@ import {
   keptSignUpClickUntil,
   SIGN_UP_ATTRIBUTION_BUDGET,
   SIGN_UP_ATTRIBUTION_FIELDS,
+  REQUEST_LINE_MAX,
+  sentLength,
+  signsInThroughCloud,
   signUpClickApart,
   withoutSignUpAttribution,
   withSignUpAttributionAsSent,
@@ -765,7 +768,84 @@ test("the hosted sign-in's whole address stays inside an 8 KiB request line at t
     `${ORIGIN}/?${new URLSearchParams({ ...LONG_CLICK, ft_landing_path: `/${"中".repeat(500)}`, ft_referrer_host: "中".repeat(512), ft_first_seen_at: "中".repeat(512), ft_download_id: "中".repeat(64), ft_fbclid: "F".repeat(256) })}`,
   );
   const address = hostedSignInAddress(returnTo, undefined, attribution);
-  // "GET " + address + " HTTP/1.1"
-  expect(4 + address.length + 9).toBeLessThanOrEqual(8192);
+  // "GET " + address + " HTTP/1.1", as the browser sends it
+  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
   expect(attribution?.ft_gclid).toBe("Test_Click-1");
+});
+
+test("OpenBot Cloud is read from the sign-in screen's own answer, tried once more after a failure; two failures read as not", async () => {
+  let calls = 0;
+  const failingThen = (answers: (boolean | Error)[]) => async () => {
+    const answer = answers[calls++];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  expect(
+    await signsInThroughCloud(failingThen([new Error("offline"), true])),
+  ).toBe(true);
+  expect(calls).toBe(2);
+  calls = 0;
+  expect(
+    await signsInThroughCloud(
+      failingThen([new Error("offline"), new Error("offline"), true]),
+    ),
+  ).toBe(false);
+  expect(calls).toBe(2);
+  calls = 0;
+  expect(await signsInThroughCloud(failingThen([false]))).toBe(false);
+  expect(calls).toBe(1);
+});
+
+test("the click's budget counts what the browser sends: an apostrophe goes as %27", () => {
+  expect(sentLength("a'b")).toBe(5);
+  // Under the budget as written, over it as sent: fitted.
+  const tags = {
+    ft_utm_source: "é".repeat(150),
+    ft_utm_medium: "é".repeat(150),
+    ft_utm_campaign: "é".repeat(150),
+    ft_utm_term: "é".repeat(150),
+    ft_utm_content: "'".repeat(150),
+    ft_gclid: "G",
+  };
+  expect(written(tags)).toBeLessThanOrEqual(SIGN_UP_ATTRIBUTION_BUDGET);
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams(tags)}`,
+  );
+  const asSent = Object.entries(attribution ?? {}).reduce(
+    (length, [name, value]) =>
+      length + 2 + name.length + sentLength(encodeURIComponent(value)),
+    0,
+  );
+  expect(asSent).toBeLessThanOrEqual(SIGN_UP_ATTRIBUTION_BUDGET);
+  expect(attribution?.ft_utm_content).not.toBe("'".repeat(150));
+  expect(attribution?.ft_gclid).toBe("G");
+});
+
+test("beside the longest return address the browser could send, the click takes only the room left, and the sign-in's request line still fits", () => {
+  // 2,048 characters of apostrophes in the path: each one goes as %27 once encoded inside returnTo.
+  const returnTo = `${ORIGIN}/${"'".repeat(2048 - ORIGIN.length - 1)}`;
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams(LONG_CLICK)}`,
+  );
+  const address = hostedSignInAddress(returnTo, undefined, attribution);
+  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(new URL(address, ORIGIN).searchParams.get("ft_gclid")).toBe(
+    "Test_Click-1",
+  );
+  // A crafted click that can't fit even at its floor: the first valid click id alone goes.
+  const crowded = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ...LONG_CLICK, ft_utm_source: "\u{1F680}".repeat(150), ft_utm_medium: "\u{1F680}".repeat(150), ft_utm_campaign: "\u{1F680}".repeat(150), ft_utm_term: "\u{1F680}".repeat(150), ft_utm_content: "\u{1F680}".repeat(150), ft_download_id: "中".repeat(64), ft_landing_path: `/${"中".repeat(500)}` })}`,
+  ).attribution;
+  const tight = new URL(
+    hostedSignInAddress(returnTo, undefined, crowded),
+    ORIGIN,
+  );
+  expect(
+    4 + sentLength(`${tight.pathname}${tight.search}`) + 9,
+  ).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(
+    [...tight.searchParams.keys()].filter((name) => name !== "returnTo"),
+  ).toEqual(["ft_gclid"]);
+  expect(tight.searchParams.get("ft_gclid")).toBe("Test_Click-1");
+  expect(tight.searchParams.get("returnTo")).toBe(returnTo);
 });

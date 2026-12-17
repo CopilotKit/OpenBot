@@ -29,6 +29,7 @@ import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
   forgetSignUpClick,
   keepSignUpClick,
+  signsInThroughCloud,
   signUpClickApart,
   withSignUpAttributionAsSent,
 } from "../lib/auth/hosted";
@@ -169,22 +170,6 @@ export const Route = createFileRoute("/_authed")({
   ),
 });
 
-/**
- * Whether this OpenBot signs people in through OpenBot Cloud's hosted sign-in, as the sign-in screen
- * reads it (`authProvidersQueryOptions`, which the screen loads next anyway). Only there does an ad
- * click go anywhere; a server that can't say reads as not.
- */
-async function signsInThroughCloud(queryClient: QueryClient): Promise<boolean> {
-  try {
-    return (
-      (await queryClient.ensureQueryData(authProvidersQueryOptions()))
-        .hosted === true
-    );
-  } catch {
-    return false;
-  }
-}
-
 async function guard({ context, location, preload }: GuardArgs) {
   /*
    * Embedded, a person who signed out here is refused before anybody is read: a session a renewal
@@ -256,7 +241,16 @@ async function guard({ context, location, preload }: GuardArgs) {
       next = invitationIn(location.pathname)
         ? undefined
         : signInReturnPath(location.href);
-    else if (await signsInThroughCloud(context.queryClient)) {
+    else if (
+      await signsInThroughCloud(
+        async () =>
+          (
+            await context.queryClient.ensureQueryData(
+              authProvidersQueryOptions(),
+            )
+          ).hosted,
+      )
+    ) {
       const landing = invitationIn(location.pathname)
         ? undefined
         : signUpClickApart(

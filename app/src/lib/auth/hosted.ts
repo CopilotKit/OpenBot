@@ -26,8 +26,7 @@ export function hostedSignInAddress(
   attribution?: SignUpAttribution,
 ): string {
   const query = [`returnTo=${encodeURIComponent(returnTo)}`];
-  for (const [name, value] of Object.entries(attribution ?? {}))
-    query.push(`${name}=${encodeURIComponent(value)}`);
+  const clickAt = query.length;
   if (invitation) {
     if (invitation.ticket)
       query.push(`invitationTicket=${encodeURIComponent(invitation.ticket)}`);
@@ -38,8 +37,25 @@ export function hostedSignInAddress(
         `organizationId=${encodeURIComponent(invitation.organizationId)}`,
       );
   }
+  /*
+   * The click in whatever room the rest leaves inside a request line, its own budget at most
+   * (`fitted`): a long return address can't make the sign-in's request too long to be served.
+   */
+  if (attribution) {
+    const rest = sentLength(`${HOSTED_SIGN_IN_PATH}?${query.join("&")}`);
+    const room = REQUEST_LINE_MAX - REQUEST_LINE_FRAME - rest;
+    const click = Object.entries(
+      fitted(attribution, Math.min(SIGN_UP_ATTRIBUTION_BUDGET, room)),
+    ).map(([name, value]) => `${name}=${encodeURIComponent(value ?? "")}`);
+    query.splice(clickAt, 0, ...click);
+  }
   return `${HOSTED_SIGN_IN_PATH}?${query.join("&")}`;
 }
+
+/** The smallest request line a proxy in front of the server takes (nginx's default buffer). */
+export const REQUEST_LINE_MAX = 8192;
+/** What a request line holds besides the address: `GET ` and ` HTTP/1.1`. */
+const REQUEST_LINE_FRAME = "GET  HTTP/1.1".length;
 
 /**
  * An invitation to an organization on a hosted OpenBot, as its email's button carries it: the
@@ -131,13 +147,25 @@ function cutTo(value: string, max: number): string {
   return characters.length <= max ? value : characters.slice(0, max).join("");
 }
 
-/** How long `attribution` is on the hosted sign-in's address: each `name=value`, with the `&` before it. */
+/** How long `attribution` is on the hosted sign-in's address as sent: each `name=value`, with the `&` before it. */
 function writtenLength(attribution: SignUpAttribution): number {
   return Object.entries(attribution).reduce(
     (length, [name, value]) =>
-      length + 1 + name.length + 1 + encodeURIComponent(value ?? "").length,
+      length +
+      1 +
+      name.length +
+      1 +
+      sentLength(encodeURIComponent(value ?? "")),
     0,
   );
+}
+
+/**
+ * How long `written` (as `encodeURIComponent` writes it) is once the browser sends it: a browser
+ * escapes an apostrophe in a query again, as `%27`.
+ */
+export function sentLength(written: string): number {
+  return written.length + 2 * (written.split("'").length - 1);
 }
 
 /**
@@ -145,11 +173,14 @@ function writtenLength(attribution: SignUpAttribution): number {
  * click id kept (the first, in the fields' order); then `ft_utm_term` and `ft_utm_content` cut to
  * the longest shared length that fits, no shorter than 30; then all five tags the same way; then
  * the landing path, the referrer and the first-visit time left out. A campaign tag and the first
- * click id are never left out. Within the budget, it is as it was.
+ * valid click id are never left out while the click fits at all. Within the budget, it is as it
+ * was.
  */
-function fitted(attribution: SignUpAttribution): SignUpAttribution {
-  if (writtenLength(attribution) <= SIGN_UP_ATTRIBUTION_BUDGET)
-    return attribution;
+function fitted(
+  attribution: SignUpAttribution,
+  budget: number = SIGN_UP_ATTRIBUTION_BUDGET,
+): SignUpAttribution {
+  if (writtenLength(attribution) <= budget) return attribution;
   const fit: SignUpAttribution = { ...attribution };
   let clickIdKept = false;
   for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
@@ -158,7 +189,7 @@ function fitted(attribution: SignUpAttribution): SignUpAttribution {
     clickIdKept = true;
   }
   const cutTags = (names: readonly (keyof SignUpAttribution)[]) => {
-    if (writtenLength(fit) <= SIGN_UP_ATTRIBUTION_BUDGET) return;
+    if (writtenLength(fit) <= budget) return;
     const at = (length: number) => {
       const tried: SignUpAttribution = { ...fit };
       for (const name of names) {
@@ -172,7 +203,7 @@ function fitted(attribution: SignUpAttribution): SignUpAttribution {
     let high = CAMPAIGN_TAG_MAX;
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
-      if (writtenLength(at(middle)) <= SIGN_UP_ATTRIBUTION_BUDGET) low = middle;
+      if (writtenLength(at(middle)) <= budget) low = middle;
       else high = middle - 1;
     }
     Object.assign(fit, at(low));
@@ -190,10 +221,19 @@ function fitted(attribution: SignUpAttribution): SignUpAttribution {
     "ft_referrer_host",
     "ft_first_seen_at",
   ] as const) {
-    if (writtenLength(fit) <= SIGN_UP_ATTRIBUTION_BUDGET) break;
+    if (writtenLength(fit) <= budget) break;
     delete fit[name];
   }
-  return fit;
+  if (writtenLength(fit) <= budget) return fit;
+  /*
+   * Still over (only when the room left beside a long return address is small): the first valid
+   * click id alone if it fits, else none of it, so the sign-in itself still goes.
+   */
+  const clickId = Object.entries(fit).find(([name]) =>
+    CLICK_ID_FIELDS.has(name),
+  );
+  const alone: SignUpAttribution = clickId ? { [clickId[0]]: clickId[1] } : {};
+  return writtenLength(alone) <= budget ? alone : {};
 }
 export type SignUpAttribution = Partial<
   Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], string>
@@ -444,6 +484,25 @@ export function keptSignUpClickUntil(
 
 const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * Whether this OpenBot signs people in through OpenBot Cloud's hosted sign-in, as `read` answers
+ * it (the sign-in screen's own answer, `authProvidersQueryOptions().hosted`). Only there does the
+ * signed-in gate read an ad click. A read that fails is tried once more, so a moment's network
+ * trouble doesn't send OpenBot Cloud's visitor the other way; two failures read as not.
+ */
+export async function signsInThroughCloud(
+  read: () => Promise<boolean | undefined>,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return (await read()) === true;
+    } catch {
+      // Tried again once, then read as not.
+    }
+  }
+  return false;
+}
 
 /** Forgets the click kept in this tab: somebody is signed in, so it has gone with the sign-in. */
 export function forgetSignUpClick(): void {
