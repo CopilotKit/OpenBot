@@ -208,8 +208,8 @@ test("a campaign tag longer than the server takes is cut, never left out; any ot
   expect(href.searchParams.get("ft_gclid")).toBe(CLICK.ft_gclid);
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
   /*
-   * Over 2,048 (only on an address too long to come through the signed-in gate whole, so the
-   * screen's own reading): cut to 2,048, an emoji across the cut left out whole, never split.
+   * Over 2,048 (only on a landing too long to carry, which the gate takes apart with the same
+   * bounds): cut to 2,048, an emoji across the cut left out whole, never split.
    */
   const { attribution } = withoutSignUpAttribution(
     `${ORIGIN}/?ft_utm_term=${"t".repeat(3000)}&ft_utm_campaign=${encodeURIComponent(`${"c".repeat(2047)}\u{1F680}`)}&ft_gclid=${"g".repeat(513)}`,

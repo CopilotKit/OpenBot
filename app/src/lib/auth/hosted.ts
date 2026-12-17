@@ -70,7 +70,8 @@ export function hostedSignOutAddress(returnTo: string): string {
  * inside OpenBot never carries a bare `utm_` or click id, which analytics would read as a new
  * campaign, so a bare one is not the click and stays where it is. The server keeps these through the
  * hosted sign-in under the same names, never sends them on to it, and tells them for a new account
- * only (docs/TELEMETRY.md). The app neither keeps nor reads them: it hands them on.
+ * only (docs/TELEMETRY.md). The app hands them on; it keeps them only while a landing too long to
+ * carry waits for the sign-in screen (`keepSignUpClick`).
  */
 export const SIGN_UP_ATTRIBUTION_FIELDS = [
   "ft_utm_source",
