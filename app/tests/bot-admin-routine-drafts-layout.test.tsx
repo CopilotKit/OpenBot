@@ -8,6 +8,10 @@ import {
   getTestBotRoutineResponseMock,
   getUpdateBotRoutineResponseMock,
 } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts.msw";
+import {
+  getCreateBotRoutineTriggerResponseMock,
+  getListBotRoutineEventsResponseMock,
+} from "@/lib/api/generated/bot-routine-events/bot-routine-events.msw";
 import { getListBotRoutinesAndTriggersResponseMock } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
 import type { BotRoutineDetail } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
@@ -27,6 +31,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import {
   CALLS,
+  EVENT_CALLS,
   waitingRequests,
 } from "./settings-tool-cards-build-bot-routine.calls";
 
@@ -35,7 +40,8 @@ import {
  * conversation, hold their layout in light and dark, wide and at a phone's width, in Chromium and
  * WebKit: a routine drafted from the box (open, with its draft note, Test and Posts in's Change), the
  * warning before a test, the test's result, the Posts in menu with one conversation per event picked,
- * and the cards. Nothing scrolls sideways, no control is cut off, no row's words run under its
+ * More triggers with the Bot's apps and their events (and an app not connected yet), a routine made
+ * from Gmail's new email and its test, and the cards. Nothing scrolls sideways, no control is cut off, no row's words run under its
  * controls, and every card stays inside the conversation's column.
  *
  * Drawn in a real browser (bot-admin-routine-drafts.fixture.tsx).
@@ -60,11 +66,26 @@ const BOTS = `${ORGANIZATION}/bots`;
 const READING = getDraftBotRoutineResponseMock();
 const DRAFTED = READING.routine as BotRoutineDetail;
 const NAME = DRAFTED.item.name;
+const FROM_EVENT = getCreateBotRoutineTriggerResponseMock()
+  .routine as BotRoutineDetail;
 
 /** What the API answers, as a server that keeps what it was told: once drafted, it's listed. */
 function server() {
   let drafted = false;
+  let triggered = false;
   return (method: string, path: string): unknown => {
+    if (path === `${BOTS}/sales-desk/routine-events`)
+      return getListBotRoutineEventsResponseMock();
+    if (path === `${BOTS}/sales-desk/routine-triggers` && method === "POST") {
+      triggered = true;
+      return { routine: FROM_EVENT };
+    }
+    if (path === `${BOTS}/sales-desk/routines/${FROM_EVENT.item.id}`)
+      return { routine: FROM_EVENT };
+    if (triggered && path === `${BOTS}/sales-desk/routines-and-triggers`) {
+      const page = getListBotRoutinesAndTriggersResponseMock();
+      return { ...page, items: [FROM_EVENT.item, ...page.items] };
+    }
     if (path === `${ORGANIZATION}/deployment`)
       return { ...deploymentBody({ generativeUi: true }), botAdmin: true };
     if (path === `${ORGANIZATION}/people/me`)
@@ -94,7 +115,18 @@ function server() {
       return getTestBotRoutineResponseMock();
     if (path.match(/\/routines\/[^/]+\/tests\/[^/]+$/)) {
       const ended = getGetBotRoutineTestResponseMock().test;
-      return { test: { ...ended, finishedAt: new Date().toISOString() } };
+      return {
+        test: {
+          ...ended,
+          finishedAt: new Date().toISOString(),
+          ...(triggered
+            ? {
+                input:
+                  "Used your newest Gmail item: Email from Jane Doe: Q3 pricing.",
+              }
+            : {}),
+        },
+      };
     }
     if (path === `${BOTS}/sales-desk/routines/${DRAFTED.item.id}`)
       return method === "PATCH"
@@ -148,6 +180,22 @@ const testOf = (page: Page) =>
     .locator("[data-item-draft]")
     .getByRole("button", { name: "Test", exact: true });
 
+/** Opens More triggers; resolves once the Bot's apps are listed. */
+async function openPicker(page: Page) {
+  await page.getByRole("button", { name: "More triggers" }).click();
+  await page.getByRole("tablist", { name: "Connected apps" }).waitFor();
+}
+
+/** Picks Gmail's new email from More triggers; resolves once the routine is listed, open. */
+async function pickNewEmail(page: Page) {
+  await openPicker(page);
+  // Pressed in the page: the popup's stylesheet is added once the screen is ready.
+  await page
+    .locator("[data-event-type=GMAIL_NEW_GMAIL_MESSAGE]")
+    .dispatchEvent("click");
+  await page.locator("[data-starts=app-event]").waitFor();
+}
+
 const SCREENS: Screen[] = [
   {
     name: "routine-drafts-drafted",
@@ -185,6 +233,47 @@ const SCREENS: Screen[] = [
       // By its words, as a person presses it: the page's stylesheet is added once it is ready.
       await page.getByText("One conversation per event").click();
       await page.getByRole("textbox", { name: "Event key" }).fill("{deal.id}");
+    },
+  },
+  {
+    name: "routine-triggers-picker",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: openPicker,
+  },
+  {
+    name: "routine-triggers-picker-not-connected",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: async (page) => {
+      await openPicker(page);
+      await page.locator("[role=tab][data-app-id=hubspot]").click();
+      await page.locator("[data-events-note]").waitFor();
+    },
+  },
+  {
+    name: "routine-triggers-drafted",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: pickNewEmail,
+  },
+  {
+    name: "routine-triggers-test-result",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: async (page) => {
+      await pickNewEmail(page);
+      await testOf(page).click();
+      await page.locator("[data-writes=simulated]").dispatchEvent("click");
+      await page.locator("[data-test-status=succeeded]").waitFor();
+    },
+  },
+  {
+    name: "routine-triggers-cards",
+    path: "/conversation/build-bot-routine-events",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .first()
+        .waitFor();
+      await page.locator("[data-row=built-bot-routine]").first().waitFor();
+      await page.locator("[data-row=routine-event-app]").first().waitFor();
     },
   },
   {
@@ -305,6 +394,23 @@ async function measured(page: Page) {
         ? [card.textContent?.trim().slice(0, 40) ?? "card"]
         : [];
     });
+    /*
+     * A badge holds the server's words, of any length, and clips what doesn't fit: found at 390px,
+     * "A new conversation for each event, titled from the event" was cut off at the card's edge.
+     */
+    const clipped = [...document.querySelectorAll("[data-slot=badge]")]
+      .filter(shown)
+      .filter((badge) => {
+        if (badge.scrollWidth > badge.clientWidth + 1) return true;
+        // Or wider than the row it sits in, which cuts it off at its edge.
+        const row = badge.parentElement?.closest("[data-slot=item]");
+        if (!row) return false;
+        return (
+          badge.getBoundingClientRect().right >
+          row.getBoundingClientRect().right + 0.5
+        );
+      })
+      .map((badge) => badge.textContent?.trim() ?? "badge");
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
@@ -312,6 +418,7 @@ async function measured(page: Page) {
       cut,
       overlapping,
       outside,
+      clipped,
     };
   });
 }
@@ -325,7 +432,7 @@ describe.skipIf(!asked)("Bot Admin's routine drafts, and their card", () => {
             const page = await open(screen, engine, theme, {
               ...size,
               // The conversation scrolls inside its own column, so it gets a window tall enough for every card.
-              height: screen.name === "routine-drafts-cards" ? 4200 : 1800,
+              height: screen.name.endsWith("-cards") ? 4200 : 1800,
             });
             try {
               if (shots) {
@@ -343,10 +450,15 @@ describe.skipIf(!asked)("Bot Admin's routine drafts, and their card", () => {
                 cut: [],
                 overlapping: [],
                 outside: [],
+                clipped: [],
               });
-              if (screen.name === "routine-drafts-cards")
+              const drawn = {
+                "routine-drafts-cards": CALLS,
+                "routine-triggers-cards": EVENT_CALLS,
+              }[screen.name];
+              if (drawn)
                 expect(await page.locator("[data-settings-card]").count()).toBe(
-                  CALLS.filter((call) => call.state !== "waiting").length,
+                  drawn.filter((call) => call.state !== "waiting").length,
                 );
             } finally {
               await page.close();

@@ -21,7 +21,14 @@ import { cn } from "@/lib/utils";
  * The blue note on a drafted routine, until it is switched on: the prototype's draft bar, in the
  * app's own in-progress color (a 10% tint under its own words, as a badge draws it).
  */
-export function DraftNote({ className }: { className?: string }) {
+export function DraftNote({
+  className,
+  note = DRAFT_NOTE,
+}: {
+  className?: string;
+  /** Its words: from a description by default, or from the app event a trigger was made from. */
+  note?: string;
+}) {
   return (
     <p
       className={cn(
@@ -31,7 +38,7 @@ export function DraftNote({ className }: { className?: string }) {
       data-draft-note=""
     >
       <IconInfoCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0">{DRAFT_NOTE}</span>
+      <span className="min-w-0">{note}</span>
     </p>
   );
 }

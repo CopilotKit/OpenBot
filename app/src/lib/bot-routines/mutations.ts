@@ -4,6 +4,7 @@ import {
   testBotRoutine,
   updateBotRoutine,
 } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts";
+import { createBotRoutineTrigger } from "@/lib/api/generated/bot-routine-events/bot-routine-events";
 import {
   pauseBotRoutineOrTrigger,
   resumeBotRoutineOrTrigger,
@@ -145,6 +146,43 @@ export function draftBotRoutineMutationOptions(queryClient: QueryClient) {
     onSuccess: (reading, { botId }) => {
       if (reading.outcome !== "drafted" || !reading.routine) return;
       keepDetail(queryClient, botId, reading.routine);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: botRoutineKeys.list(botId) }),
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: routineKeys.all }),
+      );
+    },
+    onError: (error: Error) => refreshWhenBotAdminOff(error),
+  });
+}
+
+/**
+ * Make a routine of the Bot that an app event starts (`createBotRoutineTrigger`), from the event
+ * picked: paused, listening on the person's own account of the app, posting a new conversation for
+ * each event titled from it. It goes to the top of the list at once. One key per press, so a retry
+ * of the same press never makes two.
+ */
+export function createBotRoutineTriggerMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      botId: string;
+      appId: string;
+      eventType: string;
+    }): Promise<BotRoutineDetailRecord> =>
+      (
+        await createBotRoutineTrigger(
+          organizationId(),
+          variables.botId,
+          { appId: variables.appId, eventType: variables.eventType },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't make the trigger. Try again." },
+        )
+      ).routine,
+    onSuccess: (routine, { botId }) => {
+      keepDetail(queryClient, botId, routine);
       inBackground(
         queryClient.invalidateQueries({ queryKey: botRoutineKeys.list(botId) }),
       );

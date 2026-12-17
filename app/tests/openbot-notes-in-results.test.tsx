@@ -50,7 +50,10 @@ import { CALLS as BOT_SPEND_CALLS } from "./settings-tool-cards-bot-spend.calls"
 import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
 import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
-import { CALLS as BUILD_BOT_ROUTINE_CALLS } from "./settings-tool-cards-build-bot-routine.calls";
+import {
+  CALLS as BUILD_BOT_ROUTINE_CALLS,
+  EVENT_CALLS as BUILD_BOT_ROUTINE_EVENT_CALLS,
+} from "./settings-tool-cards-build-bot-routine.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
@@ -801,6 +804,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...BOT_USAGE_CALLS,
     ...BOT_SPEND_CALLS,
     ...BOT_AUDIT_CALLS,
+    ...BUILD_BOT_ROUTINE_EVENT_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",

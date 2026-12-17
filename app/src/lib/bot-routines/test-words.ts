@@ -11,9 +11,62 @@ import type { BotRoutineDetailRecord, BotRoutineTestRecord } from "./queries";
 export const DRAFT_NOTE =
   "New, from your description. Test it, then turn it on.";
 
+/** The note on a routine an app event starts, made from the event picked, until it is switched on. */
+export function triggerDraftNote(appTitle: string): string {
+  return `New trigger from ${appTitle}. Test it, then turn it on.`;
+}
+
+/** The draft note a routine shows: from the app it listens to, or from a description. */
+export function draftNoteOf(
+  item: Pick<BotRoutineDetailRecord["item"], "kind" | "source">,
+  startedBy?: BotRoutineDetailRecord["startedBy"],
+): string {
+  const app =
+    startedBy?.appTitle ?? (item.kind === "routine" ? item.source?.name : null);
+  return app ? triggerDraftNote(app) : DRAFT_NOTE;
+}
+
+/**
+ * An event's name mid-sentence, "new email" from "New email": the first letter lowered only where
+ * the next one is lower case too and the first word isn't the app's own name, so a name that opens
+ * with an acronym or a name ("CRM deal created", "Gmail label added") keeps it.
+ */
+function eventNameMidSentence(name: string, appTitle: string): string {
+  const trimmed = name.trim();
+  const [first, second] = trimmed;
+  if (!first || !second || second !== second.toLowerCase()) return trimmed;
+  const firstWord = trimmed.split(/\s+/, 1)[0] ?? "";
+  if (appTitle.split(/\s+/).includes(firstWord)) return trimmed;
+  return first.toLowerCase() + trimmed.slice(1);
+}
+
+/**
+ * An item whose `when` is its app event in these words, where the routine's detail names the event,
+ * so its sentence reads "When Gmail sends new email: …" on the screen and on the card alike.
+ */
+export function withEventWhen<T extends { when: string }>(
+  item: T,
+  startedBy: BotRoutineDetailRecord["startedBy"] | undefined,
+): T {
+  return startedBy ? { ...item, when: eventWhenWords(startedBy) } : item;
+}
+
+/** The When row of a routine an app event starts: "Gmail sends new email". */
+export function eventWhenWords(
+  startedBy: Pick<
+    NonNullable<BotRoutineDetailRecord["startedBy"]>,
+    "appTitle" | "eventName"
+  >,
+): string {
+  return `${startedBy.appTitle} sends ${eventNameMidSentence(startedBy.eventName, startedBy.appTitle)}`;
+}
+
 /** What a description that isn't a routine gets back. */
 export const NOT_ROUTINE =
   "That doesn't read as something for this Bot to do on a schedule. Try saying what it does and when.";
+
+/** A new conversation's title made from the event that started the run, in a line. */
+export const EVENT_TITLE = "{event}";
 
 /** The line on the Bot row of an open routine: whose instructions and tools a run has. */
 export const RUNS_AS_BOT =
@@ -25,6 +78,12 @@ export const RUNS_AS_BOT =
  */
 export function destinationWords(routine: BotRoutineDetailRecord): string {
   const { mode, titleTemplate, eventKey, words } = routine.destination;
+  if (mode === "new_each_run" && routine.startedBy) {
+    if (!titleTemplate) return "A new conversation for each event";
+    return titleTemplate.trim() === EVENT_TITLE
+      ? "A new conversation for each event, titled from the event"
+      : `A new conversation for each event, titled "${titleTemplate}"`;
+  }
   if (mode === "new_each_run")
     return titleTemplate
       ? `A new conversation each run, titled "${titleTemplate}"`
