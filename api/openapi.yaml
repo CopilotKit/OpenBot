@@ -37450,6 +37450,17 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    BotSkillFilePath:
+      name: path
+      in: query
+      required: true
+      description: The file's path inside the skill's folder, with forward slashes, such as SKILL.md or reference/msa-2026.pdf. Never starts with / and never names .. as a part.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 500
+        pattern: ^[^/\\]
+      example: SKILL.md
     BotAccessPrincipalType:
       name: principalType
       in: path
@@ -37472,17 +37483,6 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: Tm4Qx8LpV2nWc7RbY1sKd0Ze
-    BotSkillFilePath:
-      name: path
-      in: query
-      required: true
-      description: The file's path inside the skill's folder, with forward slashes, such as SKILL.md or reference/msa-2026.pdf. Never starts with / and never names .. as a part.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 500
-        pattern: ^[^/\\]
-      example: SKILL.md
     DirectoryGroup:
       name: group
       in: path
