@@ -27,7 +27,7 @@ import type {
   SupportEntry,
   SupportGrant,
 } from "@/lib/api/generated/model";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   turnOffSupportAccessMutationOptions,

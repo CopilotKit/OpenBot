@@ -32,7 +32,7 @@ export function turnOnSupportAccessMutationOptions(queryClient: QueryClient) {
         queryClient.invalidateQueries({ queryKey: supportAccessKeys.access() }),
       );
     },
-    onError: noticeBotAdminOff,
+    onError: (error) => noticeBotAdminOff(error),
   });
 }
 
@@ -51,7 +51,7 @@ export function turnOffSupportAccessMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: supportAccessKeys.access() }),
-    onError: noticeBotAdminOff,
+    onError: (error) => noticeBotAdminOff(error),
   });
 }
 
