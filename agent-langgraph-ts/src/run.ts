@@ -198,6 +198,8 @@ type Slot = {
   name?: string;
   args: string;
   started: boolean;
+  /** Closed with TOOL_CALL_END as soon as its arguments were whole, before the answer ended. */
+  ended?: boolean;
   /** Gemini's thought signature, as its OpenAI-compatible API streams it on the call. */
   signature?: string;
 };
@@ -276,6 +278,20 @@ function declined(
  * One model call, streamed as it arrives: its words as one text message, and each tool call under
  * its own id as soon as the provider names it (parallel calls interleave safely: each is keyed by
  * its index in the response).
+ *
+ * EACH CALL IS CLOSED THE MOMENT ITS ARGUMENTS ARE WHOLE, NOT WHEN THE ANSWER ENDS. Its TOOL_CALL_END
+ * goes out as soon as what it has written parses as a JSON object, while the model may still be
+ * writing the calls after it, so the caller can start running it at once. Claude Code runs a tool
+ * as soon as its block has streamed ("Streaming tool execution is now always enabled", Claude Code
+ * 2.1.154, github.com/anthropics/claude-code CHANGELOG.md), and Codex starts each call at its
+ * `response.output_item.done` ("Process items as they arrive. A tool can start before its response
+ * is complete.", openai/codex codex-rs/config/src/config_toml.rs); both read 16 Dec 2026. Measured on
+ * Claude Code's own transcripts on OpenBot's build Mac the same day: in 86.5% of its replies with two
+ * or more tool calls, a tool's result came back before the reply had finished.
+ *
+ * Whole is safe to act on: a call's arguments are one JSON object, and no part of one parses until
+ * its closing brace, which is its last character. So a call the output limit or a broken connection
+ * cut off is never closed early (`wholeArguments`), and is left out as before.
  */
 async function streamStep(
   model: BaseChatModel | ReturnType<NonNullable<BaseChatModel["bindTools"]>>,
@@ -359,7 +375,11 @@ async function streamStep(
   } catch (error) {
     // A call this try started is left unfinished; it is closed if the step is asked again.
     carry.unfinished = [...slots.values()]
-      .filter((slot) => slot.started && slot.id)
+      .filter((slot) => slot.started && !slot.ended && slot.id)
+      .map((slot) => slot.id as string);
+    // One it finished may be running already: the try is never asked again (`answer`).
+    carry.finished = [...slots.values()]
+      .filter((slot) => slot.ended && slot.id)
       .map((slot) => slot.id as string);
     // OpenBot's model gateway saying the model declined: a refusal, never a failure to ask again.
     throw declinedByGateway(error) ?? error;
@@ -407,6 +427,13 @@ async function streamStep(
       const slot = slotFor(piece);
       if (piece.id && !slot.id) slot.id = piece.id;
       if (piece.name && !slot.name) slot.name = piece.name;
+      if (slot.ended) {
+        // Nothing follows a whole object but whitespace; anything else would be a broken call.
+        if (piece.args?.trim())
+          run.log.warn(JSON.stringify({ type: "tool-call-args-after-end" }));
+        slot.args += piece.args ?? "";
+        continue;
+      }
       if (slot.started) {
         if (piece.args)
           run.emit({
@@ -415,10 +442,15 @@ async function streamStep(
             delta: piece.args,
           } as BaseEvent);
         slot.args += piece.args ?? "";
-        continue;
+      } else {
+        slot.args += piece.args ?? "";
+        if (slot.id && slot.name?.trim()) start(slot);
       }
-      slot.args += piece.args ?? "";
-      if (slot.id && slot.name?.trim()) start(slot);
+      // Whole: closed now, so the caller can run it while the model writes the rest.
+      if (slot.started && wholeArguments(slot.args)) {
+        slot.ended = true;
+        run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
+      }
     }
     // Gemini's OpenAI-compatible API puts the call's thought signature on its streamed delta,
     // which @langchain/openai keeps only in the raw calls (thought-signatures.ts).
@@ -457,7 +489,7 @@ async function streamStep(
         nameless.add(slot.id);
         return [];
       }
-      if (capped && !wholeArguments(slot.args)) {
+      if (capped && !slot.ended && !wholeArguments(slot.args)) {
         cut.add(slot.id);
         // Closed on the stream, as a broken try's call is (`reconnect`), and taken out by the snapshot.
         if (slot.started) {
@@ -467,7 +499,9 @@ async function streamStep(
         return [];
       }
       if (!slot.started) start(slot);
-      run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
+      // Closed already, as soon as its arguments were whole (see above), or now.
+      if (!slot.ended)
+        run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
       const sealed = signatureOf(parsed[position]) ?? slot.signature;
       if (sealed)
         run.emit({
@@ -642,7 +676,11 @@ async function answer(state: StateType, config: RunnableConfig) {
        * the same way every time took ten tries and two and a half minutes before that carry-on: found
        * in the live provider-errors journey, 2026-12-10.
        */
-      const writingCall = carry.unfinished.length > 0;
+      // Or one that finished a call before it broke: the caller may be running that call already.
+      const writingCall =
+        carry.unfinished.length > 0 || (carry.finished?.length ?? 0) > 0;
+      // Nothing after it asks the step again either: the run ends, and is carried on from its calls.
+      if ((carry.finished?.length ?? 0) > 0) throw error;
       const passing =
         run.retries && !writingCall ? passingFailure(error) : undefined;
       const next = passing ? tries.next(passing) : undefined;
