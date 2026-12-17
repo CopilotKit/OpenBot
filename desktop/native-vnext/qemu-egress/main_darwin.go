@@ -32,13 +32,13 @@ func main() {
     }
     ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
     defer cancel()
-    if err := launch(ctx, os.Stdin, os.Stdout, literalDial); err != nil && !errors.Is(err, context.Canceled) {
+    if err := launch(ctx, os.Stdin, os.Stdout, literalDial, lookupSystem); err != nil && !errors.Is(err, context.Canceled) {
         fmt.Fprintln(os.Stderr, err)
         os.Exit(1)
     }
 }
 
-func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDestination) error {
+func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDestination, resolve dnsResolver) error {
     ctx, cancel := context.WithCancel(ctx)
     defer cancel()
 
@@ -85,7 +85,7 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
     _ = listener.Close()
     stopConnection := context.AfterFunc(ctx, func() { _ = connection.Close() })
     defer stopConnection()
-    return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial))
+    return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve))
 }
 
 func readControl(ctx context.Context, control io.Reader, expected chan<- int, admitted chan<- struct{}) error {

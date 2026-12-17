@@ -107,7 +107,7 @@ func TestCarrierFixture(t *testing.T) {
         }
         return upstream, err
     }
-    if err := launch(context.Background(), os.Stdin, os.Stdout, dial); err != nil {
+    if err := launch(context.Background(), os.Stdin, os.Stdout, dial, nil); err != nil {
         t.Fatal(err)
     }
 }
