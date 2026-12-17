@@ -800,6 +800,40 @@ You can also ask your Bot, for example "How is the Deal Desk Bot used this week?
 with a link to the screen. It changes nothing, and it shows usage only in a conversation of your
 own, never one other people read.
 
+## See a Bot's audit log and traces, in Bot Admin
+
+Where Bot Admin is on, an organization admin sees an **Audit log** at the bottom of a Bot's
+**Activity** tab, marked "Only visible to super admins". Nobody else sees it: not the Bot's owner,
+not its Bot admins. It lists, newest first, the five latest entries, then **Show all**:
+
+- **Conversations**: who talked to the Bot and when ("Omar Haddad started a conversation", "Ada
+  Lovelace replied in Maya Chen's conversation", or a routine's name when a routine started it).
+- **Changes**: what changed on the Bot and who changed it ("Maya Chen changed RevOps from User to Bot
+  admin"), and each export of a trace or of the compliance file.
+
+**All**, **Conversations** and **Changes** above the list keep it to one kind. Conversations are kept
+for the last 90 days, changes for 365.
+
+**View trace** beside a conversation opens that run step by step: who started it, how long it took,
+its tokens and estimated cost, then each step on a timeline (the message, each model call with its
+tokens and time to first token, each tool call, skill and code run, and the reply). Open a step to
+see its **Input** and **Output**: the model, tokens and timings, with "hidden" wherever there was
+content. **Export** on a trace downloads it as **JSON**, as **OpenTelemetry** (marked experimental,
+because the standard for AI traces is still a draft), or as a **Readable transcript**.
+
+**Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
+and what it learned from each person (their personal memories it formed), for a legal or compliance
+request. Each download is itself an entry in the Audit log and in the organization's audit trail.
+
+The Audit log and traces never show what anybody wrote or what the Bot answered, and there is no way
+to open somebody else's conversation from them.
+
+You can also ask your Bot, as an admin, for example "Who has been using Deal Desk, and what
+changed?" or "Why was Omar's last run slow?". It answers with the same entries or the same trace as a
+card in the conversation. It changes nothing, and it answers only in a conversation of your own,
+never one other people read. To download a trace or the compliance file, use **Export** on the
+screen.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
