@@ -542,7 +542,7 @@ export function sendGroupMessageMutationOptions(
         {
           fallback: "Your message could not be sent to the group.",
           // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
-          headers: drawnCardsHeaders(),
+          headers: drawnCardsHeaders(queryClient),
         },
       );
     },

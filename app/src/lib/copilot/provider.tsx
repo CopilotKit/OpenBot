@@ -5,6 +5,7 @@ import {
 } from "@openbot/shared/person-time-zone";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { withClientName } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { apiUrl } from "@/lib/embed/config";
@@ -21,7 +22,7 @@ import { BotTools } from "./bot-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
 import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
-import { DRAWN_CARDS_PROP, drawnCards } from "./drawn-cards";
+import { DRAWN_CARDS_PROP, drawnCards, type OfferedHere } from "./drawn-cards";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
@@ -58,7 +59,15 @@ import { SurfaceLifecycle } from "./surface-lifecycle";
  */
 export function CopilotProvider({ children }: { children: ReactNode }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
-  const properties = useMemo(() => runProperties(deviceTimeZone()), []);
+  /*
+   * Bot Admin's cards are declared only where the server offers it (`drawn-cards.ts`): everywhere
+   * else a run carries what it always carried. Changes once at most, when the answer comes in.
+   */
+  const botAdmin = useBotAdmin();
+  const properties = useMemo(
+    () => runProperties(deviceTimeZone(), { botAdmin }),
+    [botAdmin],
+  );
   /*
    * Every runtime request names the organization this tab is working in. The session works in one
    * organization for every tab, so a tab left in one after a switch in another wrote its message
@@ -170,13 +179,15 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
  * What every run this browser starts carries for the server, as its `forwardedProps`: the person's
  * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC (nothing when the device cannot
  * say, and the server then gives the date in UTC; see `person-time-zone.ts`), and the cards this app
- * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`).
+ * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`), Bot Admin's only
+ * where it is offered.
  */
 export function runProperties(
   timeZone: string | undefined,
+  offered: OfferedHere,
 ): Record<string, unknown> {
   return {
     ...(timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {}),
-    [DRAWN_CARDS_PROP]: drawnCards(),
+    [DRAWN_CARDS_PROP]: drawnCards(offered),
   };
 }
