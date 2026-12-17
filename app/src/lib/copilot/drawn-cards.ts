@@ -4,6 +4,7 @@ import {
   ARTIFACT_COMMENT_TOOL,
   ARTIFACT_COMMENTS_READ_TOOL,
 } from "@openbot/shared/artifacts/comment-tools";
+import { isBotAdminSettingsRef } from "@openbot/shared/bot-admin-tools";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "@openbot/shared/connect-prompt";
 import {
@@ -20,7 +21,9 @@ import {
   STOP_TOOL,
 } from "@openbot/shared/orchestration";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
+import type { QueryClient } from "@tanstack/react-query";
 import { drawnSettingsToolRefs } from "@/components/settings-tools/settings-tool-card";
+import { botAdminQueryOptions } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { LOOK_CARD_TOOL } from "./look-card-tool";
 import { MEMORY_TOOLS } from "./memory-tool";
@@ -72,24 +75,61 @@ export const DRAWN_TOOL_CARDS: readonly string[] = [
   ...MEMORY_TOOLS,
 ];
 
-/** What every run this app starts declares: the cards above, and the app-access card. */
-export function drawnCards(): { tools: string[]; appAccess: true } {
+/** What the server offers here that changes which cards a run declares. */
+export type OfferedHere = {
+  /** Bot Admin is offered (`useBotAdmin`): its tools' cards are declared, and only then. */
+  botAdmin: boolean;
+};
+
+/**
+ * What every run this app starts declares: the cards above, and the app-access card.
+ *
+ * A BOT ADMIN CARD ONLY WHERE BOT ADMIN IS. The declaration goes to the Bot in every run's
+ * `forwardedProps`, so a card for a tool the server never offers here changes what every Bot is sent
+ * for nothing. FOUND IN THE END-TO-END TEST (17 Dec 2026): Bot Admin's 20 cards went with every run in
+ * every organization, 788 bytes more to a stock AG-UI agent on each message where Bot Admin is off.
+ * Everywhere it is off, the declaration is today's, byte for byte (`tests/drawn-cards.test.ts` holds
+ * it to the one recorded from main). An MCP client likewise declares only the capabilities it has
+ * (modelcontextprotocol.io, lifecycle, 2026-07-28: a request carries its client's capabilities).
+ */
+export function drawnCards(offered: OfferedHere): {
+  tools: string[];
+  appAccess: true;
+} {
+  const settings = drawnSettingsToolRefs().filter(
+    (ref) => offered.botAdmin || !isBotAdminSettingsRef(ref),
+  );
   return {
-    tools: [...new Set([...DRAWN_TOOL_CARDS, ...drawnSettingsToolRefs()])],
+    tools: [...new Set([...DRAWN_TOOL_CARDS, ...settings])],
     appAccess: true,
   };
+}
+
+/**
+ * Whether Bot Admin is offered here, as this page last read it (`botAdminQueryOptions`): no while the
+ * answer is on its way, as `useBotAdmin` says.
+ */
+export function botAdminOfferedHere(queryClient: QueryClient): boolean {
+  return queryClient.getQueryData(botAdminQueryOptions().queryKey) === true;
 }
 
 /**
  * The same declaration, for a request that asks the server to start a turn: a group conversation's
  * message (sendConversationMessage) and Continue (carryOnConversation). The server starts those
  * turns, so without it they were told no card is shown, though this app draws every one of them.
+ * Bot Admin's cards only where it is offered, as on a run.
  *
  * Not when embedded: the page then talks to an OpenBot on another origin, which may be older and
  * would refuse a header its CORS doesn't list, as `OpenBot-Time-Zone` isn't sent there either. Its
  * turns are then told no card is shown, as before.
  */
-export function drawnCardsHeaders(): Record<string, string> {
+export function drawnCardsHeaders(
+  queryClient: QueryClient,
+): Record<string, string> {
   if (embedConfig()) return {};
-  return { [DRAWN_CARDS_HEADER]: drawnCardsValue(drawnCards()) };
+  return {
+    [DRAWN_CARDS_HEADER]: drawnCardsValue(
+      drawnCards({ botAdmin: botAdminOfferedHere(queryClient) }),
+    ),
+  };
 }
