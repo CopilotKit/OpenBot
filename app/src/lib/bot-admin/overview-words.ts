@@ -52,11 +52,14 @@ export function routinesValue(
     .join(" · ");
 }
 
-/** Under it: "All on", "1 paused", or "None yet". A met goal is done, not paused. */
+/**
+ * Under it: "All on" or "1 paused"; with none, what the row is for, since the count above already
+ * says there are none. A met goal is done, not paused.
+ */
 export function routinesNote(
   items: readonly Pick<BotRoutineOrTrigger, "state">[],
 ): string {
-  if (items.length === 0) return "None yet";
+  if (items.length === 0) return "Work it starts by itself.";
   const paused = items.filter(
     (item) => item.state !== "on" && item.state !== "completed",
   ).length;

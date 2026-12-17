@@ -9,6 +9,7 @@ import { expect, test } from "bun:test";
 import {
   connectorsNote,
   connectorsValue,
+  routinesNote,
   routinesValue,
   skillsValue,
 } from "@/lib/bot-admin/overview-words";
@@ -25,6 +26,9 @@ test("skills say how many, pluralised, and none as No skills", () => {
 
 test("routines and triggers leave out a kind it has none of", () => {
   expect(routinesValue([])).toBe("No routines or triggers");
+  // The line under it never says "none" a second time.
+  expect(routinesNote([])).toBe("Work it starts by itself.");
+  expect(routinesNote([{ state: "on" }, { state: "paused" }])).toBe("1 paused");
   expect(routinesValue([{ kind: "routine" }])).toBe("1 routine");
   expect(routinesValue([{ kind: "trigger" }])).toBe("1 trigger");
   expect(
