@@ -465,6 +465,23 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.",
       ),
+    notSetUp: zod
+      .object({
+        features: zod
+          .array(zod.string())
+          .describe(
+            "The features that aren't set up, by id: slack and teams, a person's Slack and Microsoft Teams (the OpenTag pairing); sms, text messages (Twilio); email, the address a routine's email trigger receives mail at; computers, a computer and a browser for Bots (botComputers); appDirectory, connecting apps from a directory beyond the ones an admin adds; artifacts, somewhere to keep artifacts and their exports. An id an app doesn't know is a feature it doesn't offer.",
+          ),
+        setUpBy: zod
+          .string()
+          .describe(
+            "Who can set up what is missing. admin, whoever runs this OpenBot: a company's own OpenBot, whose admins set it up where it runs (an app may show them how, in Setup), or OpenBot Desktop's one person. openbot, OpenBot by CopilotKit, which runs this OpenBot for its organizations (OpenBot Cloud): nobody here can add a feature it lacks, so an app shows nobody a way to.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The features this OpenBot doesn't have, because the service or the configuration each needs isn't set up where OpenBot runs, and who can set them up. A feature here is unavailable to everybody, admins included: no permission switch (listCapabilities) or setting turns it on, so an app says it isn't available on this OpenBot and never sends anybody to an admin for it. A feature that is set up here but turned off for a person by an admin is not here: the person's permission switches say that (getPersonCapabilities). Absent from a server older than it: an app then reads each feature where it read it before (the notification transports, botComputers and the rest).",
+      ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
 

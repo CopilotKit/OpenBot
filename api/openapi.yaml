@@ -43233,6 +43233,8 @@ components:
         usagePixel:
           type: boolean
           description: 'Whether an app counts its loads with OpenBot by CopilotKit''s usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person''s consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person''s own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.'
+        notSetUp:
+          $ref: '#/components/schemas/FeaturesNotSetUp'
     AllowlistEntry:
       type: string
       minLength: 1
@@ -45310,6 +45312,32 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    FeaturesNotSetUp:
+      type: object
+      description: 'The features this OpenBot doesn''t have, because the service or the configuration each needs isn''t set up where OpenBot runs, and who can set them up. A feature here is unavailable to everybody, admins included: no permission switch (listCapabilities) or setting turns it on, so an app says it isn''t available on this OpenBot and never sends anybody to an admin for it. A feature that is set up here but turned off for a person by an admin is not here: the person''s permission switches say that (getPersonCapabilities). Absent from a server older than it: an app then reads each feature where it read it before (the notification transports, botComputers and the rest).'
+      required:
+        - features
+        - setUpBy
+      properties:
+        features:
+          type: array
+          description: 'The features that aren''t set up, by id: slack and teams, a person''s Slack and Microsoft Teams (the OpenTag pairing); sms, text messages (Twilio); email, the address a routine''s email trigger receives mail at; computers, a computer and a browser for Bots (botComputers); appDirectory, connecting apps from a directory beyond the ones an admin adds; artifacts, somewhere to keep artifacts and their exports. An id an app doesn''t know is a feature it doesn''t offer.'
+          items:
+            type: string
+            x-extensible-enum:
+              - slack
+              - teams
+              - sms
+              - email
+              - computers
+              - appDirectory
+              - artifacts
+        setUpBy:
+          type: string
+          description: 'Who can set up what is missing. admin, whoever runs this OpenBot: a company''s own OpenBot, whose admins set it up where it runs (an app may show them how, in Setup), or OpenBot Desktop''s one person. openbot, OpenBot by CopilotKit, which runs this OpenBot for its organizations (OpenBot Cloud): nobody here can add a feature it lacks, so an app shows nobody a way to.'
+          x-extensible-enum:
+            - admin
+            - openbot
     OrganizationInstructions:
       type: object
       description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
@@ -83443,6 +83471,11 @@ components:
         extensionApi: 1
         desktopSignIns: []
         artifactsUrl: https://artifacts.example.com
+        notSetUp:
+          features:
+            - sms
+            - email
+          setUpBy: admin
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:
