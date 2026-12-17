@@ -31,6 +31,8 @@ import type {
   PutBotAccessGrantHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
+  TransferBotOwnershipHeaders,
+  TransferBotOwnershipRequest,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -857,3 +859,169 @@ export function useCheckBotAccess<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTransferBotOwnershipUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/access/owner`;
+};
+
+/**
+ * Make another person in the organization the Bot's owner. Its owner or an organization admin may; a Bot admin may not. The old owner stays on as a Bot admin, and the new owner's own grant, if they had one, goes, since the owner is never also a grant. A team can't own a Bot, and nobody outside the organization can be named. Giving a Bot to its owner changes nothing. A Bot that comes with OpenBot has no owner and can't be given away. Written to the audit trail as `bot.owner_transferred`. Answers who reaches the Bot now, as getBotAccess does.
+ * @summary Give a Bot a new owner
+ */
+export const transferBotOwnership = async (
+  organizationId: string,
+  botId: string,
+  transferBotOwnershipRequest: TransferBotOwnershipRequest,
+  headers: TransferBotOwnershipHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotAccess> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotAccess>(
+    getTransferBotOwnershipUrl(organizationId, botId),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(transferBotOwnershipRequest),
+    },
+  );
+};
+
+export const getTransferBotOwnershipMutationKey = () =>
+  ["transferBotOwnership"] as const;
+
+export const getTransferBotOwnershipMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotAccessNotFoundResponse
+    | BotAccessConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof transferBotOwnership>>,
+    TError,
+    TransferBotOwnershipMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof transferBotOwnership>>,
+  TError,
+  TransferBotOwnershipMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTransferBotOwnershipMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof transferBotOwnership>>,
+    TransferBotOwnershipMutationVariables
+  > = (props) => {
+    const { organizationId, botId, data, headers } = props ?? {};
+
+    return transferBotOwnership(
+      organizationId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TransferBotOwnershipMutationResult = NonNullable<
+  Awaited<ReturnType<typeof transferBotOwnership>>
+>;
+export type TransferBotOwnershipMutationBody = TransferBotOwnershipRequest;
+export type TransferBotOwnershipMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotAccessNotFoundResponse
+  | BotAccessConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type TransferBotOwnershipMutationVariables = {
+  organizationId: string;
+  botId: string;
+  data: TransferBotOwnershipRequest;
+  headers: TransferBotOwnershipHeaders;
+};
+
+/**
+ * @summary Give a Bot a new owner
+ */
+export const useTransferBotOwnership = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotAccessNotFoundResponse
+    | BotAccessConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof transferBotOwnership>>,
+      TError,
+      TransferBotOwnershipMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof transferBotOwnership>>,
+  TError,
+  TransferBotOwnershipMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getTransferBotOwnershipMutationOptions(options),
+    queryClient,
+  );
+};
