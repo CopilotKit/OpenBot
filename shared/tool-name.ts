@@ -379,9 +379,11 @@ const SETTINGS_APP = "openbot-settings";
  *
  * The app's name is never added. Read as any other app's tool, the card said "Update my settings on
  * OpenBot settings": the tool's own name, written for the model in the Bot's voice, then the app.
- * Undefined for a tool this doesn't know, which is then named as any app's tool is.
+ * Undefined for a tool this doesn't know, which is then named as any app's tool is. Exported for
+ * OpenBot Mobile's written copy (scripts/generate-mobile-shared.ts), so the phone's approval card
+ * reads in these words and never keeps a list of its own.
  */
-function settingsAsk(
+export function settingsAsk(
   tool: string,
   args: unknown,
   target: unknown,
@@ -700,9 +702,9 @@ function settingsAsk(
  * What a Routines tool that acts through a Routines screen asks to do, by what it acts on, named as
  * its preview names it (`change.subject`): "run “Morning brief” now", "delete the goal “Ship 1.3”",
  * "remove the check-in “Vendor renewal”". Undefined for the other Routines tools, which are named as
- * any app's tool is.
+ * any app's tool is. Exported for OpenBot Mobile's written copy, as `settingsAsk` is.
  */
-function routinesAsk(tool: string, target: unknown): string | undefined {
+export function routinesAsk(tool: string, target: unknown): string | undefined {
   const subject =
     target && typeof target === "object"
       ? (target as { change?: { subject?: { name?: unknown } } }).change
