@@ -1,10 +1,11 @@
 # Connect your agent's framework
 
-A Bot you connect from your own AG-UI agent gets two instructions from OpenBot on every run: its
-role, and the guidance on the apps and tools it may use. Some frameworks' AG-UI adapters drop them
-before they reach the model. The Bot still connects, answers and calls tools, but it doesn't follow
-its role. This page gives, for each of those frameworks, the few lines you add to your own agent so
-its model is told both, once, on every run.
+A Bot you connect from your own AG-UI agent gets two instructions from OpenBot: its role, and the
+guidance on the apps and tools it may use. Some frameworks' AG-UI adapters drop the role before it
+reaches the model. The Bot still connects, answers and calls tools, but it doesn't follow its role.
+This page gives, for each of those frameworks, the few lines you add to your own agent so its model
+is told the role, once, on every run. The tool guidance comes on the person's message, which every
+adapter keeps ([What your agent is sent](#what-your-agent-is-sent)).
 
 Each snippet below was tested end to end against OpenBot, on the framework's official AG-UI example
 with the snippet added and nothing else: the model was told the role and the tool guidance exactly
@@ -16,10 +17,18 @@ linked from each.
 
 ## What your agent is sent
 
-Every run starts `messages` with two system messages:
+Every run starts `messages` with the Bot's role, a system message with the id
+`standing-role:<bot id>`.
 
-1. the Bot's role, id `standing-role:<bot id>`;
-2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
+The guidance on the apps and tools the Bot may use, when it has any, comes on the person's message,
+after their words, between `<your_tools>` and `</your_tools>`. It is said on the first message of
+a conversation and again only when what the Bot may use changes, with a line saying the new list
+replaces the earlier one. Claude Code tells its model about its tools the same way, in the
+conversation rather than in the system prompt. Every adapter hands the person's message to its
+model, so a Bot whose adapter drops system messages still learns which tools it holds. A run that
+has no message from the person to carry it, such as one carried on in the middle of a turn after
+the Bot's tools changed, sends the guidance as a system message after the role instead, id
+`granted-tools:<bot id>`.
 
 Every skill the Bot can use is listed, by name and description, in the description of one tool in
 `tools`, `openbot_load_skill`, which your agent calls with a skill's name to read its instructions.
@@ -850,28 +859,50 @@ or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Ag
 ## Agno
 
 Agno's AG-UI interface hands your agent only the newest user message and any tool results after it.
-Keep the run's system messages from the request with an HTTP middleware, and add them to your agent's
-instructions, which Agno accepts as a function
+OpenBot tells a Bot its tools on your message where they first change, so on a later message (your
+answer to the Bot's question, say) your agent would not see them. Keep the run's system messages,
+and the tools an earlier message told, from the request with an HTTP middleware, and add them to
+your agent's instructions, which Agno accepts as a function
 ([Agno: instructions via a function](https://docs.agno.com/context/agent/instructions-via-function),
 [AgentOS: custom middleware](https://docs.agno.com/agent-os/middleware/custom)). Add this after
 `app = agent_os.get_app()`:
 
 ```python
 # Agno's AG-UI interface hands the agent only the newest user message, so the system messages a
-# client sends (in OpenBot, the Bot's role and its guidance on its tools) never reach the model.
-# Keep them for the request, and make them part of the agent's instructions.
+# client sends (in OpenBot, the Bot's role) never reach the model, nor what an earlier message
+# said (in OpenBot, the Bot's tools, told on the message where they first change). Keep both for
+# the request, and make them part of the agent's instructions.
+import re
 from contextvars import ContextVar
 
 from fastapi import Request
 
 client_instructions: ContextVar[list[str]] = ContextVar("client_instructions", default=[])
+YOUR_TOOLS = re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S)
+
+
+def text_of(message):
+    content = message.get("content") or ""
+    if isinstance(content, str):
+        return content
+    return "".join(part.get("text", "") for part in content if isinstance(part, dict))
+
+
+def tools_said_before(messages):
+    said = [YOUR_TOOLS.findall(text_of(m)) for m in messages if m.get("role") == "user"]
+    if said and not said[-1]:
+        for found in reversed(said[:-1]):
+            if found:
+                return [found[-1]]
+    return []
 
 
 @app.middleware("http")
 async def keep_client_instructions(request: Request, call_next):
     if request.method == "POST" and request.url.path.endswith("/agui"):
         messages = (await request.json()).get("messages") or []
-        client_instructions.set([m["content"] for m in messages if m.get("role") == "system"])
+        system = [m["content"] for m in messages if m.get("role") == "system"]
+        client_instructions.set(system + tools_said_before(messages))
     return await call_next(request)
 
 

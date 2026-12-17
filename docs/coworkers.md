@@ -192,9 +192,10 @@ Endpoint registration uses target checks. Cloud metadata addresses are refused u
 ### What your agent is sent
 
 Every run carries the Bot's standing role as the first message of `messages`, a system message with
-the id `standing-role:<bot id>`, and then what the Bot may use as a second system message,
-`granted-tools:<bot id>`. Your agent is sent each once, on every run, including the runs that carry
-a turn on after one of OpenBot's tools answered. OpenBot's tools arrive in `tools`; when your agent
+the id `standing-role:<bot id>`, once, including the runs that carry a turn on after one of
+OpenBot's tools answered. What the Bot may use comes on the person's message, between
+`<your_tools>` and `</your_tools>`: on the conversation's first message, and again only when it
+changes ([What your agent is sent](agent-frameworks.md#what-your-agent-is-sent)). OpenBot's tools arrive in `tools`; when your agent
 calls one, it ends its run with the call unanswered, and OpenBot runs it and sends the result in
 the next run.
 
@@ -215,8 +216,8 @@ organization's precedence over the person's, as the standing role says
 ([Instructions for every Bot](#instructions-for-every-bot)). A caller's own context entry under
 either name is dropped.
 
-Some frameworks' AG-UI adapters drop the system messages that carry the Bot's role and tool
-guidance. [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
+Some frameworks' AG-UI adapters drop the system message that carries the Bot's role.
+[Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
 An endpoint that declares `openbot.runGuidance` in its AG-UI capabilities is sent both as context
 entries instead, and its receiver gives them full weight only to a caller it trusts:
 [give OpenBot a trusted path](agent-frameworks.md#give-openbot-a-trusted-path).
@@ -301,8 +302,8 @@ def chat(state: State):
     return {"messages": [reply]}
 ```
 
-The tool guidance stays in your graph's messages as a system message, so your model is told the
-role and the guidance once each.
+The tool guidance stays in your graph's messages, on the person's message, so your model is told
+the role and the guidance once each.
 
 ## What a role does not grant
 
