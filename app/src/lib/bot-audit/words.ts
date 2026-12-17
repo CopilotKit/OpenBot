@@ -5,6 +5,7 @@ import type {
   BotRunTrace,
   BotRunTraceStep,
 } from "@/lib/api/generated/model";
+import { subjectWords } from "@/lib/bot-admin/viewer-words";
 import { count, usd } from "@/lib/bot-usage/words";
 
 /**
@@ -17,6 +18,16 @@ import { count, usd } from "@/lib/bot-usage/words";
 /** An entry's sentence after its actor's name ("started a conversation"). */
 export function entryWords(entry: BotAuditEntry): string {
   return botAuditSentence(entry);
+}
+
+/** Who an entry is about, said to whoever reads the log: "You" when it was them (viewer-words.ts). */
+export function actorWords(
+  entry: Pick<BotAuditEntry, "actor">,
+  viewerId: string | null | undefined,
+): string {
+  return entry.actor.type === "person"
+    ? subjectWords(entry.actor, viewerId)
+    : entry.actor.name;
 }
 
 /** A duration as the prototype writes it: "640 ms", "2.1 s", "1 min 4 s". */
@@ -51,15 +62,26 @@ export function traceChips(
   ].filter(Boolean);
 }
 
-/** Who or what started a run, for its title. */
-export function traceStarter(trace: BotRunTrace): string {
-  return trace.person?.name ?? trace.routine?.name ?? "Someone";
+/** Who or what started a run, for its title: "You" when it was the viewer. */
+export function traceStarter(
+  trace: Pick<BotRunTrace, "person" | "routine">,
+  viewerId?: string | null,
+): string {
+  if (trace.person) return subjectWords(trace.person, viewerId);
+  return trace.routine?.name ?? "Someone";
 }
 
 /** The line under a trace's title: who, the Bot, when, and whose conversation. */
-export function traceMeta(trace: BotRunTrace, now = new Date()): string {
+export function traceMeta(
+  trace: Pick<
+    BotRunTrace,
+    "person" | "routine" | "botName" | "startedAt" | "startedBy" | "shared"
+  >,
+  now = new Date(),
+  viewerId?: string | null,
+): string {
   return [
-    traceStarter(trace),
+    traceStarter(trace, viewerId),
     trace.botName,
     whenWords(trace.startedAt, now),
     trace.startedBy === "routine"

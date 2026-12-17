@@ -43,6 +43,7 @@ import { Switch } from "@/components/ui/switch";
 import type { BotRoutineItemKind } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { subjectWords } from "@/lib/bot-admin/viewer-words";
 import {
   draftBotRoutineMutationOptions,
   setBotRoutineOnMutationOptions,
@@ -70,6 +71,7 @@ import {
   lastRunNeedsLook,
   postsInWords,
   runWords,
+  setUpByWords,
   startsFromApp,
   startsOnEvent,
   statusLine,
@@ -149,7 +151,7 @@ function RoutineList({
             // A routine just drafted opens at once, so its Test is right there.
             initiallyOpen={item.kind === "routine" && item.id === drafted}
             item={item}
-            mine={item.createdBy.id === me.data?.id}
+            viewerId={me.data?.id}
           />
         </div>
       ))}
@@ -283,13 +285,14 @@ function RoutineOrTriggerRow({
   botAdmin,
   initiallyOpen,
   item,
-  mine,
+  viewerId,
 }: {
   botId: string;
   botAdmin: boolean;
   initiallyOpen: boolean;
   item: BotRoutineRecord;
-  mine: boolean;
+  /** Who is looking, so whoever set it up reads "you" (viewer-words.ts). */
+  viewerId: string | undefined;
 }) {
   const control = useSwitch(botId, item);
   const [open, setOpen] = useState(initiallyOpen);
@@ -311,7 +314,7 @@ function RoutineOrTriggerRow({
   const posts =
     isRoutine && detail.data
       ? detail.data.destination.words
-      : postsInWords(item, mine);
+      : postsInWords(item, viewerId);
   // The app a routine listens to, where an app event starts it: its test uses your newest item there.
   const fromApp = isRoutine
     ? (detail.data?.startedBy?.appTitle ??
@@ -387,9 +390,7 @@ function RoutineOrTriggerRow({
       ) : null}
       <ItemFooter className="flex-wrap justify-start gap-1.5 pl-11">
         <Chip>{posts}</Chip>
-        <Chip>
-          {mine ? "Set up by you" : `Set up by ${item.createdBy.name}`}
-        </Chip>
+        <Chip>{`Set up by ${setUpByWords(item, viewerId)}`}</Chip>
         <span
           className={cn(
             "text-xs",
@@ -420,7 +421,7 @@ function RoutineOrTriggerRow({
             detailError={isRoutine ? detail.error : null}
             item={item}
             kind={control.kind}
-            mine={mine}
+            viewerId={viewerId}
           />
         </ItemFooter>
       ) : null}
@@ -456,7 +457,7 @@ function Details({
   detailError,
   item,
   kind,
-  mine,
+  viewerId,
 }: {
   botId: string;
   /** A routine's whole detail, where Bot Admin opens one; null for any other item, or while it loads. */
@@ -464,7 +465,7 @@ function Details({
   detailError: Error | null;
   item: BotRoutineRecord;
   kind: BotRoutineItemKind | null;
-  mine: boolean;
+  viewerId: string | undefined;
 }) {
   const does = detail?.instruction || item.does;
   // A routine an app event starts has no schedule to show or change: When says the app and its event.
@@ -511,7 +512,7 @@ function Details({
     ...(does ? [["Then", does] as [string, string]] : []),
     ...(item.partOf ? [["Part of", item.partOf.name] as [string, string]] : []),
     ...(detail ? [["Bot", RUNS_AS_BOT] as [string, string]] : []),
-    ["Set up by", mine ? "You" : item.createdBy.name],
+    ["Set up by", subjectWords(item.createdBy, viewerId)],
     [
       "Posts in",
       detail ? (
@@ -525,7 +526,7 @@ function Details({
           <PostsInMenu botId={botId} routine={detail} />
         </span>
       ) : (
-        postsInWords(item, mine).replace(/^Posts in /, "")
+        postsInWords(item, viewerId).replace(/^Posts in /, "")
       ),
     ],
   ];

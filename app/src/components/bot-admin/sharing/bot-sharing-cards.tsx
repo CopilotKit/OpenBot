@@ -31,6 +31,8 @@ import {
   levelOf,
   type SharingAudienceMember,
 } from "@/lib/bot-sharing/queries";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { memberRowWords } from "@/lib/bot-admin/viewer-words";
 import { failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -249,11 +251,12 @@ function MemberRow({
   member: SharingAudienceMember;
   children: React.ReactNode;
 }) {
+  const name = memberRowWords(member, useViewerId());
   return (
     <li className="flex min-h-9 items-center gap-2.5 py-1">
       <PrincipalAvatar member={member} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-foreground text-sm">{member.name}</span>
+        <span className="truncate text-foreground text-sm">{name}</span>
         {member.detail ? (
           <span className="truncate text-muted-foreground text-xs">
             {member.detail}

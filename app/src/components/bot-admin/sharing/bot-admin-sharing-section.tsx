@@ -22,6 +22,8 @@ import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { memberRowWords } from "@/lib/bot-admin/viewer-words";
 import {
   type BotSharingState,
   botSharingQueryOptions,
@@ -180,13 +182,14 @@ function MemberSharingRow({
   sharing: BotSharingState;
 }) {
   const titleId = useId();
+  const name = memberRowWords(member, useViewerId());
   return (
     <Item data-row="sharing-member" size="sm">
       <ItemMedia>
         <PrincipalAvatar className="size-8" member={member} />
       </ItemMedia>
       <ItemContent className="min-w-0">
-        <ItemTitle>{member.name}</ItemTitle>
+        <ItemTitle>{name}</ItemTitle>
         <ItemDescription>{sharingLine(sharing, member)}</ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -211,7 +214,7 @@ function MemberSharingRow({
               <span className="text-muted-foreground text-xs">
                 {`Access to ${agent.name}`}
               </span>
-              <PopoverTitle id={titleId}>{member.name}</PopoverTitle>
+              <PopoverTitle id={titleId}>{name}</PopoverTitle>
             </PopoverHeader>
             <PersonSharingSection
               botId={agent.id}

@@ -455,7 +455,7 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               // routines and triggers, Connectors from its apps' actions, Private computer from the
               // Bot, Sharing from who it is shared with, Audit from the audit log's retention.
               expect(await rowValues(page)).toMatchObject({
-                skills: "What it knows how to do. | 2 determined · 3 learned",
+                skills: "What it knows how to do. | 5 skills",
                 routines: "1 paused | 2 routines · 1 trigger",
                 connectors: "2 actions ask first | 2 apps",
                 computer: "One per person, only for this Bot. | On",

@@ -25,6 +25,7 @@ import {
   traceMeta,
   traceStarter,
 } from "@/lib/bot-audit/words";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { UsageFailure, useModelName } from "./usage-parts";
@@ -88,6 +89,7 @@ const FORMATS: readonly { format: BotTraceFormat; label: string }[] = [
 ];
 
 function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
+  const viewerId = useViewerId();
   const total = Math.max(
     1,
     trace.durationMs ?? 0,
@@ -102,10 +104,10 @@ function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
               Agent trace
             </span>
             <h2 className="font-semibold text-lg tracking-tight">
-              {traceStarter(trace)}
+              {traceStarter(trace, viewerId)}
             </h2>
             <span className="text-muted-foreground text-sm">
-              {traceMeta(trace)}
+              {traceMeta(trace, undefined, viewerId)}
             </span>
           </div>
           <TraceExport botId={botId} runId={trace.runId} />

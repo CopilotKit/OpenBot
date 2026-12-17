@@ -12,6 +12,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { subjectWords } from "@/lib/bot-admin/viewer-words";
 import {
   durationWords,
   stepKindWords,
@@ -41,6 +43,7 @@ import { SettingsReadCard } from "./settings-read-card";
  */
 
 function LogRow({ line }: { line: BotAuditLine }) {
+  const who = subjectWords({ id: line.whoId, name: line.who }, useViewerId());
   return (
     <Item className="flex-nowrap" data-entry={line.kind} size="sm">
       <ItemMedia>
@@ -49,7 +52,7 @@ function LogRow({ line }: { line: BotAuditLine }) {
       <ItemContent className="min-w-0">
         <ItemTitle className="w-full font-normal">
           <span className="min-w-0">
-            <strong className="font-medium">{line.who}</strong> {line.what}
+            <strong className="font-medium">{who}</strong> {line.what}
           </span>
         </ItemTitle>
         <ItemDescription>
@@ -172,10 +175,11 @@ export function BotAuditCard({
   const action =
     result?.action ?? (asked.action === "trace" ? "trace" : "list");
   const trace = result?.trace ?? null;
+  const viewerId = useViewerId();
   const title =
     action === "trace"
       ? trace
-        ? `Agent trace: ${trace.who ?? trace.botName}`
+        ? `Agent trace: ${trace.who ? subjectWords({ id: trace.whoId, name: trace.who }, viewerId) : trace.botName}`
         : "A run's trace"
       : "Audit log";
   const caption =

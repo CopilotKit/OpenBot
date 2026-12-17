@@ -8,6 +8,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import type {
   BotRoutineRecord,
   BotRoutineRunRecord,
@@ -16,6 +17,7 @@ import {
   kindLabel,
   lastRunNeedsLook,
   runWords,
+  setUpByWords,
   statusLine,
   summary,
 } from "@/lib/bot-routines/words";
@@ -125,6 +127,7 @@ function runsOf(value: unknown): BotRoutineRunRecord[] {
 
 /** One item, as its row on Routines & triggers says it. */
 export function BotRoutineRow({ item }: { item: BotRoutineRecord }) {
+  const viewerId = useViewerId();
   return (
     <Item
       data-item-kind={item.kind}
@@ -146,7 +149,7 @@ export function BotRoutineRow({ item }: { item: BotRoutineRecord }) {
             lastRunNeedsLook(item) ? "text-warning" : "text-muted-foreground",
           )}
         >
-          {statusLine(item)} · Set up by {item.createdBy.name}
+          {`${statusLine(item)} · Set up by ${setUpByWords(item, viewerId)}`}
         </p>
       </ItemContent>
     </Item>

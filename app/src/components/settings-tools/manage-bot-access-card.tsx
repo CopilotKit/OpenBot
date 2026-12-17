@@ -14,6 +14,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { accessCheckWords, rowWords } from "@/lib/bot-admin/viewer-words";
 import {
   AffectedRows,
   CardLabel,
@@ -99,13 +101,14 @@ const SOURCE_WORDS: Record<string, string> = {
 
 /** The owner, then each person and team, then everyone if it is open to the whole organization. */
 function SharedWithNow({ result }: { result: BotAccessResult }) {
+  const viewerId = useViewerId();
   const rows = [
     ...(result.owner
       ? [
           {
             key: `owner:${result.owner.id}`,
             team: false,
-            name: result.owner.name,
+            name: rowWords(result.owner, viewerId),
             role: "Owner",
           },
         ]
@@ -113,7 +116,7 @@ function SharedWithNow({ result }: { result: BotAccessResult }) {
     ...result.sharedWith.map((row) => ({
       key: `${row.type}:${row.id}`,
       team: row.type === "team",
-      name: row.name,
+      name: row.type === "team" ? row.name : rowWords(row, viewerId),
       role: roleWords(row.role),
     })),
     ...(result.openToEveryone
@@ -158,15 +161,18 @@ function SharedWithNow({ result }: { result: BotAccessResult }) {
 
 /** Each way it reaches one person, and the result; or that it isn't shared with them. */
 function CheckNow({ check }: { check: BotAccessCheckResult }) {
-  const first = check.name.split(" ")[0] ?? check.name;
+  const words = accessCheckWords(
+    { id: check.userId, name: check.name },
+    useViewerId(),
+  );
   return (
     <div>
-      <CardLabel>{`Access for ${check.name}`}</CardLabel>
+      <CardLabel>{words.region}</CardLabel>
       <CardRows>
         {check.role === null || check.sources.length === 0 ? (
           <Item size="sm">
             <ItemContent>
-              <ItemTitle>This Bot isn't shared with them.</ItemTitle>
+              <ItemTitle>{words.notShared}</ItemTitle>
             </ItemContent>
           </Item>
         ) : (
@@ -181,7 +187,7 @@ function CheckNow({ check }: { check: BotAccessCheckResult }) {
                         ? (via.team?.name ?? "A group")
                         : via.source === "everyone"
                           ? "Everyone in the organization"
-                          : check.name}
+                          : words.person}
                     </ItemTitle>
                     <ItemDescription>
                       {SOURCE_WORDS[via.source] ?? "Shared directly"}
@@ -198,7 +204,7 @@ function CheckNow({ check }: { check: BotAccessCheckResult }) {
             <Separator />
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>{`Result for ${first}`}</ItemTitle>
+                <ItemTitle>{words.result}</ItemTitle>
                 <ItemDescription>Most permissive wins</ItemDescription>
               </ItemContent>
               <ItemActions>

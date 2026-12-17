@@ -1,4 +1,5 @@
 import { formatDate, formatTime } from "@openbot/shared/time-text";
+import { objectWords, possessiveWords } from "@/lib/bot-admin/viewer-words";
 import { runSourceLabel } from "@/lib/routines/run-source";
 import type { BotRoutineRecord, BotRoutineRunRecord } from "./queries";
 
@@ -215,13 +216,25 @@ export function lastRunNeedsLook(item: BotRoutineRecord): boolean {
   );
 }
 
-/** Where its runs post, as the chip says it. Somebody else's conversation is never named. */
-export function postsInWords(item: BotRoutineRecord, isMine: boolean): string {
+/**
+ * Where its runs post, as the chip says it: "your conversation" to whoever set it up, their name to
+ * anyone else. Somebody else's conversation is never named by its title.
+ */
+export function postsInWords(
+  item: Pick<BotRoutineRecord, "postsIn" | "createdBy">,
+  viewerId: string | null | undefined,
+): string {
   if (item.postsIn.newEachRun) return "New conversation each run";
   if (item.postsIn.title) return `Posts in ${item.postsIn.title}`;
-  return isMine
-    ? "Posts in your conversation"
-    : `Posts in ${item.createdBy.name}'s conversation`;
+  return `Posts in ${possessiveWords(item.createdBy, viewerId)} conversation`;
+}
+
+/** Who set it up, in the "Set up by" line: "you" to them. */
+export function setUpByWords(
+  item: Pick<BotRoutineRecord, "createdBy">,
+  viewerId: string | null | undefined,
+): string {
+  return objectWords(item.createdBy, viewerId);
 }
 
 const RUN_WORDS: Partial<Record<string, string>> = {

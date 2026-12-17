@@ -42,6 +42,11 @@ import {
   botAccessQueryOptions,
   checkBotAccessQueryOptions,
 } from "@/lib/bot-access/queries";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import {
+  accessCheckWords,
+  type NamedPerson,
+} from "@/lib/bot-admin/viewer-words";
 import { failureSaid } from "@/lib/load-failure";
 import { personLabel } from "@/lib/people/deleted-user";
 import { teamPickerPagesQueryOptions } from "@/lib/teams/queries";
@@ -508,39 +513,37 @@ function AccessCheck({
         {failureSaid(check.error)}
       </p>
     );
-  return <AccessCheckRows check={check.data} name={person.name} />;
+  return <AccessCheckRows check={check.data} person={person} />;
 }
 
 export function AccessCheckRows({
   check,
-  name,
+  person,
 }: {
   check: BotAccessCheck;
-  name: string;
+  person: NamedPerson;
 }) {
-  const first = name.split(" ")[0] ?? name;
+  const words = accessCheckWords(person, useViewerId());
   return (
-    <section aria-label={`Access for ${name}`}>
-      <CheckRows check={check} first={first} name={name} />
+    <section aria-label={words.region}>
+      <CheckRows check={check} words={words} />
     </section>
   );
 }
 
 function CheckRows({
   check,
-  name,
-  first,
+  words: said,
 }: {
   check: BotAccessCheck;
-  name: string;
-  first: string;
+  words: ReturnType<typeof accessCheckWords>;
 }) {
   if (check.role === null || check.sources.length === 0) {
     return (
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>This Bot isn't shared with them.</ItemTitle>
+            <ItemTitle>{said.notShared}</ItemTitle>
           </ItemContent>
         </Item>
       </PageRows>
@@ -549,7 +552,7 @@ function CheckRows({
   return (
     <PageRows>
       {check.sources.map((via, index) => {
-        const words = viaWords(via, name);
+        const words = viaWords(via, said.person);
         return (
           <Fragment key={`${via.source}:${via.team?.id ?? index}`}>
             {index > 0 ? <Separator /> : null}
@@ -572,7 +575,7 @@ function CheckRows({
       <Separator />
       <Item size="sm">
         <ItemContent>
-          <ItemTitle>{`Result for ${first}`}</ItemTitle>
+          <ItemTitle>{said.result}</ItemTitle>
           <ItemDescription>Most permissive wins</ItemDescription>
         </ItemContent>
         <ItemActions>

@@ -38,7 +38,13 @@ import {
   botAuditLogQueryOptions,
   downloadBotCompliance,
 } from "@/lib/bot-audit/queries";
-import { entryWords, retentionWords, whenWords } from "@/lib/bot-audit/words";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import {
+  actorWords,
+  entryWords,
+  retentionWords,
+  whenWords,
+} from "@/lib/bot-audit/words";
 import { count } from "@/lib/bot-usage/words";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
@@ -183,6 +189,7 @@ function AuditRow({
 }) {
   const routine = entry.actor.type === "routine";
   const runId = entry.runId;
+  const who = actorWords(entry, useViewerId());
   return (
     // Side by side where there is room; on a phone the time and View trace go under the sentence.
     <Item
@@ -205,8 +212,7 @@ function AuditRow({
       <ItemContent className="min-w-0 flex-1 basis-40">
         <ItemTitle className="w-full font-normal">
           <span className="min-w-0">
-            <strong className="font-medium">{entry.actor.name}</strong>{" "}
-            {entryWords(entry)}
+            <strong className="font-medium">{who}</strong> {entryWords(entry)}
           </span>
         </ItemTitle>
       </ItemContent>
@@ -219,7 +225,7 @@ function AuditRow({
         </time>
         {entry.kind === "conversation" && runId ? (
           <Button
-            aria-label={`View trace: ${entry.actor.name} ${entryWords(entry)}`}
+            aria-label={`View trace: ${who} ${entryWords(entry)}`}
             onClick={() => onOpenTrace(runId)}
             size="sm"
             variant="outline"

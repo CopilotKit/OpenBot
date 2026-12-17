@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
-import { IconX } from "@/components/icons";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -59,28 +58,23 @@ export function BotAdminBotPage({
     <PageShell
       width={width}
       action={
-        <div className="flex items-center gap-2">
-          {bot ? (
-            <Button
-              render={(props) => (
-                <Link {...props} search={{ agent: bot.id }} to="/channel/new" />
-              )}
-              size="lg"
-            >
-              Open chat
-            </Button>
-          ) : null}
+        bot ? (
           <Button
-            aria-label="Close this Bot and go back to Bot admin"
-            render={(props) => <Link {...props} to="/bot-admin" />}
-            size="icon-lg"
-            title="Back to Bot admin"
-            variant="outline"
+            render={(props) => (
+              <Link {...props} search={{ agent: bot.id }} to="/channel/new" />
+            )}
+            size="lg"
           >
-            <IconX />
+            Open chat
           </Button>
-        </div>
+        ) : null
       }
+      // Its one way out, as the prototype draws it: the X, never a Back as well.
+      close={{
+        label: "Close this Bot and go back to Bot admin",
+        linkProps: { to: "/bot-admin" },
+        title: "Back to Bot admin",
+      }}
       description={bot ? <BotLines agent={bot} /> : undefined}
       media={
         bot ? (

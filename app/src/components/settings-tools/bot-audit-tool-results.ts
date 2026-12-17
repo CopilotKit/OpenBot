@@ -10,6 +10,8 @@ export type BotAuditLine = {
   kind: string;
   at: string;
   who: string;
+  /** The person's id where a person did it, so the card says "You" to them. */
+  whoId: string | null;
   what: string;
   runId: string | null;
   shared: boolean;
@@ -31,6 +33,8 @@ export type BotAuditTrace = {
   botName: string;
   startedBy: string;
   who: string | null;
+  /** The person's id where a person started it, so the card says "You" to them. */
+  whoId: string | null;
   shared: boolean;
   startedAt: string;
   durationMs: number | null;
@@ -97,6 +101,7 @@ function logOf(value: unknown): BotAuditResult["log"] {
             kind: text(entry.kind) ?? "change",
             at,
             who,
+            whoId: text(entry.whoId),
             what,
             runId: text(entry.runId),
             shared: entry.shared === true,
@@ -120,6 +125,7 @@ function traceOf(value: unknown): BotAuditResult["trace"] {
     botName: text(value.botName) ?? "",
     startedBy: text(value.startedBy) ?? "person",
     who: text(value.who),
+    whoId: text(value.whoId),
     shared: value.shared === true,
     startedAt,
     durationMs: orNull(value.durationMs),

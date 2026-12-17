@@ -24,6 +24,8 @@ import {
   perDaySummary,
   type Tile,
 } from "@/lib/bot-usage/words";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { rowWords } from "@/lib/bot-admin/viewer-words";
 import { ClientError } from "@/lib/client";
 import { botAdminQueryOptions } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -246,6 +248,7 @@ export function MostActiveRows({
   people: readonly { personId: string; name: string; conversations: number }[];
 }) {
   const most = Math.max(1, ...people.map((person) => person.conversations));
+  const viewerId = useViewerId();
   return (
     <ol aria-label="Most active" className="contents">
       {people.map((person, index) => (
@@ -260,7 +263,12 @@ export function MostActiveRows({
             </ItemMedia>
             <ItemContent className="min-w-0 gap-1.5">
               <ItemTitle className="w-full">
-                <span className="min-w-0 truncate">{person.name}</span>
+                <span className="min-w-0 truncate">
+                  {rowWords(
+                    { id: person.personId, name: person.name },
+                    viewerId,
+                  )}
+                </span>
               </ItemTitle>
               <div
                 aria-hidden

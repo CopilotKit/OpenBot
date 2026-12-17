@@ -19,6 +19,11 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { statusFill } from "@/components/ui/status-tint";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import {
+  memberRowWords,
+  sharingChangedWords,
+} from "@/lib/bot-admin/viewer-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import {
@@ -151,6 +156,7 @@ function PrincipalRow({
   sharing: SharingRead;
 }) {
   const now = principalSharing(sharing, principal);
+  const viewerId = useViewerId();
   const Mark = principal.type === "team" ? IconUsersGroup : IconUser;
   return (
     <CardRows>
@@ -166,7 +172,9 @@ function PrincipalRow({
           <Mark />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle>{principal.name}</ItemTitle>
+          <ItemTitle>
+            {memberRowWords({ principal, name: principal.name }, viewerId)}
+          </ItemTitle>
           <ItemDescription className="line-clamp-none">
             {`Shared conversations: ${sharing.shareConversations ? now.level : "Off for this Bot"}. Learning: ${sharing.shareLearning ? learningSaid(now.learning) : "Off for this Bot"}.`}
           </ItemDescription>
@@ -223,6 +231,7 @@ export function ManageBotSharingCard({
         : "Sharing off";
   const lines = result ? changedLines(result) : [];
   const done = result !== null && state === "done";
+  const viewerId = useViewerId();
   return (
     <BotCardFrame
       bot={bot}
@@ -231,7 +240,7 @@ export function ManageBotSharingCard({
           ? action === "read"
             ? "How its conversations and what it learns are shared."
             : action === "set_for" && result.action === "set_for"
-              ? `${result.principal.name}’s sharing, changed.`
+              ? sharingChangedWords(result.principal, viewerId)
               : "Its sharing, changed."
           : undefined
       }

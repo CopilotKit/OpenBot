@@ -659,7 +659,8 @@ minutes.
 
 - **Back.** The back link at the top of a page goes back to where you came from. A page you opened
   from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
-  that conversation, and it takes you back there. In OpenBot Desktop,
+  that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
+  admin, has that instead of a back link. In OpenBot Desktop,
   ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
   and forward buttons.
 - **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
@@ -871,15 +872,20 @@ library included, shares it with nobody. See "Organizing Bots in folders" in
 Press a Bot to open it. It opens for whoever sets the Bot up: its owner, its Bot admins and the
 organization's admins. Anybody else it is shared with opens the Bot's own page instead. A Bot has six
 tabs, each with its own address, so you can link to it. **Open chat** starts a conversation with the
-Bot, and the close button goes back to Bot admin.
+Bot, and the close button goes back to Bot admin. The close button is its only way out, so a Bot
+opened from a conversation has no back link to it as well. Wherever a Bot admin screen or card names
+you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a list.
 
 - **Overview**: its instructions, then a row for each thing set on it, saying what it is and its
   current answer, and opening the tab or page that changes it:
   - **Model**: its default model, for every new conversation and routine, and the models people may
     switch to in a conversation.
-  - **Skills**: what it knows how to do. Opens **Instructions & skills**.
-  - **Routines & triggers**: the work it starts by itself. Opens **Routines & triggers**.
-  - **Connectors**: the apps it can use, and when it asks first. Opens **Connectors**.
+  - **Skills**: what it knows how to do, as a count ("No skills", "1 skill", "3 skills"). Opens
+    **Instructions & skills**.
+  - **Routines & triggers**: the work it starts by itself ("2 routines · 1 trigger", or "No
+    routines or triggers"). Opens **Routines & triggers**.
+  - **Connectors**: the apps it can use ("No apps", "3 apps"), and when it asks first. Opens
+    **Connectors**.
   - **Private computer**: "One per person, only for this Bot", **On** or **Off**: each person gets a
     computer of their own that only this Bot uses. Opens **Connectors**, where it is switched.
   - **Sharing**: who can use it. Opens **Sharing**.

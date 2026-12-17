@@ -7,6 +7,8 @@ import { IconDownload, IconInfoCircle } from "@/components/icons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { byLine } from "@/lib/bot-admin/viewer-words";
 import {
   deleteBotSkillFileMutationOptions,
   replaceBotInstructionsMutationOptions,
@@ -35,17 +37,14 @@ function day(iso: string | null | undefined): string | null {
   return formatDate(iso, { month: "short", day: "numeric" }) || null;
 }
 
-/** "edited by Maya Chen Dec 7", from whoever and whenever the server knows. */
+/** "edited by Maya Chen Dec 7", or "edited by you Dec 7" to Maya, from what the server knows. */
 function editedLine(
   word: string,
-  by: { name: string | null } | null,
+  by: { id: string; name: string | null } | null,
   at: string | null,
+  viewerId: string | undefined,
 ): string | null {
-  const parts = [by?.name ? `${word} by ${by.name}` : null, day(at)].filter(
-    Boolean,
-  );
-  if (parts.length === 0) return null;
-  return by?.name ? parts.join(" ") : `${word} ${parts.join(" ")}`;
+  return byLine(word, by, day(at), viewerId);
 }
 
 function isMarkdown(path: string) {
@@ -133,8 +132,14 @@ export function InstructionsFileView({
 }) {
   const save = useMutation(replaceBotInstructionsMutationOptions(queryClient));
   const [draft, setDraft] = useState<string | null>(null);
+  const viewerId = useViewerId();
   const edited = instructions.edited
-    ? editedLine("edited", instructions.editedBy, instructions.editedAt)
+    ? editedLine(
+        "edited",
+        instructions.editedBy,
+        instructions.editedAt,
+        viewerId,
+      )
     : null;
   const meta = [
     "The Bot's system prompt. Applies to every conversation",
@@ -257,13 +262,14 @@ function skillMeta(
   skill: BotDeterminedSkillFolder,
   file: BotSkillFile,
   pages: number | null,
+  viewerId: string | undefined,
 ): string {
   if (file.path !== "SKILL.md")
     return pages !== null
       ? `Reference file · ${pages} ${pages === 1 ? "page" : "pages"}`
       : "Reference file";
   const parts = [
-    editedLine("Edited", skill.editedBy, skill.editedAt),
+    editedLine("Edited", skill.editedBy, skill.editedAt, viewerId),
     skill.otherBots > 0
       ? `also on ${skill.otherBots} other ${skill.otherBots === 1 ? "Bot" : "Bots"}`
       : !skill.ownBot
@@ -303,6 +309,7 @@ export function SkillFileView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pages, setPages] = useState<number | null>(null);
   const [unreadable, setUnreadable] = useState(false);
+  const viewerId = useViewerId();
   const isSkill = file.path === "SKILL.md";
   const text = content.data?.kind === "text" ? content.data.text : null;
   const bytes = content.data?.kind === "bytes" ? content.data.bytes : null;
@@ -388,7 +395,7 @@ export function SkillFileView({
     <article className="flex flex-col gap-3" data-determined-file={shape}>
       <FileHeader
         actions={actions}
-        meta={skillMeta(skill, file, shape === "pdf" ? pages : null)}
+        meta={skillMeta(skill, file, shape === "pdf" ? pages : null, viewerId)}
         path={`/${path}`}
         scope={DETERMINED_SCOPE}
         title={isSkill ? skill.title : name}
