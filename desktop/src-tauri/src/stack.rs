@@ -1700,7 +1700,7 @@ pub const PICKED_HARNESS: Alone = Alone {
 
 /**
 The image `alone` runs, as the start command resolves it with the settings in `.env` now: what
-[`recreate_harness`] is about to run with `--pull never`.
+[`recreate_harness`] is about to start with `--pull never`.
 */
 pub fn image_of(
     engine: &Address,

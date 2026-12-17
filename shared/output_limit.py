@@ -8,7 +8,7 @@ in output-limit.ts and the table's `sources`.
 In short: Claude is asked for the model's own largest answer; a capped step is sent once more with
 the model's largest where its request named less (never when an operator set the cap); then carried
 on up to three times with a hidden note (`CARRY_ON`), its words joined in the one message the person
-reads; a tool call the cap cut off part way is never run; the person is told only once all of that
+reads; a tool call the cap cut off part way is never carried out; the person is told only once all of that
 is used up (`OutputLimitError`).
 """
 

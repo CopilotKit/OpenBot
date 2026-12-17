@@ -92,7 +92,7 @@ pub fn installed_images(root: &Path) -> Option<Vec<String>> {
 
 /**
 The images of [`installed_images`] that the installation in `root` still runs: all of them but a
-plan image it does not run as its picked Bot ([`plan_images`]).
+plan image it does not start as its picked Bot ([`plan_images`]).
 
 Every install pulled both plan images while each was pulled for every sign-in, and the Python
 LangGraph one was also the default Bot, so an update that went by the record alone would download

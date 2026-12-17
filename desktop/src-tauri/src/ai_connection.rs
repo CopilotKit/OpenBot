@@ -80,7 +80,7 @@ pub const CLAUDE_SIGN_IN_FILE_ENV: &str = "OPENBOT_CLAUDE_SIGN_IN_FILE";
 /**
 A Claude plan's sign-in, as this app hands it to the server: `{"version":1,"accessToken":"…"}`, in
 the sign-in folder Compose mounts into the server at `/openbot`, readable by the person alone. `{}`
-when the connection is not a Claude plan, so no token is left on disk for a later run to pick up.
+when the connection is not a Claude plan, so no token is left on disk for a later conversation to pick up.
 
 The token is the one `claude setup-token` issues, which the credential store keeps; this file is
 only how the server, in its container, is handed it. It is read on every model call, so a sign-in
@@ -1014,8 +1014,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+            // A regular file the person alone can read and write.
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions(),
+                std::fs::Permissions::from_mode(0o100600)
+            );
         }
 
         // Signed in again while on the plan: handed over at once, no restart.

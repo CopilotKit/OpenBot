@@ -492,9 +492,9 @@ _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
 MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS, MODEL_USAGE_SHAPES = _load()
 
-# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one taken where
-# no route is known at all (`DEFAULT_ROOM_RULE`); every route names its own. Why, in `roomRuleFor`
-# (shared/context-room.ts).
+# The kinds of rule a route keeps a long conversation's history by (`ROOM_RULE_KINDS`), and the one
+# taken where no route is known at all (`DEFAULT_ROOM_RULE`); every route names its own. Why, in
+# `roomRuleFor` (shared/context-room.ts).
 ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "compact")
 # How a `compact` rule's compaction is asked for (`COMPACTIONS`).
 COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
@@ -618,8 +618,8 @@ FAMILY_ROOM_RULES = _load_family_room_rules()
 
 
 def room_rule_of(route: dict[str, Any] | None, model: str | None = None) -> dict[str, Any]:
-    """The rule a run keeps a long history by: its model's family's on any host where the table
-    names one, else its route's, else `clear` (`roomRuleOf`, which says why)."""
+    """The rule a conversation keeps its long history by: its model's family's on any host where
+    the table names one, else its route's, else `clear` (`roomRuleOf`, which says why)."""
     family = family_of(model)
     name = (
         (FAMILY_ROOM_RULES.get(family) if family is not None else None)

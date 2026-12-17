@@ -587,7 +587,7 @@ _STREAM_ERROR = re.compile(r'^event:\s*error\b|"type"\s*:\s*"error"|"error"\s*:\
 
 # The header a caller of OpenBot's model gateway sends with a call nobody waits on: "background".
 CALL_HEADER = "x-openbot-call"
-# `openbot.model-fallback`'s category when a run moved because its model was at capacity.
+# `openbot.model-fallback`'s category when a turn moved because its model was at capacity.
 OVERLOADED_CATEGORY = "overloaded"
 # How many overloads in a row move a call a person waits on to the fallback model: Claude Code's 3.
 OVERLOADS_BEFORE_FALLBACK: int = OVERLOAD["inARowBeforeFallback"]

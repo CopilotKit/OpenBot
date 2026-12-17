@@ -28369,13 +28369,16 @@ fn main() {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(
-                root.join(openbot_desktop_lib::ai_connection::CLAUDE_SIGN_IN_FILE),
-            )
-            .unwrap()
-            .permissions()
-            .mode();
-            assert_eq!(mode & 0o777, 0o600, "case={case}: {mode:o}");
+            // A regular file the person alone can read and write.
+            assert_eq!(
+                std::fs::metadata(
+                    root.join(openbot_desktop_lib::ai_connection::CLAUDE_SIGN_IN_FILE),
+                )
+                .unwrap()
+                .permissions(),
+                std::fs::Permissions::from_mode(0o100600),
+                "case={case}"
+            );
         }
         // Each Bot's computer goes on the network the server container is on.
         assert_eq!(
