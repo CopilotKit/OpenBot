@@ -683,6 +683,9 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/learning-proposals/{proposalId}/reject: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-proposals~1{proposalId}~1reject' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-insights/{insightId}/evidence: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-insights~1{insightId}~1evidence' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-runs: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-runs' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/{learnedScope}/{skillName}: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned~1{learnedScope}~1{skillName}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/global/{skillName}/move-to-determined: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned~1global~1{skillName}~1move-to-determined' }
   /api/v2/organizations/{organizationId}/people/{personId}/memories: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memories' }
   /api/v2/organizations/{organizationId}/people/{personId}/memories/{memoryId}: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memories~1{memoryId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/memory-sources: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-sources' }

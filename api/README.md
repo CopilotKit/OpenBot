@@ -39,6 +39,7 @@ not touch the same lines:
 | `browsers.yaml` | A Bot's browser and a person's own OpenBot browser |
 | `passwords-and-recorder.yaml` | Sign-in requests, saved logins and the Recorder |
 | `learning.yaml` | OpenBot's side of Automatic learning: Learning settings, each person's spaces and sharing choices, sharing requests, and the skills delivered to Bots |
+| `bot-admin-learning.yaml` | Bot Admin's `learned/` folder: a Bot's own learned skills and each person's own, reading, editing and forgetting them |
 | `memory.yaml` | A person's memories and memory sources |
 | `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
