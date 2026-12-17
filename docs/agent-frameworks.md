@@ -816,11 +816,27 @@ from pathlib import Path
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 
+def _text(content):
+    """A message's text: a string, or its text parts joined."""
+    if isinstance(content, str):
+        return content
+    parts = [getattr(part, "text", None) for part in content or []]
+    return "".join(parts) if parts and all(isinstance(p, str) for p in parts) else ""
+
+
+def _note(message):
+    """Whether a message is a note the app added for the model, not the person's words: in the
+    user role, its whole text in <system-reminder> tags, as Claude Code marks its own."""
+    text = _text(message.content).strip()
+    return message.role == "user" and text.startswith("<system-reminder>") and text.endswith("</system-reminder>")
+
+
 class SystemMessagesAdapter(ClaudeAgentAdapter):
     """ClaudeAgentAdapter that gives Claude the run's system messages as its system prompt.
 
     The adapter sends Claude only the last message of a run, so the system messages a
-    client sends never reach it. This puts them ahead of your own system_prompt on every
+    client sends never reach it, nor a note the app sends just before the person's message
+    (OpenBot's working rules). This puts them ahead of your own system_prompt on every
     run, whether that is text, a file or Claude Code's preset. Text goes to Claude Code in
     a file, because the SDK passes a prompt string as one command-line argument and a
     long one stops Claude Code from starting ("Argument list too long").
@@ -836,7 +852,9 @@ class SystemMessagesAdapter(ClaudeAgentAdapter):
         if getattr(self, "_run_guidance", False):
             return options
         messages = input_data.messages if input_data else []
-        system = "\n\n".join(dict.fromkeys(m.content for m in messages if m.role == "system" and m.content))
+        told = [m.content for m in messages if m.role == "system" and m.content]
+        told += [_text(m.content).strip() for m in messages[:-1] if _note(m)]
+        system = "\n\n".join(dict.fromkeys(told))
         own = options.system_prompt
         if isinstance(own, dict) and own.get("type") == "preset":
             # Claude Code's own prompt stays; the system messages come first in what is added to it.
@@ -858,7 +876,9 @@ class SystemMessagesAdapter(ClaudeAgentAdapter):
 ```
 
 It puts the run's system messages ahead of your own `system_prompt`, on every run, in one file per
-conversation in a folder only your server's user can read. With Claude Code's preset, they go first
+conversation in a folder only your server's user can read, and with them the notes OpenBot sends just
+before the person's message (its working rules, wrapped in `<system-reminder>` tags), which the adapter
+would drop too. With Claude Code's preset, they go first
 in the text added to it (`append`). It keeps working when you move to 0.3.0 or later; once you turn
 on `run_guidance` there, it steps aside and the adapter tells Claude the role itself, and you can
 delete the file. The prompt goes in a file because
