@@ -122,15 +122,18 @@ export function problems(
   named: Readonly<Record<string, Ruleset | undefined>>,
 ): string[] {
   const out: string[] = [];
-  const groups: { label: string; ruleset: Ruleset | undefined; key?: string }[] =
-    [
-      { label: `ruleset ${main.id}`, ruleset: main },
-      ...rulesetsNamed(listed).map((name) => ({
-        label: `ruleset "${name}"`,
-        ruleset: named[name],
-        key: name,
-      })),
-    ];
+  const groups: {
+    label: string;
+    ruleset: Ruleset | undefined;
+    key?: string;
+  }[] = [
+    { label: `ruleset ${main.id}`, ruleset: main },
+    ...rulesetsNamed(listed).map((name) => ({
+      label: `ruleset "${name}"`,
+      ruleset: named[name],
+      key: name,
+    })),
+  ];
   for (const { label, ruleset, key } of groups) {
     const own: Listed = {
       checks: listed.checks.filter((check) => check.ruleset === key),

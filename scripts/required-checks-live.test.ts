@@ -133,7 +133,9 @@ describe("a check posted from outside this repository is required by a ruleset n
     ]);
     const result = check(MAIN, OLD);
     expect(result.exit).toBe(1);
-    expect(result.out).toContain("lets OrganizationAdmin, RepositoryRole 5 bypass it");
+    expect(result.out).toContain(
+      "lets OrganizationAdmin, RepositoryRole 5 bypass it",
+    );
     // And this repository's list, naming the ruleset the check belongs in, fails while that ruleset
     // is not made: the check is still in the main one, and nothing is named "server compatibility".
     const now = check(MAIN, OWN);
@@ -143,9 +145,7 @@ describe("a check posted from outside this repository is required by a ruleset n
   });
 
   test("with the server's check in a ruleset of its own that nobody can bypass, the list matches", () => {
-    expect(problems(OWN, MAIN_AFTER, { [SERVER]: SERVER_RULESET })).toEqual(
-      [],
-    );
+    expect(problems(OWN, MAIN_AFTER, { [SERVER]: SERVER_RULESET })).toEqual([]);
     const result = check(MAIN_AFTER, OWN, [SERVER_RULESET, NO_BYPASS]);
     expect(result.exit).toBe(0);
     expect(result.out).toContain(`matches ruleset 28439267 and "${SERVER}"`);
