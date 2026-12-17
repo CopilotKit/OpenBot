@@ -2254,6 +2254,8 @@ export * from "./tooManyRequestsResponse";
 export * from "./tooManyWindowsComputerEnrollmentCodesResponse";
 export * from "./transcription";
 export * from "./transcriptionUpload";
+export * from "./transferBotOwnershipHeaders";
+export * from "./transferBotOwnershipRequest";
 export * from "./translateApprovalRulesHeaders";
 export * from "./translateBotGrantsHeaders";
 export * from "./translateBoundaryHeaders";
