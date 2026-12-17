@@ -864,6 +864,44 @@
       }
     },
     {
+      "name": "Anthropic, a stream's last message_delta with adaptive thinking: the thinking part of the output is counted",
+      "source": "claude-opus-5-5 with thinking {type: adaptive}, effort high, streamed through the model gateway, 2026-12-16: the final message_delta's usage, as sent; platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost names usage.output_tokens_details.thinking_tokens (read 2026-12-16)",
+      "route": "anthropic-api",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 89,
+        "cache_read_input_tokens": 7332,
+        "output_tokens": 284,
+        "output_tokens_details": { "thinking_tokens": 161 }
+      },
+      "expect": {
+        "input_tokens": 4,
+        "output_tokens": 284,
+        "cache_read_input_tokens": 7332,
+        "cache_write_input_tokens": 89,
+        "reasoning_tokens": 161
+      }
+    },
+    {
+      "name": "Claude plan sign-in: the same Messages answer, its thinking counted the same way",
+      "source": "the Claude plan route speaks Anthropic's Messages API (shape anthropic); platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost (read 2026-12-16)",
+      "route": "claude-plan",
+      "usage": {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 7421,
+        "cache_creation_input_tokens": 376,
+        "output_tokens": 310,
+        "output_tokens_details": { "thinking_tokens": 0 }
+      },
+      "expect": {
+        "input_tokens": 2,
+        "output_tokens": 310,
+        "cache_read_input_tokens": 7421,
+        "cache_write_input_tokens": 376,
+        "reasoning_tokens": 0
+      }
+    },
+    {
       "name": "xAI, the Responses API: xAI's own example",
       "source": "docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing (read 2026-12-12), as published",
       "route": "xai-api",
