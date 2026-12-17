@@ -243,6 +243,7 @@ tags:
   - { name: Bot folders, description: "Part of Bot admin: the Org library an organization's admins curate, each person's own My bots, the folders inside both, and where each Bot sits. Folders only organize: a folder never shares a Bot, and moving one never changes who can see or use it." }
   - { name: Bot sharing, description: "Bot Admin: whether a Bot shares its conversations and what it learns with the people it is shared with, at which level for each person and team, the conversations a Bot shares with a person, and a conversation's private marker. A person's private chats are never shared. Offered only where getDeployment says botAdmin." }
   - { name: Bot Admin usage, description: "How much each Bot is used, for a Bot's Activity tab and Bot Admin home: conversations, people, runs and failures, the runs routines and check-ins started and the events their condition skipped, and estimated spend, over 7, 30 or 90 days beside the days before. Counts only, never what was written or answered." }
+  - { name: Bot Admin spend limit, description: "A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -826,6 +827,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}/tests/{testId}: { $ref: './bot-admin-routine-drafts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines~1{routineId}~1tests~1{testId}' }
   /api/v2/organizations/{organizationId}/bots/{botId}/usage: { $ref: './bot-admin-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1usage' }
   /api/v2/organizations/{organizationId}/bot-usage: { $ref: './bot-admin-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-usage' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/spend-limit: { $ref: './bot-admin-spend.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1spend-limit' }
 components:
   securitySchemes:
     webSession:
@@ -1548,6 +1550,13 @@ components:
             On PLAN_REQUIRED, where an owner or an admin goes in the browser to
             add a card, or to update it after a failed payment. Null for a
             member, who asks an admin.
+        resetsAt:
+          type: string
+          format: date-time
+          description: >-
+            On BOT_SPEND_LIMIT_REACHED, when the Bot's monthly spend limit
+            resets and it runs again without an admin raising it: 00:00 UTC on
+            the first of next month.
         addSeatUrl:
           type: [string, 'null']
           format: uri-reference
