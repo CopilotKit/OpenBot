@@ -20,6 +20,10 @@
  * Everything it reaches the app and the phone through is handed to it ({@link EventsDeps}); ./live-updates.ts hands it
  * the real ones. It imports nothing from the phone, so it can be tested without one.
  */
+import {
+  readSharedFrame,
+  type SharedLiveFrame,
+} from "./shared-conversation/live";
 import { fullJitter } from "./shared-copy/retry-wait";
 
 /** A conversation's activity, as much of it as the app reads. */
@@ -27,6 +31,8 @@ export type ConversationActivity = {
   channelId: string;
   organizationId?: string;
   deleted?: boolean;
+  /** A shared conversation: deleted, or the person taken out of it, the screen that has it open says so in place. */
+  shared?: boolean;
   busy?: boolean;
   /** Its newest message on one line, or null when it has none; absent when the message didn't say. */
   lastMessage?: string | null;
@@ -53,6 +59,8 @@ export type EventsHandlers = {
   onResync(): void;
   onActivity(activity: ConversationActivity): void;
   onDataChanged(change: DataChanged): void;
+  /** A shared conversation's turn, who has it open, or who is typing in it (./shared-conversation/live.ts). */
+  onShared?(frame: SharedLiveFrame): void;
   /** The socket couldn't open since the app came to the front: read again what may have changed, without it. */
   onUnavailable(): void;
 };
@@ -113,11 +121,13 @@ export function conversationView(
 export const EVENTS_PATH = "/conversation-events";
 
 /**
- * What the app reads on the socket, as its `capabilities` query names it (api/asyncapi.yaml): `dataChanged`. A server
- * sends it only to a socket that asks, since releases up to v0.0.7 read every message there as a conversation's. A
- * server from before it sends none, and the app reads when it opens, comes to the front, and on a pull.
+ * What the app reads on the socket, as its `capabilities` query names it (api/asyncapi.yaml), separated by spaces:
+ * `dataChanged`, and shared conversations (their activity, a Bot's turn, who has one open, who is typing), which the
+ * server tells no socket about that doesn't ask. Releases up to v0.0.7 read every message there as a conversation's,
+ * so a server sends each only to a socket that asks. A server from before them sends none, and the app reads when it
+ * opens, comes to the front, and on a pull.
  */
-export const CAPABILITIES = "data-changed";
+export const CAPABILITIES = "data-changed shared-conversations";
 
 /**
  * The longest to wait before opening a dropped socket again, growing to the last. Each wait is drawn at random up to
@@ -132,6 +142,7 @@ export function readMessage(
   | { kind: "resync" }
   | { kind: "changed"; change: DataChanged; organizationId?: string }
   | { kind: "activity"; activity: ConversationActivity }
+  | { kind: "shared"; frame: SharedLiveFrame; organizationId: string }
   | undefined {
   if (typeof data !== "string") return undefined;
   let parsed: unknown;
@@ -175,6 +186,7 @@ export function readMessage(
         channelId: message.channelId,
         ...(organizationId ? { organizationId } : {}),
         ...(message.deleted === true ? { deleted: true } : {}),
+        ...(message.shared === true ? { shared: true } : {}),
         ...(typeof message.busy === "boolean" ? { busy: message.busy } : {}),
         ...(lastMessage !== undefined ? { lastMessage } : {}),
         ...(lastMessageAt !== undefined ? { lastMessageAt } : {}),
@@ -182,6 +194,9 @@ export function readMessage(
       },
     };
   }
+  // A shared conversation's frames carry no channelId, so a release from before them never reads one as activity.
+  const shared = readSharedFrame(message);
+  if (shared) return { kind: "shared", ...shared };
   return undefined;
 }
 
@@ -300,6 +315,8 @@ export function watchEvents(
       if (read.kind === "resync") handlers.onResync();
       else if (read.kind === "changed") {
         if (ours(read.organizationId)) handlers.onDataChanged(read.change);
+      } else if (read.kind === "shared") {
+        if (ours(read.organizationId)) handlers.onShared?.(read.frame);
       } else if (ours(read.activity.organizationId))
         handlers.onActivity(read.activity);
     };
