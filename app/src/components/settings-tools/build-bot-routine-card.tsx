@@ -40,7 +40,13 @@ import { isObject, screenLinkOf, text } from "./skills-card-parts";
 
 type Action = "draft" | "get" | "change" | "test" | "test_result";
 
-const ACTIONS = new Set<string>(["draft", "get", "change", "test", "test_result"]);
+const ACTIONS = new Set<string>([
+  "draft",
+  "get",
+  "change",
+  "test",
+  "test_result",
+]);
 
 const actionOf = (value: unknown): Action | null =>
   typeof value === "string" && ACTIONS.has(value) ? (value as Action) : null;

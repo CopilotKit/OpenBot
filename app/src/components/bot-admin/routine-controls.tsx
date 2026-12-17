@@ -243,10 +243,7 @@ export function PostsInMenu({
             value={mode}
           >
             {CHOICES.map((choice) => (
-              <FieldLabel
-                htmlFor={`${ids}-${choice.value}`}
-                key={choice.value}
-              >
+              <FieldLabel htmlFor={`${ids}-${choice.value}`} key={choice.value}>
                 <Field orientation="horizontal">
                   <RadioGroupItem
                     id={`${ids}-${choice.value}`}

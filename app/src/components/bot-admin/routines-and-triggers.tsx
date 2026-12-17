@@ -209,10 +209,7 @@ function RoutineComposer({
           placeholder="Describe it, e.g. Every weekday at 9, summarize deals that changed overnight"
           value={description}
         />
-        <Button
-          disabled={draft.isPending || !description.trim()}
-          type="submit"
-        >
+        <Button disabled={draft.isPending || !description.trim()} type="submit">
           {draft.isPending ? "Creating…" : "Create"}
         </Button>
       </div>
@@ -458,7 +455,10 @@ function Details({
     [
       "Posts in",
       detail ? (
-        <span className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className="flex flex-wrap items-center justify-between gap-2"
+          key="posts-in"
+        >
           <span className="min-w-0 break-words" data-posts-in="">
             {destinationWords(detail)}
           </span>

@@ -449,6 +449,47 @@ A Bot can do the same when asked, with its `manage_bot_routines` tool: list them
 and pause or resume one. Pausing and resuming ask on the approval card every time, and never run in
 a routine.
 
+### Draft, test and switch on a routine (Bot Admin)
+
+At the top of **Routines & triggers** is a box: **Describe a routine or trigger**. Say what the Bot
+should do and when, in plain words ("Every weekday at 9, summarize deals that changed overnight"),
+and press **Create**. The Bot drafts it as a routine, paused, at the top of the list and open, with
+the note "New, from your description. Test it, then turn it on." If the words leave out something a
+routine needs, such as the hour, nothing is made and the line under the box says what to add. If
+they don't describe something to do on a schedule, it says so.
+
+An open routine shows **Runs** (when), **Then** (what it does), **Bot** (it runs as this Bot, with
+its instructions, skills and apps), and **Posts in**, with **Change**. Change offers three places
+for each run's answer:
+
+- **Same conversation every run**: one conversation with you, which every run adds to.
+- **New conversation each run**: a new conversation each time, titled from a template.
+  "{routine} · {date}" is the default; {routine} is the routine's name and {date} the run's date.
+- **One conversation per event**: runs about the same thing share a conversation. The **Event key**
+  picks which one, from the event that started the run, such as "{deal.id}". A new key starts a new
+  conversation, titled from the template, such as "Deal: {deal.name}".
+
+**Test** runs the routine now, as you, with your own accounts. Its output goes only to you, in a
+conversation of your own, and nothing is posted where its runs post. Before it runs, a warning says
+so: anything it writes to an app (an email sent, a record changed) really happens. Choose
+**Simulate writes** to have each write count as done for the test without being sent, or **Run for
+real**. When the test ends, a green panel says what it started with, the condition's answer, that
+the preview went only to you, and how many writes were simulated, with a link to the test
+conversation. A test that stops to ask you waits there, and the panel says so; a test that fails
+says why. Tests never show in the run history.
+
+When it does what you want, switch it on with its switch. The draft note goes, and it runs on its
+schedule from then on.
+
+A routine runs as the person who set it up, with their own accounts, whoever drafted or tested it
+since. When one of its steps would ask first and nobody is there, the run waits for that person in
+its conversation, with the question.
+
+A Bot can do the same when asked, with its `build_bot_routine` tool: draft one from a description,
+read one, change where it posts, test it, and read a test's result. Drafting, changing and testing
+ask on the approval card every time, offering only Allow once and Deny. Someone who isn't allowed to
+manage the Bot's routines is told so at once, and no card asks.
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the

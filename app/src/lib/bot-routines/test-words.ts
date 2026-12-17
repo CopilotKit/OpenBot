@@ -8,7 +8,8 @@ import type { BotRoutineDetailRecord, BotRoutineTestRecord } from "./queries";
  */
 
 /** The note on a drafted routine until it is switched on. */
-export const DRAFT_NOTE = "New, from your description. Test it, then turn it on.";
+export const DRAFT_NOTE =
+  "New, from your description. Test it, then turn it on.";
 
 /** What a description that isn't a routine gets back. */
 export const NOT_ROUTINE =
@@ -30,7 +31,9 @@ export function destinationWords(routine: BotRoutineDetailRecord): string {
       : "A new conversation each run";
   if (mode === "per_event")
     return [
-      eventKey ? `One conversation per ${eventKey}` : "One conversation per event",
+      eventKey
+        ? `One conversation per ${eventKey}`
+        : "One conversation per event",
       titleTemplate ? `, titled "${titleTemplate}"` : "",
     ].join("");
   return words.replace(/^Posts in /, "");
@@ -48,7 +51,8 @@ export function testedWhen(
   if (minutes < 60)
     return `Test run, ${minutes} minute${minutes === 1 ? "" : "s"} ago.`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Test run, ${hours} hour${hours === 1 ? "" : "s"} ago.`;
+  if (hours < 24)
+    return `Test run, ${hours} hour${hours === 1 ? "" : "s"} ago.`;
   const days = Math.round(hours / 24);
   return `Test run, ${days} day${days === 1 ? "" : "s"} ago.`;
 }

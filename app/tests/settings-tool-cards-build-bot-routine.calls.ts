@@ -83,7 +83,8 @@ export type Call = {
   result?: string;
 };
 
-const DESCRIPTION = "Every weekday at 9, summarize deals that changed overnight";
+const DESCRIPTION =
+  "Every weekday at 9, summarize deals that changed overnight";
 
 export const CALLS: Call[] = [
   {
@@ -112,7 +113,11 @@ export const CALLS: Call[] = [
     id: "call-build-routine-not-routine",
     ask: "Make it remember my coffee order.",
     tool: "build_bot_routine",
-    args: { action: "draft", botId: BOT, description: "Remember my coffee order" },
+    args: {
+      action: "draft",
+      botId: BOT,
+      description: "Remember my coffee order",
+    },
     state: "done",
     result: readResult({
       botId: BOT,

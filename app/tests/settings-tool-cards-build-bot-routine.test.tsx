@@ -194,9 +194,9 @@ test("drafted, not a routine, changed, tested and its result read as Routines & 
 
   // A description that isn't a routine makes nothing, and says so.
   expect(
-    nothing?.querySelector("[data-draft-outcome]")?.getAttribute(
-      "data-draft-outcome",
-    ),
+    nothing
+      ?.querySelector("[data-draft-outcome]")
+      ?.getAttribute("data-draft-outcome"),
   ).toBe("notRoutine");
   expect(nothing?.querySelector("[data-row=built-bot-routine]")).toBeNull();
 

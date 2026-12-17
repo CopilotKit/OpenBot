@@ -109,7 +109,8 @@ function keepDetail(
     (items) => {
       if (!items) return items;
       const at = items.findIndex(
-        (each) => each.id === routine.item.id && each.kind === routine.item.kind,
+        (each) =>
+          each.id === routine.item.id && each.kind === routine.item.kind,
       );
       if (at === -1) return [routine.item, ...items];
       return items.map((each, index) => (index === at ? routine.item : each));

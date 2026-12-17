@@ -65,6 +65,13 @@ let made: BotRoutineOrTrigger[] = [];
 const requests: string[] = [];
 const bodies: Record<string, unknown[]> = {};
 
+/** Keeps a request's body under the write it was. */
+async function keep(write: string, request: Request) {
+  const kept = bodies[write] ?? [];
+  kept.push(await request.json());
+  bodies[write] = kept;
+}
+
 /** A server that keeps what it was told: a drafted routine is listed from then on. */
 const server = setupServer(
   getListBotRoutinesAndTriggersMockHandler(() => {
@@ -73,17 +80,17 @@ const server = setupServer(
   }),
   getListBotRoutineOrTriggerRunsMockHandler(),
   getDraftBotRoutineMockHandler(async ({ request }) => {
-    (bodies.draft ??= []).push(await request.json());
+    await keep("draft", request);
     made = [DRAFTED.item];
     return getDraftBotRoutineResponseMock();
   }),
   getGetBotRoutineMockHandler(),
   getUpdateBotRoutineMockHandler(async ({ request }) => {
-    (bodies.update ??= []).push(await request.json());
+    await keep("update", request);
     return getUpdateBotRoutineResponseMock();
   }),
   getTestBotRoutineMockHandler(async ({ request }) => {
-    (bodies.test ??= []).push(await request.json());
+    await keep("test", request);
     return getTestBotRoutineResponseMock();
   }),
   getGetBotRoutineTestMockHandler(),
@@ -139,7 +146,10 @@ const rowOf = (element: HTMLElement) =>
 async function typeInto(field: HTMLElement, words: string) {
   const user = userEvent.setup({ document });
   await user.clear(field);
-  await user.type(field, words.replace(/[{[]/g, (bracket) => bracket + bracket));
+  await user.type(
+    field,
+    words.replace(/[{[]/g, (bracket) => bracket + bracket),
+  );
 }
 
 const composer = (view: ReturnType<typeof draw>) =>
@@ -248,9 +258,7 @@ test("Test warns first, then runs with the writes simulated, and the result show
   );
   expect(bodies.test).toEqual([{ writes: "simulated" }]);
   const ended = getGetBotRoutineTestResponseMock().test;
-  expect(requests).toContain(
-    `GET ${ROUTINES}/${DRAFT_ID}/tests/${ended.id}`,
-  );
+  expect(requests).toContain(`GET ${ROUTINES}/${DRAFT_ID}/tests/${ended.id}`);
   const panel = row.querySelector("[data-test-status]") as HTMLElement;
   expect(panel.textContent).toContain(ended.input);
   expect(panel.textContent).toContain(ended.gate.words);
@@ -318,9 +326,7 @@ test("a test that waits on you, or fails, says so with the reason", async () => 
           ?.getAttribute("data-test-status"),
       ).toBe(status),
     );
-    expect(row.querySelector("[data-test-status]")?.textContent).toContain(
-      why,
-    );
+    expect(row.querySelector("[data-test-status]")?.textContent).toContain(why);
     cleanup();
     queryClient.clear();
     made = [];
@@ -343,9 +349,11 @@ test("Change on Posts in sends where each run posts: one conversation per event,
   const radios = within(choices).getAllByRole("radio");
   expect(radios).toHaveLength(3);
   // The routine's own choice, a new conversation each run, is the one picked.
-  expect(
-    radios.map((radio) => radio.getAttribute("aria-checked")),
-  ).toEqual(["false", "true", "false"]);
+  expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "true",
+    "false",
+  ]);
 
   fireEvent.click(radios[2] as HTMLElement);
   const key = await view.findByRole("textbox", { name: "Event key" });
