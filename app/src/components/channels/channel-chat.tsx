@@ -159,6 +159,7 @@ import {
   withSettled,
 } from "@/lib/copilot/live-window";
 import { useModelFallbacks } from "@/lib/copilot/model-fallback";
+import { usePartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import {
   askRunEnding,
   askRunGoing,
@@ -925,6 +926,7 @@ export function ChannelChat({
   // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
   // holds for the conversation is read again by the picker, so it shows the model the next message
   // runs on, and picking any other puts the conversation back on it.
+  const partsNotLoaded = usePartsNotLoaded(agent);
   const modelFallbacks = useModelFallbacks(agent, () => {
     void queryClient.invalidateQueries({
       queryKey: conversationModelQueryOptions(channel.id).queryKey,
@@ -5040,6 +5042,7 @@ export function ChannelChat({
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting ?? unheard}
             modelFallbacks={modelFallbacks}
+            partsNotLoaded={partsNotLoaded}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

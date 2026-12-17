@@ -170,6 +170,8 @@ import {
   type ModelFallback,
   modelFallbackLine,
 } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
+import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import {
   type Retrying,
   retryingAnnouncement,
@@ -457,9 +459,15 @@ type ChatTranscriptProps = {
    * by the ids of what it said after the switch: a notice says so above the first of them.
    */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /**
+   * Parts of the Bot that didn't load as a run started (`usePartsNotLoaded`), by the ids of what it
+   * said next: a note says which above the first of them.
+   */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
 };
 
 const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
+const NO_PARTS_NOT_LOADED: ReadonlyMap<string, PartsNotLoaded> = new Map();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -1038,6 +1046,40 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
       </ItemContent>
     </Item>
   );
+}
+
+/**
+ * Where each thing a run said before the Bot spoke (a model switch, parts that didn't load) is drawn:
+ * above the first row that came after it, a turn's words or its first call. One note per thing said,
+ * though its ids name both a message and the calls in it.
+ */
+function placedAbove<T extends object>(
+  items: readonly TranscriptItem[],
+  saidBy: ReadonlyMap<string, T>,
+): Map<string, T> {
+  const above = new Map<string, T>();
+  if (saidBy.size === 0) return above;
+  const placed = new Set<T>();
+  const said = (id: string | undefined) =>
+    id === undefined ? undefined : saidBy.get(id);
+  for (const item of items) {
+    const step =
+      item.kind === "tools"
+        ? item.steps[0]
+        : item.kind === "tool"
+          ? item
+          : undefined;
+    const note =
+      item.kind === "text" && item.role === "assistant"
+        ? said(item.id)
+        : step
+          ? (said(step.toolCall.id) ?? said(step.messageId))
+          : undefined;
+    if (!note || placed.has(note)) continue;
+    placed.add(note);
+    above.set(item.id, note);
+  }
+  return above;
 }
 
 /**
@@ -3718,6 +3760,7 @@ export function ChatTranscript({
   working,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
+  partsNotLoaded = NO_PARTS_NOT_LOADED,
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
@@ -4510,29 +4553,9 @@ export function ChatTranscript({
    * Where each model switch is said: above the first row that came after it, a turn's words or its
    * first call. One notice per switch, though its ids name both a message and the calls in it.
    */
-  const fallbackAbove = new Map<string, ModelFallback>();
-  if (modelFallbacks.size > 0) {
-    const placed = new Set<ModelFallback>();
-    const said = (id: string | undefined) =>
-      id === undefined ? undefined : modelFallbacks.get(id);
-    for (const item of items) {
-      const step =
-        item.kind === "tools"
-          ? item.steps[0]
-          : item.kind === "tool"
-            ? item
-            : undefined;
-      const fallback =
-        item.kind === "text" && item.role === "assistant"
-          ? said(item.id)
-          : step
-            ? (said(step.toolCall.id) ?? said(step.messageId))
-            : undefined;
-      if (!fallback || placed.has(fallback)) continue;
-      placed.add(fallback);
-      fallbackAbove.set(item.id, fallback);
-    }
-  }
+  const fallbackAbove = placedAbove(items, modelFallbacks);
+  // Where each run's note of parts that didn't load is said: the same way, above what came next.
+  const partsAbove = placedAbove(items, partsNotLoaded);
 
   const rowContent = (
     item: TranscriptItem,
@@ -4540,10 +4563,12 @@ export function ChatTranscript({
     expanded = false,
   ) => {
     const fallback = fallbackAbove.get(item.id);
+    const parts = partsAbove.get(item.id);
     const body = rowBody(item, index, expanded);
-    return fallback ? (
+    return fallback || parts ? (
       <div className="flex w-full flex-col gap-3">
-        <ModelFallbackNotice fallback={fallback} />
+        {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
+        {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
         {body}
       </div>
     ) : (
