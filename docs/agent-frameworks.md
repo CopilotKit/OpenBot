@@ -17,8 +17,24 @@ linked from each.
 
 ## What your agent is sent
 
-Every run starts `messages` with the Bot's role, a system message with the id
-`standing-role:<bot id>`.
+Every run starts `messages` with a system message with the id `standing-role:<bot id>`: who the
+Bot is, the same in every conversation.
+
+The conversation's instructions come at the front of the person's first message, between
+`<conversation_instructions>` and `</conversation_instructions>`: your organization's instructions
+for every Bot, the Bot's role, and the person's own, each only when there are some. They are said
+again only on a message where they changed, with a line saying they replace the earlier ones. Every
+adapter hands the person's message to its model, so a Bot whose adapter drops system messages still
+gets its role and instructions. The organization's and the person's instructions also still come as
+the AG-UI context entries `OpenBot organization instructions` and `OpenBot person instructions`.
+
+OpenBot's working rules come in a user message of their own just before the person's first message,
+between `<openbot_working_rules>` and `</openbot_working_rules>`, and again only before a message
+where they changed. Claude Code sends its CLAUDE.md files the same way, as a block of their own in the
+first user message rather than in the system prompt. Your framework owns your agent's system prompt,
+and OpenBot's rules play the part of a CLAUDE.md file. They are kept apart from the person's message
+so it stays short: some adapters fail on a long first message. An adapter that hands its model only
+the newest message never passes them on, so hand your model the whole conversation if you can.
 
 The guidance on the apps and tools the Bot may use, when it has any, comes on the person's message,
 after their words, between `<your_tools>` and `</your_tools>`. It is said on the first message of
@@ -896,9 +912,10 @@ or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Ag
 ## Agno
 
 Agno's AG-UI interface hands your agent only the newest user message and any tool results after it.
-OpenBot tells a Bot its tools on your message where they first change, so on a later message (your
-answer to the Bot's question, say) your agent would not see them. Keep the run's system messages,
-and the tools an earlier message told, from the request with an HTTP middleware, and add them to
+OpenBot tells a Bot its rules, role and instructions on the conversation's first message, and its
+tools on the message where they first change, so on a later message (your answer to the Bot's question, say)
+your agent would not see them. Keep the run's system messages, and the instructions and tools an
+earlier message told, from the request with an HTTP middleware, and add them to
 your agent's instructions, which Agno accepts as a function
 ([Agno: instructions via a function](https://docs.agno.com/context/agent/instructions-via-function),
 [AgentOS: custom middleware](https://docs.agno.com/agent-os/middleware/custom)). Add this after
@@ -906,16 +923,22 @@ your agent's instructions, which Agno accepts as a function
 
 ```python
 # Agno's AG-UI interface hands the agent only the newest user message, so the system messages a
-# client sends (in OpenBot, the Bot's role) never reach the model, nor what an earlier message
-# said (in OpenBot, the Bot's tools, told on the message where they first change). Keep both for
-# the request, and make them part of the agent's instructions.
+# client sends (in OpenBot, who the Bot is) never reach the model, nor what an earlier message
+# said (in OpenBot, the Bot's role and instructions, told on the conversation's first message, its
+# working rules, told in a message of their own just before it, and its tools, told on the message
+# where they first change). Keep both for the request, and make them part of the agent's
+# instructions.
 import re
 from contextvars import ContextVar
 
 from fastapi import Request
 
 client_instructions: ContextVar[list[str]] = ContextVar("client_instructions", default=[])
-YOUR_TOOLS = re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S)
+SAID_ONCE = [
+    re.compile(r"<openbot_working_rules>\n.*?\n</openbot_working_rules>", re.S),
+    re.compile(r"<conversation_instructions>\n.*?\n</conversation_instructions>", re.S),
+    re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S),
+]
 
 
 def text_of(message):
@@ -925,8 +948,8 @@ def text_of(message):
     return "".join(part.get("text", "") for part in content if isinstance(part, dict))
 
 
-def tools_said_before(messages):
-    said = [YOUR_TOOLS.findall(text_of(m)) for m in messages if m.get("role") == "user"]
+def said_before(messages, pattern):
+    said = [pattern.findall(text_of(m)) for m in messages if m.get("role") == "user"]
     if said and not said[-1]:
         for found in reversed(said[:-1]):
             if found:
@@ -939,7 +962,8 @@ async def keep_client_instructions(request: Request, call_next):
     if request.method == "POST" and request.url.path.endswith("/agui"):
         messages = (await request.json()).get("messages") or []
         system = [m["content"] for m in messages if m.get("role") == "system"]
-        client_instructions.set(system + tools_said_before(messages))
+        earlier = [said for pattern in SAID_ONCE for said in said_before(messages, pattern)]
+        client_instructions.set(system + earlier)
     return await call_next(request)
 
 
@@ -1032,24 +1056,29 @@ Amazon Bedrock model id, with the credentials of the process it runs in.
 ## A2A agents through the AG-UI A2A middleware
 
 `@ag-ui/a2a-middleware` puts its own prompt in place of a run's first system message, and its
-orchestrator then reads that one system message only. Add the run's system messages to the
-middleware's `instructions` on a clone made for the run, and take them out of its messages. Do this
-where your server starts the run, with `agent` your `A2AMiddlewareAgent` and `INSTRUCTIONS` the
-instructions you built it with:
+orchestrator then reads that one system message and the newest user message only. Add the run's
+system messages and OpenBot's working rules (a user message of their own, between
+`<openbot_working_rules>` and `</openbot_working_rules>`) to the middleware's `instructions` on a
+clone made for the run, and take them out of its messages. Do this where your server starts the run,
+with `agent` your `A2AMiddlewareAgent` and `INSTRUCTIONS` the instructions you built it with:
 
 ```ts
-  // The A2A middleware replaces a run's first system message with its own prompt, so the
-  // client's system messages (the Bot's role, its tool guidance) go into its instructions.
+  // The A2A middleware replaces a run's first system message with its own prompt, and its
+  // orchestrator reads only the newest user message, so the client's system messages (who the Bot
+  // is) and OpenBot's working rules, told in a message of their own, go into its instructions.
   const middleware = agent.clone();
-  const system = input.messages.flatMap((message) =>
-    message.role === "system" ? [message.content] : [],
+  const told = (message: (typeof input.messages)[number]) =>
+    message.role === "system" ||
+    (message.role === "user" &&
+      typeof message.content === "string" &&
+      message.content.includes("<openbot_working_rules>"));
+  const kept = input.messages.flatMap((message) =>
+    told(message) ? [String(message.content)] : [],
   );
-  middleware.instructions = [INSTRUCTIONS, ...system].join("\n\n");
-  input.messages = input.messages.filter(
-    (message) => message.role !== "system",
-  );
+  middleware.instructions = [INSTRUCTIONS, ...kept].join("\n\n");
+  input.messages = input.messages.filter((message) => !told(message));
   const run = middleware.run(input);
 ```
 
-The orchestrator's model is then told the role and the tool guidance with the middleware's own
-instructions. Choose **An agent you already run** in New Bot.
+The orchestrator's model is then told the working rules with the middleware's own instructions, and
+the role and the tool guidance on the person's message. Choose **An agent you already run** in New Bot.
