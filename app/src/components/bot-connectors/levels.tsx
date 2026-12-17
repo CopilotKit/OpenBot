@@ -84,6 +84,7 @@ export function LevelMenu({
             <DropdownMenuRadioItem
               className="items-start py-1.5"
               closeOnClick
+              data-level={option}
               key={option}
               value={option}
             >

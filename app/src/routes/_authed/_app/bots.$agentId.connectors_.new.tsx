@@ -10,9 +10,9 @@ import { loadFailure } from "@/lib/load-failure";
  * Add connector (Bot Admin): an app the organization added, put on this Bot with every action at its
  * default level. Back leads to the Bot's Connectors. Only where the server offers Bot Admin.
  */
-export const Route = createFileRoute("/_authed/_app/bots/$agentId/connectors_/new")(
-  { component: AddConnectorPage },
-);
+export const Route = createFileRoute(
+  "/_authed/_app/bots/$agentId/connectors_/new",
+)({ component: AddConnectorPage });
 
 function AddConnectorPage() {
   const { agentId } = Route.useParams();

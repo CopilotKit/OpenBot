@@ -94,7 +94,9 @@ export function countsInWords(counts: BotConnectorCounts): string {
 }
 
 /** Whose account the app acts in, as the row's chip says it. */
-export function accountInWords(account: BotConnectorSummary["account"]): string {
+export function accountInWords(
+  account: BotConnectorSummary["account"],
+): string {
   if (account.mode === "shared")
     return account.setUpBy
       ? `Shared account, set up by ${account.setUpBy.name}`
