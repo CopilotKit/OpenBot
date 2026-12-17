@@ -793,10 +793,9 @@ kept on the device you're on, so one opens at once, even after a reload or a res
 Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
 device removes what it kept, and a deleted conversation never opens from it.
 
-OpenBot keeps no password of its own: you sign in through another account, such as Google, Apple,
-Microsoft, your company's sign-in or OpenBot Cloud's sign-in page. To change your password, change
-it where that account is kept, or ask whoever runs your company's sign-in. A website login you saved
-for your Bots is another thing: it's in your Vault.
+OpenBot keeps no password of its own. To change your password, change it on the account you use to
+get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
+Bots is another thing: it's in your Vault.
 
 ## Delete your account
 
