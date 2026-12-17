@@ -2,6 +2,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
+import { SupportRefusedPage } from "@/components/layout/support-refused-page";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
 import { NoOrganizationPage } from "@/components/organizations/no-organization-page";
 import { beingDeletedRefusal } from "@/lib/account-deletion/queries";
@@ -16,7 +17,11 @@ import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
 import { deviceContext, pageContext } from "@/lib/error-context";
 import { appVersion } from "@/lib/error-details";
-import { askAgainAfterMs, unavailableSaid } from "@/lib/load-failure";
+import {
+  askAgainAfterMs,
+  supportRefusalSaid,
+  unavailableSaid,
+} from "@/lib/load-failure";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 
@@ -532,6 +537,8 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
+  // A support session asked for what support can never see: the server's reason, never an error screen.
+  const supportRefused = supportRefusalSaid(error);
   /*
    * Somebody in no organization, or held out until they sign in through their company, or whose account is being
    * deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
@@ -542,6 +549,8 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
+  if (supportRefused !== undefined)
+    return <SupportRefusedPage said={supportRefused} />;
   if (unavailable !== undefined)
     return (
       <UnavailablePage

@@ -81,6 +81,10 @@ import {
   tasksListSettingsApprovalBodies,
   tasksListSettingsToolCards,
 } from "./settings-tool-cards-tasks-list";
+import {
+  supportSettingsApprovalBodies,
+  supportSettingsToolCards,
+} from "./settings-tool-cards-support";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -106,6 +110,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...tasksListSettingsToolCards,
   ...agentSettingsToolCards,
   ...eventWakeUpsSettingsToolCards,
+  ...supportSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -126,6 +131,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...tasksListSettingsApprovalBodies,
   ...agentSettingsApprovalBodies,
   ...eventWakeUpsSettingsApprovalBodies,
+  ...supportSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */

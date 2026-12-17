@@ -11,6 +11,7 @@ import {
   IconFileText,
   IconHistory,
   IconLayoutGrid,
+  IconLifebuoy,
   IconLockAccess,
   IconRadar,
   IconShieldCheck,
@@ -19,6 +20,7 @@ import {
   IconZoomQuestion,
 } from "@/components/icons";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
+import { useBotAdmin } from "@/lib/bot-admin/gate";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   HISTORY_SYNC_SENTENCE,
@@ -32,6 +34,10 @@ import {
   managementQueryOptions,
 } from "@/lib/management/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import {
+  SUPPORT_ACCESS_SENTENCE,
+  SUPPORT_ACCESS_TITLE,
+} from "@/lib/support-access/words";
 
 export type AdminEntry = {
   title: string;
@@ -305,6 +311,31 @@ export function adminSections(
 }
 
 /**
+ * Support access: letting OpenBot by CopilotKit support into the organization for a set time. Not in
+ * {@link ADMIN_SECTIONS}, because it is part of Bot Admin and shows only where Bot Admin is offered
+ * (`useBotAdmin`); {@link withSupportAccess} adds it at the end of the organization's there.
+ */
+export const SUPPORT_ACCESS_ENTRY: AdminEntry = {
+  title: SUPPORT_ACCESS_TITLE,
+  description: SUPPORT_ACCESS_SENTENCE,
+  icon: IconLifebuoy,
+  linkOptions: { to: "/admin/support-access" },
+};
+
+/** The sections, with Support access at the end of the organization's where Bot Admin is offered. */
+export function withSupportAccess(
+  sections: readonly AdminSection[],
+  offered: boolean,
+): readonly AdminSection[] {
+  if (!offered) return sections;
+  return sections.map((section) =>
+    section.title === "Organization"
+      ? { ...section, items: [...section.items, SUPPORT_ACCESS_ENTRY] }
+      : section,
+  );
+}
+
+/**
  * The sections the rail and the overview draw. Management is left out while its answer is loading
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
  * where the server says people sign in through OpenBot by CopilotKit; Admin's route has read that
@@ -317,10 +348,14 @@ export function useAdminSections(): readonly AdminSection[] {
   const asks = asksForManagement(capabilities);
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
   const learning = useLearningOffered();
-  return adminSections(
-    asks && management.data?.applies === true,
-    capabilities.data?.hostedSignIn === true,
-    capabilities.data?.tokenUsage === true,
-    learning,
+  const botAdmin = useBotAdmin();
+  return withSupportAccess(
+    adminSections(
+      asks && management.data?.applies === true,
+      capabilities.data?.hostedSignIn === true,
+      capabilities.data?.tokenUsage === true,
+      learning,
+    ),
+    botAdmin,
   );
 }

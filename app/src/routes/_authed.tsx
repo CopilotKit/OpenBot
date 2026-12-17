@@ -69,6 +69,12 @@ import { restorePersistedReads } from "../lib/persisted-reads";
 import { heldConnectReturn } from "../lib/plugins/connect-return";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
+import {
+  forgetSupportSession,
+  isSupportEntry,
+  noteSupportEntry,
+  supportSessionMemory,
+} from "../lib/support-access/session-memory";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -157,6 +163,8 @@ async function guard({ context, location, preload }: GuardArgs) {
    */
   if (embedConfig() && embeddedSignedOut())
     throw refused(SIGNED_OUT, location.href);
+  // Support's entry lands with `?support=entered`: this tab asks for its support session from now on.
+  if (!preload && isSupportEntry(location.search)) noteSupportEntry();
   /*
    * Nobody signed in only when OpenBot says so, in its own words (lib/auth/signed-out.ts): a network
    * that dropped waits for OpenBot under the connection line ({@link whoIsSignedIn}). Embedded, it is
@@ -188,8 +196,18 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!user) throw refused(EMBED_NO_SESSION, location.href);
   }
   if (!user) {
+    /*
+     * A support session ends with its cookie: turned off, run out, or left. A tab that was in one is
+     * shown that it ended, never OpenBot's sign-in screen, which isn't the support staff member's.
+     * Every way it ends comes here (`SignedOutWatch` finds the session gone and loads the page again).
+     */
+    if (!preload && supportSessionMemory() === "live") {
+      forgetSupportSession();
+      throw redirect({ to: "/support-ended" });
+    }
     // A hover on a link must not leave the invitation behind; only the visit does.
     if (!preload) {
+      forgetSupportSession();
       // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
       forgetSignedIn();
       // An invitation's link is kept while they sign in, and home hands them on to it.

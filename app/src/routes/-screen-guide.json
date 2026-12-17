@@ -396,6 +396,9 @@
     "_authed/admin/skills_.new.tsx": {
       "screen": "admin_new_skill"
     },
+    "_authed/admin/support-access.tsx": {
+      "screen": "admin_support_access"
+    },
     "_authed/admin/teams.tsx": {
       "screen": "teams"
     },
@@ -573,6 +576,9 @@
     },
     "sign.tsx": {
       "notAScreen": "Signing in, where a person who needs to already is."
+    },
+    "support-ended.tsx": {
+      "notAScreen": "Said to support staff when their support session has ended, where its Exit and its end send them."
     }
   }
 }
