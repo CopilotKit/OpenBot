@@ -98,6 +98,12 @@ func TestCarrierFixture(t *testing.T) {
             fmt.Fprintln(os.Stderr, "REFUSE", target)
         } else {
             fmt.Fprintln(os.Stderr, "ACCEPT", target)
+            if os.Getenv("OPENBOT_QEMU_CARRIER_CANCEL") == "during-dial" {
+                fmt.Fprintln(os.Stderr, "OWNED_DIAL_COMPLETE_WAITING_FOR_CONTROL_EOF")
+                <-ctx.Done()
+                time.Sleep(250 * time.Millisecond)
+                fmt.Fprintln(os.Stderr, "OWNED_DIAL_RETURNED_AFTER_CONTROL_EOF")
+            }
         }
         return upstream, err
     }

@@ -9,6 +9,7 @@ import (
     "io"
     "net"
     "net/netip"
+    "time"
 
     "gvisor.dev/gvisor/pkg/buffer"
     "gvisor.dev/gvisor/pkg/tcpip"
@@ -145,13 +146,10 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
     stopUpstream := context.AfterFunc(ctx, func() { _ = upstream.Close() })
     defer stopUpstream()
 
-    var notifications waiter.Queue
-    incoming, failure := request.CreateEndpoint(&notifications)
-    request.Complete(failure != nil)
-    if failure != nil {
+    guest := acceptTCP(ctx, request)
+    if guest == nil {
         return
     }
-    guest := gonet.NewTCPConn(&notifications, incoming)
     defer guest.Close()
     stopGuest := context.AfterFunc(ctx, func() { _ = guest.Close() })
     defer stopGuest()
@@ -166,6 +164,41 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
     _, _ = io.Copy(guest, upstream)
     _ = guest.CloseWrite()
     <-finished
+}
+
+func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) *gonet.TCPConn {
+    if ctx.Err() != nil {
+        request.Complete(true)
+        return nil
+    }
+    var notifications waiter.Queue
+    handshakeDone := make(chan struct{})
+    stopWakeup := context.AfterFunc(ctx, func() {
+        // CreateEndpoint registers its waiter internally and has no context.
+        // Repeat only during shutdown in case cancellation precedes registration.
+        wakeup := time.NewTicker(10 * time.Millisecond)
+        defer wakeup.Stop()
+        for {
+            notifications.Notify(waiter.WritableEvents)
+            select {
+            case <-handshakeDone:
+                return
+            case <-wakeup.C:
+            }
+        }
+    })
+    incoming, failure := request.CreateEndpoint(&notifications)
+    close(handshakeDone)
+    stopWakeup()
+    request.Complete(failure != nil)
+    if failure != nil {
+        return nil
+    }
+    if ctx.Err() != nil {
+        incoming.Abort()
+        return nil
+    }
+    return gonet.NewTCPConn(&notifications, incoming)
 }
 
 func readFrames(link io.Reader, endpoint *channel.Endpoint, admission <-chan struct{}) error {
