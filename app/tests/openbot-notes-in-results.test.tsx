@@ -39,6 +39,7 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
 import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
@@ -681,6 +682,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
       tool: "manage_chief_of_staff",
     })),
     ...ACTIVITY_CALLS.map((call) => ({ ...call, state: "done" })),
+    ...BOT_FOLDERS_CALLS,
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]

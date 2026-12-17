@@ -25,6 +25,9 @@ import {
   botRoutinesSettingsApprovalBodies,
   botRoutinesSettingsToolCards,
 } from "./settings-tool-cards-bot-routines";
+  botFoldersSettingsApprovalBodies,
+  botFoldersSettingsToolCards,
+} from "./settings-tool-cards-bot-folders";
 import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
@@ -111,6 +114,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...agentSettingsToolCards,
   ...eventWakeUpsSettingsToolCards,
   ...botRoutinesSettingsToolCards,
+  ...botFoldersSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
@@ -137,6 +141,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...agentSettingsApprovalBodies,
   ...eventWakeUpsSettingsApprovalBodies,
   ...botRoutinesSettingsApprovalBodies,
+  ...botFoldersSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
