@@ -51,6 +51,7 @@ export function messagesOf(item: TranscriptItem): string[] {
   switch (item.kind) {
     case "text":
     case "activity":
+    case "progress":
       return [item.id];
     case "files":
     case "attachments":
@@ -82,7 +83,13 @@ function personsOwn(item: TranscriptItem): boolean {
 export function readThroughOf(items: readonly TranscriptItem[]): string | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
-    if (item === undefined || item.kind === "tool" || item.kind === "tools")
+    // A step, or a line said about the work, is not a message of its own.
+    if (
+      item === undefined ||
+      item.kind === "tool" ||
+      item.kind === "tools" ||
+      item.kind === "progress"
+    )
       continue;
     return messagesOf(item)[0] ?? null;
   }
