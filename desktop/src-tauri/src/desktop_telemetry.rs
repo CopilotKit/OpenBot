@@ -231,8 +231,8 @@ Only when every one of these holds:
   so the first launch that shares again after one finds none and opens the page again.
 - The person shares usage data. With Settings' switch off, or either environment opt-out set, there
   is no id, and nothing opens.
-- The app is OpenBot's own (`deployment_release::compiled_distribution`). A distributor's build
-  never sends its people to open.bot.
+- The app is OpenBot's own (`welcome_repository`). A distributor's build never sends its people to
+  open.bot, and nor does a build with `OPENBOT_RELEASE_REPOSITORY` set but empty.
 - It is a release build. A development build (`tauri dev`) opens nothing, unless an end-to-end test
   catches what it opens (`OPENBOT_DESKTOP_TEST_BROWSER`); a test opens it only for an app that asked
   (`WelcomePageForTest`), so a launch in one test never reaches the browser another test holds.
@@ -250,7 +250,7 @@ fn open_welcome_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(address) = welcome_page_to_open(
         new_installation,
         opens_the_welcome_page(app),
-        &openbot_desktop_lib::deployment_release::compiled_distribution().repository,
+        &welcome_repository(option_env!("OPENBOT_RELEASE_REPOSITORY")),
         id.as_deref(),
     ) else {
         return;
@@ -279,6 +279,20 @@ fn welcome_page_to_open(
         return None;
     }
     welcome_page_address(id?)
+}
+
+/// The repository this build names for the welcome page, from `OPENBOT_RELEASE_REPOSITORY` as it
+/// was at compile time (`raw`). Unset is the documented default, OpenBot's own repository
+/// (`deployment_release::compiled_distribution`). Set but empty names no repository, so it is not
+/// OpenBot's own, though the updater reads it as unset.
+fn welcome_repository(raw: Option<&str>) -> String {
+    match raw {
+        Some(repository) => repository.to_owned(),
+        None => {
+            openbot_desktop_lib::deployment_release::distribution_defaults(None, None, None)
+                .repository
+        }
+    }
 }
 
 /// The welcome page's address for `id`: in the fragment (`#install_id=<id>`), which the browser
@@ -2143,6 +2157,27 @@ mod tests {
             to_open(true, true, ours, None),
             None,
             "usage data not shared"
+        );
+    }
+
+    /// `OPENBOT_RELEASE_REPOSITORY` set but empty is not OpenBot's own repository, so that build
+    /// opens no welcome page. Unset keeps the documented default, OpenBot's own repository, and a
+    /// distributor's own repository is its own.
+    #[test]
+    fn an_empty_release_repository_opens_no_welcome_page() {
+        use super::{welcome_page_to_open as to_open, welcome_repository};
+        let id = "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88";
+        assert_eq!(welcome_repository(None), "CopilotKit/OpenBot", "unset");
+        assert!(to_open(true, true, &welcome_repository(None), Some(id)).is_some());
+        assert_eq!(
+            welcome_repository(Some("Example/OpenBot")),
+            "Example/OpenBot"
+        );
+        assert_eq!(welcome_repository(Some("")), "", "set but empty");
+        assert_eq!(
+            to_open(true, true, &welcome_repository(Some("")), Some(id)),
+            None,
+            "set but empty"
         );
     }
 

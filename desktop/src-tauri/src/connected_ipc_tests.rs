@@ -774,8 +774,9 @@ mod connected_ipc {
         std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
         std::env::remove_var("DO_NOT_TRACK");
         openbot_desktop_lib::usage_data::set_off(false);
-        let official = openbot_desktop_lib::deployment_release::compiled_distribution().repository
-            == "CopilotKit/OpenBot";
+        // Unset is OpenBot's own repository; set, it must name it (`welcome_repository`).
+        let official =
+            option_env!("OPENBOT_RELEASE_REPOSITORY").is_none_or(|r| r == "CopilotKit/OpenBot");
         let (_browser, opened) = noting_browser();
         let data = temp_root("openbot-welcome-new");
 
