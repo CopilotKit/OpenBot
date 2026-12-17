@@ -67,7 +67,14 @@ archive, send, share, post or payment unless they already allowed that kind of a
 ask itself before a tool of its own does something that cannot be undone. Being deployment-wide,
 none of these can be forgotten from the next Bot somebody adds.
 
-The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend. Editing the role affects the next run.
+The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend.
+
+The `<role>` block is not sent in that message. It goes at the front of the person's first message
+in a conversation, with the organization's instructions and the person's own, between
+`<conversation_instructions>` and `</conversation_instructions>`, as Claude Code sends its CLAUDE.md
+files in the first user message. Some adapters drop system messages, and every adapter hands its
+model the person's message. Editing the role reaches the next message in an open conversation,
+said as replacing the earlier role.
 
 ## Instructions for every Bot
 
@@ -81,9 +88,10 @@ ChatGPT Enterprise layer theirs:
    role is that layer, and there is no separate one.
 3. **The person's own instructions**, in Settings, General, **Standing instructions**.
 
-The organization's come first, in an `<organization_instructions>` block after the Bot's identity
-and before its `<role>`. Where the role or the person's instructions disagree with them, the Bot
-follows the organization's. They never widen what a Bot may do: permissions, approvals and
+The organization's come first, in an `<organization_instructions>` block before the Bot's `<role>`
+and the person's `<person_instructions>`, at the front of the person's first message in a
+conversation (OpenBot's own Bots keep their role in their own prompt). Where the role or the
+person's instructions disagree with them, the Bot follows the organization's. They never widen what a Bot may do: permissions, approvals and
 boundaries still decide that. Nothing is sent when they're empty. An admin's edit reaches every
 Bot from its next message.
 
@@ -191,9 +199,12 @@ Endpoint registration uses target checks. Cloud metadata addresses are refused u
 
 ### What your agent is sent
 
-Every run carries the Bot's standing role as the first message of `messages`, a system message with
-the id `standing-role:<bot id>`, once, including the runs that carry a turn on after one of
-OpenBot's tools answered. What the Bot may use comes on the person's message, between
+Every run carries the Bot's standing message as the first message of `messages`, a system message
+with the id `standing-role:<bot id>`, once, including the runs that carry a turn on after one of
+OpenBot's tools answered: who the Bot is and OpenBot's working rules. The Bot's role, with the
+organization's instructions and the person's own, comes at the front of the person's first message
+in a conversation, between `<conversation_instructions>` and `</conversation_instructions>`, and
+again only on a message where they changed. What the Bot may use comes on the person's message, between
 `<your_tools>` and `</your_tools>`: on the conversation's first message, and again only when it
 changes ([What your agent is sent](agent-frameworks.md#what-your-agent-is-sent)). OpenBot's tools arrive in `tools`; when your agent
 calls one, it ends its run with the call unanswered, and OpenBot runs it and sends the result in
@@ -209,14 +220,14 @@ about them. Where OpenBot knows only their name, as on OpenBot Desktop, it gives
 where it knows neither, the entry is not sent. Every Bot is sent the same entry, OpenBot's own
 included, so put it in front of your model the way you put the rest of the context.
 
-The organization's instructions and the person's own come in the standing role, and an agent
-connected by its address is also sent each as an AG-UI context entry: `OpenBot organization
-instructions` and `OpenBot person instructions`, each only when there are some. Give the
-organization's precedence over the person's, as the standing role says
-([Instructions for every Bot](#instructions-for-every-bot)). A caller's own context entry under
-either name is dropped.
+The organization's instructions and the person's own come in that block too, once, and nowhere
+else. Give the organization's precedence over the person's, as the block says
+([Instructions for every Bot](#instructions-for-every-bot)). A run with no message from the person
+to carry them sends them in the standing message instead, and an agent connected by its address is
+then also sent each as an AG-UI context entry: `OpenBot organization instructions` and `OpenBot
+person instructions`. A caller's own context entry under either name is dropped.
 
-Some frameworks' AG-UI adapters drop the system message that carries the Bot's role.
+Some frameworks' AG-UI adapters drop system messages, which carry OpenBot's working rules.
 [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
 An endpoint that declares `openbot.runGuidance` in its AG-UI capabilities is sent both as context
 entries instead, and its receiver gives them full weight only to a caller it trusts:
