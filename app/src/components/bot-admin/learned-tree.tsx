@@ -164,7 +164,11 @@ export function learnedSourceLine(
   const approved = day(source.approvedAt);
   if (source.approvedBy || approved)
     parts.push(
-      ["approved", source.approvedBy && `by ${source.approvedBy.name}`, approved]
+      [
+        "approved",
+        source.approvedBy && `by ${source.approvedBy.name}`,
+        approved,
+      ]
         .filter(Boolean)
         .join(" "),
     );
@@ -295,10 +299,9 @@ function LearnedFile({
         tone="learned"
       />
       {confirmForget ? (
-        <div
+        <fieldset
           aria-label={`Forget ${entry.skillName}`}
-          className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
-          role="group"
+          className="m-0 flex min-w-0 flex-wrap items-center gap-3 rounded-lg border p-3"
         >
           <p className="min-w-0 flex-1 basis-64 text-sm">
             Forget the whole skill “{entry.skillName}”? The Bot stops using it
@@ -327,7 +330,7 @@ function LearnedFile({
               {forget.isPending ? "Forgetting…" : "Forget skill"}
             </Button>
           </div>
-        </div>
+        </fieldset>
       ) : null}
       {failure ? (
         <p className="text-destructive text-sm" role="alert">
@@ -342,7 +345,9 @@ function LearnedFile({
         ) : draft !== null ? (
           <Textarea
             aria-label={`Text of ${entry.file}`}
-            className={isMarkdown(entry.file) ? "min-h-64" : "min-h-64 font-mono text-xs"}
+            className={
+              isMarkdown(entry.file) ? "min-h-64" : "min-h-64 font-mono text-xs"
+            }
             onChange={(event) => setDraft(event.target.value)}
             value={draft}
           />
