@@ -72264,7 +72264,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SupportAccessRefused:
-      description: Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), only an admin of the organization may do this (ADMIN_ONLY), or a support session tried something support may not do (SUPPORT_SESSION_REFUSED).
+      description: Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), only an admin of the organization may do this (PERMISSION_DENIED), or a support session tried something support may not do (SUPPORT_SESSION_REFUSED).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

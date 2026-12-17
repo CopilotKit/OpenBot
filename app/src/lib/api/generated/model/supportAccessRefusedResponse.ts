@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), only an admin of the organization may do this (ADMIN_ONLY), or a support session tried something support may not do (SUPPORT_SESSION_REFUSED).
+ * Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), only an admin of the organization may do this (PERMISSION_DENIED), or a support session tried something support may not do (SUPPORT_SESSION_REFUSED).
  */
 export type SupportAccessRefusedResponse = Problem;
