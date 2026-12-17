@@ -263,6 +263,7 @@ jobs:
           # tries that again too: five tries, then this step fails.
           for ($attempt = 1; ; $attempt++) {
             try {
+              # not cached: a release signing job, with no caches by the rule above (scripts/ci-tool-cache.test.ts)
               Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
               break
             } catch {
