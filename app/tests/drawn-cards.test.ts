@@ -92,7 +92,8 @@ test("every run declares the cards, the app-access card and the settings cards a
  * Admin): every run declared Bot Admin's 20 cards too, and each message to the Bot grew by 788 bytes.
  * The fixture is what main's own code declared, recorded from it (`run-properties-main.json`), so any
  * change to what a run carries where Bot Admin is off fails here, byte for byte. Re-record it from
- * main's `runProperties("UTC")` only for a change meant for everyone.
+ * main's `runProperties("UTC")` only for a change meant for everyone. On a branch built on another
+ * base (bot-admin-run, on harness-cc), it is recorded from that base's own code instead.
  */
 test("where Bot Admin is off, a run's forwardedProps are main's, byte for byte", () => {
   const main = JSON.parse(

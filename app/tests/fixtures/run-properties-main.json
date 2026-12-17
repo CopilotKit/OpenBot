@@ -48,6 +48,7 @@
       "openbot-settings/search_openbot_docs",
       "openbot-settings/manage_bot",
       "openbot-settings/share_bot",
+      "openbot-settings/manage_bot_model_gateway",
       "openbot-settings/manage_approval_rules",
       "openbot-settings/manage_boundaries",
       "openbot-settings/check_what_if",
