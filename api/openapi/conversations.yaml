@@ -3608,8 +3608,11 @@ paths:
         launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
         for 30 days and a report that arrives after it joins at once. The
         first report for an installation is
-        the one kept: a later one is accepted and changes nothing. A report is
-        kept for 30 days, joined or not, then deleted. OpenBot Cloud only,
+        the one kept: a later one is accepted and changes nothing. A report
+        that never joins is deleted after 30 days; one that joined is then cut
+        down to the installation id, when it joined and the account's id, and
+        kept until the account is deleted, so a report or a sign-in after
+        that never counts the installation again. OpenBot Cloud only,
         with its product telemetry on: anywhere else, and on OpenBot Cloud
         with telemetry off, a valid report is accepted and dropped. It is best
         effort: the page sends it once with keepalive, waits on nothing, and
@@ -3623,7 +3626,19 @@ paths:
         never kept.
       security: []
       parameters:
-        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Made by the page for each report, 1 to 128 characters, as on every
+            write. Nothing is kept under it: the answer is never replayed, and
+            the same key with another body is no conflict. A report is told
+            from another by its installation, and the first report for an
+            installation is the one kept, so one sent twice changes nothing.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
       requestBody:
         required: true
         content:
@@ -3633,8 +3648,8 @@ paths:
             examples:
               fromACampaign:
                 $ref: '#/components/examples/FirstTouchFromACampaign'
-              noCampaign:
-                $ref: '#/components/examples/FirstTouchNoCampaign'
+              noVisitRecorded:
+                $ref: '#/components/examples/FirstTouchNoVisitRecorded'
       responses:
         '204':
           description: The report is accepted, including where it is dropped and where an earlier report for the installation is kept.
@@ -3648,7 +3663,24 @@ paths:
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '429':
-          $ref: './common.yaml#/components/responses/TooManyRequests'
+          description: >-
+            More reports than this server takes: ten a minute from one address,
+            or 300 a minute from every address together. Nobody is signed in,
+            so the limits are by address and per server, and reports from other
+            addresses can fill the second. Try again after the seconds
+            Retry-After gives.
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -7765,8 +7797,8 @@ components:
     FirstTouchFromACampaign:
       summary: "A new installation a campaign brought, downloaded from the website."
       value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88", "downloadId": "9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47", "downloadedAt": "2026-12-14T10:02:11Z", "firstTouch": {"utmSource": "newsletter", "utmMedium": "email", "utmCampaign": "launch", "landingPath": "/", "firstSeenAt": "2026-12-14T10:00:05Z"}}
-    FirstTouchNoCampaign:
-      summary: "A new installation no campaign brought: the id alone."
+    FirstTouchNoVisitRecorded:
+      summary: "A new installation the website kept no visit for (tracking on, nothing recorded): the id alone. An ad may still have brought it."
       value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
     DesktopInstallationSignedIn:
       summary: "The caller signed in to OpenBot Cloud from OpenBot Desktop."

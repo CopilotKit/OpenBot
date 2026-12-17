@@ -29,7 +29,10 @@ type Operation = {
   operationId: string;
   description?: string;
   security?: Record<string, string[]>[];
-  parameters?: { $ref: string }[];
+  parameters?: (
+    | { $ref: string }
+    | { name: string; in: string; required?: boolean }
+  )[];
   requestBody?: {
     required?: boolean;
     content: Record<
@@ -75,9 +78,11 @@ test("the address takes only POST, with an Idempotency-Key and no sign-in, and a
     "post",
   ]);
   expect(operation.operationId).toBe("recordFirstTouch");
-  const parameters = (operation.parameters ?? []).map(
-    (parameter) =>
-      spec.components.parameters[parameter.$ref.split("/").pop() as string],
+  // Its own Idempotency-Key, inline: nothing is kept under it, unlike the shared one's promise.
+  const parameters = (operation.parameters ?? []).map((parameter) =>
+    "$ref" in parameter
+      ? spec.components.parameters[parameter.$ref.split("/").pop() as string]
+      : parameter,
   );
   expect(parameters).toContainEqual(
     expect.objectContaining({
@@ -206,7 +211,7 @@ test("the body is the installation's version 4 UUID, and what the website kept, 
 
   // Both of the spec's own examples are ones the app's generated schema accepts, read strictly (the
   // server reads the same spec with its own generated, stricter schema).
-  for (const name of ["fromACampaign", "noCampaign"]) {
+  for (const name of ["fromACampaign", "noVisitRecorded"]) {
     const example =
       spec.components.examples[
         media?.examples?.[name]?.$ref.split("/").pop() as string
@@ -352,7 +357,9 @@ test("the description says who sends it, what consent it follows, where it is ke
   expect(text).toContain(
     "The first report for an installation is the one kept",
   );
-  expect(text).toContain("kept for 30 days, joined or not, then deleted");
+  expect(text).toContain("A report that never joins is deleted after 30 days");
+  // A converted installation is never counted twice: its proof outlives the 30 days.
+  expect(text).toContain("kept until the account is deleted");
   expect(text).toContain("OpenBot Cloud only");
   expect(text).toContain("answers 429");
   expect(text).toContain("a browser on any other site is refused with 403");
