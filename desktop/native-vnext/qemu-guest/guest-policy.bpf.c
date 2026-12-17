@@ -50,14 +50,8 @@ struct {
     BTF_TYPE(value, struct process);
 } openbot_owner SEC(".maps");
 
-struct local_address {
-    u32 endpoint;
-    u32 ip4;
-};
-
 struct binding_record {
     struct process owner;
-    struct local_address local;
     u32 workload;
 };
 
@@ -75,11 +69,12 @@ struct {
     BTF_TYPE(value, u64);
 } openbot_listen SEC(".maps");
 
+/* The kernel retires the tag with its socket, independently of reuse-port peers. */
 struct {
-    BTF_INT(type, 1);
-    BTF_INT(max_entries, 256);
-    BTF_TYPE(key, struct local_address);
-    BTF_TYPE(value, u64);
+    BTF_INT(type, 24);
+    BTF_INT(map_flags, 1);
+    BTF_TYPE(key, int);
+    BTF_TYPE(value, u32);
 } openbot_local SEC(".maps");
 
 /* Populated with exactly the install's explicitly owned Recorder relay ports. */
@@ -96,6 +91,9 @@ static long (*map_delete)(void *, const void *) = (void *)3;
 static u64 (*task_id)(void) = (void *)14;
 static u64 (*socket_cookie)(void *) = (void *)46;
 static long (*socket_set_option)(void *, int, int, void *, int) = (void *)49;
+static struct sock *(*lookup_tcp)(void *, const void *, u32, u64, u64) = (void *)84;
+static long (*release_socket)(struct sock *) = (void *)86;
+static void *(*socket_storage)(void *, struct sock *, const void *, u64) = (void *)107;
 static struct task_struct *(*task_btf)(void) = (void *)158;
 
 static const u32 uplink_mark = 0x4f42;
@@ -197,7 +195,7 @@ int bind6(struct sock_addr *address)
     return build_binding(address, loopback && is_recorder_port(address->user_port), loopback || wildcard);
 }
 
-static INLINE void register_listener(struct sock *socket, u32 family, u32 ip4)
+static INLINE void register_listener(struct sock *socket, u32 family)
 {
     const u64 cookie = socket_cookie(socket);
     const struct binding_record *before = map_lookup(&openbot_binding, &cookie);
@@ -207,28 +205,29 @@ static INLINE void register_listener(struct sock *socket, u32 family, u32 ip4)
         const u32 endpoint = family | socket->src_port;
 
         if (registered.workload) {
-            registered.local.endpoint = endpoint;
-            registered.local.ip4 = ip4;
-            map_update(&openbot_local, &registered.local, &cookie, 1);
+            const u32 owned = 1;
+
+            socket_storage(&openbot_local, socket, &owned, 1);
+            map_delete(&openbot_binding, &cookie);
         } else {
             registered.owner.endpoint = endpoint;
             map_update(&openbot_listen, &registered.owner, &cookie, 1);
+            map_update(&openbot_binding, &cookie, &registered, 0);
         }
-        map_update(&openbot_binding, &cookie, &registered, 0);
     }
 }
 
 SEC("cgroup/post_bind4")
 int postbind4(struct sock *socket)
 {
-    register_listener(socket, 0, socket->src_ip4);
+    register_listener(socket, 0);
     return 1;
 }
 
 SEC("cgroup/post_bind6")
 int postbind6(struct sock *socket)
 {
-    register_listener(socket, ipv6_endpoint, 0);
+    register_listener(socket, ipv6_endpoint);
     return 1;
 }
 
@@ -238,12 +237,7 @@ int sockrelease(struct sock *socket)
     const u64 cookie = socket_cookie(socket);
     const struct binding_record *registered = map_lookup(&openbot_binding, &cookie);
 
-    if (registered && registered->workload && registered->local.endpoint) {
-        const u64 *active = map_lookup(&openbot_local, &registered->local);
-
-        if (active && *active == cookie)
-            map_delete(&openbot_local, &registered->local);
-    } else if (registered && registered->owner.endpoint) {
+    if (registered && registered->owner.endpoint) {
         const u64 *active = map_lookup(&openbot_listen, &registered->owner);
 
         if (active && *active == cookie)
@@ -253,17 +247,50 @@ int sockrelease(struct sock *socket)
     return 1;
 }
 
-static INLINE int workload_loopback_listener(u32 port, u32 family, u32 ip4)
+static INLINE int owned_workload_socket(struct sock *socket)
 {
-    struct local_address key = {
-        .endpoint = family | __builtin_bswap16((unsigned short)port),
-        .ip4 = ip4,
+    if (!socket)
+        return 0;
+
+    const int owned = socket_storage(&openbot_local, socket, (void *)0, 0) != (void *)0;
+
+    release_socket(socket);
+    return owned;
+}
+
+/* Use the kernel's actual listener lookup. Its IPv4 lookup rejects IPv6-only
+ * sockets, and each reuse-port peer retains its own socket storage.
+ */
+static INLINE int workload_loopback4(struct sock_addr *address)
+{
+    const struct {
+        u32 source_ip;
+        u32 destination_ip;
+        unsigned short source_port;
+        unsigned short destination_port;
+    } tuple = {
+        .source_ip = loopback_ip,
+        .destination_ip = address->user_ip4,
+        .destination_port = address->user_port,
     };
 
-    if (map_lookup(&openbot_local, &key))
-        return 1;
-    key.ip4 = 0;
-    return map_lookup(&openbot_local, &key) != (void *)0;
+    return owned_workload_socket(lookup_tcp(address, &tuple, sizeof(tuple), (u64)-1, 0));
+}
+
+static INLINE int workload_loopback6(struct sock_addr *address)
+{
+    const struct {
+        u32 source_ip[4];
+        u32 destination_ip[4];
+        unsigned short source_port;
+        unsigned short destination_port;
+    } tuple = {
+        .source_ip = { 0, 0, 0, __builtin_bswap32(1) },
+        .destination_ip = { 0, 0, 0, __builtin_bswap32(1) },
+        .destination_port = address->user_port,
+    };
+
+    return owned_workload_socket(lookup_tcp(address, &tuple, sizeof(tuple), (u64)-1, 0));
 }
 
 static INLINE int owned_loopback_listener(u32 network_port, u32 family)
@@ -299,7 +326,7 @@ int connect4(struct sock_addr *address)
         return 0;
     if (ipv4_loopback(address->user_ip4))
         return (address->user_ip4 == loopback_ip && owned_loopback_listener(address->user_port, 0)) ||
-            workload_loopback_listener(address->user_port, 0, address->user_ip4);
+            workload_loopback4(address);
     return route_owned_connection(address);
 }
 
@@ -310,7 +337,7 @@ int connect6(struct sock_addr *address)
         return 0;
     if (is_loopback6(address->user_ip6))
         return owned_loopback_listener(address->user_port, ipv6_endpoint) ||
-            workload_loopback_listener(address->user_port, ipv6_endpoint, 0);
+            workload_loopback6(address);
     /* Native callers use the corresponding address-family hook. */
     if (address->user_ip6[0] == 0 && address->user_ip6[1] == 0 &&
         address->user_ip6[2] == __builtin_bswap32(0xffff))
