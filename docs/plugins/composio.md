@@ -738,7 +738,9 @@ connects through the same one. So removing the app in one organization keeps the
 while another organization still has the app, and the last organization to remove it deletes it.
 A config made on an organization's own OAuth client is that organization's alone and always goes
 with the app. Where each organization has its own Composio project (OpenBot Cloud), removing the
-app deletes that organization's configs. For an app whose secret people typed, that
+app deletes that organization's configs. Deleting an organization follows the same rule: its own
+configs go, and a shared one stays while another organization still has the app. For an app whose
+secret people typed, that
 withdrawal again reaches only as far as Composio: their keys stay live at the vendor, and nobody is
 told to rotate one, because nobody here is looking at the screen. Re-adding the app afterwards starts empty
 rather than silently restoring everybody who had connected before.
