@@ -4,11 +4,14 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
+import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
 import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
@@ -38,6 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  clearOnboardingAttempts();
   globalThis.fetch = originalFetch;
   queryClient.clear();
   queryClient.setDefaultOptions(defaults);
@@ -45,7 +49,9 @@ afterEach(() => {
 
 type Server = ReturnType<typeof serveOnboarding>;
 const reports = (server: Server) =>
-  server.onboardingEvents.map((event) => event.body);
+  server.onboardingEvents.map((event) =>
+    RecordOnboardingEventBody.parse(event.body),
+  );
 const named = (server: Server, step: string, action: string) =>
   reports(server).filter(
     (report) => report.step === step && report.action === action,
@@ -82,7 +88,7 @@ test("each step is shown with where it sits and who is onboarding, and left with
         | undefined
     )?.secondsOnStep,
   ).toBe("number");
-  expect(named(server, "about", "saved")[0]?.properties).toEqual({
+  expect(named(server, "about", "saved")[0]?.properties).toMatchObject({
     nameChanged: false,
     organizationRenamed: false,
   });
@@ -97,6 +103,54 @@ test("each step is shown with where it sits and who is onboarding, and left with
     }),
   );
   await waitFor(() => expect(named(server, "about", "shown")).toHaveLength(2));
+});
+
+test("an attempt follows saved progress and expires when the wizard is reopened after a pause", async () => {
+  const now = spyOn(Date, "now");
+  const time = Date.now();
+  now.mockReturnValue(time);
+  try {
+    const server = serveOnboarding("cloud-member", { user: { step: 11 } });
+    const first = openOnboarding("/onboarding");
+    await waitFor(() =>
+      expect(named(server, "about", "shown")).toHaveLength(1),
+    );
+    const attempt = (
+      named(server, "about", "shown")[0]?.properties as
+        | Record<string, unknown>
+        | undefined
+    )?.onboardingAttemptId;
+    expect(attempt).toEqual(expect.any(String));
+    first.unmount();
+
+    const resumed = openOnboarding("/onboarding");
+    await waitFor(() =>
+      expect(named(server, "about", "shown")).toHaveLength(2),
+    );
+    expect(named(server, "about", "shown")[1]?.properties).toMatchObject({
+      onboardingAttemptId: attempt,
+      onboardingVersion: "split_v1",
+      resumed: true,
+    });
+    resumed.unmount();
+
+    now.mockReturnValue(time + 31 * 60 * 1000);
+    openOnboarding("/onboarding");
+    await waitFor(() =>
+      expect(named(server, "about", "shown")).toHaveLength(3),
+    );
+    const restarted = named(server, "about", "shown")[2]?.properties as Record<
+      string,
+      unknown
+    >;
+    expect(restarted).toMatchObject({
+      onboardingAttemptId: expect.any(String),
+      resumed: true,
+    });
+    expect(restarted.onboardingAttemptId).not.toBe(attempt);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 test("Skip for now on Your AI is reported as skipped", async () => {
@@ -119,7 +173,7 @@ test("an owner choosing who the AI is for, after the provider, is reported with 
   fireEvent.click(await button(view, "Claude"));
   fireEvent.click(await button(view, "Everyone at Acme"));
   await waitFor(() =>
-    expect(named(server, "ai", "scope_chosen")).toEqual([
+    expect(named(server, "ai", "scope_chosen")).toMatchObject([
       {
         step: "ai",
         action: "scope_chosen",
@@ -152,6 +206,23 @@ test("a suggestion started is named by our own words and its place; the person's
     source: "typed",
     wordCount: 7,
   });
+  const submission = named(server, "task", "sent")[0]?.properties;
+  expect(submission?.onboardingAttemptId).toEqual(expect.any(String));
+  expect(submission?.runId).toEqual(expect.any(String));
+  await waitFor(() => expect(view.router.state.location.pathname).toBe("/"));
+  expect(view.router.state.location.state).toMatchObject({
+    firstTaskRun: {
+      runId: submission?.runId,
+      onboardingAttemptId: submission?.onboardingAttemptId,
+      onboardingVersion: "split_v1",
+    },
+  });
+  expect(server.completionReports).toEqual([
+    {
+      attemptId: submission?.onboardingAttemptId ?? null,
+      version: "split_v1",
+    },
+  ]);
   const everything = JSON.stringify(reports(server)).toLowerCase();
   for (const typed of ["dentist", "maya", "lopez"])
     expect(everything).not.toContain(typed);
@@ -172,11 +243,15 @@ test("a fact left undefined is not sent, and Your AI's fields only where given",
     { connects: "personal", provider: "openai", login: null },
   );
   expect(reports(server)).toEqual([
-    { step: "apps", action: "failed", properties: { app: "gmail" } },
+    {
+      step: "apps",
+      action: "failed",
+      properties: { app: "gmail", onboardingVersion: "split_v1" },
+    },
     {
       step: "ai",
       action: "connect_failed",
-      properties: { reason: "sign_in_failed" },
+      properties: { reason: "sign_in_failed", onboardingVersion: "split_v1" },
       connects: "personal",
       provider: "openai",
     },

@@ -223,7 +223,7 @@ test("the funnel: the providers shown is reported once, and each provider chosen
   const view = openOnboarding("/onboarding?step=ai");
   await chooser(view);
   await waitFor(() =>
-    expect(reports(server)).toEqual([
+    expect(reports(server)).toMatchObject([
       { step: "ai", action: "viewed", connects: "personal" },
     ]),
   );

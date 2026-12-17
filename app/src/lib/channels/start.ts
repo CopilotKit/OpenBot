@@ -24,6 +24,7 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
@@ -259,6 +260,7 @@ export function useStartChannel(
     pendingId?: string,
     /** Files a held composer kept for the first message (`holdsFilesUntilSent`), not yet uploaded. */
     files: readonly Attachment[] = [],
+    firstTaskRun?: FirstTaskRun,
   ) => {
     let attachments: readonly Attachment[] = [];
     /*
@@ -288,7 +290,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments);
+        stashFirstMessage(channelId, text, attachments, firstTaskRun);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -409,12 +411,14 @@ export function useStartChannel(
       pick?: ConversationModelInput | null,
       pendingId?: string,
       files?: readonly Attachment[],
+      firstTaskRun?: FirstTaskRun,
     ) =>
       startWithChosen({
         agentId,
         text,
         record: routeMessage,
-        start: (id, message) => start(id, message, pick, pendingId, files),
+        start: (id, message) =>
+          start(id, message, pick, pendingId, files, firstTaskRun),
       }),
     /**
      * `start`, for a message nobody was named for: OpenBot picks the Bot (`pickBotFor`), then the

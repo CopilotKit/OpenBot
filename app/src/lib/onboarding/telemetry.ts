@@ -1,4 +1,3 @@
-import { recordOnboardingEvent } from "@/lib/api/generated/product-events/product-events";
 import type {
   AiConnectionLogin,
   AiConnectionProvider,
@@ -8,11 +7,21 @@ import type {
   OnboardingEventProperties,
   OnboardingEventStep,
 } from "@/lib/api/generated/model";
+import { recordOnboardingEvent } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { type DesktopUsageData, invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { organizationId } from "@/lib/organizations/current";
+import {
+  currentOnboardingAttempt,
+  ONBOARDING_VERSION,
+  type OnboardingAttempt,
+  touchOnboardingAttempt,
+} from "./attempt";
+
+export type OnboardingStep = OnboardingEventStep;
+export type OnboardingStepProperties = OnboardingEventProperties;
 
 /**
  * What the person did on a step of onboarding (`recordOnboardingEvent`), so PostHog shows where
@@ -49,19 +58,30 @@ export const asValue = (value: string) =>
     .replace(/^[^a-z0-9]+/, "")
     .slice(0, 64);
 
-async function send(body: OnboardingEvent): Promise<void> {
-  if (onboardingTelemetryDeps.inDesktop()) {
-    let shared = false;
-    try {
-      shared = (await onboardingTelemetryDeps.usageData()).shared === true;
-    } catch {
-      shared = false;
-    }
-    if (!shared) return;
-  }
+export async function sharesOnboardingData(): Promise<boolean> {
+  if (!onboardingTelemetryDeps.inDesktop()) return true;
   try {
+    return (await onboardingTelemetryDeps.usageData()).shared === true;
+  } catch {
+    return false;
+  }
+}
+
+async function send(
+  body: OnboardingEvent,
+  attempt = currentOnboardingAttempt(),
+): Promise<void> {
+  try {
+    const organization = attempt?.organization ?? organizationId();
+    if (attempt) touchOnboardingAttempt(attempt);
+    if (!(await sharesOnboardingData())) return;
+    body.properties = {
+      ...body.properties,
+      ...(attempt ? { onboardingAttemptId: attempt.id } : {}),
+      onboardingVersion: ONBOARDING_VERSION,
+    };
     await recordOnboardingEvent(
-      organizationId(),
+      organization,
       body,
       { "Idempotency-Key": idempotencyKey() },
       // A refusal asking for the hosted sign-in to be renewed starts no renewal here.
@@ -91,18 +111,22 @@ export function trackOnboarding(
   action: OnboardingEventAction,
   properties?: OnboardingEventProperties,
   ai?: AiFields,
+  attempt?: OnboardingAttempt,
 ): Promise<void> {
   const facts = Object.fromEntries(
     Object.entries(properties ?? {}).filter(([, value]) => value !== undefined),
   ) as OnboardingEventProperties;
-  return send({
-    step,
-    action,
-    ...(Object.keys(facts).length ? { properties: facts } : {}),
-    ...(ai?.connects ? { connects: ai.connects } : {}),
-    ...(ai?.provider ? { provider: ai.provider } : {}),
-    ...(ai?.login ? { login: ai.login } : {}),
-  });
+  return send(
+    {
+      step,
+      action,
+      ...(Object.keys(facts).length ? { properties: facts } : {}),
+      ...(ai?.connects ? { connects: ai.connects } : {}),
+      ...(ai?.provider ? { provider: ai.provider } : {}),
+      ...(ai?.login ? { login: ai.login } : {}),
+    },
+    attempt,
+  );
 }
 
 export type AiStepReport =

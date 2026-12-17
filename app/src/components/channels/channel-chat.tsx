@@ -239,6 +239,8 @@ import {
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
@@ -949,7 +951,12 @@ export function ChannelChat({
             content: toMessageContent(pending.text.trim(), attachments),
           }
         : seedMessage(pending.text, newId());
-    return { seed, text: pending.text, attachments };
+    return {
+      seed,
+      text: pending.text,
+      attachments,
+      firstTaskRun: pending.firstTaskRun,
+    };
   });
   const seed = first?.seed ?? null;
 
@@ -3024,6 +3031,7 @@ export function ChannelChat({
     trimmed: string,
     attachments: Attachment[],
     sent?: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -3125,6 +3133,7 @@ export function ChannelChat({
      */
 
     const voiceHistory = voiceArchiveContext(priorCalls);
+    const reportOnboarding = firstTaskRun && (await sharesOnboardingData());
     // Older development calls used a system row, which built-in agents discard.
     const previousVoiceContextId = `voice-history:${channel.id}`;
     if (
@@ -3342,7 +3351,17 @@ export function ChannelChat({
           target.agentId,
           voiceHistory,
           () =>
-            whileObserved(target, () => copilotkit.runAgent({ agent: target })),
+            whileObserved(target, () =>
+              copilotkit.runAgent({
+                agent: target,
+                ...(!carriedOn && firstTaskRun
+                  ? { runId: firstTaskRun.runId }
+                  : {}),
+                ...(!carriedOn && reportOnboarding
+                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                  : {}),
+              }),
+            ),
         );
         const ended = await Promise.race([
           run.then(() => "ran" as const),
@@ -3786,6 +3805,7 @@ export function ChannelChat({
     attachments: Attachment[] = [],
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
@@ -3847,7 +3867,7 @@ export function ChannelChat({
     const noLongerOutgoing = () =>
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
     return duringTurn(async () => {
-      const reply = await deliver(trimmed, attachments, message);
+      const reply = await deliver(trimmed, attachments, message, firstTaskRun);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -4373,7 +4393,12 @@ export function ChannelChat({
     // away. The transcript keeps the seeded message and the notice under it says what happened.
     // A `/` skill is still at the start of its words, where the server finds it.
     void sayRef
-      .current(pending.text, pending.attachments)
+      .current(
+        pending.text,
+        pending.attachments,
+        undefined,
+        pending.firstTaskRun,
+      )
       .catch(() => undefined);
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.

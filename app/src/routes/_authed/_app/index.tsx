@@ -61,6 +61,7 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { usePickedBotModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
+  type FirstTaskRun,
   type FirstTaskState,
   useFirstTaskHandOff,
 } from "@/lib/onboarding/first-task";
@@ -307,6 +308,7 @@ function RouteComponent() {
     pendingId: string,
     draft: ComposerDraft,
     starter = false,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
@@ -322,6 +324,7 @@ function RouteComponent() {
           pick,
           pendingId,
           draft.attachments,
+          firstTaskRun,
         );
         notUsed?.();
         return;
@@ -377,7 +380,11 @@ function RouteComponent() {
    * the Bot is picked and the channel made behind it; see `pending-start.ts`. Waiting here for both
    * is what kept send looking dead for seconds.
    */
-  const send = async (draft: ComposerDraft, starter = false) => {
+  const send = async (
+    draft: ComposerDraft,
+    starter = false,
+    firstTaskRun?: FirstTaskRun,
+  ) => {
     setError(null);
     const pendingId = newId();
     beginPendingStart(pendingId, {
@@ -388,7 +395,7 @@ function RouteComponent() {
       params: { startId: pendingId },
       to: "/start/$startId",
     });
-    void startBehind(pendingId, draft, starter);
+    void startBehind(pendingId, draft, starter, firstTaskRun);
   };
 
   /*
@@ -398,15 +405,19 @@ function RouteComponent() {
    * failure puts back only its reason.
    */
   const starterBot = lockedBot ?? fallback;
-  useFirstTaskHandOff((text) => {
+  useFirstTaskHandOff((text, run) => {
     if (!starterBot) return;
-    void send({
-      text,
-      commandIds: [],
-      attachments: [],
-      agentId: starterBot.id,
-      isEmpty: false,
-    });
+    void send(
+      {
+        text,
+        commandIds: [],
+        attachments: [],
+        agentId: starterBot.id,
+        isEmpty: false,
+      },
+      false,
+      run,
+    );
   }, starterBot !== undefined);
 
   return (

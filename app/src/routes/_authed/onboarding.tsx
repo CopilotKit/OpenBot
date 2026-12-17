@@ -17,9 +17,9 @@ import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { SetupContext } from "@/components/onboarding/setup-context";
 import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
-import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { useSetupActivity } from "@/components/onboarding/use-setup-activity";
+import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +28,11 @@ import {
 } from "@/lib/ai-connection/queries";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { loadFailure } from "@/lib/load-failure";
+import {
+  closeOnboardingAttempt,
+  currentOnboardingAttempt,
+  startOnboardingVisit,
+} from "@/lib/onboarding/attempt";
 import {
   afterOnboarding,
   onboardingDestination,
@@ -50,8 +55,8 @@ import {
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
-import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { trackOnboarding } from "@/lib/onboarding/telemetry";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 const isStepId = (value: unknown): value is StepId =>
@@ -258,12 +263,22 @@ function OnboardingSteps({
   const progress = finished
     ? undefined
     : setupProgress(ids, current, facts.terms);
-  const leaveBy = useStepTracking({
-    current,
-    progress,
-    facts,
+  React.useLayoutEffect(startOnboardingVisit, []);
+  const [resumedAt] = React.useState(() =>
+    saved && !finished ? current : null,
+  );
+  const firstShown = React.useRef(true);
+  const leaveBy = useStepTracking(current, {
+    ...progress,
+    edition: facts.edition,
+    role: facts.role,
+    inDesktop: facts.inDesktop,
     returning: finished,
+    ...(firstShown.current && resumedAt === current ? { resumed: true } : {}),
   });
+  React.useEffect(() => {
+    firstShown.current = false;
+  }, []);
   const previous = React.useRef(current);
   const activeScreen = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -337,14 +352,15 @@ function OnboardingSteps({
     then: () => void,
     { fade = true }: { fade?: boolean } = {},
   ) => {
-    leaveBy("finish");
+    const attempt = currentOnboardingAttempt();
     try {
-      if (!finished) await complete.mutateAsync(undefined);
+      if (!finished) await complete.mutateAsync(attempt);
     } catch (error) {
-      leaveBy(null);
       void trackOnboarding(current, "failed", { reason: "complete_failed" });
       throw error;
     }
+    leaveBy("finish");
+    if (attempt) closeOnboardingAttempt(attempt);
     if (fade) {
       setLeaving(true);
       // A timer, not the animation's end: navigation must also happen in a background tab.

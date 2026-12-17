@@ -10,6 +10,7 @@ import {
   AcceptServiceTermsResponse,
   GetServiceTermsResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import { afterTerms } from "@/lib/service-terms/queries";
 import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
@@ -119,6 +120,7 @@ class FakeServer {
   terms: ServiceTerms;
   onboarding: { step: number; completedAt: string | null };
   accepts: unknown[] = [];
+  onboardingEvents: ReturnType<typeof RecordOnboardingEventBody.parse>[] = [];
   termsReads = 0;
   allowPersonalAi = false;
   personalAiConnection: AiConnection | null = null;
@@ -148,6 +150,12 @@ class FakeServer {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    if (path === `${ORGANIZATION}/onboarding-events` && method === "POST") {
+      this.onboardingEvents.push(
+        RecordOnboardingEventBody.parse(request.postDataJSON()),
+      );
+      return { status: 204, json: undefined };
+    }
     if (path === TERMS && method === "GET") {
       this.termsReads += 1;
       if (this.termsAnswer) return this.termsAnswer;
@@ -668,6 +676,40 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await page
           .getByRole("heading", { name: "Tell us about yourself." })
           .waitFor();
+        const reports = () =>
+          server.onboardingEvents.filter(
+            (event) =>
+              (event.step === "terms" &&
+                ["shown", "left"].includes(event.action)) ||
+              (event.step === "about" && event.action === "shown"),
+          );
+        await expectSettled(() => reports().length).toBe(3);
+        const [shown, left, about] = reports();
+        const attempt = shown?.properties?.onboardingAttemptId;
+        expect(attempt).toEqual(expect.any(String));
+        expect(shown).toMatchObject({
+          step: "terms",
+          action: "shown",
+          properties: {
+            updated: false,
+            position: 1,
+            role: "admin",
+            edition: "team",
+            returning: false,
+            inDesktop: false,
+            onboardingVersion: "split_v1",
+          },
+        });
+        expect(left).toMatchObject({
+          step: "terms",
+          action: "left",
+          properties: {
+            way: "continue",
+            secondsOnStep: expect.any(Number),
+            onboardingAttemptId: attempt,
+          },
+        });
+        expect(about?.properties?.onboardingAttemptId).toBe(attempt);
         const frames = await page.evaluate(
           () =>
             (
@@ -701,6 +743,19 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await primary(page).click();
         await page.locator("[data-app-settings]").waitFor();
         expect(at(page)).toBe("/settings");
+        const termsReports = () =>
+          server.onboardingEvents.filter((event) => event.step === "terms");
+        await expectSettled(() =>
+          termsReports().some((event) => event.action === "left"),
+        ).toBe(true);
+        expect(
+          termsReports().find((event) => event.action === "shown")?.properties,
+        ).toMatchObject({
+          updated: true,
+          returning: true,
+          position: 1,
+          total: 1,
+        });
         expect(server.accepts).toEqual([{ version: "2027-03-01" }]);
       } finally {
         await page.close();
@@ -722,6 +777,19 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await expectSettled(() => alert.textContent()).toBe(
           "The terms have changed since you opened them. Read the new version and agree again.",
         );
+        await expectSettled(() =>
+          server.onboardingEvents.some(
+            (event) =>
+              event.step === "terms" &&
+              event.action === "failed" &&
+              event.properties?.reason === "agree_failed",
+          ),
+        ).toBe(true);
+        expect(
+          server.onboardingEvents.filter(
+            (event) => event.step === "terms" && event.action === "left",
+          ),
+        ).toHaveLength(0);
         // The new version, unticked: the tick was for the one they saw.
         await page.waitForFunction(
           () =>

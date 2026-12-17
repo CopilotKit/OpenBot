@@ -24,6 +24,11 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { type Failure, failureOf } from "@/lib/load-failure";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { usePickedBotModel } from "@/lib/models/run-model";
+import { newId } from "@/lib/new-id";
+import {
+  currentOnboardingAttempt,
+  ONBOARDING_VERSION,
+} from "@/lib/onboarding/attempt";
 import { firstTaskSuggestions } from "@/lib/onboarding/first-task";
 import {
   type Box,
@@ -31,6 +36,7 @@ import {
   type Place,
   WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
@@ -39,7 +45,6 @@ import { useSetup } from "./setup-context";
 import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
-import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** The Bot fades in over this, in the middle. */
 const WHO_IN_S = 0.6;
@@ -249,7 +254,10 @@ export function FirstTaskStep({ finish }: StepProps) {
     const picked = typed
       ? -1
       : suggestions.findIndex((task) => task.text === words);
+    const attempt = currentOnboardingAttempt();
+    const runId = newId();
     void trackOnboarding("task", "sent", {
+      runId,
       source: typed ? "typed" : "suggestion",
       suggestionsOffered: Math.min(suggestions.length, 10),
       ...(typed
@@ -262,7 +270,18 @@ export function FirstTaskStep({ finish }: StepProps) {
           : {}),
     });
     finish(
-      () => void navigate({ to: "/", state: { firstTask: words } as never }),
+      () =>
+        void navigate({
+          to: "/",
+          state: {
+            firstTask: words,
+            firstTaskRun: {
+              runId,
+              onboardingAttemptId: attempt?.id,
+              onboardingVersion: ONBOARDING_VERSION,
+            },
+          } as never,
+        }),
       // Already drawn as the app: the app takes its place, with no fade to an empty page.
       { fade: false },
     ).catch((thrown: unknown) => {

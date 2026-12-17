@@ -279,11 +279,30 @@ test("a completion that fails says so, and Start task still works", async () => 
   fireEvent.click(button);
   await view.findByRole("alert");
   expect(view.router.state.location.pathname).toBe("/onboarding");
+  expect(view.router.state.location.state).not.toHaveProperty("firstTaskRun");
+  expect(
+    server.onboardingEvents.some(
+      ({ body }) => body.step === "task" && body.action === "left",
+    ),
+  ).toBe(false);
+  const submitted = () =>
+    server.onboardingEvents
+      .filter(({ body }) => body.step === "task" && body.action === "sent")
+      .map(({ body }) => body.properties as Record<string, unknown>);
+  await waitFor(() => expect(submitted()).toHaveLength(1));
+  const [failed] = submitted();
   server.failing.delete("complete");
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
   await home(view);
   expect(server.completions).toBe(1);
+  await waitFor(() => expect(submitted()).toHaveLength(2));
+  const [, retried] = submitted();
+  expect(retried?.onboardingAttemptId).toBe(failed?.onboardingAttemptId);
+  expect(retried?.runId).not.toBe(failed?.runId);
+  expect(view.router.state.location.state).toMatchObject({
+    firstTaskRun: { runId: retried?.runId },
+  });
 });
 
 describe("home's hand-off", () => {

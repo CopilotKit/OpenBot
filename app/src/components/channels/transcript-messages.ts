@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { keepFirstMessage } from "./composer/kept-first-message";
 
 /**
@@ -50,6 +51,7 @@ export type FirstMessage = {
    * so it is sent with them as any later message would be.
    */
   attachments: readonly Attachment[];
+  firstTaskRun?: FirstTaskRun;
 };
 
 const firstMessages = new Map<string, FirstMessage>();
@@ -58,8 +60,13 @@ export function stashFirstMessage(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  firstTaskRun?: FirstTaskRun,
 ): void {
-  firstMessages.set(channelId, { text, attachments });
+  firstMessages.set(channelId, {
+    text,
+    attachments,
+    ...(firstTaskRun ? { firstTaskRun } : {}),
+  });
   keepFirstMessage(channelId, text, attachments);
 }
 

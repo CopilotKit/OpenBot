@@ -105,6 +105,7 @@ export type OnboardingServer = {
   state: OnboardingState;
   saves: number[];
   completions: number;
+  completionReports: { attemptId: string | null; version: string | null }[];
   names: string[];
   renames: string[];
   askFirstChanges: unknown[];
@@ -278,6 +279,7 @@ export function serveOnboarding(
     state,
     saves: [],
     completions: 0,
+    completionReports: [],
     names: [],
     renames: [],
     askFirstChanges: [],
@@ -328,6 +330,11 @@ export function serveOnboarding(
         return NativeResponse.json({ onboarding: { step, completedAt: null } });
       }
       if (path === ONBOARDING_COMPLETE_PATH && method === "POST") {
+        const headers = new Headers(init?.headers);
+        server.completionReports.push({
+          attemptId: headers.get("OpenBot-Onboarding-Attempt-Id"),
+          version: headers.get("OpenBot-Onboarding-Version"),
+        });
         if (server.failing.has("complete")) return unavailable();
         server.completions += 1;
         state.user.completedAt = "2026-12-10T00:00:00Z";

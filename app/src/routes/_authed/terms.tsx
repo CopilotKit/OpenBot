@@ -16,15 +16,20 @@ import {
   Stage,
 } from "@/components/onboarding/stage";
 import { StepHeading } from "@/components/onboarding/step-content";
+import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import { WelcomeContent } from "@/components/onboarding/welcome-content";
 import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Item, ItemContent, ItemMedia } from "@/components/ui/item";
+import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
+import { startOnboardingVisit } from "@/lib/onboarding/attempt";
 import { prefetchOnboardingFacts } from "@/lib/onboarding/facts";
 import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { acceptServiceTermsMutationOptions } from "@/lib/service-terms/mutations";
@@ -100,11 +105,51 @@ function TermsScreen() {
 
   const agreed = terms.data?.acceptanceNeeded === false;
   const leaving = agreed && pressed;
+  /*
+   * Somebody who agreed to an earlier version is told what changed, not welcomed again. Decided by
+   * the first answer: agreeing here sets `accepted`, and the screen fading out keeps its look.
+   */
+  const firstAnswer = React.useRef<boolean | null>(null);
+  if (terms.data && firstAnswer.current === null)
+    firstAnswer.current = Boolean(terms.data.accepted);
+  const changed = firstAnswer.current ?? false;
+  // Only a read that left nothing to show leaves the welcome: a failed refetch keeps the terms it
+  // had, so the screen stays where the person is.
+  const failed = terms.error && !terms.data;
+  const welcome = !changed && !showAgreement && !failed;
+
+  // The terms gate knows the person but can only read the rest of their steps after acceptance.
+  const user = queryClient.getQueryData(currentUserQueryOptions().queryKey);
+  const deployment = queryClient.getQueryData(
+    deploymentCapabilitiesQueryOptions().queryKey,
+  );
+  const returning = user ? !needsOnboarding(user) : changed;
+  const shown = React.useRef(false);
+  if (terms.data?.acceptanceNeeded) shown.current = true;
+  React.useLayoutEffect(startOnboardingVisit, []);
+  const leaveBy = useStepTracking(
+    shown.current ? "terms" : null,
+    {
+      position: 1,
+      ...(returning ? { total: 1 } : {}),
+      edition: deployment?.edition === "personal" ? "personal" : "team",
+      role: user?.role,
+      inDesktop: desktopShell() !== null,
+      returning,
+      updated: changed,
+    },
+    returning,
+  );
+
   React.useEffect(() => {
     if (!agreed) return;
     const to = afterTerms(next);
+    const continueToApp = () => {
+      leaveBy("continue");
+      void navigate({ href: to, replace: true }).catch(() => leaveBy(null));
+    };
     if (!pressed) {
-      void navigate({ href: to, replace: true });
+      continueToApp();
       return;
     }
     const preload = (href: string) => {
@@ -121,39 +166,14 @@ function TermsScreen() {
       prefetchOnboardingFacts(queryClient).catch(() => undefined),
       preload(to).catch(() => undefined),
     ]).then(() => {
-      if (!stale) void navigate({ href: to, replace: true });
+      if (!stale) continueToApp();
     });
     return () => {
       stale = true;
     };
-  }, [agreed, pressed, navigate, next, reduce, router]);
+  }, [agreed, pressed, navigate, next, reduce, router, leaveBy]);
 
-  /*
-   * Somebody who agreed to an earlier version is told what changed, not welcomed again. Decided by
-   * the first answer: agreeing here sets `accepted`, and the screen fading out keeps its look.
-   */
-  const firstAnswer = React.useRef<boolean | null>(null);
-  if (terms.data && firstAnswer.current === null)
-    firstAnswer.current = Boolean(terms.data.accepted);
-  const changed = firstAnswer.current ?? false;
-  // Only a read that left nothing to show leaves the welcome: a failed refetch keeps the terms it
-  // had, so the screen stays where the person is.
-  const failed = terms.error && !terms.data;
-  const welcome = !changed && !showAgreement && !failed;
-
-  /*
-   * What onboarding's analytics count here (lib/onboarding/telemetry.ts): the screen shown, once,
-   * with whether it is the updated terms; the terms that failed to load; Get started; agreeing, and
-   * a refusal of it. Somebody with nothing to agree to, who moves straight on, is not counted.
-   */
-  const reported = React.useRef({ shown: false, failed: false });
-  React.useEffect(() => {
-    if (reported.current.shown || terms.data?.acceptanceNeeded !== true) return;
-    reported.current.shown = true;
-    void trackOnboarding("terms", "shown", {
-      updated: Boolean(terms.data.accepted),
-    });
-  }, [terms.data]);
+  const reported = React.useRef({ failed: false });
   React.useEffect(() => {
     if (!failed || reported.current.failed) return;
     reported.current.failed = true;
