@@ -84,10 +84,10 @@ export interface FirstTouch {
    */
   rdtCid?: string;
   /**
-   * The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path's own (the website keeps no other).
+   * The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path's own, never an `@` (plain or as `%40`), so no address rides in it (the website keeps no other).
    * @minLength 1
    * @maxLength 256
-   * @pattern ^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$
+   * @pattern ^/(?:[A-Za-z0-9._~!$&'()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$
    */
   landingPath?: string;
   /**

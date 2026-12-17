@@ -51,6 +51,7 @@ const spec = parse(
       { name: string; in: string; required?: boolean }
     >;
     examples: Record<string, { value: unknown }>;
+    responses: Record<string, unknown>;
   };
 };
 
@@ -147,12 +148,15 @@ test("each click id, the landing path and the referring host keep only the chara
     "/",
     "/download",
     "/de/blog/2026/what's-new",
-    "/a:b@c;d=e,f+g%20",
+    "/a:b;d=e,f+g%20%2F",
   ])
     expect(body({ landingPath: kept })).toBe(true);
   for (const refused of [
     ...CONTROL.map((value) => `/${value}`),
     "/download?token=secret",
+    "/users/alice@example.com",
+    "/users/alice%40example.com",
+    "/users/alice%4",
     "/page#section",
     "download",
     "https://open.bot/download",
@@ -352,4 +356,9 @@ test("the description says who sends it, what consent it follows, where it is ke
   expect(text).toContain("OpenBot Cloud only");
   expect(text).toContain("answers 429");
   expect(text).toContain("a browser on any other site is refused with 403");
+  // What it can't do today is said plainly: a report after the sign-in is not joined.
+  expect(text).toContain(
+    "A report that arrives after that sign-in is not joined",
+  );
+  expect(text).toContain("never when a launch resumes a saved sign-in");
 });
