@@ -67,7 +67,9 @@ function grantRole(role: string): BotGrantRole {
 
 /** "1 team, 3 people": who a Bot is shared with, counted, teams first. */
 export function sharedWithCount(grants: readonly BotAccessGrant[]): string {
-  const teams = grants.filter((grant) => grant.principal.type === "team").length;
+  const teams = grants.filter(
+    (grant) => grant.principal.type === "team",
+  ).length;
   const people = grants.length - teams;
   const parts = [
     teams > 0 ? `${teams} ${teams === 1 ? "team" : "teams"}` : null,
@@ -177,7 +179,9 @@ function AddPeopleOrTeams({
             autoFocus={false}
             label="People to share this Bot with"
             name="Add people or teams"
-            onChoose={(person) => onShare({ type: "user", id: person.id }, role)}
+            onChoose={(person) =>
+              onShare({ type: "user", id: person.id }, role)
+            }
             unavailable={(person) =>
               person.id === access.owner?.id
                 ? "Owner"
@@ -361,7 +365,9 @@ function OwnerRow({
   const [chosen, setChosen] = useState<{ id: string; name: string } | null>(
     null,
   );
-  const transfer = useMutation(transferBotOwnershipMutationOptions(queryClient));
+  const transfer = useMutation(
+    transferBotOwnershipMutationOptions(queryClient),
+  );
   const name = personLabel(owner);
   return (
     <Item size="sm">
@@ -513,9 +519,25 @@ export function AccessCheckRows({
   name: string;
 }) {
   const first = name.split(" ")[0] ?? name;
+  return (
+    <section aria-label={`Access for ${name}`}>
+      <CheckRows check={check} first={first} name={name} />
+    </section>
+  );
+}
+
+function CheckRows({
+  check,
+  name,
+  first,
+}: {
+  check: BotAccessCheck;
+  name: string;
+  first: string;
+}) {
   if (check.role === null || check.sources.length === 0) {
     return (
-      <PageRows aria-label={`Access for ${name}`}>
+      <PageRows>
         <Item size="sm">
           <ItemContent>
             <ItemTitle>This Bot isn't shared with them.</ItemTitle>
@@ -525,7 +547,7 @@ export function AccessCheckRows({
     );
   }
   return (
-    <PageRows aria-label={`Access for ${name}`}>
+    <PageRows>
       {check.sources.map((via, index) => {
         const words = viaWords(via, name);
         return (

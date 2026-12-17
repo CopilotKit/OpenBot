@@ -3,10 +3,7 @@ import {
   checkBotAccess,
   getBotAccess,
 } from "@/lib/api/generated/bot-access/bot-access";
-import type {
-  BotAccess,
-  BotAccessCheck,
-} from "@/lib/api/generated/model";
+import type { BotAccess, BotAccessCheck } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 
 /**
