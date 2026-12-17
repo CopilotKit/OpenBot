@@ -84,6 +84,13 @@ export default defineConfig({
           downloadBugReportAttachment: { mock: { data: new Blob([]) } },
           // A file of a Bot's skill, such as a PDF, is bytes as well.
           downloadBotSkillFile: { mock: { data: new Blob([]) } },
+          // A run's trace comes as JSON or as text, picked between at random with a package the app
+          // doesn't install: the readable transcript, the one a test of its download reads.
+          exportBotRunTrace: {
+            mock: {
+              data: "Agent trace: Deal Desk\nWhat people and the Bot wrote isn't in this file.\n",
+            },
+          },
         },
       },
     },

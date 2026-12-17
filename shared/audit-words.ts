@@ -221,6 +221,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   // An admin's change that gave them access to the Bot's conversations, told to the people affected.
   "bot.conversation_access_self_granted":
     "Give yourself access to a Bot's conversations",
+  // Bot Admin's audit log and traces: an admin exporting one run's trace, or a Bot's compliance file.
+  "bot.trace_exported": "Export a run's trace",
+  "bot.compliance_exported": "Export a Bot's compliance file",
   // A Bot working a task thread for the person, from their conversation.
   "task.delegated": "Start a task",
   "task.followed_up": "Tell a task more",
@@ -617,4 +620,103 @@ const TYPE_WORDS: Record<string, string> = {
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
 export function auditTypeWords(type: string): string {
   return TYPE_WORDS[type] ?? auditEventWords(type);
+}
+
+/**
+ * BOT ADMIN'S AUDIT LOG, in the prototype's words: what follows the actor's name on one row of a
+ * Bot's audit log ("Maya Chen changed RevOps from User to Bot admin"). Past tense, because a row of
+ * a Bot's log says what happened, where the trail's rows above say what was asked for beside how it
+ * ended. The server's Bot tool and the app say each row the same way from these.
+ *
+ * NEVER WHAT ANYBODY WROTE. A conversation event names who and whose conversation, never its title
+ * or opening message: the leaders' audit logs keep message text out of every entry (Claude's audit
+ * log and Compliance API activity feed, Microsoft Purview's Copilot records).
+ */
+export type BotAuditSentenceEntry = {
+  eventType: string;
+  conversation?: { ownerName: string | null } | null;
+  details?: Record<string, unknown>;
+};
+
+/** The conversation events of a Bot's audit log, which the server reads from the Bot's runs. */
+export const BOT_CONVERSATION_EVENT_TYPES = [
+  "bot_conversation.started",
+  "bot_conversation.replied",
+  "bot_conversation.routine_started",
+] as const;
+
+/** A role on a Bot in words (Bot Admin's access model). */
+export function botRoleWords(role: unknown): string {
+  if (role === "owner") return "Owner";
+  if (role === "bot_admin") return "Bot admin";
+  if (role === "user") return "User";
+  return typeof role === "string" && role ? humanise(role) : "no role";
+}
+
+/** A trace export's format in words. */
+export function traceFormatWords(format: unknown): string {
+  if (format === "opentelemetry") return "OpenTelemetry";
+  if (format === "transcript") return "a readable transcript";
+  return "JSON";
+}
+
+const BOT_LOG_WORDS: Readonly<Record<string, string>> = {
+  "bot_conversation.started": "started a conversation",
+  "bot_conversation.routine_started": "started a conversation",
+  "bot.created": "created the Bot",
+  "bot.updated": "changed the Bot's settings",
+  "bot.duplicated": "duplicated the Bot",
+  "bot.hidden": "hid the Bot",
+  "bot.unhidden": "showed the Bot again",
+  "bot.pinned": "pinned the Bot",
+  "bot.unpinned": "unpinned the Bot",
+  "bot.paused": "paused the Bot",
+  "bot.resumed": "resumed the Bot",
+  "bot.reset": "reset the Bot",
+  "bot.deleted": "deleted the Bot",
+  "bot.notifications_changed": "changed the Bot's notifications",
+  "bot.delegation_changed": "changed how the Bot hands out work",
+  "bot.owner_transferred": "changed the Bot's owner",
+  "bot.callback_token_issued": "issued the Bot's callback token",
+  "bot.callback_token_revoked": "revoked the Bot's callback token",
+  "bot.compliance_exported": "exported the Bot's compliance file",
+  "routine.created": "added a routine",
+  "routine.updated": "changed a routine",
+  "routine.deleted": "deleted a routine",
+  "routine.enabled_changed": "turned a routine on or off",
+  "team_bot.published": "published the Bot to the team",
+  "team_bot.unpublished": "unpublished the Bot",
+};
+
+/** The name a change's details give for whom it was about, or a plain word for them. */
+function principalWords(details: Record<string, unknown>): string {
+  const name = details.principalName;
+  if (typeof name === "string" && name.trim()) return name;
+  return details.principalType === "team" ? "a team" : "someone";
+}
+
+/** What follows the actor's name on a row of a Bot's audit log. */
+export function botAuditSentence(entry: BotAuditSentenceEntry): string {
+  const details = entry.details ?? {};
+  switch (entry.eventType) {
+    case "bot_conversation.replied": {
+      const owner = entry.conversation?.ownerName;
+      return owner
+        ? `replied in ${owner}’s conversation`
+        : "replied in a shared conversation";
+    }
+    case "bot.access_granted": {
+      const who = principalWords(details);
+      return details.before
+        ? `changed ${who} from ${botRoleWords(details.before)} to ${botRoleWords(details.after)}`
+        : `shared the Bot with ${who} as ${botRoleWords(details.after)}`;
+    }
+    case "bot.access_revoked":
+      return `stopped sharing the Bot with ${principalWords(details)}`;
+    case "bot.trace_exported":
+      return `exported a run’s trace as ${traceFormatWords(details.format)}`;
+  }
+  const known = BOT_LOG_WORDS[entry.eventType];
+  if (known) return known;
+  return `made a change: ${lowerFirst(auditEventWords(entry.eventType))}`;
 }

@@ -17,6 +17,7 @@ export * from "./bot-folders/bot-folders.zod";
 export * from "./bot-app-requests/bot-app-requests.zod";
 export * from "./bot-connectors/bot-connectors.zod";
 export * from "./bot-admin-spend-limit/bot-admin-spend-limit.zod";
+export * from "./bot-admin-audit/bot-admin-audit.zod";
 export * from "./bot-admin-usage/bot-admin-usage.zod";
 export * from "./bot-grants/bot-grants.zod";
 export * from "./bot-routine-drafts/bot-routine-drafts.zod";
