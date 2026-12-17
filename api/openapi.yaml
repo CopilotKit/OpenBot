@@ -6401,7 +6401,7 @@ paths:
         - Models
       operationId: replaceModelChoice
       summary: Choose the model for a conversation
-      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed.
+      description: Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
       security:
         - webSession: []
         - appOAuth:
@@ -6418,7 +6418,7 @@ paths:
             examples:
               chosen:
                 value:
-                  model: gpt-6.1-pro
+                  model: gpt-6.2-sol
                   effort: xhigh
               defaults:
                 value:
@@ -35055,7 +35055,7 @@ paths:
                 type: string
               example: |
                 periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens
-                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-4-5,42,18200,96000,4100,12650,0,130950
+                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-5-5,42,18200,96000,4100,12650,0,130950
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -39178,7 +39178,7 @@ paths:
                 What people and the Bot wrote isn't in this file.
 
                 +0.0 s  Message from Omar Haddad
-                +0.2 s  Model call, claude-sonnet-4-5: 1,840 in, 212 out tokens (2.1 s)
+                +0.2 s  Model call, claude-sonnet-5-5: 1,840 in, 212 out tokens (2.1 s)
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -39801,7 +39801,7 @@ components:
       name: conversation
       in: query
       required: false
-      description: One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.
+      description: One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. In a conversation of several Bots, to the ones every Bot in it allows (a Bot that allows every model narrows nothing); where they share none, models is empty and choosable false. Anywhere else, or for a conversation that isn't the caller's, the catalogue is answered as without it.
       schema:
         type: string
         minLength: 1
@@ -72152,7 +72152,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ModelChoiceForbidden:
-      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
+      description: The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot, or one of its Bots, doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82499,16 +82499,16 @@ components:
               - medium
               - high
             defaultEffort: medium
-          - id: gpt-6.1-pro
-            label: GPT-6.1 Pro
+          - id: gpt-6.2-sol
+            label: GPT-6.2 Sol
             vendor: openai
             efforts:
               - medium
               - high
               - xhigh
             defaultEffort: high
-          - id: gpt-6.1-mini
-            label: GPT-6.1 Mini
+          - id: gpt-6-luna
+            label: GPT-6 Luna
             vendor: openai
         choosable: true
         listed: true
@@ -82525,7 +82525,7 @@ components:
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
-        model: gpt-6.1-pro
+        model: gpt-6.2-sol
         effort: xhigh
     BotPageOrganization:
       summary: 'Every Bot in the organization, for an admin: two people''s own copies of the same Bot, each named with its owner.'
@@ -90223,7 +90223,7 @@ components:
         spend:
           estimatedUsd: 22.31
           previousUsd: 18.04
-          mostlyModel: claude-sonnet-4-5
+          mostlyModel: claude-sonnet-5-5
           unpricedRequests: 0
         perDay:
           - date: '2026-12-10'
@@ -90265,7 +90265,7 @@ components:
         spend:
           estimatedUsd: 339.2
           previousUsd: 301.75
-          mostlyModel: claude-sonnet-4-5
+          mostlyModel: claude-sonnet-5-5
           unpricedRequests: 12
         byBot:
           - botId: deal-desk
@@ -90388,12 +90388,12 @@ components:
             output: {}
           - id: model_1
             kind: model
-            title: claude-sonnet-4-5
+            title: claude-sonnet-5-5
             at: '2026-12-16T12:41:03.200Z'
             offsetMs: 200
             durationMs: 2100
             status: ok
-            model: claude-sonnet-4-5
+            model: claude-sonnet-5-5
             tokens:
               input: 1840
               output: 212
@@ -90405,7 +90405,7 @@ components:
             toolCallId: null
             input:
               provider: anthropic
-              model: claude-sonnet-4-5
+              model: claude-sonnet-5-5
               inputTokens: 1840
               prompt: hidden
             output:
