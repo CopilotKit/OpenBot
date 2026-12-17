@@ -306,7 +306,7 @@ function sayModelNotUsed(bot: AgentProfile) {
 }
 
 /**
- * The pick for a first message whose Bot is not known yet: OpenBot picks it when the message is
+ * The pick for a first message whose Bot is not chosen yet: the default Bot takes it when the message is
  * sent, or the person names one with `@`. Home and a new conversation with nobody in To: both
  * offer it, and both save it the same way.
  *

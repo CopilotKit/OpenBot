@@ -12,6 +12,7 @@ import {
   IconHistory,
   IconLayoutGrid,
   IconLockAccess,
+  IconNotes,
   IconRadar,
   IconShieldCheck,
   IconUsers,
@@ -267,21 +268,47 @@ export const USAGE_ENTRY: AdminEntry = {
   linkOptions: { to: "/admin/usage" },
 };
 
+/** Admin's screen for the instructions every Bot in the organization follows. */
+export const ORGANIZATION_INSTRUCTIONS_PATH = "/admin/instructions";
+
+/**
+ * Instructions for every Bot: what the organization tells every Bot, above each Bot's role and each
+ * person's own instructions. Not in {@link ADMIN_SECTIONS}, because only an OpenBot that keeps them
+ * serves them (`organizationInstructions` on the deployment); {@link adminSections} puts it under
+ * the organization there, after Permissions: what people may do, then what every Bot is told.
+ */
+export const ORGANIZATION_INSTRUCTIONS_ENTRY: AdminEntry = {
+  title: "Instructions for every Bot",
+  description:
+    "Tell every Bot in the organization how to work, in every conversation.",
+  icon: IconNotes,
+  linkOptions: { to: ORGANIZATION_INSTRUCTIONS_PATH },
+};
+
 /**
  * Admin's pages, with Managed updates at the end of the organization's when it applies, without
  * Identity providers on OpenBot by CopilotKit (`hostedSignIn`): people sign in there with their
  * CopilotKit account, so an organization has no identity provider of its own to set up. And with
  * Usage under Activity where the server keeps token counts. Without Automatic learning where the
  * organization has no Learning (`learning`), as if Admin had never had it: a group it leaves empty
- * goes too, so no heading stands over nothing.
+ * goes too, so no heading stands over nothing. And with Instructions for every Bot after Permissions
+ * where the server keeps them.
  */
 export function adminSections(
   management: boolean,
   hosted = false,
   tokenUsage = false,
   learning = true,
+  organizationInstructions = false,
 ): readonly AdminSection[] {
-  if (!management && !hosted && !tokenUsage && learning) return ADMIN_SECTIONS;
+  if (
+    !management &&
+    !hosted &&
+    !tokenUsage &&
+    learning &&
+    !organizationInstructions
+  )
+    return ADMIN_SECTIONS;
   return ADMIN_SECTIONS.map((section): AdminSection => {
     const kept = learning
       ? section
@@ -294,9 +321,16 @@ export function adminSections(
         ? { ...kept, items: [...kept.items, USAGE_ENTRY] }
         : kept;
     if (kept.title !== "Organization") return kept;
-    const items = hosted
+    const shown = hosted
       ? kept.items.filter((item) => pathOf(item) !== IDENTITY_PROVIDERS_PATH)
       : kept.items;
+    const items = organizationInstructions
+      ? shown.flatMap((item) =>
+          item.title === "Permissions"
+            ? [item, ORGANIZATION_INSTRUCTIONS_ENTRY]
+            : [item],
+        )
+      : shown;
     return {
       ...kept,
       items: management ? [...items, MANAGEMENT_ENTRY] : items,
@@ -322,5 +356,6 @@ export function useAdminSections(): readonly AdminSection[] {
     capabilities.data?.hostedSignIn === true,
     capabilities.data?.tokenUsage === true,
     learning,
+    capabilities.data?.organizationInstructions === true,
   );
 }

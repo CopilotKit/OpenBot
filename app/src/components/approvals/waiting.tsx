@@ -1,5 +1,8 @@
-import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
-import { offersStandingRule } from "@openbot/shared/standing-rule";
+import {
+  APPROVAL_CHOICES,
+  choiceWords,
+} from "@openbot/shared/approval-choices";
+import { standingChoices } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
   approvalItemOf,
@@ -302,24 +305,16 @@ function RequestRow({
           <Button {...answerWith("allow_once")} size="sm">
             {APPROVAL_CHOICES.allow_once.label}
           </Button>
-          {offersStandingRule(request.action) ? (
-            <>
-              <Button
-                {...answerWith("allow_conversation")}
-                size="sm"
-                variant="outline"
-              >
-                {APPROVAL_CHOICES.allow_conversation.label}
-              </Button>
-              <Button
-                {...answerWith("allow_always")}
-                size="sm"
-                variant="outline"
-              >
-                {APPROVAL_CHOICES.allow_always.label}
-              </Button>
-            </>
-          ) : null}
+          {standingChoices(request.action).map((choice) => (
+            <Button
+              key={choice}
+              {...answerWith(choice)}
+              size="sm"
+              variant="outline"
+            >
+              {choiceWords(choice, request.action.policy?.site).label}
+            </Button>
+          ))}
           <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
@@ -592,7 +587,7 @@ function RequestAnswers({
           <Button {...answerWith("allow_once")} size="sm">
             Allow
           </Button>
-          {offersStandingRule(request.action) ? (
+          {standingChoices(request.action).length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -606,12 +601,11 @@ function RequestAnswers({
                 <IconDots />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
-                <DropdownMenuItem {...answerWith("allow_conversation")}>
-                  {APPROVAL_CHOICES.allow_conversation.label}
-                </DropdownMenuItem>
-                <DropdownMenuItem {...answerWith("allow_always")}>
-                  {APPROVAL_CHOICES.allow_always.label}
-                </DropdownMenuItem>
+                {standingChoices(request.action).map((choice) => (
+                  <DropdownMenuItem key={choice} {...answerWith(choice)}>
+                    {choiceWords(choice, request.action.policy?.site).label}
+                  </DropdownMenuItem>
+                ))}
                 {more ? (
                   <>
                     <DropdownMenuSeparator />

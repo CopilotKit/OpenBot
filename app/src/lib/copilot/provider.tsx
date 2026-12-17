@@ -23,6 +23,7 @@ import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
 import { DRAWN_CARDS_PROP, drawnCards } from "./drawn-cards";
 import { EscalationTool } from "./escalation-tool";
+import { FirstRunSourceProvider } from "./first-run-source";
 import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
@@ -160,7 +161,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
           `bot-creator` skill, so most runs are not offered these four tools at all.
         */}
         <BotTools />
-        {children}
+        {/* A new conversation's first run is built from this page's CopilotKit; see first-run.ts. */}
+        <FirstRunSourceProvider>{children}</FirstRunSourceProvider>
       </ActiveBotProvider>
     </CopilotKitProvider>
   );

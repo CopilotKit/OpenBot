@@ -5,6 +5,10 @@ import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
 import { DefaultModelSection } from "@/components/bot-profile/default-model";
 import { keySummary } from "@/components/bot-profile/key-page";
 import {
+  ModelGatewayRow,
+  showsModelGateway,
+} from "@/components/bot-profile/model-gateway-row";
+import {
   AGENT_URL_FIELD,
   hasConnection,
   IdentityForm,
@@ -363,6 +367,9 @@ function sharedSummary(isPublic: boolean): string {
  * sends a key back. Whoever manages the Bot opens its own screen to add, replace or remove it;
  * anybody else reads the row. Before this row a Bot's key could be set only as the Bot was made, so
  * a Bot whose key stopped working, or didn't come across in a move, had no way to be given one again.
+ *
+ * Last, for a Bot OpenBot doesn't run, whether it may run on this OpenBot's models: an admin's switch
+ * (`model-gateway-row.tsx`).
  */
 function ConnectionSection({ agent }: { agent: AgentProfile }) {
   if (!hasConnection(agent)) return null;
@@ -391,6 +398,7 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
             </ItemActions>
           ) : null}
         </Item>
+        {showsModelGateway(agent) ? <ModelGatewayRow agent={agent} /> : null}
       </PageRows>
       {agent.canManage ? (
         <CallbackTokenPanel

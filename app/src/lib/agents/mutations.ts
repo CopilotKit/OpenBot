@@ -15,6 +15,7 @@ import {
   unhideBot,
   unpinBot,
   updateBot,
+  updateBotModelGateway,
 } from "@/lib/api/generated/bots/bots";
 import type {
   CreateBotRequest,
@@ -33,6 +34,7 @@ import {
   agentQueryOptions,
   type BotPage,
   type HandoffGrants,
+  type ModelGateway,
 } from "./queries";
 
 /**
@@ -395,6 +397,31 @@ export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
+    },
+  });
+}
+
+/**
+ * Let a connected Bot run on this OpenBot's models, or stop it (updateBotModelGateway). An admin's
+ * switch: the server refuses anybody else. Its answer is the whole `BotModelGateway`, so it goes into
+ * the cache as it came; the refetch of the Bot behind it picks up anything else the switch changed.
+ */
+export function setModelGatewayMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      agentId: string;
+      on: boolean;
+    }): Promise<ModelGateway> =>
+      updateBotModelGateway(
+        organizationId(),
+        variables.agentId,
+        { on: variables.on },
+        once(),
+        { fallback: FALLBACK },
+      ),
+    onSuccess: (gateway, { agentId }) => {
+      queryClient.setQueryData(agentKeys.modelGateway(agentId), gateway);
       inBackground(invalidateAgents(queryClient));
     },
   });

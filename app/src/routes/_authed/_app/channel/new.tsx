@@ -218,16 +218,15 @@ function NewConversation({ composition }: { composition: string }) {
   });
   /*
    * The URL names a recipient up front (a Bot's own Message link). Without one, To: starts empty
-   * and closed, and the caret is in the message, as on home: OpenBot picks the Bot when the
-   * message is sent (`startPicked`, home's own path), and To: is there for choosing one or more
-   * yourself. Asking who every conversation was for, with the menu open, was a question most
+   * and closed, and the caret is in the message, as on home: the message goes to the default Bot
+   * (`startPicked`, home's own path), and To: is there for choosing one or more yourself. Asking who every conversation was for, with the menu open, was a question most
    * people did not need to answer.
    *
    * Nobody is put in To: on the person's behalf. A Bot picked for them there was one they had to
-   * notice and remove; To: says instead that OpenBot picks.
+   * notice and remove; To: names the default Bot instead.
    *
-   * FOUND ON WINDOWS: a message typed with nobody in To: once went nowhere. It now goes to the Bot
-   * OpenBot picks, and a failed start keeps it in the box with the reason. With no Bot at all to
+   * FOUND ON WINDOWS: a message typed with nobody in To: once went nowhere. It now goes to the
+   * default Bot, and a failed start keeps it in the box with the reason. With no Bot at all to
    * pick, Send keeps the message, says "Choose a Bot first." and opens To:, which offers New Bot.
    */
   const chosen = listed ?? (fetched?.id === agent ? fetched : undefined);
@@ -304,7 +303,7 @@ function NewConversation({ composition }: { composition: string }) {
   const pickable = !group && selected.length === 1 && takesModel;
   /*
    * Nobody in To: is home's composer, and so is its model picker: it starts on the catalogue's
-   * default, and the pick is saved with the conversation of the Bot OpenBot picks, or says that Bot
+   * default, and the pick is saved with the default Bot's conversation, or says that Bot
    * picks its own model (`usePickedBotModel`, home's own).
    */
   const openBotPicks = recipients.length === 0;
@@ -335,7 +334,7 @@ function NewConversation({ composition }: { composition: string }) {
    * Nobody in To: is home's composer: `/` offers every skill any Bot has, and sending picks a Bot
    * that has the one used.
    */
-  const { commands: anyBotCommands } = useAnyBotSkillCommands(
+  const { commands: anyBotCommands, botsFor } = useAnyBotSkillCommands(
     recipients.length === 0
       ? (profiles?.map((profile) => profile.id) ?? [])
       : [],
@@ -398,7 +397,7 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
-  /** Nobody in To:: OpenBot picks the Bot, or the one named with `@`, exactly as home does. */
+  /** Nobody in To:: the default Bot, or the one named with `@`, exactly as home does. */
   const submitToPicked = async (draft: ComposerDraft) => {
     if (!draft.text.trim() && draft.attachments.length === 0) return;
     setError(null);
@@ -420,6 +419,7 @@ function NewConversation({ composition }: { composition: string }) {
           text: draft.text,
           skills: draft.commandIds,
           roster: profiles,
+          botsFor,
           files: draft.attachments,
           pickFor,
         });
@@ -534,7 +534,7 @@ function NewConversation({ composition }: { composition: string }) {
         <span className="text-sm text-muted-foreground">To:</span>
         <ToField
           bots={selected}
-          hasFallback={Boolean(fallback)}
+          fallbackName={fallback?.name}
           inputRef={pickerInput}
           meId={meId}
           onChange={(next) => {
