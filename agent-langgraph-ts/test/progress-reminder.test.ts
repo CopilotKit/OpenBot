@@ -177,8 +177,13 @@ function assertNeverShown(
   events: Event[],
   snapshot: Record<string, unknown>[],
 ) {
+  // Shown either way: as the Bot's words, or as a status line.
   const streamed = events
-    .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+    .filter(
+      (event) =>
+        event.type === "TEXT_MESSAGE_CONTENT" ||
+        event.type === "REASONING_MESSAGE_CONTENT",
+    )
     .map((event) => String(event.delta))
     .join("");
   assert.ok(!streamed.includes("hasn't heard"), "no reminder streamed");
@@ -261,9 +266,10 @@ test("A line from the model starts the count again: reminded five silent steps a
       "call_17",
     ),
   );
-  // The lines the model wrote are what the person sees, and only those.
+  // The lines the model wrote are what the person sees, and only those: progress updates, on the
+  // reasoning channel the apps draw as status lines.
   const streamed = events
-    .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+    .filter((event) => event.type === "REASONING_MESSAGE_CONTENT")
     .map((event) => String(event.delta))
     .join("");
   assert.equal(streamed.split(LINE).length - 1, 2, "the model's two lines");

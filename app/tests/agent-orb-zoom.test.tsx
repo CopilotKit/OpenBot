@@ -1,9 +1,9 @@
-import { afterAll, describe, expect, setDefaultTimeout } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentOrb from "../src/components/agents/orb/agent-orb";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

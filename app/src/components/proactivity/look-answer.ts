@@ -13,9 +13,22 @@ import type { RunNowAnswer } from "@/lib/proactive";
  *   looking, started 1 minute ago."), with Open to watch or read it. One under way is opened at
  *   once (`open`), since that look is the one the person pressed for.
  * - Skipped (nothing it can read, paused): the server's sentence.
+ * - Skipped because the person can no longer use the Bot (`unavailable`): which Bot as the title,
+ *   and why and who to ask beneath it, never one sentence for every case.
  */
 export function sayLookAnswer(answer: RunNowAnswer, open: () => void): void {
   if (answer.queued || !answer.why) return;
+  if (answer.unavailable) {
+    toast.add({
+      title:
+        answer.unavailable.reason === "deleted"
+          ? `${answer.unavailable.botName} was deleted`
+          : `${answer.unavailable.botName} isn't available to you`,
+      description: answer.unavailable.sentence,
+      type: "info",
+    });
+    return;
+  }
   if (answer.look?.running) open();
   toast.add({
     title: answer.why,

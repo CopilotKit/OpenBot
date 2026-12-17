@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -26,7 +20,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -123,6 +117,7 @@ class FakeServer {
   allowPersonalAi = false;
   personalAiConnection: AiConnection | null = null;
   apps: ReturnType<typeof appBody>[] = [];
+  personImage: string | null = null;
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
 
@@ -181,6 +176,7 @@ class FakeServer {
             id: "dana",
             name: "Dana Whitfield",
             email: "dana@example.com",
+            image: this.personImage,
             role: "admin",
             onboarding: this.onboarding,
           }),
@@ -1317,6 +1313,12 @@ describe.skipIf(!asked)("The page's Sign out", () => {
             const server = new FakeServer(start);
             if (path.startsWith("/onboarding"))
               server.terms.acceptanceNeeded = false;
+            if (where === "About you") {
+              const picture = readFileSync(
+                join(APP, "public", "apple-touch-icon.png"),
+              );
+              server.personImage = `data:image/png;base64,${picture.toString("base64")}`;
+            }
             const page = await open(path, server, engine, theme, window);
             try {
               await heading(page, name);
@@ -1338,6 +1340,17 @@ describe.skipIf(!asked)("The page's Sign out", () => {
                 box.x + box.width <= title.x ||
                 title.x + title.width <= box.x;
               expect(apart).toBe(true);
+              if (where === "About you" && window.width === WIDE.width) {
+                const avatar = page.locator(
+                  '[data-workspace-preview] [data-slot="avatar-image"]',
+                );
+                await avatar.waitFor();
+                expect(
+                  await avatar.evaluate(
+                    (element: HTMLImageElement) => element.naturalWidth,
+                  ),
+                ).toBeGreaterThan(0);
+              }
               await shoot(
                 page,
                 where === "About you" ? "about" : "welcome",

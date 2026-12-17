@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { WebImage } from "@/components/web-image";
 import {
   BotMarkdown,
   markdownComponents,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/markdown";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { cn } from "@/lib/utils";
+import { HELD_IMAGE_TAG } from "@/lib/web-resources";
 import { ImagePlaceholder } from "./image-placeholder";
 import { useArtifactMedium, usePrintHold } from "./medium";
 import { ArtifactAssetsContext } from "./theme";
@@ -68,9 +70,26 @@ export function ArtifactMarkdown({
       img: ({ src, alt }: ComponentProps<"img">) => (
         <MarkdownImage
           alt={alt ?? ""}
+          held={undefined}
           onPaper={onPaper}
           sources={sources}
           src={src}
+        />
+      ),
+      // A picture from another host, and a stored one's stand-in address (lib/web-resources.ts).
+      [HELD_IMAGE_TAG]: ({
+        alt,
+        "data-web-image": held,
+      }: {
+        alt?: unknown;
+        "data-web-image"?: unknown;
+      }) => (
+        <MarkdownImage
+          alt={typeof alt === "string" ? alt : ""}
+          held={typeof held === "string" ? held : undefined}
+          onPaper={onPaper}
+          sources={sources}
+          src={undefined}
         />
       ),
     }),
@@ -127,26 +146,45 @@ function useMathsOnPaper(markdown: string) {
   }, [wants]);
 }
 
+/**
+ * A picture in an artifact's words. A stored one (its stand-in, below) and one of this OpenBot's own
+ * draw at once. One from another host arrives held, with no address to load
+ * (`rehypeHoldWebResources`), and is drawn as Show image; on paper it stays a placeholder.
+ */
 function MarkdownImage({
   src,
+  held,
   alt,
   sources,
   onPaper,
 }: {
   src: unknown;
+  /** The address of a picture from another host, which nothing has loaded. */
+  held: string | undefined;
   alt: string;
   sources: string[];
   onPaper: boolean;
 }) {
   const resolve = useContext(ArtifactAssetsContext);
-  const address = typeof src === "string" ? src : undefined;
+  const address = typeof src === "string" ? src : held;
   let shown: string | undefined;
   if (address?.startsWith(STAND_IN)) {
     const stored = sources[Number(address.slice(STAND_IN.length))] ?? "";
     shown = stored.startsWith("asset:")
       ? resolve?.(stored.slice("asset:".length))
       : stored;
-  } else if (address && /^https:\/\//i.test(address) && !onPaper) {
+  } else if (held !== undefined) {
+    return (
+      <WebImage
+        alt={alt}
+        className="my-4 rounded-lg"
+        imageClassName="my-4 block max-w-full rounded-lg"
+        onPaper={onPaper}
+        src={held}
+      />
+    );
+  } else if (address && /^https?:\/\//i.test(address) && !onPaper) {
+    // This OpenBot's own address: the hold let it through.
     shown = address;
   }
   if (!shown)

@@ -1,16 +1,10 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page, Route } from "playwright-core";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { bundle, ORIGIN } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // A page, a read and a retry's second, in a real browser: well inside this on a loaded runner.
 setDefaultTimeout(30_000);

@@ -292,6 +292,22 @@ export function connectorName(server: string): string {
 }
 
 /**
+ * The name an app was given, by its key, where the caller knows it: the title an admin or a person
+ * gave an app added by its address ("Claude on Ben's Mac"), which its key can't spell back. The
+ * screens hold the apps list and pass a lookup; without one an app is named from its key alone.
+ *
+ * FOUND IN DOGFOODING (16 Dec 2026): approval rules read "claude on ben s mac", the key read back,
+ * for an app everywhere else called "Claude on Ben's Mac". Every line that names an app an approval
+ * acts on takes this, so a rule, its card and the waiting line name the app as the Apps page does.
+ */
+export type AppTitleOf = (key: string) => string | null | undefined;
+
+/** An app by its key, in the name it was given where `titleOf` knows it (`appName`'s rule). */
+function namedApp(key: string, titleOf: AppTitleOf | undefined): string {
+  return appName(key, titleOf?.(key));
+}
+
+/**
  * What an approval asks to do and where, as its card says it: "Waiting for your approval: {action}
  * on {place}", and "{Bot} wants to {action}" over the place on a list.
  *
@@ -302,20 +318,23 @@ export function connectorName(server: string): string {
  * action keeps the words it had: a computer's on the site or folder it acts on, a command on the
  * computer it runs on.
  */
-export function approvalWords(action: {
-  toolRef: string;
-  scope: string;
-  /** What the action is aimed at, as the server resolved it. A folder's carries its name. */
-  target?: unknown;
-  /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
-  account?: string;
-  /** What it would send, which names who a share goes to. */
-  args?: unknown;
-}): {
+export function approvalWords(
+  action: {
+    toolRef: string;
+    scope: string;
+    /** What the action is aimed at, as the server resolved it. A folder's carries its name. */
+    target?: unknown;
+    /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
+    account?: string;
+    /** What it would send, which names who a share goes to. */
+    args?: unknown;
+  },
+  titleOf?: AppTitleOf,
+): {
   action: string;
   place: string;
 } {
-  const { action: words, place } = approvalParts(action);
+  const { action: words, place } = approvalParts(action, titleOf);
   return { action: words, place };
 }
 
@@ -324,16 +343,29 @@ export function approvalWords(action: {
  * email on Gmail", "click on example.com", and a file as its step and its Activity row name it,
  * "save a file todo.txt in share". A step on a whole folder is "in" it.
  */
-export function approvalPhrase(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
-  account?: string;
-  /** What it would send, which names who a share goes to. */
-  args?: unknown;
-}): string {
-  const { action: words, place, joiner } = approvalParts(action);
+export function approvalPhrase(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
+    account?: string;
+    /** What it would send, which names who a share goes to. */
+    args?: unknown;
+  },
+  /**
+   * The Bot by name, for a phrase with no subject (a card's heading), so a command on its computer
+   * reads "run a command on Scout's computer". Without it, "its computer", for a line that names the
+   * Bot first.
+   */
+  whose?: string,
+  titleOf?: AppTitleOf,
+): string {
+  const {
+    action: words,
+    place,
+    joiner,
+  } = approvalParts(action, titleOf, whose);
   if (joiner === null) return words;
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
@@ -347,9 +379,11 @@ const SETTINGS_APP = "openbot-settings";
  *
  * The app's name is never added. Read as any other app's tool, the card said "Update my settings on
  * OpenBot settings": the tool's own name, written for the model in the Bot's voice, then the app.
- * Undefined for a tool this doesn't know, which is then named as any app's tool is.
+ * Undefined for a tool this doesn't know, which is then named as any app's tool is. Exported for
+ * OpenBot Mobile's written copy (scripts/generate-mobile-shared.ts), so the phone's approval card
+ * reads in these words and never keeps a list of its own.
  */
-function settingsAsk(
+export function settingsAsk(
   tool: string,
   args: unknown,
   target: unknown,
@@ -668,9 +702,9 @@ function settingsAsk(
  * What a Routines tool that acts through a Routines screen asks to do, by what it acts on, named as
  * its preview names it (`change.subject`): "run “Morning brief” now", "delete the goal “Ship 1.3”",
  * "remove the check-in “Vendor renewal”". Undefined for the other Routines tools, which are named as
- * any app's tool is.
+ * any app's tool is. Exported for OpenBot Mobile's written copy, as `settingsAsk` is.
  */
-function routinesAsk(tool: string, target: unknown): string | undefined {
+export function routinesAsk(tool: string, target: unknown): string | undefined {
   const subject =
     target && typeof target === "object"
       ? (target as { change?: { subject?: { name?: unknown } } }).change
@@ -924,13 +958,18 @@ function shareBotAsk(action: unknown, name: string): string {
   }
 }
 
-function approvalParts(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  account?: string;
-  args?: unknown;
-}): {
+function approvalParts(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    account?: string;
+    args?: unknown;
+  },
+  titleOf?: AppTitleOf,
+  /** Whose computer a Bot's own computer is, by name, for words with no subject: "Scout". */
+  whose?: string,
+): {
   action: string;
   place: string;
   /** Null when the action says where on its own, so nothing is added to it. */
@@ -976,7 +1015,7 @@ function approvalParts(action: {
     if (sent?.[1] && sent[2])
       return {
         action: `share private information with ${sent[2]}`,
-        place: connectorName(sent[1]),
+        place: namedApp(sent[1], titleOf),
         joiner: "on",
       };
     return {
@@ -1022,7 +1061,7 @@ function approvalParts(action: {
     const words = lowerFirst(label);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
-      place: connectorName(app),
+      place: namedApp(app, titleOf),
       joiner: "on",
     };
   }
@@ -1065,9 +1104,18 @@ function approvalParts(action: {
    * server), by whose computer it is. FOUND IN DOGFOODING (8 Dec 2026): on OpenBot Cloud the card
    * read "Run a command on workspace" above a reason about the home folder and ~/.ssh, and the
    * person took it for a folder on their own computer, which no Bot there can reach.
+   *
+   * By the Bot's name where the words have no subject to say whose. FOUND IN DOGFOODING (16 Dec
+   * 2026): the card's heading read "Run a command on its computer", and the person couldn't tell
+   * whether "its" was the Bot, their own computer or some other one. A line that names the Bot
+   * first ("Scout wants to run a command on its computer") keeps "its".
    */
   if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
-    return { action: words, place: "its computer", joiner: "on" };
+    return {
+      action: words,
+      place: whose ? `${whose}'s computer` : "its computer",
+      joiner: "on",
+    };
   return { action: words, place: action.scope, joiner: "on" };
 }
 
@@ -1599,7 +1647,10 @@ const ACRONYMS: Record<string, string> = {
  * applies, so the line under it need not say "on composio-gmail" again. A pattern a person typed
  * that matches several actions some other way is kept as they wrote it.
  */
-export function ruleTitle(rule: { toolRef: string; scope: string }): {
+export function ruleTitle(
+  rule: { toolRef: string; scope: string },
+  titleOf?: AppTitleOf,
+): {
   title: string;
   place: boolean;
 } {
@@ -1615,7 +1666,10 @@ export function ruleTitle(rule: { toolRef: string; scope: string }): {
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: `Any action on ${connectorName(app)}`, place: named };
+      return {
+        title: `Any action on ${namedApp(app, titleOf)}`,
+        place: named,
+      };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
     // A rule for a settings change is titled as its card was: "Change your settings".
     const ask =
@@ -1623,7 +1677,10 @@ export function ruleTitle(rule: { toolRef: string; scope: string }): {
         ? settingsAsk(tool, undefined, undefined)
         : undefined;
     if (ask) return { title: upper(ask), place: named };
-    const { action, place } = approvalWords({ toolRef: ref, scope: app });
+    const { action, place } = approvalWords(
+      { toolRef: ref, scope: app },
+      titleOf,
+    );
     return { title: `${upper(action)} on ${place}`, place: named };
   }
   if (ref.includes("*")) return { title: rule.toolRef, place: false };

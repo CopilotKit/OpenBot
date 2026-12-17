@@ -28,6 +28,7 @@ import {
 } from "@/components/suggestions/item-feedback";
 import { OriginBots } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
+import { UnavailableBots } from "@/components/tasks-list/unavailable-bots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -68,6 +69,12 @@ import {
 } from "./page-frame";
 
 type Page = ReturnType<typeof useChiefOfStaff>;
+
+/**
+ * A notice above the list: 16px to the next notice, and 48px in all to the first section, a
+ * section's own gap. The section's 48px top stacked on a notice's margin left 80px between them.
+ */
+const NOTICE = "mb-4 [&+section]:mt-8";
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
 /**
@@ -116,7 +123,9 @@ export function ChiefOfStaffTasks({
   return (
     <>
       {/* Off is said first, whatever is listed: nothing new arrives while it is. */}
-      <ProactivityOffNotice className="mb-8" off={page.off} />
+      <ProactivityOffNotice className={NOTICE} off={page.off} />
+      {/* Items off the list because the person lost their Bot: which Bot, why, who to ask. */}
+      <UnavailableBots bots={list.data?.unavailable ?? []} className={NOTICE} />
       {list.error ? (
         <p className="mb-6 text-destructive text-sm" role="alert">
           {loadFailure(

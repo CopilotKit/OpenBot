@@ -13,8 +13,14 @@ import type {
   DrawnComponent,
 } from "./api/generated/model";
 import { appPromptOf } from "./app-access";
-import { type Answer, answerOf, drawable, isDrawn } from "./gallery/drawn";
-import { partialArguments } from "./gallery/partial-json";
+import {
+  type Answer,
+  answerOf,
+  drawable,
+  drawnCall,
+  isDrawn,
+  type ToolCall,
+} from "./gallery/drawn";
 import type { LiveEvent } from "./live-thread";
 import { SUGGEST_NEXT_STEP_TOOL, suggestedItemOf } from "./proactivity";
 import {
@@ -291,14 +297,6 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
   }
 }
 
-/** Most streaming cards whose last read is kept: more than a conversation draws at once. */
-const READS_KEPT = 64;
-/** Each streaming card's last read, by tool call: its arguments are read again only once more of them arrives. */
-const reads = new Map<
-  string,
-  { args: string; done: boolean; component: DrawnComponent | undefined }
->();
-
 /** Keeps `value` as the newest under `key`, letting the oldest go past `most`. */
 function keep<T>(kept: Map<string, T>, key: string, value: T, most: number) {
   kept.delete(key);
@@ -307,25 +305,17 @@ function keep<T>(kept: Map<string, T>, key: string, value: T, most: number) {
 }
 
 /**
- * A live component as a message carries it, once what has arrived of its arguments reads as an object. The same
- * arguments read again answer the same component, so its card isn't drawn again.
+ * The answer a step that is not a gallery component draws as a card of its own, or undefined for a step drawn as its
+ * line: an app the step couldn't use carries the answer that names the app, as a step read back does
+ * (./app-access.ts), and an item a Bot raised (`suggest_next_step`) carries the answer that names the item
+ * (./proactivity.ts). A live run's step and a step a shared line saved are read alike.
  */
-function drawnNow(tool: LiveTool): DrawnComponent | undefined {
-  const read = reads.get(tool.id);
-  if (read && read.args === tool.args && read.done === tool.done)
-    return read.component;
-  const args =
-    tool.done && !tool.args.trim() ? {} : partialArguments(tool.args);
-  const component = args
-    ? { toolCallId: tool.id, name: tool.name, arguments: args }
+export function stepCard(call: ToolCall): string | undefined {
+  return call.answered &&
+    (appPromptOf(call.result, call.name) ||
+      (call.name === SUGGEST_NEXT_STEP_TOOL && suggestedItemOf(call.result)))
+    ? call.result
     : undefined;
-  keep(
-    reads,
-    tool.id,
-    { args: tool.args, done: tool.done, component },
-    READS_KEPT,
-  );
-  return component;
 }
 
 /** The cards whose arguments may still be arriving: one drawn from them holds what is half written. */
@@ -613,7 +603,7 @@ export function asMessages(
       const calls = run.tools.filter((tool) => tool.messageId === item.id);
       const components = calls
         .filter((tool) => isDrawn(tool.name) && !drawn.has(tool.id))
-        .flatMap((tool) => drawnNow(tool) ?? []);
+        .flatMap((tool) => drawnCall(tool) ?? []);
       const steps = calls.filter((tool) => !isDrawn(tool.name));
       // A reply still being written is never taken for an older one that says the same so far. One the read
       // messages hold by its id is theirs, unless the run is ahead of what was read of it: the screen then draws
@@ -639,17 +629,8 @@ export function asMessages(
           stepsRead -= 1;
           continue;
         }
-        // An app the step couldn't use is a card, not a line: it carries the answer that names the app, as a step read
-        // back does (../app-access.ts).
-        // So is an item a Bot raised (`suggest_next_step`): its answer names the item, which its card reads
-        // (../proactivity.ts).
-        const card =
-          tool.answered &&
-          (appPromptOf(tool.result, tool.name) ||
-            (tool.name === SUGGEST_NEXT_STEP_TOOL &&
-              suggestedItemOf(tool.result)))
-            ? tool.result
-            : undefined;
+        // An app the step couldn't use, or an item a Bot raised, is a card, not a line ({@link stepCard}).
+        const card = stepCard(tool);
         shown.push(
           reply(
             `${STEP}${tool.id}`,

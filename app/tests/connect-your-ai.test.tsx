@@ -1175,7 +1175,7 @@ const chooserOf = (page: Page) =>
 
 /** Your AI's sentence, its heading. */
 const SIGN_IN_WITH_PLAN = /^Sign in with your (ChatGPT|Claude) plan$/;
-const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
+const YOUR_AI = "Choose your AI";
 
 /**
  * Wait for the provider's page the app opened in a new tab: its request reaches the route a moment
@@ -1651,16 +1651,11 @@ async function colorsOf(element: Locator): Promise<number> {
   }, png);
 }
 
-describe.skipIf(!asked)("OpenBot for Business's card", () => {
-  /*
-   * One card: the light across its top, what it adds under it, and Maybe later
-   * and Book a demo at its foot. Whole inside the window at every width, in light and dark, and the
-   * light is drawn: many colors on screen, not an empty box.
-   */
+describe.skipIf(!asked)("OpenBot for Business's offer", () => {
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of [WIDE, PHONE])
-        test(`holds its layout and draws its light, ${theme} at ${window.width}, in ${engine}`, async () => {
+        test(`the offer fits and the desktop preview draws its light, ${theme} at ${window.width}, in ${engine}`, async () => {
           const server = new FakeServer("organization");
           server.edition = "personal";
           const page = await open(
@@ -1671,21 +1666,15 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
             window,
           );
           try {
-            const card = page.locator("[data-business-offer]");
-            await card.waitFor();
+            const offer = page.locator("[data-business-offer]");
+            await offer.waitFor();
             await style(page);
-            const box = await card.boundingBox();
-            const light = await card.locator("canvas").boundingBox();
-            if (!box || !light) throw new Error("no card");
+            const box = await offer.boundingBox();
+            if (!box) throw new Error("no offer");
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(window.width);
-            // Across the top, the card's width, above the words.
-            expect(light.width).toBeGreaterThan(box.width - 40);
-            const heading = await card.locator("h1").boundingBox();
-            if (!heading) throw new Error("no heading");
-            expect(heading.y).toBeGreaterThan(light.y + light.height);
-            for (const name of ["Maybe later", "Book a demo"]) {
-              const button = await page
+            for (const name of ["Not now", "Book a demo"]) {
+              const button = await offer
                 .getByRole("button", { name })
                 .boundingBox();
               if (!button) throw new Error(`no ${name}`);
@@ -1703,9 +1692,15 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
                   document.documentElement.clientWidth,
               ),
             ).toBe(true);
-            // Drawn: many distinct colors across the canvas.
-            const colors = await colorsOf(card.locator("canvas"));
-            expect(colors).toBeGreaterThan(12);
+            const canvas = page.locator("[data-business-art] canvas");
+            if (window.width >= 1024) {
+              const light = await canvas.boundingBox();
+              if (!light) throw new Error("no preview light");
+              expect(light.x).toBeGreaterThanOrEqual(box.x + box.width);
+              expect(await colorsOf(canvas)).toBeGreaterThan(12);
+            } else {
+              expect(await canvas.isVisible()).toBe(false);
+            }
             await shoot(page, "business", engine, theme, window);
           } finally {
             await page.close();
@@ -1727,11 +1722,11 @@ describe.skipIf(!asked)("OpenBot for Business's card", () => {
         "no-preference",
       );
       try {
-        const canvas = page.locator("[data-business-offer] canvas");
+        const canvas = page.locator("[data-business-art] canvas");
         await canvas.waitFor();
         /*
          * As the screen shows it: a WebGL canvas keeps no picture to read back between frames. The
-         * page's own screenshot of where it is, since the card still settles as it comes in and an
+         * page's own screenshot of where it is, since the preview still settles as it comes in and an
          * element's screenshot waits for it to stand still.
          */
         const box = await canvas.boundingBox();
@@ -1864,9 +1859,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         await chooserOf(page)
-          .getByRole("button", { name: "OpenAI", exact: true })
+          .getByRole("button", { name: "ChatGPT", exact: true })
           .waitFor();
-        await expectSettled(() => primary(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
 
         // Anywhere else in the app sends them back to it.
         await page.goto(`${ORIGIN}/settings/providers`);
@@ -1876,13 +1871,15 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         const chooser = chooserOf(page);
         // The plan's sign-in first, which the server runs, and a key as the alternative.
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
         await chooser
-          .getByRole("heading", { level: 2, name: "OpenAI" })
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser
+          .getByRole("heading", { level: 2, name: "ChatGPT" })
           .waitFor();
         await expectSettled(() => primary(page).count()).toBe(0);
         await expectSettled(() =>
-          chooser.getByRole("button", { name: "OpenAI", exact: true }).count(),
+          chooser.getByRole("button", { name: "ChatGPT", exact: true }).count(),
         ).toBe(0);
         await chooser.getByRole("button", { name: "Use an API key" }).waitFor();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
@@ -1891,9 +1888,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .waitFor();
         await chooser.getByRole("button", { name: "Back" }).click();
         await chooser.getByRole("button", { name: "Back" }).click();
-        await expectSettled(() => primary(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
 
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         const key = chooser.getByLabel("Anthropic API key");
         await key.fill(BAD_KEY);
@@ -1908,10 +1907,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         await key.fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
-        await chooser.getByRole("status").waitFor();
-        await expectSettled(() => chooser.textContent()).not.toContain(
-          GOOD_KEY,
-        );
+        await heading(page, "Your AI is connected");
+        await expectSettled(() =>
+          page.locator('[data-onboarding-step="ai"]').textContent(),
+        ).not.toContain(GOOD_KEY);
         expect(server.replaces).toEqual([
           { provider: "anthropic", login: "api-key", apiKey: BAD_KEY },
           { provider: "anthropic", login: "api-key", apiKey: GOOD_KEY },
@@ -1945,7 +1944,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       );
       try {
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         const key = chooser.getByLabel("Anthropic API key");
         await key.fill(GOOD_KEY);
@@ -1989,9 +1990,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       );
       try {
         await heading(page, YOUR_AI);
-        // clock: the proof. Without Reduce motion the providers come 2s after the sentence.
+        // The picker is visible without waiting for an entrance animation.
         await chooserOf(page)
-          .getByRole("button", { name: /^Anthropic/ })
+          .getByRole("button", { name: "Claude", exact: true })
           .waitFor({ timeout: 1_500 });
       } finally {
         await page.close();
@@ -2050,7 +2051,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           if (top !== null) tops.push(Math.round(top));
           await page.waitForTimeout(50);
         }
-        await page.getByRole("button", { name: "Continue" }).waitFor();
+        await page.getByRole("button", { name: "Get started" }).waitFor();
         expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
       } finally {
         await page.close();
@@ -2098,16 +2099,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         }
       }, 60_000);
 
-  /*
-   * Moving on, the step on screen fades out first, then the next comes in, as in the prototype:
-   * never a cut from one to the other.
-   */
   for (const engine of engines)
-    test(`the step on screen fades out before the next comes in, in ${engine}`, async () => {
-      const server = new FakeServer("organization");
+    test(`Continue and Back move focus to the new onboarding heading, in ${engine}`, async () => {
       const page = await open(
         "/onboarding?step=welcome",
-        server,
+        new FakeServer("organization"),
         engine,
         "light",
         WIDE,
@@ -2115,102 +2111,27 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         "no-preference",
       );
       try {
-        const go = page.getByRole("button", { name: "Continue" });
-        await go.waitFor();
-        await style(page);
-        await page.evaluate(() => {
-          const root = document.documentElement;
-          const end = performance.now() + 1_500;
-          const watch = () => {
-            if (root.scrollHeight > root.clientHeight)
-              root.dataset.onboardingOverflow = "";
-            if (performance.now() < end) requestAnimationFrame(watch);
-          };
-          requestAnimationFrame(watch);
+        await page.getByRole("button", { name: "Get started" }).press("Enter");
+        const about = page.getByRole("heading", {
+          name: "Tell us about yourself.",
         });
-        await go.click();
-        const seen: { step: string | null; opacity: number; at: number }[] = [];
-        const start = Date.now();
-        // A count of samples, not a clock deadline: a slow machine only spreads them out.
-        for (let sample = 0; sample < 75; sample++) {
-          seen.push({
-            ...(await page.evaluate(() => {
-              const step = document.querySelector("[data-onboarding-step]");
-              return {
-                step: step?.getAttribute("data-onboarding-step") ?? null,
-                opacity: step
-                  ? Number(
-                      getComputedStyle(step.parentElement ?? step).opacity,
-                    ) * Number(getComputedStyle(step).opacity)
-                  : 0,
-              };
-            })),
-            at: Date.now() - start,
-          });
-          await page.waitForTimeout(20);
-        }
-        const fading = seen.filter(
-          (one) => one.step === "welcome" && one.opacity > 0 && one.opacity < 1,
-        );
-        expect(fading.length).toBeGreaterThan(0);
-        const next = seen.find((one) => one.step === "about");
-        expect(next?.at ?? 0).toBeGreaterThanOrEqual(200);
         await expectSettled(() =>
-          page.locator("html[data-onboarding-overflow]").count(),
-        ).toBe(0);
+          about.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        await page
+          .getByRole("button", { name: "Back", exact: true })
+          .press("Enter");
+        const welcome = page.getByRole("heading", {
+          name: "Welcome to OpenBot",
+        });
+        await expectSettled(() =>
+          welcome.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        expect((await measured(page)).sideways).toBe(false);
       } finally {
         await page.close();
       }
-    }, 60_000);
-
-  /*
-   * A step's heading comes in word by word, as every heading does: never drawn whole the moment
-   * the step arrives. After the step before it, and as the first step on the page too, which is
-   * where Cloud starts onboarding after the terms.
-   */
-  for (const engine of engines)
-    for (const from of ["the step before", "the page's start"] as const)
-      test(`a step's heading comes in word by word, after ${from}, in ${engine}`, async () => {
-        const server = new FakeServer("organization");
-        const page = await open(
-          from === "the step before"
-            ? "/onboarding?step=welcome"
-            : "/onboarding?step=about",
-          server,
-          engine,
-          "light",
-          WIDE,
-          false,
-          "no-preference",
-        );
-        try {
-          if (from === "the step before") {
-            const go = page.getByRole("button", { name: "Continue" });
-            await go.waitFor();
-            await go.click();
-          }
-          const seen: (number | null)[] = [];
-          // A count of samples, not a clock deadline: a slow machine only spreads them out.
-          for (let sample = 0; sample < 150; sample++) {
-            seen.push(
-              await page.evaluate(() => {
-                const word = document.querySelector(
-                  '[data-onboarding-step="about"] h1 [data-word]',
-                );
-                return word ? Number(getComputedStyle(word).opacity) : null;
-              }),
-            );
-            await page.waitForTimeout(20);
-          }
-          const drawn = seen.filter((one): one is number => one !== null);
-          expect(drawn.length).toBeGreaterThan(0);
-          // Its first word starts hidden and comes in.
-          expect(drawn[0]).toBeLessThan(0.5);
-          expect(drawn.at(-1)).toBe(1);
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+    }, 30_000);
 
   for (const engine of engines)
     test(`somebody who finished onboarding before has the step alone, in ${engine}`, async () => {
@@ -2225,7 +2146,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
@@ -2266,7 +2189,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.reload();
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
@@ -2297,7 +2222,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         expect(new URL(page.url()).searchParams.get("next")).toBe(null);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: "Use an API key" }).click();
         await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
         await chooser.getByRole("button", { name: "Connect" }).click();
@@ -2327,7 +2254,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         // The plan's sign-in is the server's, never Desktop's. This Desktop is from before it
         // could take the sign-in's redirect and answers nothing it is asked: ChatGPT signs in as
         // it does there today, with a code, never the address paste, and still finishes.
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
@@ -2365,7 +2294,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByText(
@@ -2438,7 +2369,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+        await chooser
+          .getByRole("button", { name: "Claude", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with Claude",
@@ -2477,7 +2410,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // The browser first, with none of the paste's warnings: its last page loads here.
         await chooser
@@ -2554,7 +2489,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // The code, the other way: its steps, and the browser offered back below it.
         await chooser.getByRole("button", { name: "Change" }).click();
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with a code instead" })
@@ -2663,7 +2600,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         try {
           await heading(page, YOUR_AI);
           const chooser = chooserOf(page);
-          await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+          await chooser
+            .getByRole("button", { name: "Claude", exact: true })
+            .click();
           await chooser
             .getByRole("button", { name: SIGN_IN_WITH_PLAN })
             .click();
@@ -2718,7 +2657,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with ChatGPT",
@@ -2805,8 +2746,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               await heading(page, YOUR_AI);
               const chooser = chooserOf(page);
               for (const [row, button, name] of [
-                [/^Anthropic/, "Sign in with Claude", "claude"],
-                [/^OpenAI/, "Sign in with ChatGPT", "chatgpt"],
+                [/^Claude$/, "Sign in with Claude", "claude"],
+                [/^ChatGPT$/, "Sign in with ChatGPT", "chatgpt"],
               ] as const) {
                 await chooser.getByRole("button", { name: row }).click();
                 await chooser
@@ -3188,7 +3129,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // The code comes first; copying the address is the other way, below it.
         await expectSettled(() =>
@@ -3389,7 +3332,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // First: the setting ChatGPT needs, and the link straight to it. No page that won't load.
         for (const step of [
@@ -3509,7 +3454,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = page.locator("[data-ai-chooser]");
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
@@ -3618,7 +3565,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const copy = chooser.getByRole("button", { name: "Copy the code" });
 
         // ChatGPT's code: copied as shown, and the button says so.
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
@@ -3679,7 +3628,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with ChatGPT",
@@ -3737,7 +3688,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // And back: the code is one press away, the address steps gone.
         await chooser.getByRole("button", { name: "Change" }).click();
-        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
         await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Copy an address instead" })
@@ -3889,7 +3842,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await heading(second, YOUR_AI);
         const chooser = chooserOf(second);
-        await chooser.getByRole("button", { name: /^Google Gemini/ }).click();
+        await chooser
+          .getByRole("button", { name: "Gemini", exact: true })
+          .click();
         /*
          * Gemini takes an API key only: its key, and no sign-in, though this server still names
          * Google among its sign-ins.
@@ -3956,7 +3911,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             );
             // Two now: the first stays the default, and says so.
             await expectSettled(() =>
-              chooser.getByRole("button", { name: /^Anthropic/ }).textContent(),
+              chooser
+                .getByRole("button", { name: "Claude", exact: true })
+                .textContent(),
             ).toContain("Default");
             await expectSettled(() =>
               page
@@ -4099,17 +4056,17 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     test(`Use an API key still connects each provider, in ${engine}`, async () => {
       const keys: [RegExp, string, Record<string, unknown>][] = [
         [
-          /^OpenAI/,
+          /^ChatGPT$/,
           "OpenAI API key",
           { provider: "openai", login: "api-key", apiKey: "sk-typed-key" },
         ],
         [
-          /^Anthropic/,
+          /^Claude$/,
           "Anthropic API key",
           { provider: "anthropic", login: "api-key", apiKey: "sk-typed-key" },
         ],
         [
-          /^Google Gemini/,
+          /^Gemini$/,
           "Google Gemini API key",
           {
             provider: "google",

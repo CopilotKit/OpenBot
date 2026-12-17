@@ -16,6 +16,13 @@ inputs:
     description: The token that reads the repository's issues.
     required: false
     default: ${{ github.token }}
+  artifact:
+    description: >-
+      The run's artifact to upload the list to, for each test job's flaky-tests-quarantine step
+      (its `artifact` input): a file, since the list grows with the open issues and an input or an
+      environment variable is capped at 128 KB. None by default, for a caller on the `list` output.
+    required: false
+    default: ""
 
 outputs:
   list:
@@ -49,3 +56,13 @@ runs:
         bun "$SCRIPT" quarantine "$list" --last "$RUNNER_TEMP/flaky-tests-quarantine-last.json" \
           || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
         echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"
+    - name: Hand the list to the test jobs
+      if: inputs.artifact != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/flaky-tests-quarantine.json
+        if-no-files-found: error
+        # A re-run of the first job uploads it again under the same name.
+        overwrite: true
+        retention-days: 1

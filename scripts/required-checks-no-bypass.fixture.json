@@ -1,0 +1,31 @@
+{
+  "id": 29405054,
+  "name": "main is green",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "CopilotKit/OpenBot",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": ["~DEFAULT_BRANCH"]
+    }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "main is green",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ],
+  "bypass_actors": [],
+  "current_user_can_bypass": "never"
+}

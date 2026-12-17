@@ -126,6 +126,7 @@ const rowsOffTheColumn = (page: Page) =>
 const WHOLE = new Set([
   "tasks",
   "tasks-empty",
+  "tasks-lost-bot",
   "made",
   "made-empty",
   "settings",
@@ -210,6 +211,35 @@ const SCREENS: Record<string, Screen> = {
     ready: "Nothing needs you",
     check: header,
   },
+  // A Bot the person lost: which Bot, how many items, why and who to ask, above the list.
+  "tasks-lost-bot": {
+    ready: "3 items from Pipeline Bot are off your list",
+    check: async (page) => {
+      await header(page);
+      // Named by its Bot, so a screen reader says which Bot it is about.
+      await expectSettled(() =>
+        page
+          .getByRole("status", { name: /Pipeline Bot/ })
+          .getAttribute("data-reason"),
+      ).toBe("unshared");
+      // The list starts a section's gap (48px) under it, never the notice's margin on top of that.
+      const gap = await page.evaluate(() => {
+        const notice = document.querySelector('[data-slot="unavailable-bot"]');
+        const next = [...document.querySelectorAll("section")].find(
+          (one) =>
+            notice &&
+            one.getBoundingClientRect().top >
+              notice.getBoundingClientRect().bottom,
+        );
+        if (!notice || !next) return null;
+        return Math.round(
+          next.getBoundingClientRect().top -
+            notice.getBoundingClientRect().bottom,
+        );
+      });
+      expect(gap).toBe(48);
+    },
+  },
   made: {
     ready: "Q4 pipeline review",
     check: async (page) => {
@@ -251,18 +281,28 @@ const SCREENS: Record<string, Screen> = {
       await expectSettled(() => apps.textContent()).toContain(
         "Gmail, Google Drive, Slack",
       );
-      // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
-      // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
-      const looking = async (bot: string) => {
-        const badge = page.locator(
-          `[data-row="coverage-row"][data-bot-id="${bot}"] [data-looking]`,
+      // Each Bot's row says what its own switch is set to, and nothing of another setting: Finance
+      // is switched off, the rest on (the fixture's server). Support's own Proactive switch is off
+      // and Recruiting paused, which their rows never say beside this switch (dogfooding, Dec 2026).
+      for (const [bot, covered] of [
+        ["sales", "true"],
+        ["support", "true"],
+        ["recruiting", "true"],
+        ["finance", "false"],
+      ] as const) {
+        const row = page.locator(
+          `[data-row="coverage-row"][data-bot-id="${bot}"]`,
         );
-        await badge.waitFor();
-        return badge.getAttribute("data-looking");
-      };
-      expect(await looking("sales")).toBe("on");
-      expect(await looking("support")).toBe("off");
-      expect(await looking("recruiting")).toBe("paused");
+        await expectSettled(() =>
+          row.getByRole("switch").getAttribute("aria-checked"),
+        ).toBe(covered);
+        await expectSettled(() =>
+          row.locator("[data-covered]").getAttribute("data-covered"),
+        ).toBe(covered);
+        await expectSettled(() => row.locator("[data-looking]").count()).toBe(
+          0,
+        );
+      }
     },
   },
   apps: {

@@ -114,13 +114,14 @@ test("what is typed shows in the preview at once", async () => {
   expect(shown.textContent).not.toContain("maya@example.com");
 });
 
-test("the preview uses the profile image beside the person's name when available", async () => {
-  const image = "/maya.png";
-  serveOnboarding("cloud-owner", { user: { image } });
+test("the preview shows initials beside the person's name without a profile image", async () => {
+  serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=about");
   const preview = within(await card(view));
   const person = preview.getByText("Maya Lopez").parentElement;
-  expect(person?.querySelector("img")?.getAttribute("src")).toBe(image);
+  expect(
+    person?.querySelector('[data-slot="avatar-fallback"]')?.textContent,
+  ).toBe("ML");
 });
 
 test("an owner's organization can be renamed, and Continue saves it once", async () => {
