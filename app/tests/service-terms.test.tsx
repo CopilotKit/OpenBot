@@ -1274,12 +1274,15 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await provider("Claude").locator("img[data-mark]").waitFor();
           await provider("More providers").click();
           await style(page);
+          // These three publish no mark we may show (shared/marks/README.md): their letter, as on
+          // every other screen, and no logo.
           for (const name of ["Gemini", "Grok", "Amazon Bedrock"]) {
-            const logo = provider(name).locator("img[data-mark]");
-            await expectSettled(() => logo.count()).toBe(1);
             await expectSettled(() =>
-              logo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0),
-            ).toBe(true);
+              provider(name).locator("[data-provider-letter]").count(),
+            ).toBe(1);
+            expect(await provider(name).locator("img[data-mark]").count()).toBe(
+              0,
+            );
           }
           await provider("Any OpenAI-compatible endpoint")
             .locator(".icon-cloud")
@@ -1304,13 +1307,13 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           };
           await page.goto(`${ORIGIN}/onboarding?step=about`);
           const preview = page.locator("[data-workspace-preview]");
-          const logos = preview.locator('img[data-mark="Google Gemini"]');
-          await expectSettled(() => logos.count()).toBe(2);
+          // Gemini is drawn by its letter in the preview too, never by a logo we may not use.
           await expectSettled(() =>
-            logos.evaluateAll((images: HTMLImageElement[]) =>
-              images.every((img) => img.naturalWidth > 0),
-            ),
-          ).toBe(true);
+            preview.locator("[data-provider-letter]").count(),
+          ).toBe(2);
+          expect(
+            await preview.locator('img[data-mark="Google Gemini"]').count(),
+          ).toBe(0);
           await shoot(page, "ai-connected-preview", engine, theme, WIDE);
         } finally {
           await page.close();
