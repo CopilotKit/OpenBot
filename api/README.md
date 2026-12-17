@@ -38,6 +38,7 @@ not touch the same lines:
 | `learning.yaml` | OpenBot's side of Automatic learning: Learning settings, each person's spaces and sharing choices, sharing requests, and the skills delivered to Bots |
 | `memory.yaml` | A person's memories and memory sources |
 | `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
+| `bot-admin-support.yaml` | Bot Admin support sessions: an admin turning support access on and off, and the support session staff work in |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
 | `moves.yaml` | Moving to OpenBot Cloud: exporting what a person has in an OpenBot on their own computer, importing it into a Cloud organization, and checking it all arrived |
 | `artifacts.yaml` | Artifacts: their records, the content of every version, saves, edits, JSON patches, restores, diffs, duplicates and the files they use |
