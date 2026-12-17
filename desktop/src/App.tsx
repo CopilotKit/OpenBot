@@ -41,6 +41,7 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
+import { NativeOperatorLicense } from "./NativeOperatorLicense";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
   asProblem,
@@ -422,6 +423,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [blockerFailure, setBlockerFailure] = useState<Problem | null>(null);
   const [instruction, setInstruction] = useState("");
   const [root, setRoot] = useState("");
+  const [nativeAccountRoot, setNativeAccountRoot] = useState<string | null>(null);
+  const nativeAccount = nativeAccountRoot !== null;
+  const [nativeLaunch, setNativeLaunch] = useState<
+    | { at: "starting" }
+    | { at: "ready" }
+    | { at: "failed"; problem: Problem }
+    | null
+  >(null);
+  const nativeStartInFlight = useRef(false);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
@@ -795,7 +805,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       })
       .catch(() => null);
     Promise.all([
-      invoke<string | null>("selected_root").catch(() => null),
+      invoke<string | null>("selected_root").catch((error: unknown) => {
+        // Older shells may not implement this read. A profile refusal from this shell must stop
+        // setup rather than send the renderer to its default installation.
+        if (error && typeof error === "object" && "said" in error) throw error;
+        return null;
+      }),
       invoke<string>("default_root"),
       restartOwed,
       interruptedRun,
@@ -1218,6 +1233,34 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       setBusy(false);
       // A Start carried on after its install has run, whatever it answered.
       setResumingStart(false);
+    }
+  }
+
+  async function startNative(choice: ModelChoice) {
+    if (nativeAccountRoot === null || nativeStartInFlight.current) return;
+    if (nativeAccountRoot !== root.trim()) {
+      setNativeLaunch({
+        at: "failed",
+        problem: { said: "OpenBot could not verify the selected native installation." },
+      });
+      return;
+    }
+    nativeStartInFlight.current = true;
+    setNativeLaunch({ at: "starting" });
+    try {
+      await invoke<void>("start_stack", {
+        root: nativeAccountRoot,
+        // The normal IPC requires these fields. The native launcher verifies its own endpoints.
+        apiUrl: "",
+        gatewayWsUrl: "",
+        model: choice,
+        harness: null,
+      });
+      setNativeLaunch({ at: "ready" });
+    } catch (error) {
+      setNativeLaunch({ at: "failed", problem: asProblem(error) });
+    } finally {
+      nativeStartInFlight.current = false;
     }
   }
 
@@ -1790,7 +1833,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * screen, with the version accepted here.
    */
   if (!running && step === "account") {
-    return (
+    const legacyAccount = (
       <main>
         <CopilotKitAccount
           root={root.trim()}
@@ -1849,6 +1892,20 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         />
       </main>
     );
+    return (
+      <NativeOperatorLicense
+        preparation={preparation?.status}
+        failure={displayedFailure}
+        onRetry={() => void beginLocalInstall()}
+        onContinue={() => {
+          setNativeAccountRoot(root.trim());
+          setSteps([]);
+          setStep("model");
+        }}
+      >
+        {legacyAccount}
+      </NativeOperatorLicense>
+    );
   }
 
   if (!running && step === "model") {
@@ -1887,6 +1944,13 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           }}
           onChoose={(choice) => {
             recordSetupEvent(modelChoiceEvent(choice));
+            if (nativeAccount) {
+              chosenModel.current = choice;
+              setModel(choice);
+              setStep("connect");
+              void startNative(choice);
+              return;
+            }
             // A choice made here wins over one made in the app since: OpenBot's server imports it
             // at its next start. Recording it changes nothing about this Start, so a failure is
             // only logged.
@@ -1919,6 +1983,40 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           }}
         />
       </main>
+    );
+  }
+
+  if (nativeAccount && step === "connect" && nativeLaunch) {
+    return (
+      <SetupPage heading="Finishing setup" footer={<UsageDataChoice />}>
+        {nativeLaunch.at === "starting" && (
+          <StatusLine>Starting the local services…</StatusLine>
+        )}
+        {nativeLaunch.at === "ready" && (
+          <StatusLine working={false}>
+            OpenBot’s local services are running.
+          </StatusLine>
+        )}
+        {nativeLaunch.at === "failed" && (
+          <>
+            <InlineFailure problem={nativeLaunch.problem} />
+            <div className="row">
+              {model && (
+                <button type="button" onClick={() => void startNative(model)}>
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => setStep("model")}
+              >
+                Back
+              </button>
+            </div>
+          </>
+        )}
+      </SetupPage>
     );
   }
 

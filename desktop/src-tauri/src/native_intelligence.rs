@@ -1,0 +1,699 @@
+//! The verified Self-Contained adapter owns only its direct PostgreSQL and Intelligence children.
+
+use crate::{
+    native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
+    native_openbot::OpenBot,
+    native_vnext::Profile,
+};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use openbot_desktop_lib::{
+    local_eval::{Licence, Outcome, Readiness, Report, Stack, Urls},
+    native_operator_license::{Status, Verifier},
+    native_owned_front::NativeOwnedFront,
+    native_vnext_process::{Launch, OwnedChild},
+    problem::Problem,
+    quiet, vault,
+};
+use serde_json::{json, Value};
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    io::{self, Read, Write},
+    net::{Ipv4Addr, TcpListener},
+    os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
+    path::{Path, PathBuf},
+    process::{Child, Command, Output, Stdio},
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const DB: &str = "intelligence_app";
+const LOGIN: &str = "desktop_runtime";
+const ORG: &str = "OpenBot Desktop";
+const TIMEOUT: Duration = Duration::from_secs(120);
+
+pub(super) fn free_port() -> Result<u16, Problem> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(lifecycle)
+}
+
+pub(super) struct Intelligence {
+    openbot: Option<OpenBot>,
+    api: OwnedChild,
+    postgres: Postgres,
+    _lock: File,
+    report: Report,
+    project_key: Zeroizing<String>,
+    organization: String,
+}
+
+impl Intelligence {
+    pub(super) fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        let id = installation_id(root, profile)?.ok_or_else(|| {
+            Problem::refusal("Prepare the native installation before importing a license.")
+        })?;
+        let lock = hold_installation(root)?;
+        let verifier = Verifier::from_verified_resources(
+            profile.verified_resource("intelligence/bin/bun", true)?,
+            profile.verified_resource("intelligence/bin/operator-license.mjs", false)?,
+        );
+        let org_file = root.join(".openbot-intelligence-organization");
+        let prior = match fs::symlink_metadata(&org_file) {
+            Ok(metadata) if private_file(&metadata) && metadata.len() < 256 => {
+                Some(fs::read_to_string(&org_file).map_err(lifecycle)?)
+            }
+            Ok(_) => return Err(lifecycle("Unsafe Intelligence organization record.")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(lifecycle(error)),
+        };
+        if matches!(verifier.status(root, prior.as_deref())?, Status::Missing) {
+            return Err(enrollment_blocker(profile, root));
+        }
+        let license = verifier.verify_for_launch(root, prior.as_deref())?;
+        if prior.is_none() {
+            let mut file = private_record(&org_file)?;
+            file.write_all(license.organization_id.as_bytes())
+                .map_err(lifecycle)?;
+            file.sync_all().map_err(lifecycle)?;
+        }
+        let password = credential(root, "NATIVE_INTELLIGENCE_DATABASE_PASSWORD", || {
+            random_hex()
+        })?;
+        let key = credential(root, "NATIVE_INTELLIGENCE_PROJECT_KEY", || {
+            format!("cpk-openbot_{}_{}", Uuid::new_v4().simple(), random_hex())
+        })?;
+        if !key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err(lifecycle("Invalid stored native project credential."));
+        }
+        let psql = profile.verified_resource("intelligence/bin/psql", true)?;
+        let postgres = Postgres::start(profile, root, &psql)?;
+        let owner = postgres.url(&postgres.user, "", DB)?;
+        let owner_admin = postgres.url(&postgres.user, "", "postgres")?;
+        if run(
+            Command::new(&psql).env_clear().args([
+                owner_admin.as_str(),
+                "-XAt",
+                "-c",
+                "SELECT 1 FROM pg_database WHERE datname = 'intelligence_app'",
+            ]),
+            "Query the native database",
+        )?
+        .stdout
+        .is_empty()
+        {
+            run(
+                Command::new(&psql).env_clear().args([
+                    owner_admin.as_str(),
+                    "-X",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    "CREATE DATABASE intelligence_app",
+                ]),
+                "Create the native database",
+            )?;
+        }
+        let runtime = Zeroizing::new(postgres.url(LOGIN, &password, DB)?.to_string());
+        let runtime: &str = &runtime;
+        prepare_database(
+            profile,
+            root,
+            &postgres.socket.0,
+            owner.as_str(),
+            runtime,
+            &key,
+            &license.organization_id,
+        )?;
+
+        let api_path = profile.verified_resource("intelligence/bin/intelligence-api", true)?;
+        let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+        profile.verified_resource("intelligence/bin/worker-child-main.mjs", false)?;
+        let receipt_keys = receipt_keys(root)?;
+        let objects = root.join("intelligence-objects");
+        create_private(&objects, true)?;
+        let metadata = fs::symlink_metadata(&objects).map_err(lifecycle)?;
+        if !metadata.is_dir() || !private_owner(&metadata) {
+            return Err(lifecycle("Unsafe native Intelligence object directory."));
+        }
+        let port = free_port()?;
+        let origin = format!("http://127.0.0.1:{port}");
+        let mut env = vec![
+            pair("PATH", "/usr/bin:/bin"),
+            pair("NODE_ENV", "production"),
+            pair("HOST", "127.0.0.1"),
+            pair("PORT", port.to_string()),
+            pair("INTELLIGENCE_DEPLOYMENT_MODE", "self_hosted"),
+            pair("INTELLIGENCE_NATIVE_SELF_CONTAINED", "1"),
+            pair("INTELLIGENCE_SCALE_ENABLED", "false"),
+            pair("APP_API_WORKER_CHILD_BUN_PATH", &bun),
+            pair("APP_API_STOP_BUDGET_MS", "60000"),
+            pair("APP_API_SOCKETS_ENABLED", "false"),
+            pair("APP_DASHBOARD_ENABLED", "false"),
+            pair("AUTH_COOKIE_SECURE", "false"),
+            pair("AUTH_TRUST_HOST", "true"),
+            pair("AUTH_SECRET", random_hex()),
+            pair("FF_RUNTIME_V2_RUN_WRITES", "true"),
+            pair("APP_API_V2_RECEIPT_KEYS_FILE", &receipt_keys),
+            pair("APP_OBJECT_STORE_DIRECTORY", &objects),
+            pair("DATABASE_URL", runtime),
+            pair("LEARNING_QUEUE_DATABASE_URL", runtime),
+            pair("OTEL_SDK_DISABLED", "true"),
+        ];
+        // Use the native verifier's restricted capability. The temporary environment is
+        // private to this launch and never stored in the installation or under OpenBot's env.
+        let mut credentials = Command::new(&api_path);
+        license.configure_intelligence_child(&mut credentials);
+        for (name, value) in credentials.get_envs() {
+            if let Some(value) = value {
+                env.push(pair(name, value));
+            }
+        }
+        let mut api = OwnedChild::launch(Launch {
+            executable: &api_path,
+            directory: root,
+            args: &[],
+            env: &env,
+            port,
+            health_path: "/api/health",
+            timeout: TIMEOUT,
+        })
+        .map_err(|error| lifecycle(format!("Owned Intelligence listener: {error}")))?;
+        drop(env);
+        prove_active_entitlement(&mut api, &key, &license.organization_id)?;
+        let report = Report {
+            outcome: Outcome::Completed,
+            stack: Some(Stack {
+                id,
+                installed_release: profile.manifest_sha256().into(),
+                step: "intelligence-ready".into(),
+                urls: Urls {
+                    api: origin,
+                    dashboard: String::new(),
+                    gateway: String::new(),
+                },
+                has_failed_step: false,
+                update_in_progress: false,
+                unfinished_update: None,
+                observed: None,
+                app_paths: vec![root.to_string_lossy().into_owned()],
+            }),
+            reason: None,
+            readiness: Readiness::Ready,
+            licence: Licence::Valid,
+            licence_expires_at: Some(license.expires_at),
+            licence_organization: None,
+            signed_in_organization: None,
+            update_to: None,
+            checks_passed: true,
+            shortfall: None,
+            cause: None,
+        };
+        Ok(Self {
+            openbot: None,
+            api,
+            postgres,
+            _lock: lock,
+            report,
+            project_key: key,
+            organization: license.organization_id,
+        })
+    }
+
+    pub(super) fn report(&mut self) -> Result<Report, Problem> {
+        prove_active_entitlement(&mut self.api, &self.project_key, &self.organization)?;
+        Ok(self.report.clone())
+    }
+
+    pub(super) fn stop(&mut self) -> Result<Report, Problem> {
+        if let Some(openbot) = self.openbot.as_mut() {
+            openbot.stop()?;
+            self.openbot.take();
+        }
+        self.api.stop().map_err(lifecycle)?;
+        self.postgres.stop()?;
+        let mut report = self.report.clone();
+        report.readiness = Readiness::Stopped;
+        report.checks_passed = false;
+        Ok(report)
+    }
+
+    pub(super) fn start_openbot(
+        &mut self,
+        profile: &Profile,
+        root: &Path,
+        model: openbot_desktop_lib::env::ModelCredential,
+        front: Arc<NativeOwnedFront>,
+    ) -> Result<(), Problem> {
+        let report = self.report()?;
+        let stack = report
+            .stack
+            .as_ref()
+            .ok_or_else(|| lifecycle("The owned Intelligence stack is missing."))?;
+        if stack.app_paths.as_slice() != [root.to_string_lossy().as_ref()] {
+            return Err(lifecycle(
+                "Native Intelligence belongs to a different installation.",
+            ));
+        }
+        if let Some(openbot) = &mut self.openbot {
+            return openbot.prove();
+        }
+        self.openbot = Some(OpenBot::launch(
+            profile,
+            root,
+            &mut self.postgres,
+            &stack.urls.api,
+            &self.project_key,
+            model,
+            front,
+        )?);
+        Ok(())
+    }
+}
+
+fn prepare_database(
+    profile: &Profile,
+    root: &Path,
+    scratch: &Path,
+    owner: &str,
+    runtime: &str,
+    key: &str,
+    org: &str,
+) -> Result<(), Problem> {
+    let migrations = scratch.join("migrations");
+    create_private(&migrations, false)?;
+    profile.stage_intelligence_migrations(&migrations)?;
+    let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+    let path = std::env::join_paths([
+        bun.parent().unwrap(),
+        Path::new("/usr/bin"),
+        Path::new("/bin"),
+    ])
+    .map_err(lifecycle)?;
+    let base = |program: &Path| {
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .current_dir(&migrations)
+            .env("PATH", &path)
+            .env("HOME", root)
+            .env("TMPDIR", scratch)
+            .env("DATABASE_URL", owner)
+            .env("INTELLIGENCE_DEPLOYMENT_MODE", "self_hosted")
+            .env("INTELLIGENCE_SCALE_ENABLED", "false")
+            .env("APP_API_LEARNING_MODEL_CONFIGURED", "false");
+        command
+    };
+    run(
+        base(Path::new("/bin/sh")).arg(migrations.join("migrate.sh")),
+        "Apply Intelligence migrations",
+    )?;
+    let guard = profile.verified_resource("intelligence/bin/buffer-guard", true)?;
+    // This installation owns a freshly initialized private Unix-socket cluster.
+    // The guard's documented operator mode supports this socket address and
+    // keeps its normal checks for each actual buffered use.
+    for use_name in ["trajectory-capture", "run-events"] {
+        run(
+            base(&guard).args(["mark", "--operator", "--use", use_name]),
+            "Set the BASIC buffer marker",
+        )?;
+    }
+    let queue = profile.verified_resource("intelligence/bin/learning-queue-migrate", true)?;
+    run(
+        base(&queue).env("LEARNING_QUEUE_DATABASE_URL", owner),
+        "Migrate the Learning queue",
+    )?;
+    run(
+        base(&bun)
+            .args(["--no-env-file", "./provision-runtime-login.js"])
+            .env("PSQL_DATABASE_URL", owner)
+            .env("RUNTIME_DATABASE_URL", runtime)
+            .env("RUNTIME_ROLE", "desktop_intelligence_role"),
+        "Provision an unprivileged Intelligence login",
+    )?;
+
+    let bootstrap = migrations.join("bootstrap-self-hosted.sh");
+    let source = fs::read_to_string(&bootstrap).map_err(lifecycle)?;
+    // The shared script uses GNU sha256sum. macOS's shasum produces the same
+    // SHA-256 token hash, with the digest in its first field.
+    let source = source.replace("sha256sum |", "/usr/bin/shasum -a 256 |");
+    fs::write(bootstrap, source).map_err(lifecycle)?;
+    let config = json!({
+        "organizations": [{"id":org, "slug":"openbot-desktop-local", "name":ORG}],
+        "projects": [{
+            "organizationSlug":"openbot-desktop-local", "slug":"desktop", "name":ORG,
+            "apiKey":{"existingSecret":"native-vault", "key":"project-key"}
+        }]
+    });
+    let config = STANDARD.encode(config.to_string());
+    run(
+        base(Path::new("/bin/bash"))
+            .arg("./bootstrap-self-hosted.sh")
+            .env("BOOTSTRAP_CONFIG_B64", config)
+            .env("BOOTSTRAP_PROJECT_0_API_KEY", key),
+        "Provision the licensed organization and scoped project",
+    )?;
+    Ok(())
+}
+
+fn prove_active_entitlement(api: &mut OwnedChild, key: &str, org: &str) -> Result<(), Problem> {
+    let project = owned_get(api, "/api/v2/runtime/project", key)?;
+    if project["organizationId"] != org || project["projectId"].as_u64().unwrap_or(0) == 0 {
+        return Err(lifecycle(
+            "The owned API reported a different project or license organization.",
+        ));
+    }
+    let entitlement = owned_get(api, "/api/entitlements/runtime", key)?;
+    if entitlement["status"] != "ready"
+        || entitlement["entitlement"]["active"] != true
+        || entitlement["entitlement"]["source"] != "selfHostedDeploymentLicense"
+    {
+        return Err(lifecycle(
+            "The owned API did not confirm an active self-hosted entitlement.",
+        ));
+    }
+    Ok(())
+}
+
+fn owned_get(api: &mut OwnedChild, path: &str, key: &str) -> Result<Value, Problem> {
+    let mut stream = api
+        .open_owned_connection(Instant::now() + Duration::from_secs(8))
+        .map_err(lifecycle)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .map_err(lifecycle)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(3)))
+        .map_err(lifecycle)?;
+    write!(stream, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {key}\r\nConnection: close\r\n\r\n")
+        .map_err(lifecycle)?;
+    let mut response = String::new();
+    stream
+        .take(65_536)
+        .read_to_string(&mut response)
+        .map_err(lifecycle)?;
+    let (headers, body) = response
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| lifecycle("Invalid owned API response."))?;
+    if !headers.lines().next().is_some_and(|status| {
+        status.starts_with("HTTP/1.1 200 ") || status.starts_with("HTTP/1.0 200 ")
+    }) {
+        return Err(lifecycle(format!("The owned API refused {path}.")));
+    }
+    serde_json::from_str(body)
+        .map_err(|_| lifecycle(format!("Invalid owned API response to {path}.")))
+}
+
+pub(super) struct Postgres {
+    child: Child,
+    socket: PrivateSocket,
+    user: String,
+    admin: Option<Zeroizing<String>>,
+}
+
+impl Postgres {
+    fn start(profile: &Profile, root: &Path, psql: &Path) -> Result<Self, Problem> {
+        let program = profile.verified_resource("database/bin/postgres", true)?;
+        let tmp = Path::new("/private/tmp").join(format!("ob-pg-{}", Uuid::new_v4().simple()));
+        create_private(&tmp, false)?;
+        let socket = PrivateSocket(tmp);
+        let hba = socket.0.join("pg_hba.conf");
+        writeln!(
+            private_record(&hba)?,
+            "local all {LOGIN} scram-sha-256\nlocal all all peer"
+        )
+        .map_err(lifecycle)?;
+        let user = run(
+            Command::new("/usr/bin/id").env_clear().arg("-un"),
+            "Find the native database owner",
+        )?;
+        let user = String::from_utf8(user.stdout)
+            .map_err(lifecycle)?
+            .trim()
+            .to_owned();
+        let child = Command::new(program)
+            .env_clear()
+            .env("LC_ALL", "C")
+            .current_dir(root)
+            .args([OsStr::new("-D"), root.join("postgres").as_os_str()])
+            .arg("-k")
+            .arg(&socket.0)
+            .args(["-c", "listen_addresses=", "-c"])
+            .arg(format!("hba_file={}", hba.display()))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(lifecycle)?;
+        let mut pg = Self {
+            child,
+            socket,
+            user,
+            admin: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if pg.child.try_wait().map_err(lifecycle)?.is_some() {
+                return Err(lifecycle("The owned PostgreSQL child exited."));
+            }
+            let connection = pg.url(&pg.user, "", "postgres")?;
+            if quiet::output_within(
+                Command::new(psql).env_clear().args([
+                    connection.as_str(),
+                    "-XAt",
+                    "-c",
+                    "SELECT 1",
+                ]),
+                Duration::from_millis(500),
+            )
+            .is_ok_and(|output| output.status.success() && output.stdout == b"1\n")
+            {
+                return Ok(pg);
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+        Err(lifecycle(
+            "The owned private PostgreSQL socket did not become ready.",
+        ))
+    }
+
+    fn url(&self, user: &str, password: &str, database: &str) -> Result<reqwest::Url, Problem> {
+        let mut url = reqwest::Url::parse(&format!("postgresql://localhost/{database}"))
+            .map_err(lifecycle)?;
+        url.set_username(user)
+            .and_then(|()| url.set_password((!password.is_empty()).then_some(password)))
+            .map_err(|()| lifecycle("Invalid private database credentials."))?;
+        url.query_pairs_mut()
+            .append_pair("host", &self.socket.0.to_string_lossy());
+        Ok(url)
+    }
+
+    pub(super) fn seal_for_openbot(
+        &mut self,
+        root: &Path,
+        psql: &Path,
+    ) -> Result<PathBuf, Problem> {
+        if self.admin.is_none() {
+            let password = credential(root, "NATIVE_POSTGRES_ADMIN_PASSWORD", random_hex)?;
+            if !password.bytes().all(|byte| byte.is_ascii_hexdigit()) || password.len() != 64 {
+                return Err(lifecycle(
+                    "Invalid native PostgreSQL administrator credential.",
+                ));
+            }
+            let sql = Zeroizing::new(format!("ALTER ROLE CURRENT_USER PASSWORD '{}';", *password));
+            self.admin_query(psql, "postgres", &sql)?;
+            let replacement = self
+                .socket
+                .0
+                .join(format!("pg-hba-{}", Uuid::new_v4().simple()));
+            let mut file = private_record(&replacement)?;
+            file.write_all(b"local openbot desktop_openbot_login scram-sha-256\nlocal all desktop_openbot_login reject\nlocal intelligence_app desktop_runtime scram-sha-256\nlocal all desktop_runtime reject\nlocal all all scram-sha-256\n").map_err(lifecycle)?;
+            file.sync_all().map_err(lifecycle)?;
+            fs::rename(replacement, self.socket.0.join("pg_hba.conf")).map_err(lifecycle)?;
+            self.admin = Some(password);
+            if self.child.try_wait().map_err(lifecycle)?.is_some()
+                || unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGHUP) } != 0
+            {
+                return Err(lifecycle(
+                    "Could not reload the owned PostgreSQL authentication rules.",
+                ));
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let without_password = quiet::output_within(
+                Command::new(psql)
+                    .env_clear()
+                    .env("PGHOST", &self.socket.0)
+                    .env("PGUSER", &self.user)
+                    .env("PGDATABASE", "postgres")
+                    .args(["-wXAt", "-c", "SELECT 1"]),
+                Duration::from_millis(500),
+            );
+            if without_password.is_ok_and(|output| !output.status.success()) {
+                let rules = self.admin_query(psql, "postgres", "SELECT count(*) = 5 AND bool_and(error IS NULL AND type = 'local' AND auth_method IN ('scram-sha-256', 'reject')) FROM pg_hba_file_rules;")?;
+                if rules.stdout == b"t\n" {
+                    return Ok(self.socket.0.join(".s.PGSQL.5432"));
+                }
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+        Err(lifecycle(
+            "Required private PostgreSQL SCRAM rules could not be verified.",
+        ))
+    }
+
+    pub(super) fn admin_query(&self, psql: &Path, db: &str, sql: &str) -> Result<Output, Problem> {
+        let path = self
+            .socket
+            .0
+            .join(format!("sql-{}", Uuid::new_v4().simple()));
+        let mut input = private_record(&path)?;
+        input.write_all(sql.as_bytes()).map_err(lifecycle)?;
+        drop(input);
+        let mut command = Command::new(psql);
+        command
+            .env_clear()
+            .env("PGHOST", &self.socket.0)
+            .env("PGUSER", &self.user)
+            .env("PGDATABASE", db)
+            .args(["-wXqAt", "-v", "ON_ERROR_STOP=1", "-f"])
+            .arg(&path);
+        if let Some(password) = &self.admin {
+            command.env("PGPASSWORD", &**password);
+        }
+        let output = run(&mut command, "Apply native PostgreSQL setup step");
+        fs::remove_file(path).map_err(lifecycle)?;
+        output
+    }
+
+    pub(super) fn owner(&self) -> &str {
+        &self.user
+    }
+
+    pub(super) fn stop(&mut self) -> Result<(), Problem> {
+        for signal in [libc::SIGINT, libc::SIGQUIT] {
+            if self.child.try_wait().map_err(lifecycle)?.is_some() {
+                return Ok(());
+            }
+            // This unreaped direct child still owns its PID until this handle waits.
+            unsafe {
+                libc::kill(self.child.id() as libc::pid_t, signal);
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if self.child.try_wait().map_err(lifecycle)?.is_some() {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+        Err(lifecycle("The owned PostgreSQL child did not stop."))
+    }
+}
+
+impl Drop for Postgres {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+struct PrivateSocket(PathBuf);
+
+impl Drop for PrivateSocket {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn hold_installation(root: &Path) -> Result<File, Problem> {
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(root.join(".openbot-native-intelligence.lock"))
+        .map_err(lifecycle)?;
+    lock.try_lock().map_err(|_| {
+        lifecycle("This native installation is already owned by another OpenBot process.")
+    })?;
+    Ok(lock)
+}
+
+fn receipt_keys(root: &Path) -> Result<PathBuf, Problem> {
+    let path = root.join("intelligence-receipt-keys.json");
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if private_file(&metadata) => return Ok(path),
+        Ok(_) => return Err(lifecycle("Unsafe native Intelligence receipt keys.")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(lifecycle(error)),
+    }
+    {
+        let bytes: Vec<u8> = [Uuid::new_v4(), Uuid::new_v4()]
+            .into_iter()
+            .flat_map(|uuid| *uuid.as_bytes())
+            .collect();
+        serde_json::to_writer(
+            private_record(&path)?,
+            &json!({
+                "active":{"id":"openbot-native", "keyBase64":STANDARD.encode(bytes)}, "previous":[]
+            }),
+        )
+        .map_err(lifecycle)?;
+    }
+    Ok(path)
+}
+
+fn private_owner(metadata: &fs::Metadata) -> bool {
+    metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
+}
+
+fn private_file(metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && private_owner(metadata)
+}
+
+pub(super) fn credential(
+    root: &Path,
+    name: &str,
+    mint: impl FnOnce() -> String,
+) -> Result<Zeroizing<String>, Problem> {
+    if let Some(secret) = vault::recall(root, name)? {
+        return Ok(Zeroizing::new(secret));
+    }
+    let secret = Zeroizing::new(mint());
+    vault::remember(root, name, &secret)?;
+    Ok(secret)
+}
+
+pub(super) fn random_hex() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+pub(super) fn pair(name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> (OsString, OsString) {
+    (name.as_ref().into(), value.as_ref().into())
+}
+
+pub(super) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> {
+    let output = quiet::output_within(command, TIMEOUT)
+        .map_err(|error| lifecycle(format!("{step}: {error}")))?;
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(lifecycle(format!("{step}: {}", output.status)))
+    }
+}
+
+fn lifecycle(detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        "OpenBot could not start its native Intelligence service.",
+        detail.to_string(),
+    )
+}
