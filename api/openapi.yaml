@@ -169,6 +169,8 @@ tags:
     description: 'Who has which role on a Bot in Bot Admin: its one owner, and the people and teams it is shared with as a User or a Bot admin. A person''s role is the highest of every grant that reaches them. Offered only where getDeployment''s botAdmin is true; everywhere else these operations answer 403 BOT_ADMIN_OFF.'
   - name: Bot Admin usage
     description: 'How much each Bot is used, for a Bot''s Activity tab and Bot Admin home: conversations, people, runs and failures, the runs routines and check-ins started and the events their condition skipped, and estimated spend, over 7, 30 or 90 days beside the days before. Counts only, never what was written or answered.'
+  - name: Bot Admin spend limit
+    description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -5094,7 +5096,7 @@ paths:
         - Conversations
       operationId: listRefusedTurns
       summary: List the caller's turns in a conversation that were refused
-      description: 'Return one page of the caller''s own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don''t have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can''t run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice''s stopped says which), a Bot whose engine couldn''t take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot''s access to was removed, which an admin''s next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person''s message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation''s thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn''t say afterMessageIds, or after the thread''s messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person''s message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot''s. A missing cursor starts at the newest page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don''t have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can''t run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice''s stopped says which), a Bot whose engine couldn''t take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot''s access to was removed, which an admin''s next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person''s message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation''s thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn''t say afterMessageIds, or after the thread''s messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person''s message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot''s. A missing cursor starts at the newest page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -36244,6 +36246,150 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/spend-limit:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot Admin spend limit
+      operationId: getBotSpendLimit
+      summary: Read a Bot's monthly spend limit
+      description: |-
+        Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's spend limit and its spend this month.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                near:
+                  $ref: '#/components/examples/BotSpendLimitExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Bot Admin spend limit
+      operationId: putBotSpendLimit
+      summary: Set or change a Bot's monthly spend limit
+      description: |-
+        Set a Bot's monthly spend limit, in US dollars, or change the one it has. It holds from the Bot's next conversation or run: a reply already running finishes. A Bot whose spend this month is already at or past the new limit refuses new conversations and runs at once (BOT_SPEND_LIMIT_REACHED); raising the limit above its spend lets them start again. Only the organization's admins can (PERMISSION_DENIED otherwise); the Bot's owner and its Bot admins read it but can't change it. Setting the limit it already has changes nothing. Recorded on the audit trail with the limit before and after. Returns the Bot's spend limit as it now is.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSpendLimitRequest'
+            examples:
+              raise:
+                value:
+                  monthlyLimitUsd: 200
+      responses:
+        '200':
+          description: The Bot's spend limit, as it now is.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                near:
+                  $ref: '#/components/examples/BotSpendLimitExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Bot Admin spend limit
+      operationId: deleteBotSpendLimit
+      summary: Remove a Bot's monthly spend limit
+      description: |-
+        Take a Bot's monthly spend limit away, so nothing about its spend refuses a run. A Bot that was refused for its limit starts again at its next conversation or run. Only the organization's admins can (PERMISSION_DENIED otherwise). Removing a limit the Bot doesn't have changes nothing. Recorded on the audit trail. Returns the Bot's spend limit as it now is.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot's spend limit, as it now is.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                none:
+                  $ref: '#/components/examples/BotSpendLimitNoneExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -40758,6 +40904,10 @@ components:
           format: uri-reference
           maxLength: 2048
           description: On PLAN_REQUIRED, where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. Null for a member, who asks an admin.
+        resetsAt:
+          type: string
+          format: date-time
+          description: 'On BOT_SPEND_LIMIT_REACHED, when the Bot''s monthly spend limit resets and it runs again without an admin raising it: 00:00 UTC on the first of next month.'
         addSeatUrl:
           type:
             - string
@@ -43039,6 +43189,7 @@ components:
             - AI_CONNECTION_STOPPED
             - BOT_ENGINE_UNAVAILABLE
             - ORGANIZATION_UNAVAILABLE
+            - BOT_SPEND_LIMIT_REACHED
           description: Why it was refused, as the refusal's problem code.
         detail:
           type: string
@@ -64839,6 +64990,96 @@ components:
           description: Each Bot that ran in the days asked for, most conversations first.
           items:
             $ref: '#/components/schemas/OrganizationBotUsageRow'
+    BotSpendLimitChange:
+      type: object
+      description: Who last set or changed the limit, and when.
+      required:
+        - personId
+        - name
+        - at
+      properties:
+        personId:
+          type: string
+          description: The admin's id.
+        name:
+          type: string
+          description: Their name, or their email where they have no name.
+        at:
+          type: string
+          format: date-time
+          description: When.
+    BotSpendLimit:
+      type: object
+      description: A Bot's monthly spend limit and its estimated spend this month (UTC), so far.
+      required:
+        - botId
+        - monthlyLimitUsd
+        - spentUsd
+        - unpricedRequests
+        - periodStart
+        - resetsAt
+        - warnAt
+        - state
+        - canChange
+        - changed
+      properties:
+        botId:
+          type: string
+          description: The Bot.
+        monthlyLimitUsd:
+          type:
+            - number
+            - 'null'
+          minimum: 1
+          description: The most it may spend in a calendar month, in US dollars. Null for no limit.
+        spentUsd:
+          type: number
+          minimum: 0
+          description: 'Its estimated spend since periodStart, in US dollars, as BotUsageSpend estimates it. A little can pass the limit: a reply already running when the limit is reached finishes.'
+        unpricedRequests:
+          type: integer
+          minimum: 0
+          description: Model requests this month that added nothing to spentUsd, because their model has no known price or they reported no token counts.
+        periodStart:
+          type: string
+          format: date-time
+          description: The start of this month, 00:00 UTC on the first.
+        resetsAt:
+          type: string
+          format: date-time
+          description: When the spend counts from nothing again, 00:00 UTC on the first of next month.
+        warnAt:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: The share of the limit past which state is near and an app draws the spend bar as a warning (0.85).
+        state:
+          type: string
+          x-extensible-enum:
+            - none
+            - under
+            - near
+            - reached
+          description: 'none: no limit. under: spend is under warnAt of the limit. near: past warnAt and under the limit. reached: at or past the limit, and new conversations and runs are refused. A later OpenBot may add a state; read one you don''t know as under.'
+        canChange:
+          type: boolean
+          description: Whether the caller may set, change or remove the limit (an admin of the organization).
+        changed:
+          oneOf:
+            - $ref: '#/components/schemas/BotSpendLimitChange'
+            - type: 'null'
+          description: Who last set or changed the limit, and when. Null for no limit.
+    BotSpendLimitRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - monthlyLimitUsd
+      properties:
+        monthlyLimitUsd:
+          type: number
+          minimum: 1
+          maximum: 1000000
+          description: The most the Bot may spend in a calendar month (UTC), in US dollars, kept to the cent.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -74739,6 +74980,38 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BotSpendLimitRefused:
+      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not do this (PERMISSION_DENIED): the Bot''s owner, its Bot admins and the organization''s admins read a Bot''s spend limit, and only the organization''s admins change it.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only your organization's admins can change a Bot's spend limit.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -82461,3 +82734,30 @@ components:
             people: 23
             estimatedUsd: 61.1
             lastActiveAt: '2026-12-16T14:40:03Z'
+    BotSpendLimitExample:
+      value:
+        botId: deal-desk
+        monthlyLimitUsd: 150
+        spentUsd: 131.4
+        unpricedRequests: 0
+        periodStart: '2026-12-01T00:00:00Z'
+        resetsAt: '2027-01-01T00:00:00Z'
+        warnAt: 0.85
+        state: near
+        canChange: true
+        changed:
+          personId: user_8f2c
+          name: Ada Lovelace
+          at: '2026-12-02T09:14:00Z'
+    BotSpendLimitNoneExample:
+      value:
+        botId: deal-desk
+        monthlyLimitUsd: null
+        spentUsd: 131.4
+        unpricedRequests: 0
+        periodStart: '2026-12-01T00:00:00Z'
+        resetsAt: '2027-01-01T00:00:00Z'
+        warnAt: 0.85
+        state: none
+        canChange: true
+        changed: null
