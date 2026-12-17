@@ -88,6 +88,16 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
+      # Go for the go test fixture, pinned, as in CI's shards (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
+        with:
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/3

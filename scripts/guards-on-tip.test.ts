@@ -359,7 +359,12 @@ describe("guards.yml and guards-sweep.yml", () => {
     const guardStep = steps.find((s) =>
       s.run?.includes("guards-on-tip.ts run"),
     ) as { env?: Record<string, string> } | undefined;
-    expect(Object.keys(guardStep?.env ?? {})).toEqual(["PARALLEL"]);
+    // FLAKY_TESTS_REQUIRE narrows nothing: it makes the go fixture fail, never skip, when the
+    // job's pinned Go is missing (scripts/go-pins.test.ts).
+    expect(guardStep?.env ?? {}).toEqual({
+      PARALLEL: "4",
+      FLAKY_TESTS_REQUIRE: "go",
+    });
     const script = readFileSync(join(ROOT, "scripts/guards-on-tip.ts"), "utf8");
     expect(script).not.toMatch(/process\.env\.ONLY|`only=/);
     // Only a newer push ends a run; the sweep's dispatch never ends the pull request's own run
