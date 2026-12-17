@@ -18,15 +18,18 @@ linked from each.
 ## What your agent is sent
 
 Every run starts `messages` with a system message with the id `standing-role:<bot id>`: who the
-Bot is and OpenBot's working rules, the same in every conversation.
+Bot is, the same in every conversation.
 
 The conversation's instructions come at the front of the person's first message, between
-`<conversation_instructions>` and `</conversation_instructions>`: the Bot's role, your
-organization's instructions for every Bot, and the person's own, each only when there are some.
-They are said again only on a message where they changed, with a line saying they replace the
-earlier ones. Claude Code sends its CLAUDE.md files the same way, in the first user message rather
-than the system prompt. Every adapter hands the person's message to its model, so a Bot whose
-adapter drops system messages still gets its role and instructions.
+`<conversation_instructions>` and `</conversation_instructions>`: OpenBot's working rules, your
+organization's instructions for every Bot, the Bot's role, and the person's own, each only when
+there are some. They are said again only on a message where they changed, with a line saying they
+replace the earlier ones. Claude Code sends its CLAUDE.md files the same way, in the first user
+message rather than the system prompt. Your framework owns your agent's system prompt, and OpenBot's
+rules play the part of a CLAUDE.md file. Every adapter hands the person's message to its model, so a
+Bot whose adapter drops system messages still gets its rules, role and instructions. The
+organization's and the person's instructions also still come as the AG-UI context entries
+`OpenBot organization instructions` and `OpenBot person instructions`.
 
 The guidance on the apps and tools the Bot may use, when it has any, comes on the person's message,
 after their words, between `<your_tools>` and `</your_tools>`. It is said on the first message of
@@ -904,8 +907,8 @@ or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Ag
 ## Agno
 
 Agno's AG-UI interface hands your agent only the newest user message and any tool results after it.
-OpenBot tells a Bot its role and instructions on the conversation's first message, and its tools on
-the message where they first change, so on a later message (your answer to the Bot's question, say)
+OpenBot tells a Bot its rules, role and instructions on the conversation's first message, and its
+tools on the message where they first change, so on a later message (your answer to the Bot's question, say)
 your agent would not see them. Keep the run's system messages, and the instructions and tools an
 earlier message told, from the request with an HTTP middleware, and add them to
 your agent's instructions, which Agno accepts as a function
@@ -915,8 +918,8 @@ your agent's instructions, which Agno accepts as a function
 
 ```python
 # Agno's AG-UI interface hands the agent only the newest user message, so the system messages a
-# client sends (in OpenBot, the Bot's working rules) never reach the model, nor what an earlier
-# message said (in OpenBot, the Bot's role and instructions, told on the conversation's first
+# client sends (in OpenBot, who the Bot is) never reach the model, nor what an earlier message
+# said (in OpenBot, the Bot's rules, role and instructions, told on the conversation's first
 # message, and its tools, told on the message where they first change). Keep both for the request,
 # and make them part of the agent's instructions.
 import re
