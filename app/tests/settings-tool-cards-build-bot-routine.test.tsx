@@ -169,11 +169,12 @@ test("drafted, not a routine, changed, tested and its result read as Routines & 
   const [drafted, nothing, changed, started, result, refused] = cardsOf(
     view.container,
   );
+  // A description that drafted nothing reads as not done.
   expect(
     [drafted, nothing, changed, started, result, refused].map(
       (card) => card?.dataset.state,
     ),
-  ).toEqual(["done", "done", "done", "done", "done", "refused"]);
+  ).toEqual(["done", "refused", "done", "done", "done", "refused"]);
 
   // Drafted: the routine, paused, with where it posts and the note to test it and turn it on.
   const routine = drafted?.querySelector(
@@ -199,6 +200,12 @@ test("drafted, not a routine, changed, tested and its result read as Routines & 
       ?.getAttribute("data-draft-outcome"),
   ).toBe("notRoutine");
   expect(nothing?.querySelector("[data-row=built-bot-routine]")).toBeNull();
+  // Its badge says nothing was drafted, never a green "Drafted" over "Nothing drafted".
+  const badges = [...(nothing?.querySelectorAll("figcaption *") ?? [])]
+    .filter((node) => node.children.length === 0)
+    .map((node) => node.textContent);
+  expect(badges).toContain("Not drafted");
+  expect(badges).not.toContain("Drafted");
 
   // Where it posts, before and after.
   expect(changed?.querySelector("[data-posts-in]")?.textContent).toBe(

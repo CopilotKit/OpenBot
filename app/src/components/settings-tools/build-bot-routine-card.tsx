@@ -192,6 +192,9 @@ export function BuildBotRoutineCard({
   const test = testOf(output?.test);
   const view = action === "change" ? changeViewOf(output) : undefined;
   const drafted = Boolean(routine) && reading?.outcome !== "notRoutine";
+  // A description that made nothing reads "Not drafted", never a green "Drafted" over "Nothing drafted".
+  const shownState: SettingsChangeState =
+    action === "draft" && done && !drafted ? "refused" : state;
   const lead = !done ? undefined : (
     <div className="flex flex-col gap-2">
       {reading && !routine ? (
@@ -219,7 +222,7 @@ export function BuildBotRoutineCard({
       change={null}
       icon={IconRepeat}
       lead={lead}
-      state={state}
+      state={shownState}
       title={titleOf(action, done, drafted)}
       {...(action ? { stateLabels: LABELS[action] } : {})}
       {...(reason ? { reason } : {})}
