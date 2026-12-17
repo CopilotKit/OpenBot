@@ -218,3 +218,38 @@ conversations. It is the Bot's Isolated switch under another name.
 
 You can also ask a Bot to do any of this: "set Gmail's Send email to Ask first on Deal Desk", or
 "add HubSpot to Deal Desk". It shows the change on a card, before and after, and asks you first.
+
+## App requests (Bot admin)
+
+When a Bot doesn't have an app a person needs, they ask for it from chat with **Request access** on
+the Bot's card, and can say what they need it for.
+
+**Who sees them.** The Bot's owner, its Bot admins and your organization's admins see the requests
+in a **Requests** section on the Bot's **Connectors** tab, under its connectors, and on the Bot
+admin home for every Bot they look after. Requests are grouped by app: one row per app on a Bot, with
+what the first person said, who asked ("Omar Haddad and 2 others"), when, and whether anybody
+marked it urgent. Under the rows, a line for each decision of the last 30 days says what was
+decided, such as "Salesforce approved and added" or "Notion declined, Dev was told", with the note
+they were given.
+
+**Approve.** Only an organization admin can approve, because it reaches everyone in the
+organization. Approving turns the app on for the organization, adds it to the Bot, and sets every
+action that changes something to **Ask first** on that Bot. Each person signs in to the app with
+their own account. For anybody else, Approve stays greyed out, with a sentence saying why and who
+to ask.
+
+**Decline.** The Bot's owner, a Bot admin or an admin can decline. Press **Decline**, add a note if
+you want (up to 500 characters), and press **Decline** under the note. Nothing about the app or the Bot
+changes, and anybody can ask again later.
+
+**Everybody who asked is told.** Approved or declined, each person who asked gets the outcome, with
+the note if there was one, through push, email, or Slack or Teams, as their notification settings
+say.
+
+**Without a request.** A Bot admin can add an app your organization already turned on from **Add
+connector** on the same tab, without anyone asking first.
+
+**From chat.** You can ask a Bot to do this too: "what app requests are waiting for Deal Desk?",
+"approve the Salesforce request for Deal Desk", or "decline Notion for Deal Desk and tell them to
+use Confluence". Approving or declining shows a card first and asks you, with Allow once or Deny.
+If you can't approve, the Bot says so and shows no card.
