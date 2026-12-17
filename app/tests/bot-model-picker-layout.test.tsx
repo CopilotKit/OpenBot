@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { watchResizeLoops } from "./resize-loops";
 
 /**
  * A Bot conversation's model picker, where the Bot's Bot admin allows only some models, drawn in a
@@ -178,10 +179,14 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             colorScheme: theme,
             reducedMotion: "reduce",
           });
+          /** Every page error, by the step it came in, so a failure says where. */
           const errors: string[] = [];
+          let step = "loading";
           page.on("pageerror", (error) =>
-            errors.push(error.message),
-          ); /** What the Bot allows now: its Bot admin takes Sol off while the picker is open. */
+            errors.push(`${step}: ${error.message}`),
+          );
+          const resizeLoops = await watchResizeLoops(page);
+          /** What the Bot allows now: its Bot admin takes Sol off while the picker is open. */
           let allows = new Set(["gpt-5.5", "gpt-6-sol"]);
           const catalogueReads: (string | null)[] = [];
           const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -260,6 +265,7 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             await trigger.waitFor();
             await restyle(page);
             await page.evaluate(() => document.fonts.ready);
+            step = "opening the picker";
             await trigger.click();
             const models = page.getByRole("group", { name: "Models" });
             await models.getByRole("option", { name: /GPT-6 Sol/ }).waitFor();
@@ -274,6 +280,7 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
 
             // Its Bot admin takes Sol off; the person picks it in the open picker.
             allows = new Set(["gpt-5.5"]);
+            step = "picking a refused model";
             await models.getByRole("option", { name: /GPT-6 Sol/ }).click();
             const said = page.getByText(REFUSAL);
             await said.waitFor();
@@ -290,6 +297,7 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             // Read again for the conversation: Sol is gone from the picker.
             await expectSettled(() => catalogueReads.length).toBe(2);
             expect(catalogueReads).toEqual([CONVERSATION, CONVERSATION]);
+            step = "opening the picker again";
             await page.getByRole("combobox", { name: /^Model:/ }).click();
             await models.getByRole("option").first().waitFor();
             expect(
@@ -300,12 +308,10 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
-            // WebKit's notice that a resize settled over two frames is no error of the page's.
-            expect(
-              errors.filter(
-                (error) => !error.startsWith("ResizeObserver loop"),
-              ),
-            ).toEqual([]);
+            // No page error, a "ResizeObserver loop" warning included, and no size watcher that
+            // resizes what it watches in the same frame, which is what that warning comes from.
+            expect(errors).toEqual([]);
+            expect(await resizeLoops()).toEqual([]);
           } finally {
             await page.close();
           }

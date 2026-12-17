@@ -10,6 +10,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { CONVERSATIONS_PATH, ORGANIZATION_PATH } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { watchResizeLoops } from "./resize-loops";
 import { browserBuild } from "./browser-bundle";
 
 /**
@@ -316,8 +317,13 @@ describe.skipIf(!asked)("home's model picker with a Bot chosen", () => {
             colorScheme: theme,
             reducedMotion: "reduce",
           });
+          /** Every page error, by the step it came in, so a failure says where. */
           const errors: string[] = [];
-          page.on("pageerror", (error) => errors.push(error.message));
+          let step = "loading home";
+          page.on("pageerror", (error) =>
+            errors.push(`${step}: ${error.message}`),
+          );
+          const resizeLoops = await watchResizeLoops(page);
           // All models: the full list, where every model the Bot allows is named.
           await page.addInitScript(
             ([key]) => globalThis.localStorage.setItem(key, "all"),
@@ -335,6 +341,7 @@ describe.skipIf(!asked)("home's model picker with a Bot chosen", () => {
             await trigger.waitFor();
             await page.evaluate(() => document.fonts.ready);
             await still(page);
+            step = "opening the picker";
             await trigger.click();
             const models = page.getByRole("group", { name: "Models" });
             await models.getByRole("option").first().waitFor();
@@ -368,12 +375,10 @@ describe.skipIf(!asked)("home's model picker with a Bot chosen", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
-            // WebKit's notice that a resize settled over two frames is no error of the page's.
-            expect(
-              errors.filter(
-                (error) => !error.startsWith("ResizeObserver loop"),
-              ),
-            ).toEqual([]);
+            // No page error, a "ResizeObserver loop" warning included, and no size watcher that
+            // resizes what it watches in the same frame, which is what that warning comes from.
+            expect(errors).toEqual([]);
+            expect(await resizeLoops()).toEqual([]);
           } finally {
             await page.close();
           }
