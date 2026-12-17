@@ -511,12 +511,15 @@
           "output": "Sent."
         },
         {
-          "id": "fc_call-recall",
+          "type": "message",
+          "role": "assistant",
+          "content": ""
+        },
+        {
           "type": "function_call",
-          "status": "completed",
-          "call_id": "call-recall",
           "name": "recall_earlier_results",
-          "arguments": "{\"call_id\":\"call-paris\"}"
+          "arguments": "{\"call_id\":\"call-paris\"}",
+          "call_id": "call-recall"
         },
         {
           "type": "function_call_output",
@@ -897,8 +900,8 @@
         },
         {
           "type": "message",
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         }
       ]
     }
@@ -1096,8 +1099,8 @@
         },
         {
           "type": "message",
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "type": "message",
@@ -1311,8 +1314,8 @@
         },
         {
           "type": "message",
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "type": "message",
@@ -1536,8 +1539,8 @@
         },
         {
           "type": "message",
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "type": "message",

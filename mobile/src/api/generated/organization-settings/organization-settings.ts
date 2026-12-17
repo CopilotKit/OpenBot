@@ -15,6 +15,7 @@ import type {
   ModelAllowlistChange,
   ModelUsage,
   OpenBotUpdate,
+  OrganizationInstructions,
   OrganizationSettings,
   SetupChecklist,
   SharedConversationsSetting,
@@ -227,6 +228,77 @@ export const updateAppsSetting = async (
     },
     body: JSON.stringify(updateAppsSettingRequest),
   });
+};
+
+export const getGetOrganizationInstructionsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+export const getOrganizationInstructions = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  return apiRequest<OrganizationInstructions>(
+    getGetOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateOrganizationInstructionsUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+export const updateOrganizationInstructions = async (
+  organizationId: string,
+  organizationInstructions: OrganizationInstructions,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationInstructions>(
+    getUpdateOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(organizationInstructions),
+    },
+  );
 };
 
 export const getUpdateModelAllowlistUrl = (organizationId: string) => {

@@ -30,6 +30,17 @@ __export(exports_iso, {
   time: () => time2
 });
 
+var WEB_FETCH_TOOL = "openbot_web_fetch";
+var WEB_FETCH_WINDOW = 48000;
+var WEB_FETCH_NOTE_OPENING = `[${WEB_FETCH_TOOL} note:`;
+var WEB_FETCH_TOOL_DESCRIPTION = [
+  "Reads a web page or any address that answers with text (an API's JSON, a text, Markdown or XML file) and returns its readable text, with the page's address and title.",
+  "Use it to read, look up or check something at a URL: it is fast and needs no browser. HTML comes back as Markdown.",
+  `A page longer than ${WEB_FETCH_WINDOW.toLocaleString("en-US")} characters comes back in parts, and the answer says the offset to call again with for the rest.`,
+  "Use your browser only to click, fill in a form or sign in, for a page this tool says needs a browser, or when the person asks to see a page in your browser.",
+  "It reads public addresses only: no sign-ins, cookies or private networks. If it fails, its answer says what to try next."
+].join(" ");
+
 var PARALLEL = Object.freeze({
   search: "web_search",
   fetch: "web_fetch",
@@ -69,6 +80,8 @@ var RESEARCH_ROLES = [
   { ref: `${RESEARCH_ROLE_PREFIX}/fetch`, label: RESEARCH_ROLE_LABELS.fetch }
 ];
 function researchRoleOfToolName(name) {
+  if (name === WEB_FETCH_TOOL)
+    return "fetch";
   if (!name.startsWith("mcp__"))
     return null;
   const rest = name.slice("mcp__".length);
@@ -6128,7 +6141,7 @@ var CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
   'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "background"?: "default" | "muted" | "primary" | "inverse", "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html" | "cards" | "diagram", ...}. Cards: {"type": "cards", "style"?: "grid" | "steps" | "compare", "items": [{"icon"?: "<name>", "title": "...", "text"?: "...", "tag"?: "...", "highlight"?: true}]}; a diagram: {"type": "diagram", "style": "rings" | "funnel", "items": [{"label": "...", "text"?: "..."}]}; bullets take "style"?: "list" | "chips".',
-  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. For bar, line, area and pie widgets, use one column key (a string) for "x" and a nonempty array of column keys for "y", even for one series. For example, {"x":"month","y":["sales"]}. Keep valid axes unchanged when correcting a chart. A metric uses "value". Progress uses "x", "value" and "target".',
   'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
   'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
@@ -6577,6 +6590,8 @@ var notMade = object({
 });
 var isoDateTime = exports_iso.datetime({ offset: true });
 
+var LOAD_SKILL_TOOL = "openbot_load_skill";
+
 var DELEGATE_TOOL = "delegate";
 var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
@@ -6660,7 +6675,7 @@ var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progre
 var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
-  "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
+  "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
@@ -7035,12 +7050,26 @@ function readToolName(given, running = false) {
   }
   if (rawServer === SETTINGS_APP) {
     const tool = rest.join("__");
-    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : Object.hasOwn(SETTINGS_GUIDE_TOOLS, tool) ? SETTINGS_GUIDE_TOOLS[tool] : undefined;
     if (words)
       return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_GUIDE_TOOLS = {
+  how_do_i: {
+    running: "Looking up how to do it",
+    done: "Looked up how to do it"
+  },
+  where_do_i_change: {
+    running: "Looking up where to change it",
+    done: "Looked up where to change it"
+  },
+  search_openbot_docs: {
+    running: "Searching OpenBot's docs",
+    done: "Searched OpenBot's docs"
+  }
+};
 var SETTINGS_ELSEWHERE_TOOLS = {
   get_code_from_github: {
     running: "Getting code from GitHub",
@@ -7147,6 +7176,8 @@ function settingsAsk(tool, args, target) {
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
+    case "manage_bot_model_gateway":
+      return modelGatewayAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -7461,6 +7492,17 @@ function shareBotAsk(action, name) {
       return `change who can use ${bot}`;
   }
 }
+function modelGatewayAsk(action, name) {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "turn_on":
+      return `let ${bot} use this OpenBot's models`;
+    case "turn_off":
+      return `stop ${bot} using this OpenBot's models`;
+    default:
+      return `change whether ${bot} uses this OpenBot's models`;
+  }
+}
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -7548,9 +7590,20 @@ var OWN_TOOLS = {
     done: "Checked the time",
     answersTheModel: true
   },
+  [WEB_FETCH_TOOL]: {
+    running: "Reading a web page",
+    done: "Read a web page",
+    attempted: "Read a web page",
+    failed: "Didn't read a web page"
+  },
   [READ_GUIDE_TOOL]: {
     running: "Checking how to do this",
     done: "Checked how to do this",
+    answersTheModel: true
+  },
+  [LOAD_SKILL_TOOL]: {
+    running: "Using a skill",
+    done: "Used a skill",
     answersTheModel: true
   },
   [SEARCH_TOOLS]: {
@@ -7561,6 +7614,13 @@ var OWN_TOOLS = {
   openbot_find_tools_to_add: {
     running: "Looking for an app to add",
     done: "Looked for an app to add",
+    answersTheModel: true
+  },
+  openbot_deferred_placeholder: {
+    running: "Getting a tool ready",
+    done: "Got a tool ready",
+    attempted: "Use a tool it hadn't loaded",
+    failed: "Didn't use a tool it hadn't loaded",
     answersTheModel: true
   },
   [CALL_FOUND_TOOL]: {

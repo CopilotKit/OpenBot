@@ -37,6 +37,7 @@ import type {
   ModelUsage,
   OpenBotUpdate,
   OpenBotUpdateUnavailableResponse,
+  OrganizationInstructions,
   OrganizationNotFoundResponse,
   OrganizationSettings,
   ServerErrorResponse,
@@ -54,6 +55,7 @@ import type {
   UpdateArtifactCollaborationSettingRequest,
   UpdateMcpAllowlistHeaders,
   UpdateModelAllowlistHeaders,
+  UpdateOrganizationInstructionsHeaders,
   UpdateOrganizationSettingsHeaders,
   UpdateOrganizationSettingsRequest,
   UpdateSharedConversationsSettingHeaders,
@@ -1139,6 +1141,384 @@ export const useUpdateAppsSetting = <
   TContext
 > => {
   return useMutation(getUpdateAppsSettingMutationOptions(options), queryClient);
+};
+export const getGetOrganizationInstructionsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+export const getOrganizationInstructions = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  return apiRequest<OrganizationInstructions>(
+    getGetOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetOrganizationInstructionsQueryKey = (
+  organizationId: string,
+) => {
+  return [`/api/v2/organizations/${organizationId}/instructions`] as const;
+};
+
+export const getGetOrganizationInstructionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getOrganizationInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationInstructions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetOrganizationInstructionsQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getOrganizationInstructions>>
+  > = ({ signal }) =>
+    getOrganizationInstructions(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getOrganizationInstructions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetOrganizationInstructionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getOrganizationInstructions>>
+>;
+export type GetOrganizationInstructionsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetOrganizationInstructions<
+  TData = Awaited<ReturnType<typeof getOrganizationInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationInstructions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOrganizationInstructions>>,
+          TError,
+          Awaited<ReturnType<typeof getOrganizationInstructions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetOrganizationInstructions<
+  TData = Awaited<ReturnType<typeof getOrganizationInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationInstructions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOrganizationInstructions>>,
+          TError,
+          Awaited<ReturnType<typeof getOrganizationInstructions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetOrganizationInstructions<
+  TData = Awaited<ReturnType<typeof getOrganizationInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationInstructions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the instructions every Bot in the organization gets
+ */
+
+export function useGetOrganizationInstructions<
+  TData = Awaited<ReturnType<typeof getOrganizationInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationInstructions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetOrganizationInstructionsQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateOrganizationInstructionsUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+export const updateOrganizationInstructions = async (
+  organizationId: string,
+  organizationInstructions: OrganizationInstructions,
+  headers: UpdateOrganizationInstructionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationInstructions>(
+    getUpdateOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(organizationInstructions),
+    },
+  );
+};
+
+export const getUpdateOrganizationInstructionsMutationKey = () =>
+  ["updateOrganizationInstructions"] as const;
+
+export const getUpdateOrganizationInstructionsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateOrganizationInstructions>>,
+    TError,
+    UpdateOrganizationInstructionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateOrganizationInstructions>>,
+  TError,
+  UpdateOrganizationInstructionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateOrganizationInstructionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateOrganizationInstructions>>,
+    UpdateOrganizationInstructionsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateOrganizationInstructions(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateOrganizationInstructionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateOrganizationInstructions>>
+>;
+export type UpdateOrganizationInstructionsMutationBody =
+  OrganizationInstructions;
+export type UpdateOrganizationInstructionsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateOrganizationInstructionsMutationVariables = {
+  organizationId: string;
+  data: OrganizationInstructions;
+  headers: UpdateOrganizationInstructionsHeaders;
+};
+
+/**
+ * @summary Change the instructions every Bot in the organization gets
+ */
+export const useUpdateOrganizationInstructions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateOrganizationInstructions>>,
+      TError,
+      UpdateOrganizationInstructionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateOrganizationInstructions>>,
+  TError,
+  UpdateOrganizationInstructionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateOrganizationInstructionsMutationOptions(options),
+    queryClient,
+  );
 };
 export const getUpdateModelAllowlistUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/model-allowlist`;

@@ -12,6 +12,10 @@ name: Guards on main's tip
 # and again, as a fresh run on the pull request's branch, whenever a push to main could change its
 # answer (guards-sweep.yml). Every run runs every guard: no input narrows it (11 December 2026,
 # #3540 merged on a run of 1 guard of 93).
+#
+# A pull request into a branch other than main (harness-cc) is merged onto that branch's tip instead,
+# where it lands (scripts/guard-base.sh says why). The check keeps its name: it is the required
+# check's context.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -52,16 +56,22 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      # Onto the pull request's own base (scripts/guard-base.sh): main for a pull request into main,
+      # as always; harness-cc's tip for one into harness-cc, where it lands.
       - name: The pull request on main's tip
+        id: tip
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          bash scripts/retry.sh git fetch --quiet --filter=blob:none origin main
+          base=$(bash scripts/guard-base.sh "$BASE_REF")
+          bash scripts/retry.sh git fetch --quiet --filter=blob:none origin "$base"
           tip=$(git rev-parse FETCH_HEAD)
           if ! git -c user.name=guards -c user.email=guards@users.noreply.github.com merge --quiet --no-edit "$tip"; then
-            echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto main's tip (${tip:0:9}). Update the branch."
+            echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto ${base}'s tip (${tip:0:9}). Update the branch."
             exit 1
           fi
-          echo "TIP=the pull request merged onto main at ${tip:0:9}" >> "$GITHUB_ENV"
+          echo "TIP=the pull request merged onto ${base} at ${tip:0:9}" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5

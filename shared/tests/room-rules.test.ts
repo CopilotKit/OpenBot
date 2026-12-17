@@ -5,13 +5,16 @@ import {
   refusedFrom,
   roomRule,
   roomRuleFor,
+  ruleAtLevel,
 } from "../context-room";
 import { clearTriggerFor } from "../context-window";
 import {
+  gatewayCompactsOn,
   MODEL_CALL_ROUTES,
   MODEL_ROOM_RULES,
   ROUTE_IDS,
   roomRuleOf,
+  routeFor,
 } from "../model-call-policy";
 
 /**
@@ -20,12 +23,16 @@ import {
  * The OpenAI routes take the one rule kind of the leaders' harnesses (`compact`): no clearing below
  * the compaction point, at 90% of Codex's window for the model (openai/codex models.json,
  * openai_models.rs:496-500, read 12 Dec 2026), OpenAI's own compaction there, and every result sent
- * as it arrived, never cut or cleared again. Every other route keeps the rule it had, exactly: the
- * picking must never move a route nobody asked to move.
+ * as it arrived, never cut or cleared again. Every other route takes Claude Code's rule
+ * (room-rules-claude.test.ts for the Claude routes): nothing cleared mid-run on any route.
  */
 describe("the rule each route keeps a long run's history by", () => {
   test("the OpenAI API and the ChatGPT plan clear nothing below the compaction point, and compact at 90% with OpenAI's own compaction", () => {
-    for (const id of ["openai-api", "chatgpt-plan"] as const) {
+    for (const id of [
+      "openai-api",
+      "chatgpt-plan",
+      "chatgpt-sign-in",
+    ] as const) {
       const route = MODEL_CALL_ROUTES[id];
       const policy = roomRuleOf(route);
       expect(policy.kind).toBe("compact");
@@ -79,35 +86,248 @@ describe("the rule each route keeps a long run's history by", () => {
     }
   });
 
-  test("every other route keeps its rule exactly, whatever the window or cliff", () => {
+  /*
+   * NO ROUTE CLEARS MID-RUN. FOUND IN THE HARNESS ROUND, 14 Dec 2026: the Claude and OpenAI rows had
+   * moved to the leaders' rules, and every row that named none (Gemini, Grok, Bedrock's other models,
+   * every OpenAI-compatible address, Azure, OpenRouter, DeepSeek, Groq) still cleared old results
+   * from 100,000 input tokens: the clearing that caused 25 to 170 re-reads a task. Claude Code is the
+   * standard on every route, Codex only where the GPT model itself works differently (AGENTS.md).
+   */
+  test("every route names its rule: Codex's on the GPT routes, Claude Code's on every other", () => {
+    const gpt = new Set([
+      "openai-api",
+      "chatgpt-plan",
+      "chatgpt-sign-in",
+      "azure-openai",
+    ]);
     for (const id of ROUTE_IDS) {
-      if (id === "openai-api" || id === "chatgpt-plan") continue;
       const route = MODEL_CALL_ROUTES[id];
-      // The Claude routes follow Claude Code (room-rules-claude.test.ts).
-      if (roomRuleOf(route).name === "claude_code") continue;
-      expect(roomRuleOf(route).name).toBe("clear");
-      for (const window of [undefined, 32_768, 200_000, 1_000_000])
-        for (const cliff of [undefined, 100_000, 200_000])
-          for (const native of [undefined, "clearing"] as const)
-            expect(
-              roomRuleFor({
-                route,
-                model: "claude-opus-5-5",
-                window,
-                priceCliffTokens: cliff,
-                native,
-              }),
-            ).toEqual({
-              ...roomRule(clearTriggerFor(window, cliff), undefined, native),
-              // Named, with its row, for what every change of the history says it was made by.
-              name: "clear",
-              route: id,
-            });
+      expect(route.context.room_rule).toBeDefined();
+      expect([id, roomRuleOf(route).name]).toEqual([
+        id,
+        gpt.has(id) ? "codex" : "claude_code",
+      ]);
+      expect(roomRuleOf(route).kind).toBe("compact");
     }
-    // And where no route is known at all.
+    // Only where no route is known at all does the clearing rule still apply.
     expect(roomRuleFor({ window: 1_000_000 })).toEqual(
       roomRule(clearTriggerFor(1_000_000)),
     );
+  });
+
+  /*
+   * THE RULE FOLLOWS THE MODEL'S FAMILY ON EVERY HOST. FOUND BY THE CACHING STUDY, 14 Dec 2026: the
+   * rule was picked by the host alone, so GPT
+   * on OpenRouter, Bedrock or any OpenAI-compatible address took Claude Code's rule and grew to
+   * 367,000, past GPT's own 272,000 price step, instead of compacting at Codex's 90%. Each family
+   * keeps its own maker's harness wherever it is served; a family the table names no rule for keeps
+   * its host's. Asked the way every engine asks: the address and the model, through routeFor.
+   */
+  test("a model keeps its family's rule on every host: GPT Codex's, Claude Claude Code's", () => {
+    const hosts: ReadonlyArray<
+      readonly [string, string, string, number, number]
+    > = [
+      // [address, model, rule, window, compaction point]
+      ["https://api.openai.com/v1", "gpt-5.5", "codex", 922_000, 244_800],
+      [
+        "https://contoso.openai.azure.com/openai/v1",
+        "gpt-6.2-sol",
+        "codex",
+        922_000,
+        450_000,
+      ],
+      [
+        "https://openrouter.ai/api/v1",
+        "openai/gpt-6.2-sol",
+        "codex",
+        922_000,
+        450_000,
+      ],
+      [
+        "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "openai.gpt-6-sol",
+        "codex",
+        922_000,
+        244_800,
+      ],
+      ["http://127.0.0.1:4000/v1", "gpt-5.5", "codex", 922_000, 244_800],
+      [
+        "https://api.anthropic.com/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "us.anthropic.claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://us-east5-aiplatform.googleapis.com/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "https://openrouter.ai/api/v1",
+        "anthropic/claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      [
+        "http://127.0.0.1:4000/v1",
+        "claude-opus-5-5",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+      // A family the table names no rule for keeps its host's (Claude Code's on every non-GPT row).
+      [
+        "https://openrouter.ai/api/v1",
+        "meta-llama/llama-4-maverick",
+        "claude_code",
+        1_000_000,
+        367_000,
+      ],
+    ];
+    const got = hosts.map(([baseUrl, model, , window]) => {
+      const route = routeFor({ baseUrl, model });
+      const rule = roomRuleFor({ route, model, window });
+      return [baseUrl, model, rule.name, window, rule.compactAt] as const;
+    });
+    expect(got).toEqual(hosts);
+    // The gateway compacts GPT the Codex way on the Responses API wherever it is served: OpenRouter
+    // and Azure pass OpenAI's compaction item on; a host that refuses it gets the same-prefix summary.
+    const openrouter = routeFor({
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(
+      gatewayCompactsOn(openrouter, "openai.responses", "openai/gpt-6.2-sol"),
+    ).toBe(true);
+    expect(
+      gatewayCompactsOn(openrouter, "anthropic.messages", "openai/gpt-6.2-sol"),
+    ).toBe(false);
+  });
+
+  test("on every route a run of 200,000 tokens is sent whole: nothing cleared mid-run", () => {
+    const step = (n: number): RoomEntry[] => [
+      { kind: "other", chars: 50, callIds: [`c${n}`] },
+      {
+        kind: "result",
+        callId: `c${n}`,
+        tool: "slack__SLACK_SEARCH_MESSAGES",
+        text: `R${n} ${"owner Priya, stage won. ".repeat(1_000)}`,
+      },
+    ];
+    const ask: RoomEntry = {
+      kind: "other",
+      chars: 40,
+      fromPerson: true,
+      id: "a",
+    };
+    // About 600,000 characters: 200,000 tokens at 3, 240,000 at 2.5, 150,000 at 4.
+    const entries = [
+      ask,
+      ...Array.from({ length: 25 }, (_, n) => step(n)).flat(),
+    ];
+    for (const id of ROUTE_IDS) {
+      const route = MODEL_CALL_ROUTES[id];
+      const rule = roomRuleFor({ route, window: 1_000_000 });
+      const plan = planRoom(entries, undefined, rule);
+      expect([id, plan.tokens > 100_000]).toEqual([id, true]);
+      expect([id, plan.notes.size, plan.leftOutAdded.length]).toEqual([
+        id,
+        0,
+        0,
+      ]);
+    }
+  });
+
+  test("a window past Claude Code's 400,000 auto window compacts near 367,000, and a small one at half of it", () => {
+    const at = (
+      id: (typeof ROUTE_IDS)[number],
+      model: string,
+      window?: number,
+    ) => {
+      const rule = roomRuleFor({ route: MODEL_CALL_ROUTES[id], model, window });
+      return { compactAt: rule.compactAt, hardCap: rule.hardCap };
+    };
+    // A 1M Gemini, as Claude Code compacts a native-1M model: about 367,000.
+    expect(at("gemini-api", "gemini-3-pro-preview", 1_048_576)).toEqual({
+      compactAt: 367_000,
+      hardCap: 1_032_076,
+    });
+    // Grok's 500,000: held to the 400,000 auto window too.
+    expect(at("xai-api", "grok-4.6", 500_000).compactAt).toBe(367_000);
+    // A 128,000 window: the window less 33,000, as Claude Code compacts at its window's edge.
+    expect(at("groq", "llama-3.3-70b-versatile", 128_000)).toEqual({
+      compactAt: 95_000,
+      hardCap: 111_500,
+    });
+    // No window known: the rule's fallback, 200,000.
+    expect(at("openai-compatible", "some-local-model")).toEqual({
+      compactAt: 167_000,
+      hardCap: 183_500,
+    });
+    // A window smaller than Claude Code's 33,000 buffer: half of it, never below zero.
+    expect(
+      at("bedrock-other", "mistral.mistral-large-2407-v1:0", 32_768),
+    ).toEqual({
+      compactAt: 16_384,
+      hardCap: 24_576,
+    });
+    expect(at("bedrock-other", "meta.llama3-8b-instruct-v1:0", 8_192)).toEqual({
+      compactAt: 4_096,
+      hardCap: 6_144,
+    });
+    // A Claude the auto window doesn't name keeps its own window, as before.
+    expect(at("anthropic-api", "claude-sonnet-4-5", 1_000_000).compactAt).toBe(
+      967_000,
+    );
+  });
+
+  test("a harder try after a refusal counts as the refused request did, and clears", () => {
+    const base = roomRuleFor({
+      route: MODEL_CALL_ROUTES["anthropic-api"],
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    });
+    const step = (n: number): RoomEntry[] => [
+      { kind: "other", chars: 50, callIds: [`c${n}`] },
+      {
+        kind: "result",
+        callId: `c${n}`,
+        tool: "gmail",
+        text: "x".repeat(20_000),
+      },
+    ];
+    const ask: RoomEntry = {
+      kind: "other",
+      chars: 40,
+      fromPerson: true,
+      id: "a",
+    };
+    const entries = [
+      ask,
+      ...Array.from({ length: 7 }, (_, n) => step(n)).flat(),
+    ];
+    // About 56,000 tokens at Claude Code's 2.5 a token: refused, the harder trigger is 50,000.
+    expect(planRoom(entries, undefined, base).tokens).toBeGreaterThan(55_000);
+    for (const stage of [1, 2, 3]) {
+      const harder = ruleAtLevel(base, { stage, trigger: 50_000 });
+      expect(harder.charsPerToken).toBe(base.charsPerToken);
+      // A harder stage is not a compaction: it keeps what the stage keeps, not the newest 60,000.
+      expect(harder.keepRecent).toBeUndefined();
+      const plan = planRoom(entries, undefined, harder);
+      expect([stage, plan.added.length > 0]).toEqual([stage, true]);
+      expect(plan.tokens).toBeLessThan(50_000);
+    }
   });
 
   test("on the OpenAI routes a result is sent as it arrived, and nothing is cleared below the compaction point", () => {

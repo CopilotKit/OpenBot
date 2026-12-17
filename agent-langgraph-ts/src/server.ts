@@ -13,7 +13,7 @@ import {
 import type { BaseEvent, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { EventEncoder } from "@ag-ui/encoder";
-import { engineCapabilities } from "./deferred-tools.ts";
+import { engineCapabilities } from "./capabilities.ts";
 import type { Env } from "./models.ts";
 import { type RunOptions, runAgent } from "./run.ts";
 import { type Leaving, leavingState } from "./shutdown.ts";
@@ -123,8 +123,9 @@ export function createEngine(options: ServerOptions = {}): Server {
 
     if (path === "/models" && request.method === "GET")
       return planModels(env, response, options.fetch ?? fetch);
-    // AG-UI capabilities, where OpenBot reads them (`GET <endpoint>/capabilities`): this engine loads
-    // tools that wait behind a search its provider's own way (deferred-tools.ts).
+    // AG-UI capabilities, where OpenBot reads them (`GET <endpoint>/capabilities`): this engine turns
+    // its own tools off on a step marked so, and hands back every call to OpenBot's tools
+    // (capabilities.ts).
     if (path === "/capabilities" && request.method === "GET")
       return json(response, 200, engineCapabilities());
     if (path !== "/" || request.method !== "POST")

@@ -11,7 +11,7 @@
  * block whose prefix changed rather than failing.
  *
  * Read from the recorded two-turn conversation (fixtures/sent-requests/anthropic.json, a tool search,
- * parallel calls, a recall, a progress reminder and a second turn): each request against the one
+ * parallel calls, a recall, the caller's progress reminder and a second turn): each request against the one
  * before it. `cache_control` marks are left out, as the prefix check leaves them out. Each line of
  * the report names what changed, so the owner of that part of the request can make it append-only.
  */

@@ -65,10 +65,17 @@ picks up while working stay with that Bot.
 
 ### 4. It follows a skill
 
-A **skill** is a named way of doing a task, called with `/`. Here it is the report you approved last
-month: the columns, the order, the tone of the email. A skill is made in one of three ways: you write
-it, you show the Bot the task once and it records the steps, or OpenBot proposes one from your
-conversations.
+A **skill** is a named way of doing a task. Here it is the report you approved last month: the
+columns, the order, the tone of the email. A skill is made in one of three ways: you write it, you
+show the Bot the task once and it records the steps, or OpenBot proposes one from your conversations.
+
+Every Bot sees the title and one-liner of each skill it can use: yours, the ones on the Bot, the
+ones your admin wrote for everyone, and the ones [Automatic Learning](automatic-learning.md)
+learned. When two have the same name, yours and the Bot's come before a learned one. When a task
+fits one, the Bot reads that skill's instructions and
+follows them, without being asked, so a skill's one-liner should say when to use it. To pick a skill
+yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
+way to read a skill.
 
 ### 5. It reads the sheet through an app
 
@@ -90,7 +97,10 @@ of its computer too.
 **Approvals** decide when a Bot stops and asks. Sending, sharing, posting and deleting ask every
 time. Paying is always handed to you. Everything else follows your rules: you can let ordinary
 changes happen, or be asked about each one. The Bot shows what it is about to do, and you allow it
-or not.
+or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
+the go-ahead for safe sends and posts instead,
+and you can set one app action to always allow, always ask or never run (see
+[Approvals](approvals.md#approval-mode-manual-or-auto)).
 
 ### 8. It is all on the record
 

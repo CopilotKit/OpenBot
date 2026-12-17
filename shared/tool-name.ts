@@ -31,6 +31,7 @@ import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
+import { LOAD_SKILL_TOOL } from "./load-skill";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
@@ -50,6 +51,7 @@ import { SUBAGENT_TOOL } from "./subagent";
 import { formatDateTime } from "./time-text";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
+import { WEB_FETCH_TOOL } from "./web-fetch";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -142,11 +144,35 @@ export function readToolName(given: string, running = false): ToolName {
     const tool = rest.join("__");
     const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
       ? SETTINGS_ELSEWHERE_TOOLS[tool]
-      : undefined;
+      : Object.hasOwn(SETTINGS_GUIDE_TOOLS, tool)
+        ? SETTINGS_GUIDE_TOOLS[tool]
+        : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+
+/**
+ * OpenBot settings' tools that look up how OpenBot works: the screen guide and the docs. Their names
+ * are questions in the Bot's voice, written for the model, so read as any app's tool a step said
+ * "How do I" beside "OpenBot settings", a question nobody asked. Named for what the Bot did.
+ */
+const SETTINGS_GUIDE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  how_do_i: {
+    running: "Looking up how to do it",
+    done: "Looked up how to do it",
+  },
+  where_do_i_change: {
+    running: "Looking up where to change it",
+    done: "Looked up where to change it",
+  },
+  search_openbot_docs: {
+    running: "Searching OpenBot's docs",
+    done: "Searched OpenBot's docs",
+  },
+};
 
 /**
  * OpenBot settings' tools that work on another service through the person's own connection to it,
@@ -448,6 +474,8 @@ export function settingsAsk(
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
+    case "manage_bot_model_gateway":
+      return modelGatewayAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -955,6 +983,22 @@ function shareBotAsk(action: unknown, name: string): string {
       return `stop pinning ${bot} on a team's Bots lists`;
     default:
       return `change who can use ${bot}`;
+  }
+}
+
+/**
+ * What `manage_bot_model_gateway` asks to do, as the switch on the Bot's Setup says it: "let Scout
+ * use this OpenBot's models".
+ */
+function modelGatewayAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "turn_on":
+      return `let ${bot} use this OpenBot's models`;
+    case "turn_off":
+      return `stop ${bot} using this OpenBot's models`;
+    default:
+      return `change whether ${bot} uses this OpenBot's models`;
   }
 }
 
@@ -1897,6 +1941,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked the time",
     answersTheModel: true,
   },
+  // Reading a web page without the browser (`web-fetch.ts`), in the words a research app's page read has.
+  [WEB_FETCH_TOOL]: {
+    running: "Reading a web page",
+    done: "Read a web page",
+    attempted: "Read a web page",
+    failed: "Didn't read a web page",
+  },
   /*
    * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making
    * an artifact, building a document. What it reads is written for the model.
@@ -1904,6 +1955,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [READ_GUIDE_TOOL]: {
     running: "Checking how to do this",
     done: "Checked how to do this",
+    answersTheModel: true,
+  },
+  // Loading one of the Bot's skills (`load-skill.ts`). What it reads is written for the model.
+  [LOAD_SKILL_TOOL]: {
+    running: "Using a skill",
+    done: "Used a skill",
     answersTheModel: true,
   },
   [SEARCH_TOOLS]: {
@@ -1915,6 +1972,18 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   openbot_find_tools_to_add: {
     running: "Looking for an app to add",
     done: "Looked for an app to add",
+    answersTheModel: true,
+  },
+  /*
+   * The stub that waits in every tool list from the first step, so a tool a search loads joins a list
+   * that already defers one (the server's `deferredPlaceholder`). It is not a tool: a call to it runs
+   * nothing and tells the model to load the tool it meant first.
+   */
+  openbot_deferred_placeholder: {
+    running: "Getting a tool ready",
+    done: "Got a tool ready",
+    attempted: "Use a tool it hadn't loaded",
+    failed: "Didn't use a tool it hadn't loaded",
     answersTheModel: true,
   },
   // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.

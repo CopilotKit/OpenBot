@@ -1361,22 +1361,19 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
 });
 
 /**
- * A WORD NOW AND THEN ON A LONG JOB. Live, Claude Sonnet 5.5 on this Bot wrote one line on a 30-step
- * job. After five silent tool steps in a row, the next model call is sent a short reminder to say a
- * line, right after the latest results (Anthropic's harness reminder, progress-reminder.ts). One per
- * silent stretch, none on a short job, a line from the model starts the count again, and the person
- * never sees it.
- *
- * Driven as OpenBot's server drives a long job: each step is a run of its own, whose call is a
+ * A LONG JOB. Driven as OpenBot's server drives one: each step is a run of its own, whose call is a
  * client tool the run hands back, answered, and sent back with the whole thread, as `@ag-ui/mastra`
  * converts it. The real Mastra Agent and Anthropic SDK, with only the provider's HTTP replaced; read
  * where it matters: what the provider receives, and what the run streams.
+ *
+ * Progress reminders have one home: OpenBot's server, which sends every Bot the note over AG-UI in
+ * the person's turn after five silent tool steps. This Bot adds none of its own, so it is never
+ * reminded twice.
  */
-describe("OpenBot Mastra progress reminder", () => {
+describe("OpenBot Mastra long job", () => {
   const LINE = "Ten records read so far; all paid. Carrying on.";
-  const REMINDER =
-    "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
-  const REMINDER_IN_TURN = `(A note from the app running this conversation, not a message from the person.) ${REMINDER}`;
+  /** The words every progress reminder carries. */
+  const HEARD = "hasn't heard from you";
 
   type Sent = {
     messages: Record<string, unknown>[];
@@ -1548,7 +1545,6 @@ describe("OpenBot Mastra progress reminder", () => {
     model,
     steps,
     lines = [],
-    refuseSystem = false,
     refuseCache = false,
     recordedAt,
     preamble = "",
@@ -1559,7 +1555,6 @@ describe("OpenBot Mastra progress reminder", () => {
     lines?: number[];
     /** A plan sent beside the first step's call, and never again. */
     plan?: unknown;
-    refuseSystem?: boolean;
     refuseCache?: boolean;
     /**
      * Anthropic's own answers, recorded from it and replayed by aimock at `url`, instead of the
@@ -1625,24 +1620,6 @@ describe("OpenBot Mastra progress reminder", () => {
             },
             { status: 400 },
           );
-        // A proxy in front of Claude that does not take a system message mid-thread.
-        if (
-          refuseSystem &&
-          body.messages.some(
-            (message: { role: string }) => message.role === "system",
-          )
-        )
-          return Response.json(
-            {
-              type: "error",
-              error: {
-                type: "invalid_request_error",
-                message:
-                  "messages.12.role: Input should be 'user' or 'assistant', not 'system'",
-              },
-            },
-            { status: 400 },
-          );
         step += 1;
         return claudeStep(
           body.model,
@@ -1698,56 +1675,29 @@ describe("OpenBot Mastra progress reminder", () => {
 
   function remindersIn(request: Sent): number[] {
     return request.messages.flatMap((message, index) =>
-      textOf(message.content).includes(REMINDER) ? [index] : [],
+      textOf(message.content).includes(HEARD) ? [index] : [],
     );
   }
 
-  /** Messages without the cache breakpoint the SDK moves to the latest turn on each call. */
-  function plain(messages: Record<string, unknown>[]) {
-    return JSON.parse(
-      JSON.stringify(messages, (key, value) =>
-        key === "cache_control" ? undefined : value,
-      ),
-    );
-  }
-
-  test("a 30-step job that stays silent on Claude Sonnet 5.5 is reminded once, after the fifth silent step, as a system message that stays where it was sent", async () => {
+  /*
+   * ONE HOME FOR PROGRESS REMINDERS. This Bot used to add its own after five silent steps, and
+   * OpenBot's server adds one for every Bot, so it was reminded twice. Red before its copy was taken
+   * out: request 5 on carried a system message with the reminder.
+   */
+  test("a 30-step job that stays silent on Claude Sonnet 5.5 gets no progress reminder from the Bot: OpenBot's server sends it", async () => {
     const { sent, streamed } = await runJob({
       model: "claude-sonnet-5-5",
       steps: 30,
     });
     expect(sent).toHaveLength(31);
-    // Requests 0 to 4 make steps 1 to 5: nothing yet.
-    for (const request of sent.slice(0, 5))
+    for (const request of sent) {
       expect(remindersIn(request)).toEqual([]);
-    // Request 5 makes step 6: the reminder ends what it is sent, a system message right after
-    // step 5's result.
-    const first = sent[5]!.messages;
-    const [at] = remindersIn(sent[5]!);
-    expect(at).toBe(first.length - 1);
-    expect(first[at!]!.role).toBe("system");
-    expect(textOf(first[at!]!.content)).toBe(REMINDER);
-    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_5"');
-    expect(sent[5]!.beta ?? "").toContain("mid-conversation-system");
-    // Every later request keeps it in the same place, everything before it unchanged, and gets no
-    // second one: one per silent stretch.
-    for (const request of sent.slice(6)) {
-      expect(remindersIn(request)).toEqual([at!]);
-      expect(plain(request.messages.slice(0, at! + 1))).toEqual(plain(first));
+      expect(
+        request.messages.some((message) => message.role === "system"),
+      ).toBe(false);
     }
-    // Never in what the run streams.
-    expect(streamed).not.toContain("hasn't heard");
+    expect(streamed).not.toContain(HEARD);
   }, 90_000);
-
-  test("a short job is never reminded", async () => {
-    const { sent, streamed } = await runJob({
-      model: "claude-sonnet-5-5",
-      steps: 4,
-    });
-    expect(sent).toHaveLength(5);
-    for (const request of sent) expect(remindersIn(request)).toEqual([]);
-    expect(streamed).not.toContain("hasn't heard");
-  }, 60_000);
 
   /*
    * NO PLAN REMINDER (12 Dec 2026): Claude Code, the standard for this harness, sends none on current
@@ -1784,68 +1734,6 @@ describe("OpenBot Mastra progress reminder", () => {
     for (const request of sent) expect(remindersIn(request)).toEqual([]);
     expect(streamed).not.toContain("plan hasn't been updated");
   });
-
-  test("a line from the model starts the count again", async () => {
-    // Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
-    const { sent, said, streamed } = await runJob({
-      model: "claude-sonnet-5-5",
-      steps: 20,
-      lines: [5, 12],
-    });
-    const firstReminded = sent.findIndex(
-      (request) => remindersIn(request).length > 0,
-    );
-    expect(firstReminded).toBe(10);
-    const [first] = remindersIn(sent[10]!);
-    expect(JSON.stringify(sent[10]!.messages[first! - 1])).toContain("call_10");
-    for (const request of sent.slice(11, 17))
-      expect(remindersIn(request)).toEqual([first!]);
-    const second = remindersIn(sent[17]!);
-    expect(second).toHaveLength(2);
-    expect(JSON.stringify(sent[17]!.messages[second[1]! - 1])).toContain(
-      "call_17",
-    );
-    // The lines the model wrote are the words the run streams, and only those.
-    expect(said).toEqual([
-      `${LINE} (step 5)`,
-      `${LINE} (step 12)`,
-      "All read.",
-    ]);
-    expect(streamed).not.toContain("hasn't heard");
-  }, 90_000);
-
-  test("a Claude without mid-thread system messages is reminded in the person's turn", async () => {
-    const { sent, streamed } = await runJob({
-      model: "claude-sonnet-5",
-      steps: 7,
-    });
-    for (const request of sent.slice(0, 5))
-      expect(remindersIn(request)).toEqual([]);
-    for (const request of sent.slice(5))
-      expect(remindersIn(request)).toHaveLength(1);
-    const [at] = remindersIn(sent[5]!);
-    const reminder = sent[5]!.messages[at!]!;
-    expect(reminder.role).toBe("user");
-    expect(textOf(reminder.content)).toContain(REMINDER_IN_TURN);
-    expect(streamed).not.toContain("hasn't heard");
-  }, 60_000);
-
-  test("a Claude proxy that refuses a system message mid-thread: the job carries on, reminded in the person's turn", async () => {
-    const { sent } = await runJob({
-      model: "claude-sonnet-5-5",
-      steps: 7,
-      refuseSystem: true,
-    });
-    const refused = sent.filter((request) =>
-      request.messages.some((message) => message.role === "system"),
-    );
-    expect(refused).toHaveLength(1);
-    const last = sent.at(-1)!;
-    expect(remindersIn(last)).toHaveLength(1);
-    expect(textOf(last.messages[remindersIn(last)[0]!]!.content)).toContain(
-      REMINDER_IN_TURN,
-    );
-  }, 60_000);
 
   /*
    * ANTHROPIC'S PROMPT CACHE. Every step of a job sends the same tools, the same instructions and a

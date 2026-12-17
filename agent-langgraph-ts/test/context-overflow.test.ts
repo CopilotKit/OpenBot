@@ -1,21 +1,21 @@
 /**
  * A request too big for the model, in the shapes OpenBot Cloud's runs actually met it, 22 Nov to 9
  * Dec 2026 (shared/context-overflow.ts):
- *  - Groq's free tier caps one request at its tokens per minute, below what a Bot's instructions and
- *    tools alone come to. No room made can fit it: the run says so at once, with Groq's words.
  *  - Groq's output cap, below the answer budget asked for: the same step is asked again with a
- *    smaller budget, and later runs start there.
- *  - A local model's small window, in llama.cpp's words, which no engine read as too long before:
- *    the run makes room, summarizing what came before the person's latest message, and finishes;
- *    the next run starts inside the window the refusal named.
+ *    smaller budget, and later runs start there. The answer's budget is this engine's to set.
+ *  - Groq's free tier, which caps one request at its tokens per minute, and a local model's small
+ *    window in llama.cpp's words: what is over is the conversation, and this engine makes no room of
+ *    its own (context-room.ts). The run ends at once with the provider's own words and status, as a
+ *    stock AG-UI Bot's does, nothing cut or summarized here, so the room in front of every Bot (the
+ *    host's) reads them and asks again cleared harder, or says no room can fit it. One home for the
+ *    job: the 897,000-token request of GE52 came from two layers both acting on one request.
  *
  * Each drives the real AG-UI endpoint against a provider speaking OpenAI's real wire, refusing with
  * that provider's real status and body, numbers and all.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SUMMARY_INSTRUCTIONS } from "../../shared/context-summary.ts";
-import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
+import { fakeProvider, type Turn } from "./fake-provider.ts";
 import { conversation, type Event, run, withEngine } from "./helpers.ts";
 
 const runEnd = (events: Event[]) =>
@@ -24,11 +24,6 @@ const runEnd = (events: Event[]) =>
 /** Tokens as the fake provider counts them: three characters each, over the whole body. */
 const fakeTokens = (body: unknown) =>
   Math.ceil(JSON.stringify(body).length / 3);
-
-const isSummary = (request: Recorded) =>
-  JSON.stringify(request.body.messages).includes(
-    SUMMARY_INSTRUCTIONS.slice(0, 60),
-  );
 
 /** Groq's 413 for one request over the account's tokens per minute, as Cloud's logs hold it. */
 function groqTooLarge(
@@ -78,7 +73,7 @@ const groqEnv = (base: string) => ({
 });
 const GPT_OSS = { model: "openai/gpt-oss-120b" };
 
-test("Groq's free tier: a request its per-minute cap can never take ends at once, with Groq's words, not three retries", async () => {
+test("Groq's free tier: a request past its per-minute cap ends the run at once, asked once, in Groq's words and status", async () => {
   const provider = await fakeProvider((request) =>
     groqTooLarge("TPM", 8000, fakeTokens(request.body)),
   );
@@ -92,12 +87,13 @@ test("Groq's free tier: a request its per-minute cap can never take ends at once
     );
     const end = runEnd(result.events);
     assert.equal(end.type, "RUN_ERROR");
-    assert.equal(end.code, "OPENBOT_MODEL_WINDOW_TOO_SMALL");
+    assert.equal(end.code, "OPENBOT_MODEL_REFUSED");
+    // The status and the provider's words, numbers and all: what the host reads to make room or say
+    // no room can fit it (toolkit context-room.ts `overflowIn`, `roomAfter`).
     assert.match(
       String(end.message),
-      /^Request too large for model `openai\/gpt-oss-120b`.*\(TPM\): Limit 8000, Requested \d+/,
+      /^Error code: 413 - Request too large for model `openai\/gpt-oss-120b`.*\(TPM\): Limit 8000, Requested \d+/,
     );
-    // Asked once: clearing the conversation three times harder could never bring it under 8,000.
     assert.equal(provider.requests.length, 1);
   } finally {
     await provider.close();
@@ -160,7 +156,7 @@ function longChat(turns: number, length = 40) {
       {
         id: `u${i}`,
         role: "user",
-        content: `TURN_${i} ${i === 0 ? "PROJECT_CODENAME_ORCHID. " : ""}${"Here is more about the plan we are making together. ".repeat(length)}`,
+        content: `TURN_${i} ${"Here is more about the plan we are making together. ".repeat(length)}`,
       },
       {
         id: `a${i}`,
@@ -171,7 +167,7 @@ function longChat(turns: number, length = 40) {
   messages.push({
     id: "latest",
     role: "user",
-    content: "LATEST_ASK What is the codename, and what is next?",
+    content: "LATEST_ASK What is next?",
   });
   return conversation({
     messages,
@@ -179,14 +175,13 @@ function longChat(turns: number, length = 40) {
   });
 }
 
-test("A small local window in llama.cpp's words: earlier turns are summarized and the run finishes, and so does the next message's", async () => {
+test("A small local window in llama.cpp's words: the run ends with llama.cpp's words, asked once, the conversation sent whole and never cut or summarized here", async () => {
   const WINDOW = 12_000;
   const provider = await fakeProvider((request) => {
     const tokens = fakeTokens(request.body);
-    if (tokens > WINDOW) return llamaTooLong(WINDOW, tokens);
-    return isSummary(request)
-      ? { text: "SUMMARY_MARKER The person is planning project ORCHID." }
-      : { text: "The codename is ORCHID. FINAL_WORDS" };
+    return tokens > WINDOW
+      ? llamaTooLong(WINDOW, tokens)
+      : { text: "never: the conversation is past the window" };
   });
   try {
     const env = {
@@ -195,90 +190,20 @@ test("A small local window in llama.cpp's words: earlier turns are summarized an
       OPENAI_BASE_URL: `${provider.base}/v1`,
     };
     const input = longChat(30);
-    await withEngine({ env }, async (base) => {
-      const first = await run(base, input);
-      assert.equal(runEnd(first.events).type, "RUN_FINISHED");
-      const said = first.events
-        .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
-        .map((event) => event.delta)
-        .join("");
-      assert.equal(said, "The codename is ORCHID. FINAL_WORDS");
-
-      const steps = provider.requests.filter((request) => !isSummary(request));
-      const summaries = provider.requests.filter(isSummary);
-      // Refused, made room for, and answered: the summary stands where the earlier turns were.
-      assert.ok(summaries.length >= 1, "the earlier turns were summarized");
-      const answered = steps.at(-1)!.body;
-      const sent = JSON.stringify(answered);
-      assert.ok(sent.includes("SUMMARY_MARKER"));
-      assert.ok(sent.includes("LATEST_ASK"), "the latest message is whole");
-      assert.ok(sent.includes("STANDING_ROLE_MARKER"), "the instructions stay");
-      assert.ok(!sent.includes("TURN_3 "), "earlier turns are not sent");
-      assert.ok(fakeTokens(answered) <= WINDOW);
-      // What the summarizer read was the earlier turns, never the latest message.
-      for (const request of summaries)
-        assert.ok(!JSON.stringify(request.body).includes("LATEST_ASK"));
-
-      // Refused once, then straight to summarizing: this chat has no tool results to clear.
-      assert.equal(steps.length, 2);
-
-      // The person's next message: refused at most once again, summarized, answered.
-      const before = provider.requests.length;
-      const next = longChat(30);
-      next.messages = [
-        ...(input.messages as unknown[]),
-        {
-          id: "a-latest",
-          role: "assistant",
-          content: "The codename is ORCHID.",
-        },
-        { id: "next", role: "user", content: "LATEST_ASK And after that?" },
-      ];
-      const second = await run(base, { ...next, runId: "run-2" });
-      assert.equal(runEnd(second.events).type, "RUN_FINISHED");
-      const asked = provider.requests.slice(before);
-      assert.ok(
-        asked.filter((request) => !isSummary(request)).length <= 2,
-        "refused once at most",
-      );
-    });
-  } finally {
-    await provider.close();
-  }
-});
-
-test("A summary the model won't make: each earlier message is cut to its start instead, and the run still finishes", async () => {
-  const WINDOW = 12_000;
-  const provider = await fakeProvider((request) => {
-    if (isSummary(request))
-      return {
-        status: 400,
-        body: { error: { message: "Summaries are not allowed here." } },
-      };
-    const tokens = fakeTokens(request.body);
-    if (tokens > WINDOW) return llamaTooLong(WINDOW, tokens);
-    return { text: "Answered. FINAL_WORDS" };
-  });
-  try {
-    const env = {
-      BOT_PROVIDER: "openai",
-      OPENAI_API_KEY: "no-key-needed",
-      OPENAI_BASE_URL: `${provider.base}/v1`,
-    };
-    // Six long messages from the person: cut to their start, they fit.
-    const input = longChat(6, 200);
     const result = await withEngine({ env }, (base) => run(base, input));
-    assert.equal(runEnd(result.events).type, "RUN_FINISHED");
-    const answered = provider.requests
-      .filter((request) => !isSummary(request))
-      .at(-1)!.body;
-    const sent = JSON.stringify(answered);
-    assert.ok(
-      sent.includes(
-        "The rest of this message was cut to make room in the conversation.",
-      ),
+    const end = runEnd(result.events);
+    assert.equal(end.type, "RUN_ERROR");
+    assert.equal(end.code, "OPENBOT_MODEL_REFUSED");
+    assert.match(
+      String(end.message),
+      /^Error code: 400 - request \(\d+ tokens\) exceeds the available context size \(12000 tokens\)/,
     );
-    assert.ok(sent.includes("LATEST_ASK"));
+    // One request, the whole conversation as it came: every earlier turn, no note of a cut.
+    assert.equal(provider.requests.length, 1);
+    const sent = JSON.stringify(provider.requests[0]!.body);
+    for (const turn of ["TURN_0 ", "TURN_15 ", "TURN_29 ", "LATEST_ASK"])
+      assert.ok(sent.includes(turn), `${turn} was sent`);
+    assert.ok(!sent.includes("cut to make room"));
   } finally {
     await provider.close();
   }
