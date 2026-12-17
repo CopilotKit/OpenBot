@@ -130,7 +130,7 @@ test("the list, a pause waiting and done, a refusal and a run history read as Ro
   });
   const body = waiting.querySelector("[data-bot-routines-approval=pause]");
   expect(body?.textContent).toContain(
-    'Pause "Monday pipeline review" for everyone who uses this Bot',
+    `Pause Maya Chen's routine "Monday pipeline review" on Sales desk`,
   );
   expect(body?.textContent).toContain("On");
   expect(body?.textContent).toContain("Paused");
@@ -152,6 +152,13 @@ test("the list, a pause waiting and done, a refusal and a run history read as Ro
     "Last ran Dec 7 · Next run Mon Dec 14, 8:00 AM · Set up by Maya Chen",
   );
   expect(rows[2]?.getAttribute("data-item-state")).toBe("paused");
+  // Opens the Bot's Routines, with the link every settings card uses.
+  expect(
+    within(list as HTMLElement)
+      .getByText("Open Routines")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/bots/sales-desk/routines");
 
   // Paused: the row as it stands now.
   expect(
