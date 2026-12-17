@@ -54,8 +54,8 @@ export function hostedSignInAddress(
 
 /** The smallest request line a proxy in front of the server takes (nginx's default buffer). */
 export const REQUEST_LINE_MAX = 8192;
-/** What a request line holds besides the address: `GET ` and ` HTTP/1.1`. */
-const REQUEST_LINE_FRAME = "GET  HTTP/1.1".length;
+/** What a request line holds besides the address: `GET `, ` HTTP/1.1` and the line's end (CRLF). */
+const REQUEST_LINE_FRAME = "GET  HTTP/1.1\r\n".length;
 
 /**
  * An invitation to an organization on a hosted OpenBot, as its email's button carries it: the
@@ -172,8 +172,8 @@ export function sentLength(written: string): number {
  * `attribution` within {@link SIGN_UP_ATTRIBUTION_BUDGET}, as open.bot fits its own cookie: one
  * click id kept (the first, in the fields' order); then `ft_utm_term` and `ft_utm_content` cut to
  * the longest shared length that fits, no shorter than 30; then all five tags the same way; then
- * the landing path, the referrer and the first-visit time left out. A campaign tag and the first
- * valid click id are never left out while the click fits at all. Within the budget, it is as it
+ * the landing path, the referrer, the first-visit time and the download id left out. A campaign
+ * tag and the first valid click id are never left out while they fit at all. Within the budget, it is as it
  * was.
  */
 function fitted(
@@ -224,6 +224,9 @@ function fitted(
     if (writtenLength(fit) <= budget) break;
     delete fit[name];
   }
+  if (writtenLength(fit) <= budget) return fit;
+  // A download id goes before the tags do: the tags at their floor and the click id may still fit.
+  delete fit.ft_download_id;
   if (writtenLength(fit) <= budget) return fit;
   /*
    * Still over (only when the room left beside a long return address is small): the first valid

@@ -374,6 +374,8 @@ const fittedLongClick = {
   ft_utm_content: CHINESE_TAG.slice(0, 30),
   ft_gclid: "Test_Click-1",
 };
+/** "GET <address> HTTP/1.1" and its CRLF, as the browser sends it. */
+const requestLine = (address: string) => 4 + sentLength(address) + 9 + 2;
 /** The click as it is written on the hosted sign-in's address. */
 const written = (fields: Record<string, string>) =>
   Object.entries(fields).reduce(
@@ -769,7 +771,7 @@ test("the hosted sign-in's whole address stays inside an 8 KiB request line at t
   );
   const address = hostedSignInAddress(returnTo, undefined, attribution);
   // "GET " + address + " HTTP/1.1", as the browser sends it
-  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(requestLine(address)).toBeLessThanOrEqual(REQUEST_LINE_MAX);
   expect(attribution?.ft_gclid).toBe("Test_Click-1");
 });
 
@@ -828,7 +830,7 @@ test("beside the longest return address the browser could send, the click takes 
     `${ORIGIN}/?${new URLSearchParams(LONG_CLICK)}`,
   );
   const address = hostedSignInAddress(returnTo, undefined, attribution);
-  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(requestLine(address)).toBeLessThanOrEqual(REQUEST_LINE_MAX);
   expect(new URL(address, ORIGIN).searchParams.get("ft_gclid")).toBe(
     "Test_Click-1",
   );
@@ -840,12 +842,18 @@ test("beside the longest return address the browser could send, the click takes 
     hostedSignInAddress(returnTo, undefined, crowded),
     ORIGIN,
   );
-  expect(
-    4 + sentLength(`${tight.pathname}${tight.search}`) + 9,
-  ).toBeLessThanOrEqual(REQUEST_LINE_MAX);
-  expect(
-    [...tight.searchParams.keys()].filter((name) => name !== "returnTo"),
-  ).toEqual(["ft_gclid"]);
+  expect(requestLine(`${tight.pathname}${tight.search}`)).toBeLessThanOrEqual(
+    REQUEST_LINE_MAX,
+  );
+  // The download id and the path go first; the tags, at their floor, and the click id still fit.
+  const sentNames = [...tight.searchParams.keys()].filter(
+    (name) => name !== "returnTo",
+  );
+  expect(sentNames).not.toContain("ft_download_id");
+  expect(sentNames).not.toContain("ft_landing_path");
+  expect(sentNames.filter((name) => name.startsWith("ft_utm_"))).toHaveLength(
+    5,
+  );
   expect(tight.searchParams.get("ft_gclid")).toBe("Test_Click-1");
   expect(tight.searchParams.get("returnTo")).toBe(returnTo);
 });
@@ -866,8 +874,38 @@ test("the review's case: five tags of Chinese and apostrophes beside a page with
   );
   const returnTo = `${ORIGIN}/?ask=${encodeURIComponent("春".repeat(221))}`;
   const address = hostedSignInAddress(returnTo, undefined, attribution);
-  expect(4 + sentLength(address) + 9).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  expect(requestLine(address)).toBeLessThanOrEqual(REQUEST_LINE_MAX);
   expect(new URL(address, ORIGIN).searchParams.get("ft_gclid")).toBe(
     "Test_Click-1",
   );
+});
+
+test("the review's last cases: the request line's CRLF counts, and a download id goes before any tag that fits", () => {
+  // A return to /?ask=hi with 1,358 apostrophes in its fragment beside five 150-character 春 tags.
+  const returnTo = `${ORIGIN}/?ask=hi#${"'".repeat(1358)}`;
+  const { attribution } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ft_utm_source: "春".repeat(150), ft_utm_medium: "春".repeat(150), ft_utm_campaign: "春".repeat(150), ft_utm_term: "春".repeat(150), ft_utm_content: "春".repeat(150), ft_gclid: "G" })}`,
+  );
+  const address = hostedSignInAddress(returnTo, undefined, attribution);
+  expect(requestLine(address)).toBeLessThanOrEqual(REQUEST_LINE_MAX);
+  // Five emoji tags, a 196-character click id and a download id beside a long fragment: the
+  // download id goes, the five tags (cut) and the click id stay.
+  // 1,987 apostrophes leave 2,133 characters of room: the tags at their floor and the click id
+  // take 2,082, the download id would make it 2,134.
+  const longReturn = `${ORIGIN}/?ask=hi#${"'".repeat(1987)}`;
+  const crowded = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ft_utm_source: "\u{1F680}".repeat(150), ft_utm_medium: "\u{1F680}".repeat(150), ft_utm_campaign: "\u{1F680}".repeat(150), ft_utm_term: "\u{1F680}".repeat(150), ft_utm_content: "\u{1F680}".repeat(150), ft_gclid: "g".repeat(196), ft_download_id: DOWNLOAD })}`,
+  ).attribution;
+  const sent = new URL(
+    hostedSignInAddress(longReturn, undefined, crowded),
+    ORIGIN,
+  );
+  expect(requestLine(`${sent.pathname}${sent.search}`)).toBeLessThanOrEqual(
+    REQUEST_LINE_MAX,
+  );
+  const names = [...sent.searchParams.keys()];
+  expect(names).toContain("ft_gclid");
+  expect(names.filter((name) => name.startsWith("ft_utm_"))).toHaveLength(5);
+  expect(names).not.toContain("ft_download_id");
+  expect(sent.searchParams.get("ft_gclid")).toBe("g".repeat(196));
 });

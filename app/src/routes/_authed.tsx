@@ -269,11 +269,14 @@ async function guard({ context, location, preload }: GuardArgs) {
         landing?.attribution,
       );
     }
-    // Any other OpenBot: the page as it was, nothing of an ad click read or kept.
-    else
+    // Any other OpenBot (or none read): the page as it was, nothing of an ad click read or kept, and
+    // none kept by an earlier visit left for the sign-in screen.
+    else {
+      forgetSignUpClick();
       next = invitationIn(location.pathname)
         ? undefined
         : signInReturnPath(fittedReturnPath(location.href));
+    }
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
   // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
