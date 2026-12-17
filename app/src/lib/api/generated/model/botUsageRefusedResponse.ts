@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only an administrator, or the Bot's owner for their own Bot.
+ * Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only the Bot's owner, its Bot admins and the organization's admins.
  */
 export type BotUsageRefusedResponse = Problem;

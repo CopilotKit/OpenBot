@@ -36157,7 +36157,7 @@ paths:
 
         A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
 
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner reads their own Bot's. Anybody else is refused.
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -74708,7 +74708,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     BotUsageRefused:
-      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only an administrator, or the Bot''s owner for their own Bot.'
+      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only the Bot''s owner, its Bot admins and the organization''s admins.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -74733,7 +74733,7 @@ components:
                 type: https://open.bot/errors/permission-denied
                 title: Permission denied.
                 status: 403
-                detail: Only an admin or the Bot's owner can see how it's used.
+                detail: Only the Bot's owner, its Bot admins and your organization's admins can see how it's used.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false

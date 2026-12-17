@@ -80,7 +80,7 @@ export const getGetBotUsageUrl = (
  *
  * A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
  *
- * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner reads their own Bot's. Anybody else is refused.
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
  * @summary Read how a Bot is used
  */
 export const getBotUsage = async (
