@@ -16,7 +16,16 @@ name: Guards on main's tip
 # A pull request into a branch other than main (harness-cc) is merged onto that branch's tip instead,
 # where it lands (scripts/guard-base.sh says why). The check keeps its name: it is the required
 # check's context.
+#
+# And on every push to main, on exactly the commit pushed (17 Dec 2026). Before, a guard that failed
+# only some of the time on main (the go fixture's toolchain download, #4263) showed red on pull
+# request after pull request and never on main, so nothing named main as the place to fix. Now
+# main's own run is red, and "main is green" (scripts/main-is-green.ts WATCHED) holds every pull
+# request but the fix until it is green again, as a red CI or Desktop run on main does. Its caches
+# (Bun, the pinned Go) are saved from main, where every pull request's run can restore them.
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -36,7 +45,10 @@ concurrency:
   # never ends the pull request's run, nor is ended by it; a re-run, a reopen or marking ready waits
   # for the run in progress. Keyed by the pull request's number, so two forks' `main` branches never
   # share a group.
-  group: ${{ github.event_name == 'pull_request' && format('guards-pull-{0}', github.event.pull_request.number) || format('guards-dispatch-{0}', github.ref_name) }}
+  # A push to main is never cancelled: each commit of main keeps a run of its own, in a group keyed
+  # by its commit, so a red guard names the one commit that broke it (main-red-revert.yml), as every
+  # other workflow's push to main does (scripts/workflow-concurrency.test.ts).
+  group: ${{ github.event_name == 'pull_request' && format('guards-pull-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('guards-push-{0}-{1}', github.ref_name, github.sha) || format('guards-dispatch-{0}', github.ref_name) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 jobs:
@@ -58,12 +70,20 @@ jobs:
           persist-credentials: false
       # Onto the pull request's own base (scripts/guard-base.sh): main for a pull request into main,
       # as always; harness-cc's tip for one into harness-cc, where it lands.
+      # On a push to main, the commit pushed, as it is: nothing merged onto it, so a red run is that
+      # commit's.
       - name: The pull request on main's tip
         id: tip
         env:
           BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [ "${EVENT:-}" = push ]; then
+            echo "TIP=main at ${SHA:0:9}" >> "$GITHUB_ENV"
+            exit 0
+          fi
           base=$(bash scripts/guard-base.sh "$BASE_REF")
           bash scripts/retry.sh git fetch --quiet --filter=blob:none origin "$base"
           tip=$(git rev-parse FETCH_HEAD)

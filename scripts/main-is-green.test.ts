@@ -45,9 +45,37 @@ const fixture = <T>(name: string) =>
   ) as T;
 type Listing = { total_count: number; workflow_runs: Run[] };
 
+const GUARDS = WATCHED.find((w) => w.file === "guards.yml");
+/**
+ * Main's push runs with the guards' run on each push, as GitHub lists them since the guards run on
+ * every push to main (17 Dec 2026): the recordings below predate that, so each CI push run gets its
+ * commit's guards run beside it, at the same time and state, and passed wherever it finished.
+ */
+const withGuards = (listing: Listing): Listing => ({
+  ...listing,
+  workflow_runs: listing.workflow_runs.flatMap((run) =>
+    run.name === "CI" && run.event === "push"
+      ? [
+          run,
+          {
+            ...run,
+            id: run.id * 10 + 1,
+            name: GUARDS?.name ?? "",
+            path: ".github/workflows/guards.yml",
+            html_url: `https://github.com/${REPO}/actions/runs/${run.id * 10 + 1}`,
+            conclusion:
+              run.status === "completed" && run.conclusion !== "cancelled"
+                ? "success"
+                : run.conclusion,
+          },
+        ]
+      : [run],
+  ),
+});
+
 /** Main's push runs as GitHub listed them, as they stood at `at`. */
-const redListing = fixture<Listing>("runs-red.json");
-const greenListing = fixture<Listing>("runs-green.json");
+const redListing = withGuards(fixture<Listing>("runs-red.json"));
+const greenListing = withGuards(fixture<Listing>("runs-green.json"));
 const desktopRuns = fixture<Listing>("desktop-runs.json");
 /** CI failed on main at 2c9b9073 (run 48921359792): main as it stood before the next push finished. */
 const RED_AT = "2026-12-12T02:50:00Z";
@@ -198,12 +226,31 @@ describe("the check's answer, from main's runs as GitHub listed them", () => {
     const unwatchedRed: Listing = {
       ...greenListing,
       workflow_runs: greenListing.workflow_runs.map((run) =>
-        run.name === "CI" || run.name === "Desktop"
+        WATCHED.some((w) => w.name === run.name)
           ? run
           : { ...run, conclusion: "failure" },
       ),
     };
     expect(redRuns(readMain(REPO, WATCHED, from(unwatchedRed)))).toEqual([]);
+  });
+
+  test("a red guards run on main holds main, as a red CI run does", () => {
+    // FOUND 17 DEC 2026: the guards ran on pull requests only. A guard that failed some of the time
+    // on main (#4263) was red on pull request after pull request, and main stayed "green".
+    const newest = greenListing.workflow_runs.find(
+      (run) => run.name === GUARDS?.name,
+    );
+    if (!newest) throw new Error("no guards run in the listing");
+    const guardsRed: Listing = {
+      ...greenListing,
+      workflow_runs: greenListing.workflow_runs.map((run) =>
+        run === newest ? { ...run, conclusion: "failure" } : run,
+      ),
+    };
+    const red = redRuns(readMain(REPO, WATCHED, from(guardsRed)));
+    expect(red.map((run) => run.id)).toEqual([newest.id]);
+    expect(answer(pull, red).pass).toBe(false);
+    expect(answer(labelled, red).pass).toBe(true);
   });
 
   test("a watched workflow that the first page does not reach is read on its own", () => {
@@ -221,7 +268,11 @@ describe("the check's answer, from main's runs as GitHub listed them", () => {
       return from(page)<T>(path);
     };
     const verdict = readMain(REPO, WATCHED, get);
-    expect([...verdict.keys()].sort()).toEqual(["ci.yml", "desktop.yml"]);
+    expect([...verdict.keys()].sort()).toEqual([
+      "ci.yml",
+      "desktop.yml",
+      "guards.yml",
+    ]);
     // Desktop ran on none of the pushes in the first page: one request of its own, and no more.
     expect(asked).toHaveLength(2);
     expect(asked[1]).toContain("actions/workflows/desktop.yml/runs?");
@@ -521,6 +572,15 @@ describe("one list of watched workflows", () => {
     expect((job?.steps ?? []).map((s) => s.run ?? "").join("\n")).toContain(
       'bun scripts/main-is-green.ts check "$PULL"',
     );
+  });
+
+  test("the guards run on every push to main, and main's colour counts them", () => {
+    // Taking them off main's pushes, or out of WATCHED, hides a guard that breaks on main again.
+    expect(GUARDS?.name).toBe(workflow("guards.yml").name);
+    const push = workflow("guards.yml").on.push;
+    expect(push?.branches).toEqual(["main"]);
+    // On every push: no paths filter leaves a commit of main without its guards' run.
+    expect(push && ("paths" in push || "paths-ignore" in push)).toBe(false);
   });
 
   test("each watched workflow runs on a push to main, and the sweep and the revert watch exactly those", () => {

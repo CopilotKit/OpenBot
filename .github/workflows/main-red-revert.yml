@@ -4,7 +4,7 @@ name: Main red revert
 #
 # A pull request merges on its own run, with no merge queue and no up-to-date rule, so two that each
 # passed can break main together, or one can pass on a base older than a guard that just landed.
-# This runs the moment a push run of CI or Desktop on main ends red, and does what Chromium's culprit
+# This runs the moment a push run of CI, Desktop or the guards on main ends red, and does what Chromium's culprit
 # finder and Google's TAP do:
 #
 # - `rerun`, the run's first attempt: its failed jobs run once more, and nothing else, to rule out a
@@ -22,7 +22,7 @@ name: Main red revert
 # it red, not untested (scripts/timed-out.ts). It runs main's own script, never a pull request's code.
 on:
   workflow_run:
-    workflows: [CI, Desktop]
+    workflows: [CI, Desktop, "Guards on main's tip"]
     types: [completed]
     branches: [main]
 

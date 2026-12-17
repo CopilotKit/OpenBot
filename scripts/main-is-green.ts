@@ -50,12 +50,18 @@ export type Watched = { file: string; name: string };
 
 /**
  * The workflows whose push runs on main say whether main is green: CI (verify, the check every pull
- * request needs) and Desktop. Exactly main-red-revert.yml's, so a red that opens a revert is a red
- * that holds main (scripts/main-is-green.test.ts).
+ * request needs), Desktop, and the guards (the tests that read the whole tree or CI's own files).
+ * Exactly main-red-revert.yml's, so a red that opens a revert is a red that holds main
+ * (scripts/main-is-green.test.ts).
+ *
+ * The guards since 17 Dec 2026: they ran on pull requests only, so a guard that failed some of the
+ * time on main (the go fixture's toolchain download, #4263) was red on pull request after pull
+ * request and never on main, and nothing held main to its fix.
  */
 export const WATCHED: readonly Watched[] = [
   { file: "ci.yml", name: "CI" },
   { file: "desktop.yml", name: "Desktop" },
+  { file: "guards.yml", name: "Guards on main's tip" },
 ];
 
 /** A commit status, posted on main's commits by a check that runs elsewhere, by its context. */

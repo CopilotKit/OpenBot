@@ -7,7 +7,7 @@ name: Main is green sweep
 # `journeys on main`, the server's end-to-end journeys on a commit of main); and by hand.
 on:
   workflow_run:
-    workflows: [CI, Desktop]
+    workflows: [CI, Desktop, "Guards on main's tip"]
     types: [completed]
     branches: [main]
   # Every commit status in the repository starts this, as GitHub has no filter for the event; the
@@ -20,7 +20,7 @@ permissions: {}
 jobs:
   sweep:
     name: main is green sweep
-    # A pull request's run of CI or Desktop changes nothing on main, nor a status nobody watches.
+    # A pull request's run of a watched workflow changes nothing on main, nor a status nobody watches.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
