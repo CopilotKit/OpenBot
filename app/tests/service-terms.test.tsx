@@ -1101,7 +1101,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           const frame = page.getByTitle("Booking calendar");
           await openCalendar.click();
           await back.press("Enter");
-          expect(await frame.count()).toBe(0);
+          await expectSettled(() => frame.count()).toBe(0);
           expect(
             await openCalendar.evaluate(
               (button) => button === document.activeElement,
@@ -1250,8 +1250,8 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await expectSettled(() => workspace.isVisible()).toBe(
             window.width >= 1024,
           );
-          expect(
-            await workspace.locator("[data-business-art] canvas").count(),
+          await expectSettled(() =>
+            workspace.locator("[data-business-art] canvas").count(),
           ).toBe(1);
           expect(
             await workspace.evaluate(

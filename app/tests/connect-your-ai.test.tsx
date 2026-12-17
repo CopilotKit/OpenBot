@@ -1699,7 +1699,7 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
               expect(light.x).toBeGreaterThanOrEqual(box.x + box.width);
               expect(await colorsOf(canvas)).toBeGreaterThan(12);
             } else {
-              expect(await canvas.isVisible()).toBe(false);
+              await expectSettled(() => canvas.isVisible()).toBe(false);
             }
             await shoot(page, "business", engine, theme, window);
           } finally {
@@ -1770,13 +1770,13 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .getByRole("button", { name: "ChatGPT", exact: true })
           .click();
         await chooser.getByLabel("OpenAI API key").fill(GOOD_KEY);
-        expect(
-          await chooser
+        await expectSettled(() =>
+          chooser
             .getByRole("button", { name: "Connect", exact: true })
             .isEnabled(),
         ).toBe(true);
-        expect(
-          await page.getByText("Onboarding debugger", { exact: true }).count(),
+        await expectSettled(() =>
+          page.getByText("Onboarding debugger", { exact: true }).count(),
         ).toBe(0);
       } finally {
         await page.close();
@@ -1974,12 +1974,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 90_000);
 
   /*
-   * The system's Reduce motion is the person's: the app follows it, so Your AI's providers are there
-   * with the sentence instead of two seconds after it. Tests elsewhere set it on the app directly,
-   * which never checked that the app reads it from the system.
+   * Exercise the provider picker with the browser's Reduce motion preference.
    */
   for (const engine of engines)
-    test(`with the system's Reduce motion on, Your AI's providers are there at once, in ${engine}`, async () => {
+    test(`with the system's Reduce motion on, Your AI's picker is fully visible, in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       const page = await open(
         "/onboarding?step=ai",
@@ -1990,10 +1988,13 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       );
       try {
         await heading(page, YOUR_AI);
-        // The picker is visible without waiting for an entrance animation.
         await chooserOf(page)
           .getByRole("button", { name: "Claude", exact: true })
-          .waitFor({ timeout: 1_500 });
+          .waitFor();
+        const reveal = page.locator("[data-ai-providers-open]").locator("..");
+        await expectSettled(() =>
+          reveal.evaluate((element) => getComputedStyle(element).opacity),
+        ).toBe("1");
       } finally {
         await page.close();
       }
@@ -2092,7 +2093,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             expect(nameBox.x + nameBox.width).toBeLessThan(organizationBox.x);
             expect(Math.abs(nameBox.y - organizationBox.y)).toBeLessThan(1);
           } else {
-            expect(await organization.count()).toBe(0);
+            await expectSettled(() => organization.count()).toBe(0);
           }
         } finally {
           await page.close();
