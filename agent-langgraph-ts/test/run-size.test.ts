@@ -34,10 +34,13 @@ async function heldModel() {
     open = resolve;
   });
   let asked = 0;
+  const waiting: { count: number; reached: () => void }[] = [];
   const door = createServer(async (incoming, outgoing) => {
     const chunks: Buffer[] = [];
     for await (const chunk of incoming) chunks.push(chunk as Buffer);
     asked += 1;
+    for (const wait of waiting.filter((each) => asked >= each.count))
+      wait.reached();
     await opened;
     const upstream = httpRequest(
       new URL(incoming.url ?? "/", fake.base),
@@ -56,6 +59,13 @@ async function heldModel() {
     base: `http://127.0.0.1:${port}`,
     open,
     asked: () => asked,
+    /** Settles once this many requests have reached the model: no clock, the test's own limit. */
+    askedAtLeast: (count: number) =>
+      asked >= count
+        ? Promise.resolve()
+        : new Promise<void>((reached) => {
+            waiting.push({ count, reached });
+          }),
     close: async () => {
       door.closeAllConnections();
       await new Promise<void>((resolve) => door.close(() => resolve()));
@@ -168,14 +178,6 @@ async function healthy(base: string): Promise<boolean> {
   }
 }
 
-async function until(check: () => boolean, what: string): Promise<void> {
-  const by = Date.now() + 30_000;
-  while (!check()) {
-    if (Date.now() > by) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
 test("A run bigger than the engine's heap can hold is refused 413, and the engine goes on answering", async () => {
   const model = await heldModel();
   model.open();
@@ -215,7 +217,7 @@ test("Two of the largest runs it takes run at once to their end; a third meanwhi
     const first = post(engine.base, runOf(size, "first"));
     const second = post(engine.base, runOf(size, "second"));
     // Both are under way, each holding its model call.
-    await until(() => model.asked() >= 2, "both runs to reach the model");
+    await model.askedAtLeast(2);
     const third = await post(engine.base, runOf(size, "third"));
     assert.equal(third.status, 503);
     assert.ok(third.headers.get("retry-after"));
