@@ -254,7 +254,9 @@ paths:
         Personal learned items are private in the product, where only that
         person sees, edits or forgets them; this file is the one place an
         admin gets them, as Claude's and ChatGPT's compliance exports carry
-        a person's memories.
+        a person's memories. It also holds what the Bot itself learned
+        (botLearned): its learned skills as they reach it now, and every skill
+        people forgot or edited there, with who and when.
 
 
         Every export is recorded on the audit trail
@@ -781,6 +783,85 @@ components:
           description: Each person the Bot learned about, and what it learned.
           items:
             $ref: '#/components/schemas/BotCompliancePersonLearned'
+        botLearned:
+          $ref: '#/components/schemas/BotComplianceBotLearned'
+    BotComplianceBotLearned:
+      type: object
+      description: >-
+        What the Bot itself learned: its learned/ folder in Instructions &
+        skills, as it reaches the Bot now (with every edit laid over and
+        forgotten skills left out), and every change people made to it, with
+        who and when. Absent from a server from before it.
+      required: [readable, revision, skills, changes]
+      properties:
+        readable:
+          type: boolean
+          description: >-
+            False when Learning couldn't be read just now: skills is then empty,
+            and changes are still all here.
+        revision:
+          type: [string, 'null']
+          description: The revision of what Learning published that skills were read at.
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedSkill'
+        changes:
+          type: array
+          description: Every skill people forgot or edited, oldest first.
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedChange'
+    BotComplianceLearnedSkill:
+      type: object
+      required: [name, description, files]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: SKILL.md first, then the rest by path.
+          items:
+            type: object
+            required: [path, text]
+            properties:
+              path:
+                type: string
+              text:
+                type: [string, 'null']
+                description: Its text, or null for a file that isn't text.
+    BotComplianceLearnedChange:
+      type: object
+      required: [skillName, forgottenAt, forgottenBy, editedAt, editedBy, files]
+      properties:
+        skillName:
+          type: string
+        forgottenAt:
+          type: [string, 'null']
+          format: date-time
+        forgottenBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        editedAt:
+          type: [string, 'null']
+          format: date-time
+        editedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        files:
+          type: [array, 'null']
+          description: Each file edited, with its whole new text; null when never edited.
+          items:
+            type: object
+            required: [path, text]
+            properties:
+              path:
+                type: string
+              text:
+                type: string
   examples:
     BotAuditLogPageExample:
       value:
@@ -879,3 +960,21 @@ components:
                 createdAt: '2026-12-02T09:14:00.000Z'
                 updatedAt: '2026-12-02T09:14:00.000Z'
                 enabled: true
+        botLearned:
+          readable: true
+          revision: rev_7d1e
+          skills:
+            - name: renewal-quotes
+              description: How this team words a renewal quote.
+              files:
+                - path: SKILL.md
+                  text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency."
+          changes:
+            - skillName: renewal-quotes
+              forgottenAt: null
+              forgottenBy: null
+              editedAt: '2026-12-10T16:20:00.000Z'
+              editedBy: { id: user_maya, name: Maya Chen }
+              files:
+                - path: SKILL.md
+                  text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency."

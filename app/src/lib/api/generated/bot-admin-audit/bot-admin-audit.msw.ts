@@ -155,6 +155,37 @@ export const getExportBotComplianceResponseMock = (): BotComplianceExport => ({
       ],
     },
   ],
+  botLearned: {
+    readable: true,
+    revision: "rev_7d1e",
+    skills: [
+      {
+        name: "renewal-quotes",
+        description: "How this team words a renewal quote.",
+        files: [
+          {
+            path: "SKILL.md",
+            text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency.",
+          },
+        ],
+      },
+    ],
+    changes: [
+      {
+        skillName: "renewal-quotes",
+        forgottenAt: null,
+        forgottenBy: null,
+        editedAt: "2026-12-10T16:20:00.000Z",
+        editedBy: { id: "user_maya", name: "Maya Chen" },
+        files: [
+          {
+            path: "SKILL.md",
+            text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency.",
+          },
+        ],
+      },
+    ],
+  },
 });
 
 export const getListBotAuditLogMockHandler = (

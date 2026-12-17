@@ -3,6 +3,7 @@
  */
 import type { BotAuditEntry } from "./botAuditEntry";
 import type { BotAuditRetention } from "./botAuditRetention";
+import type { BotComplianceBotLearned } from "./botComplianceBotLearned";
 import type { BotComplianceExportBot } from "./botComplianceExportBot";
 import type { BotCompliancePersonLearned } from "./botCompliancePersonLearned";
 import type { BotRunTracePerson } from "./botRunTracePerson";
@@ -23,4 +24,5 @@ export interface BotComplianceExport {
   truncated: boolean;
   /** Each person the Bot learned about, and what it learned. */
   personalLearned: BotCompliancePersonLearned[];
+  botLearned?: BotComplianceBotLearned;
 }

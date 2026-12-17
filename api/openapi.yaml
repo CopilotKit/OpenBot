@@ -192,13 +192,7 @@ tags:
   - name: Bot Admin spend limit
     description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
   - name: Bot Admin audit
-    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except a person''s learned items in the compliance file, and every export is on the audit trail.'
-  - name: Bot Admin usage
-    description: 'How much each Bot is used, for a Bot''s Activity tab and Bot Admin home: conversations, people, runs and failures, the runs routines and check-ins started and the events their condition skipped, and estimated spend, over 7, 30 or 90 days beside the days before. Counts only, never what was written or answered.'
-  - name: Bot Admin spend limit
-    description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
-  - name: Bot Admin audit
-    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except a person''s learned items in the compliance file, and every export is on the audit trail.'
+    description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except what the Bot learned (each person''s learned items and its own learned skills) in the compliance file, and every export is on the audit trail.'
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -39209,7 +39203,7 @@ paths:
       operationId: exportBotCompliance
       summary: Export a Bot's compliance file
       description: |-
-        Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories.
+        Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
 
         Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
       x-openbot-singleton: true
@@ -70802,6 +70796,104 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BotComplianceLearnedItem'
+    BotComplianceLearnedSkill:
+      type: object
+      required:
+        - name
+        - description
+        - files
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: SKILL.md first, then the rest by path.
+          items:
+            type: object
+            required:
+              - path
+              - text
+            properties:
+              path:
+                type: string
+              text:
+                type:
+                  - string
+                  - 'null'
+                description: Its text, or null for a file that isn't text.
+    BotComplianceLearnedChange:
+      type: object
+      required:
+        - skillName
+        - forgottenAt
+        - forgottenBy
+        - editedAt
+        - editedBy
+        - files
+      properties:
+        skillName:
+          type: string
+        forgottenAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        forgottenBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        editedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        editedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        files:
+          type:
+            - array
+            - 'null'
+          description: Each file edited, with its whole new text; null when never edited.
+          items:
+            type: object
+            required:
+              - path
+              - text
+            properties:
+              path:
+                type: string
+              text:
+                type: string
+    BotComplianceBotLearned:
+      type: object
+      description: 'What the Bot itself learned: its learned/ folder in Instructions & skills, as it reaches the Bot now (with every edit laid over and forgotten skills left out), and every change people made to it, with who and when. Absent from a server from before it.'
+      required:
+        - readable
+        - revision
+        - skills
+        - changes
+      properties:
+        readable:
+          type: boolean
+          description: 'False when Learning couldn''t be read just now: skills is then empty, and changes are still all here.'
+        revision:
+          type:
+            - string
+            - 'null'
+          description: The revision of what Learning published that skills were read at.
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedSkill'
+        changes:
+          type: array
+          description: Every skill people forgot or edited, oldest first.
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedChange'
     BotComplianceExport:
       type: object
       description: A compliance file for one Bot.
@@ -70859,6 +70951,8 @@ components:
           description: Each person the Bot learned about, and what it learned.
           items:
             $ref: '#/components/schemas/BotCompliancePersonLearned'
+        botLearned:
+          $ref: '#/components/schemas/BotComplianceBotLearned'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -90361,3 +90455,33 @@ components:
                 createdAt: '2026-12-02T09:14:00.000Z'
                 updatedAt: '2026-12-02T09:14:00.000Z'
                 enabled: true
+        botLearned:
+          readable: true
+          revision: rev_7d1e
+          skills:
+            - name: renewal-quotes
+              description: How this team words a renewal quote.
+              files:
+                - path: SKILL.md
+                  text: |-
+                    ---
+                    name: renewal-quotes
+                    description: How this team words a renewal quote.
+                    ---
+                    Quote in the customer's currency.
+          changes:
+            - skillName: renewal-quotes
+              forgottenAt: null
+              forgottenBy: null
+              editedAt: '2026-12-10T16:20:00.000Z'
+              editedBy:
+                id: user_maya
+                name: Maya Chen
+              files:
+                - path: SKILL.md
+                  text: |-
+                    ---
+                    name: renewal-quotes
+                    description: How this team words a renewal quote.
+                    ---
+                    Quote in the customer's currency.
