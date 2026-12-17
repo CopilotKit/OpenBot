@@ -1,3 +1,4 @@
+import { zoneName } from "./shared-copy/tool-name";
 import { momentWhen } from "./when";
 
 /** Run history in the words the routine page uses: Running, Succeeded, Failed. */
@@ -66,34 +67,57 @@ export function lastRunLine(
  */
 export const when = (iso: string | null | undefined, zone?: string | null) =>
   momentWhen(iso, new Date(), zone) || "Not yet";
+
+/** What a routine says it waits on: a routine list row and the routine screen's Active row. */
+export type RoutineClock = {
+  enabled: boolean;
+  nextRunAt?: string | null;
+  /** What starts it: an event one has no next run to say (the API's `startsOn`). */
+  startsOn?: "schedule" | "event";
+  timezone?: string | null;
+};
+
+/**
+ * When it runs next: Paused, "When an event arrives" for one an app event starts (its kept next run
+ * is a placeholder, never a time), else its next run on its own clock.
+ */
+export function nextRunLine(routine: RoutineClock): string {
+  if (!routine.enabled) return "Paused";
+  if (routine.startsOn === "event") return "When an event arrives";
+  return `Next run ${when(routine.nextRunAt, routine.timezone)}`;
+}
+
+/**
+ * What starts it, as the routine screen's Schedule row says it: an event in its own words (no clock
+ * to name), else the schedule and the clock it is kept on.
+ */
+export function startsLine(routine: {
+  schedule: string;
+  timezone: string;
+  startsOn?: "schedule" | "event";
+}): string {
+  return routine.startsOn === "event"
+    ? routine.schedule
+    : `${routine.schedule}, ${zoneName(routine.timezone)}`;
+}
 /**
  * What a routine's row says under its name: when it runs next (or that it is paused), and its last
  * run only when that wasn't the usual success. A failed last run is the row's alert, in the color
  * of what failed, so it doesn't read as one more gray line. One OpenBot stopped says so and why, in
  * the line, never as a failure.
  */
-export function routineLines(routine: {
-  enabled: boolean;
-  nextRunAt?: string | null;
-  /** What starts it: an event one has no next run to say (the API's `startsOn`). */
-  startsOn?: "schedule" | "event";
-  timezone?: string | null;
-  lastRun?: { status: string | null; stopReason?: string | null } | null;
-}): { description: string; alert?: string } {
+export function routineLines(
+  routine: RoutineClock & {
+    lastRun?: { status: string | null; stopReason?: string | null } | null;
+  },
+): { description: string; alert?: string } {
   const status = routine.lastRun?.status;
   const unusual =
     status && status !== "succeeded" && status !== "failed"
       ? lastRunLine(status, routine.lastRun?.stopReason)
       : null;
   return {
-    description: [
-      !routine.enabled
-        ? "Paused"
-        : routine.startsOn === "event"
-          ? "When an event arrives"
-          : `Next run ${when(routine.nextRunAt, routine.timezone)}`,
-      unusual,
-    ]
+    description: [nextRunLine(routine), unusual]
       .filter(Boolean)
       .join(" · "),
     alert: status === "failed" ? "Last run failed" : undefined,

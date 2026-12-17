@@ -23,8 +23,13 @@ import {
 import { headerActions } from "../src/header";
 import { IconPencil } from "../src/icons";
 import { queries } from "../src/queries";
-import { runLabel, runTone, when } from "../src/routines";
-import { zoneName } from "../src/shared-copy/tool-name";
+import {
+  nextRunLine,
+  runLabel,
+  runTone,
+  startsLine,
+  when,
+} from "../src/routines";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
@@ -144,11 +149,7 @@ export default function RoutineScreen() {
           <Rows iconless>
             <Row
               title="Active"
-              description={
-                routine.enabled
-                  ? `Next run ${when(routine.nextRunAt, routine.timezone)}`
-                  : "Paused"
-              }
+              description={nextRunLine(routine)}
               trailing={
                 <Toggle
                   label="Active"
@@ -162,7 +163,7 @@ export default function RoutineScreen() {
             />
             <Row
               title="Schedule"
-              description={`${routine.schedule}, ${zoneName(routine.timezone)}`}
+              description={startsLine(routine)}
             />
             <Row
               title="Reports in"
