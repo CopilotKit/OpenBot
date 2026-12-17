@@ -8,6 +8,7 @@ import {
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -869,9 +870,15 @@ function authoredComponents(): ReadonlySet<string> {
 export function ChannelChat({
   channel,
   runtimeAgentId,
+  intro,
 }: {
   channel: AgentChannel;
   runtimeAgentId: string;
+  /**
+   * The top of the transcript in place of the Bot's own (`ConversationIntro`): the Chief of Staff's
+   * conversation says what lands in it instead of introducing a Bot already named above it.
+   */
+  intro?: ReactNode;
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
@@ -4797,7 +4804,10 @@ export function ChannelChat({
             }
             intro={
               /* From the roster this screen already reads; nothing while it loads. */
-              botProfile ? <ConversationIntro agent={botProfile} /> : undefined
+              intro ??
+              (botProfile ? (
+                <ConversationIntro agent={botProfile} />
+              ) : undefined)
             }
             /*
              * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,

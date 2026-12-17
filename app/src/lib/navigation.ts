@@ -70,6 +70,12 @@ export type NavigationItem =
       adminOnly?: boolean;
       /** Shown only where OpenBot offers memory (see `offersMemory`). */
       memoryOnly?: boolean;
+      /**
+       * Not an icon on OpenBot's strip: a fixed row at the top of the Conversations panel
+       * (`ChiefOfStaffRow`), and its pages keep Conversations open (`sectionForPath`). The command
+       * menu and the skins still list it as a destination.
+       */
+      inConversations?: boolean;
     }
   | {
       /**
@@ -83,6 +89,18 @@ export type NavigationItem =
       icon: Icon;
       section: "account";
     };
+
+/**
+ * Whether OpenBot's own strip draws the entry as an icon: a primary destination that doesn't live in
+ * the Conversations panel instead.
+ */
+export function onTheStrip(item: NavigationItem): item is NavigationLink {
+  return (
+    item.kind !== "dialog" &&
+    item.section === "primary" &&
+    !item.inConversations
+  );
+}
 
 /** An entry that is a page. All but the team features list are. */
 export type NavigationLink = Extract<NavigationItem, { to: string }>;
@@ -106,6 +124,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: "/chief-of-staff",
     icon: IconCompass,
     section: "primary",
+    inConversations: true,
   },
   {
     id: "bots",
