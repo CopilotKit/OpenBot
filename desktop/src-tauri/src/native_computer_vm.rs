@@ -1,7 +1,11 @@
 //! Apple Silicon managed Computer in an owned Linux guest.
 
 use crate::{
-    native_intelligence::{credential, free_port, pair, random_hex, run},
+    native_intelligence::{
+        credential, free_port, pair, random_hex,
+        recorder::{GuestRecorderRelay, RecorderEndpoint},
+        run,
+    },
     native_lifecycle::{create_private, private_record},
     native_qemu_egress::{self, EgressCarrier},
     native_qemu_guest_ready::GuestReadiness,
@@ -41,12 +45,18 @@ pub(super) struct ManagedComputer {
     child: Arc<Mutex<OwnedChild>>,
     listener: Option<ComputerListener>,
     egress: Option<Mutex<EgressCarrier>>,
+    _recorder: Option<GuestRecorderRelay>,
     scratch: Scratch,
     stopped: bool,
 }
 
 impl ManagedComputer {
-    pub(super) fn launch(profile: &Profile, root: &Path, token: &str) -> Result<Self, Problem> {
+    pub(super) fn launch(
+        profile: &Profile,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
         let qemu = profile.verified_resource("computer-vm/bin/qemu-system-aarch64", true)?;
         let image_tool = profile.verified_resource("computer-vm/bin/qemu-img", true)?;
         let firmware =
@@ -113,6 +123,16 @@ impl ManagedComputer {
             .transpose()
             .map_err(|error| problem(format!("Prepare governed QEMU egress: {error}")))?;
         let boot_seed = !private_file_exists(&initialized)?;
+        let recorder_configuration = state.join("recorder-v1");
+        if recorder.is_some() && !boot_seed && !private_file_exists(&recorder_configuration)? {
+            return Err(problem(
+                "Prepare a fresh managed Computer workspace for native Recorder.",
+            ));
+        }
+        let guest_recorder = recorder
+            .map(|endpoint| GuestRecorderRelay::start(endpoint, &scratch.0.join("recorder-sock")))
+            .transpose()
+            .map_err(problem)?;
         if boot_seed {
             let instance = credential(root, "NATIVE_OPENBOT_COMPUTER_INSTANCE", random_hex)?;
             if instance.len() != 64 || !instance.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -120,9 +140,15 @@ impl ManagedComputer {
                     "The managed Computer installation identifier is invalid.",
                 ));
             }
-            scratch.seed(token, &instance)?;
+            scratch.seed(token, &instance, guest_recorder.is_some())?;
         }
         let port = free_port()?;
+        let mut network =
+            format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
+        if let Some((_, forward)) = &guest_recorder {
+            network.push(',');
+            network.push_str(forward);
+        }
         let mut args: Vec<OsString> = [
             "-machine",
             "virt,accel=hvf",
@@ -161,8 +187,7 @@ impl ManagedComputer {
             "-drive".into(),
             drive("if=none,id=primary,format=qcow2", &disk)?,
             "-netdev".into(),
-            format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100")
-                .into(),
+            network.into(),
         ]);
         if let Some((_, readiness)) = &pending_egress {
             let ready_socket = readiness
@@ -228,6 +253,7 @@ impl ManagedComputer {
             child: Arc::new(Mutex::new(child)),
             listener: None,
             egress: None,
+            _recorder: guest_recorder.map(|(relay, _)| relay),
             scratch,
             stopped: false,
         };
@@ -264,6 +290,11 @@ impl ManagedComputer {
                 ));
             }
             fs::remove_file(managed.scratch.0.join("seed.iso")).map_err(problem)?;
+            if recorder.is_some() && !private_file_exists(&recorder_configuration)? {
+                private_record(&recorder_configuration)?
+                    .sync_all()
+                    .map_err(problem)?;
+            }
             private_record(&initialized)?.sync_all().map_err(problem)?;
         }
         managed.listener = Some(ComputerListener::start(Arc::clone(&managed.child))?);
@@ -484,12 +515,18 @@ impl Scratch {
         Ok(Self(path))
     }
 
-    fn seed(&self, token: &str, instance: &str) -> Result<(), Problem> {
+    fn seed(&self, token: &str, instance: &str, recorder: bool) -> Result<(), Problem> {
         let inputs = self.0.join("inputs");
         create_private(&inputs, false)?;
-        let environment = Zeroizing::new(format!(
+        let mut environment = Zeroizing::new(format!(
             "PORT=4100\nCOMPUTER_BROWSER_MODE=headed\nOPENBOT_EDITION=personal\nCOMPUTER_PERSON_ID=personal\nCOMPUTER_SEPARATE_WORKSPACES=on\nCOMPUTER_TOKEN={token}\n"
         ));
+        if recorder {
+            environment.push_str(&format!(
+                "COMPUTER_LOOPBACK_RELAYS={}\n",
+                GuestRecorderRelay::seed_relay()
+            ));
+        }
         let mut user = private_record(&inputs.join("user-data"))?;
         user.write_all(b"#cloud-config\n").map_err(problem)?;
         serde_json::to_writer(
@@ -757,7 +794,7 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
 pub(super) fn prove_loss(profile: &Profile, root: &Path, token: &str) {
     use std::net::TcpStream;
 
-    let mut computer = ManagedComputer::launch(profile, root, token).unwrap();
+    let mut computer = ManagedComputer::launch(profile, root, token, None).unwrap();
     let broker = (
         Ipv4Addr::LOCALHOST,
         computer.listener.as_ref().unwrap().port,

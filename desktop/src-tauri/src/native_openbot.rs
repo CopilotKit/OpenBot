@@ -2,7 +2,9 @@
 
 use crate::{
     native_computer_vm::ManagedComputer,
-    native_intelligence::{credential, free_port, pair, random_hex, run, Postgres},
+    native_intelligence::{
+        credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run, Postgres,
+    },
     native_lifecycle::create_private,
     native_vnext::Profile,
 };
@@ -52,6 +54,7 @@ impl OpenBot {
         project: &str,
         model: ModelCredential,
         front: Arc<NativeOwnedFront>,
+        recorder: Option<RecorderEndpoint>,
     ) -> Result<Self, Problem> {
         let program = profile.verified_resource("openbot/bin/openbot", true)?;
         let rustfs = profile.verified_resource("openbot/bin/rustfs", true)?;
@@ -65,7 +68,7 @@ impl OpenBot {
         profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
 
-        let computer = Computer::launch(profile, root)?;
+        let computer = Computer::launch(profile, root, recorder.as_ref())?;
         let private_socket = postgres.seal_for_openbot(root, &psql)?;
         let database = DatabaseBridge::start(private_socket)?;
         for user in ["desktop_unknown", postgres.owner()] {
@@ -181,6 +184,9 @@ impl OpenBot {
             pair("CPK_INTELLIGENCE_API_KEY", project),
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
+        if let Some(recorder) = &recorder {
+            environment.extend(recorder.environment());
+        }
         model_environment(&mut environment, model)?;
         let server = OwnedChild::launch(Launch {
             executable: &program,
@@ -200,6 +206,9 @@ impl OpenBot {
             _database: database,
             install_token,
         };
+        if let Some(recorder) = recorder {
+            recorder.attach(&openbot.server).map_err(openbot_problem)?;
+        }
         openbot.prove()?;
         Ok(openbot)
     }
@@ -478,7 +487,11 @@ enum ComputerService {
 }
 
 impl Computer {
-    fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+    fn launch(
+        profile: &Profile,
+        root: &Path,
+        recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
         #[cfg(test)]
         if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none()
             && !profile.declares_resource("computer-vm/base.qcow2")?
@@ -486,7 +499,7 @@ impl Computer {
             return Self::launch_transport(profile, root);
         }
         let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
-        let managed = ManagedComputer::launch(profile, root, &token)?;
+        let managed = ManagedComputer::launch(profile, root, &token, recorder)?;
         Ok(Self {
             origin: managed.origin(),
             token,

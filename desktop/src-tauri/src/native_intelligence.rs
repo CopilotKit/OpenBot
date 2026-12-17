@@ -17,7 +17,7 @@ use openbot_desktop_lib::{
     problem::Problem,
     quiet, vault,
 };
-use recorder::{RecorderEndpoint, RecorderRelay};
+use recorder::RecorderRelay;
 use serde_json::{json, Value};
 use std::{
     ffi::{OsStr, OsString},
@@ -59,10 +59,13 @@ pub(super) struct Intelligence {
 
 impl Intelligence {
     pub(super) fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        if profile.declares_resource("computer-vm/recorder-runtime")? {
+            return Self::launch_with_recorder(profile, root);
+        }
         Self::launch_selected(profile, root, false)
     }
 
-    pub(super) fn launch_with_recorder(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+    fn launch_with_recorder(profile: &Profile, root: &Path) -> Result<Self, Problem> {
         let marker = profile.verified_resource("computer-vm/recorder-runtime", false)?;
         if profile.provider_name() != "embedded-postgres"
             || fs::read(marker).map_err(lifecycle)? != b"recorder-vnext-trajectory-v1\n"
@@ -281,10 +284,6 @@ impl Intelligence {
         Ok(self.report.clone())
     }
 
-    pub(super) fn recorder_endpoint(&self) -> Option<RecorderEndpoint> {
-        self.recorder.as_ref().map(RecorderRelay::endpoint)
-    }
-
     pub(super) fn stop(&mut self) -> Result<Report, Problem> {
         if let Some(openbot) = self.openbot.as_mut() {
             openbot.stop()?;
@@ -327,6 +326,7 @@ impl Intelligence {
             &self.project_key,
             model,
             front,
+            self.recorder.as_ref().map(RecorderRelay::endpoint),
         )?);
         Ok(())
     }
