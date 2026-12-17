@@ -135,7 +135,7 @@ import {
   stopSystemReminders,
 } from "./progress-reminder.ts";
 import {
-  ProgressWords,
+  ProgressUpdateLines,
   refusesProgressUpdates,
   showsProgressUpdates,
   stopProgressUpdates,
@@ -309,6 +309,8 @@ async function streamStep(
   };
 
   const start = (slot: Slot) => {
+    // The update that introduces this call is said before it.
+    updates?.end();
     slot.started = true;
     run.emit({
       type: "TOOL_CALL_START",
@@ -356,9 +358,39 @@ async function streamStep(
     return slot;
   };
 
-  // On a run that asked for Claude's progress updates, each one is said as the step's words, where
-  // it was written: before the call it introduces.
-  const words = run.progressUpdates ? new ProgressWords() : undefined;
+  // On a run that asked for Claude's progress updates, each one is a status line on AG-UI's
+  // reasoning channel, where it was written: before the call it introduces (progress-updates.ts).
+  const updates = run.progressUpdates
+    ? new ProgressUpdateLines(
+        (line) => {
+          const id = randomUUID();
+          run.emit({ type: "REASONING_START", messageId: id } as BaseEvent);
+          run.emit({
+            type: "REASONING_MESSAGE_START",
+            messageId: id,
+            role: "reasoning",
+          } as BaseEvent);
+          run.emit({
+            type: "REASONING_MESSAGE_CONTENT",
+            messageId: id,
+            delta: line,
+          } as BaseEvent);
+          run.emit({
+            type: "REASONING_MESSAGE_END",
+            messageId: id,
+          } as BaseEvent);
+          run.emit({ type: "REASONING_END", messageId: id } as BaseEvent);
+        },
+        (text) =>
+          console.warn(
+            JSON.stringify({
+              type: "progress-update-dropped",
+              where: "engine",
+              chars: text.length,
+            }),
+          ),
+      )
+    : undefined;
   try {
     const stream = await model.stream(messages, {
       signal: run.signal,
@@ -379,6 +411,7 @@ async function streamStep(
     throw declinedByGateway(error) ?? error;
   }
   answering();
+  updates?.end();
   if (whole) counted(run, whole);
   if (carry.textOpen)
     run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
@@ -387,8 +420,10 @@ async function streamStep(
 
   /** One chunk of the answer, said as it arrives. */
   function take(chunk: AIMessageChunk): void {
-    const delta = words ? words.add(chunk.content) : chunk.text;
+    updates?.add(chunk.content);
+    const delta = chunk.text;
     if (delta) {
+      updates?.end();
       if (!carry.textOpen) {
         carry.textOpen = true;
         run.emit({
@@ -948,7 +983,7 @@ export async function runAgent(
           ...(input.messages ?? []),
           ...all
             .slice(thread.length)
-            .map((message) => asAgui(message, run.progressUpdates, run.model))
+            .map((message) => asAgui(message, run.model))
             .filter((message): message is Message => !!message),
         ],
       } as BaseEvent);

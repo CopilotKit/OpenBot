@@ -120,6 +120,18 @@ restricted one with trusted ingress turned on, for OpenBot. Keep the restricted 
 public proxy route, port mapping and load balancer, and keep each conversation on the instance it
 started on. A deployment that only OpenBot uses runs the restricted one alone.
 
+## Say what your Bot is doing
+
+To show the person a short note between steps ("Found 14 travel charges; adding them up by week."),
+send it as an AG-UI reasoning message: `REASONING_START`, `REASONING_MESSAGE_START` with role
+`reasoning`, `REASONING_MESSAGE_CONTENT` with the note, `REASONING_MESSAGE_END`, `REASONING_END`.
+OpenBot draws it as a status line while the Bot works and keeps it among the turn's steps, never
+in the answer. Your answer is the text message (`TEXT_MESSAGE_*`) as usual. OpenBot's own Bots send
+Claude's progress updates this way, and leave out one that talks about its input instead of the work
+(`shared/progress-update-rule.json`).
+
+Reasoning sent encrypted only (`REASONING_ENCRYPTED_VALUE`) shows nothing; only text does.
+
 ## Turn off your model client's own retries
 
 When your Bot calls its model through OpenBot's model gateway, set your model client's retries to 0
