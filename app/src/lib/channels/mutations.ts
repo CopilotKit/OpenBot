@@ -172,7 +172,7 @@ export async function carryOnInConversation(
     {
       fallback: "Couldn't carry the Bot on.",
       // The cards this app draws, for the turn the server starts (lib/copilot/drawn-cards.ts).
-      headers: drawnCardsHeaders(),
+      headers: drawnCardsHeaders(queryClient),
     },
   );
   inBackground(

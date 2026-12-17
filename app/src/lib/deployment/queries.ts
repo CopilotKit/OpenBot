@@ -441,6 +441,8 @@ export const deploymentKeys = {
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   sharedConversations: (organizationId: string | undefined) =>
     ["deployment", "shared-conversations", organizationId ?? null] as const,
+  botAdmin: (organizationId: string | undefined) =>
+    ["deployment", "bot-admin", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -545,6 +547,29 @@ export function sharedConversationsQueryOptions() {
  */
 export function useSharedConversations(): boolean {
   return useQuery(sharedConversationsQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server offers Bot Admin to the person signed in (`botAdmin` on getDeployment): roles
+ * on a Bot, its Sharing tab and the Bot access API. Its own read for the reason shared conversations
+ * have one: it is the organization's, offered to named organizations only, and can be switched off
+ * while the tab stays open. Absent is no.
+ */
+export function botAdminQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.botAdmin(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).botAdmin === true,
+  });
 }
 
 /**

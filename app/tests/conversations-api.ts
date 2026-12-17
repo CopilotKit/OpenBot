@@ -154,6 +154,8 @@ export type GroupFixture = {
     email: string;
     name: string | null;
     creator: boolean;
+    /** Bot Admin: `read` for someone who may only read it, as the server lists them. */
+    access?: string;
   }[];
   /** Oldest first, as the transcript reads. */
   messages: readonly {
@@ -184,6 +186,7 @@ export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
       name: person.name,
       email: person.email,
       creator: person.creator,
+      ...(person.access === undefined ? {} : { access: person.access }),
     })),
   ];
 }
@@ -211,6 +214,7 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
         : { stoppedBy: message.stoppedBy }),
       ...(message.runId === undefined ? {} : { runId: message.runId }),
       ...(message.steps === undefined ? {} : { steps: message.steps }),
+      ...(message.private === undefined ? {} : { private: message.private }),
     }))
     .reverse();
 }

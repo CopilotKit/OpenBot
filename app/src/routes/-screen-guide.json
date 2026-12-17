@@ -23,6 +23,42 @@
       "partOf": "artifacts",
       "why": "One artifact full size, opened from Artifacts or a conversation's card."
     },
+    "_authed/_app/bot-admin.$botId.activity.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+    },
+    "_authed/_app/bot-admin.$botId.connectors.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Connectors tab of a Bot in Bot admin: its apps and when it asks first."
+    },
+    "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one app put on the Bot."
+    },
+    "_authed/_app/bot-admin.$botId.index.tsx": {
+      "screen": "bot_admin_bot"
+    },
+    "_authed/_app/bot-admin.$botId.routines.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+    },
+    "_authed/_app/bot-admin.$botId.sharing.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Sharing tab of a Bot in Bot admin: who can use it."
+    },
+    "_authed/_app/bot-admin.$botId.skills.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Instructions & skills tab of a Bot in Bot admin."
+    },
+    "_authed/_app/bot-admin.$botId.tsx": {
+      "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
+    },
+    "_authed/_app/bot-admin.index.tsx": {
+      "screen": "bot_admin"
+    },
+    "_authed/_app/bot-admin.tsx": {
+      "notAScreen": "The frame Bot admin's pages and its sidebar are drawn in, only where Bot admin is offered."
+    },
     "_authed/_app/bot.tsx": {
       "partOf": "conversation",
       "why": "A Bot's own conversation, where a sign-in card and older links open its screen."
@@ -45,8 +81,18 @@
     "_authed/_app/bots.$agentId.computer.tsx": {
       "screen": "bot_computer"
     },
+    "_authed/_app/bots.$agentId.connectors.tsx": {
+      "screen": "bot_connectors"
+    },
+    "_authed/_app/bots.$agentId.connectors_.new.tsx": {
+      "partOf": "bot_connectors",
+      "why": "Add connector, opened from a Bot's Connectors: one app put on the Bot."
+    },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
+    },
+    "_authed/_app/bots.$agentId.instructions.tsx": {
+      "screen": "bot_instructions_skills"
     },
     "_authed/_app/bots.$agentId.memory.tsx": {
       "screen": "bot_memory"
@@ -399,6 +445,9 @@
     "_authed/admin/skills_.new.tsx": {
       "screen": "admin_new_skill"
     },
+    "_authed/admin/support-access.tsx": {
+      "screen": "admin_support_access"
+    },
     "_authed/admin/teams.tsx": {
       "screen": "teams"
     },
@@ -576,6 +625,9 @@
     },
     "sign.tsx": {
       "notAScreen": "Signing in, where a person who needs to already is."
+    },
+    "support-ended.tsx": {
+      "notAScreen": "Said to support staff when their support session has ended, where its Exit and its end send them."
     }
   }
 }
