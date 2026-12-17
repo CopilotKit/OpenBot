@@ -1,7 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { IconPlus, IconX } from "@/components/icons";
+import { IconChevronDown, IconPlus, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Field,
   FieldContent,
@@ -56,6 +61,48 @@ const takesValue = (operator: Operator) =>
 const operatorOf = (value: string): Operator =>
   OPERATORS.find((one) => one.value === value)?.value ?? "equals";
 const blank = (): Rule => ({ field: "", operator: "contains", value: "" });
+
+/**
+ * The condition as it is stored and checked (routines/only-if.ts `RoutineOnlyIf`): its words, how it
+ * is checked and its rules, field for field, with nothing made up for the screen. Read-only, folded
+ * under "See the code behind it" as the prototype has it, so whoever looks after the Bot can see
+ * exactly what each event is held to, the way Zapier and Power Automate show a filter's code view.
+ */
+export function OnlyIfCode({
+  onlyIf,
+}: {
+  onlyIf: NonNullable<BotRoutineDetailRecord["onlyIf"]>;
+}) {
+  const stored = {
+    words: onlyIf.words,
+    checkedBy: onlyIf.checkedBy,
+    rules: onlyIf.rules.map((rule) => ({
+      field: rule.field,
+      operator: rule.operator,
+      value: rule.value,
+    })),
+  };
+  return (
+    <Collapsible data-only-if-code="">
+      <CollapsibleTrigger
+        render={<Button className="-ml-2" size="xs" variant="ghost" />}
+      >
+        See the code behind it
+        <IconChevronDown
+          className="transition-transform in-data-[panel-open]:rotate-180 motion-reduce:transition-none"
+          data-icon="inline-end"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <figure aria-label="The condition as it is stored" className="mt-1">
+          <pre className="max-h-60 overflow-auto rounded-md bg-muted p-2 font-mono text-foreground text-xs leading-relaxed">
+            <code>{JSON.stringify(stored, null, 2)}</code>
+          </pre>
+        </figure>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 /**
  * Change, beside Only if: the condition each event must meet before the routine runs. A rule on the

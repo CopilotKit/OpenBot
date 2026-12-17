@@ -235,6 +235,44 @@ test("a rule set from Change is saved at once, and Only if then says it in words
   expect(document.querySelector("[data-only-if-form]")).toBeNull();
 });
 
+test("See the code behind it shows the condition exactly as it is stored, read-only, and none is shown with no condition", async () => {
+  listed = [MADE.item];
+  saved = RULE;
+  const view = draw();
+  const row = await opened(view, MADE.item.name);
+  const code = await waitFor(() => {
+    const found = row.querySelector<HTMLElement>("[data-only-if-code]");
+    if (!found) throw new Error("no code disclosure yet");
+    return found;
+  });
+  const disclosure = within(code).getByRole("button", {
+    name: "See the code behind it",
+  });
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(disclosure);
+  await waitFor(() =>
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true"),
+  );
+  const stored = await within(code).findByLabelText(
+    "The condition as it is stored",
+  );
+  // Field for field what the server keeps and checks; the screen's own words for how it's checked are not stored.
+  expect(JSON.parse(stored.textContent ?? "")).toEqual({
+    words: RULE.words,
+    checkedBy: "rule",
+    rules: [{ field: "subject", operator: "contains", value: "redline" }],
+  });
+  // Read-only: nothing in it can be typed into.
+  expect(within(code).queryByRole("textbox")).toBeNull();
+  cleanup();
+  queryClient.clear();
+
+  saved = null;
+  const none = draw();
+  const plain = await opened(none, MADE.item.name);
+  expect(plain.querySelector("[data-only-if-code]")).toBeNull();
+});
+
 test("Let the Bot decide saves the words alone, and Remove condition clears it", async () => {
   listed = [MADE.item];
   saved = RULE;

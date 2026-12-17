@@ -546,7 +546,9 @@ meet it is a skipped run, and nothing else happens: no conversation, nothing the
 3. Press **Save**. Saving asks on the approval card every time, showing the condition before and
    after. **Remove condition** runs it on every event again.
 
-**Only if** then says the condition in words, with how it's checked beneath. The status line and the
+**Only if** then says the condition in words, with how it's checked beneath. **See the code behind
+it** under them opens the condition exactly as it is saved and checked: its words, how it's checked,
+and each rule's field, comparison and value. You can read it there, not change it. The status line and the
 run history mark a skipped run Skipped, with why ("the condition was no: the subject doesn't contain
 redline"); one the Bot couldn't check is marked Failed, and doesn't count toward the fatigue rule.
 **Test** checks the condition on your newest item first, and the result gives its answer: yes and it

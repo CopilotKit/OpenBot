@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
-import { OnlyIfMenu } from "@/components/bot-admin/only-if-menu";
+import { OnlyIfCode, OnlyIfMenu } from "@/components/bot-admin/only-if-menu";
 import {
   PostsInMenu,
   TestRoutineButton,
@@ -496,6 +496,7 @@ function Details({
                     {detail.onlyIf.checkedByWords}
                   </span>
                 ) : null}
+                {detail.onlyIf ? <OnlyIfCode onlyIf={detail.onlyIf} /> : null}
               </span>
               <OnlyIfMenu botId={botId} routine={detail} />
             </span>,
