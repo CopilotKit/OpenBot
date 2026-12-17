@@ -1,5 +1,7 @@
 //! The native Personal server, with local object storage and an owned database transport.
 
+#[cfg(test)]
+use crate::native_computer_vm::ManagedComputer;
 use crate::{
     native_intelligence::{credential, free_port, pair, random_hex, run, Postgres},
     native_lifecycle::create_private,
@@ -463,14 +465,17 @@ fn owned_directory(root: &Path, name: &str) -> Result<PathBuf, Problem> {
     Ok(path)
 }
 
-// The actual Computer is a hard runtime dependency. Its eventual production
-// implementation must own a fully isolated managed Computer. The host-local
-// child lacks shell parity and is used only to test the BASIC service transport.
 struct Computer {
     origin: String,
     token: Zeroizing<String>,
     #[cfg(test)]
-    child: OwnedChild,
+    service: ComputerService,
+}
+
+#[cfg(test)]
+enum ComputerService {
+    Managed(ManagedComputer),
+    Transport(OwnedChild),
 }
 
 impl Computer {
@@ -481,8 +486,26 @@ impl Computer {
         ))
     }
 
+    // The restricted-network VM qualifies the headless native lifecycle.
+    // Release installations still require a managed Computer with full web egress.
     #[cfg(test)]
     fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none() {
+            return Self::launch_transport(profile, root);
+        }
+        let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
+        let managed = ManagedComputer::launch(profile, root, &token)?;
+        Ok(Self {
+            origin: managed.origin(),
+            token,
+            service: ComputerService::Managed(managed),
+        })
+    }
+
+    // Host-native local Chrome lacks shell parity. Only the BASIC transport
+    // fixture uses this process, until it opts into the full managed VM.
+    #[cfg(test)]
+    fn launch_transport(profile: &Profile, root: &Path) -> Result<Self, Problem> {
         let computer_program = profile.verified_resource("openbot/bin/openbot-computer", true)?;
         let computer_token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
         let computer_port = free_port()?;
@@ -518,13 +541,16 @@ impl Computer {
         Ok(Self {
             origin: format!("http://127.0.0.1:{computer_port}"),
             token: computer_token,
-            child: computer,
+            service: ComputerService::Transport(computer),
         })
     }
 
     fn stop(&mut self) -> Result<(), Problem> {
         #[cfg(test)]
-        self.child.stop().map_err(openbot_problem)?;
+        match &mut self.service {
+            ComputerService::Managed(computer) => computer.stop()?,
+            ComputerService::Transport(child) => child.stop().map_err(openbot_problem)?,
+        };
         Ok(())
     }
 }

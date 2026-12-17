@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 const INTERVAL: Duration = Duration::from_millis(25);
 const POLL_SOCKET: Duration = Duration::from_millis(250);
+const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
 const INVENTORY_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
@@ -79,24 +80,35 @@ impl OwnedChild {
                     let client = stream.local_addr()?;
                     let expected = format!("n{}->{client}", self.address);
                     let literal_listener = format!("n{}", self.address);
-                    while let Ok(timeout) = remaining(deadline) {
+                    let candidate_deadline = deadline.min(Instant::now() + VERIFY_CONNECTION);
+                    while let Ok(timeout) = remaining(candidate_deadline) {
                         self.assert_running()?;
-                        let sockets = tcp_names(self.child.id(), self.address.port(), timeout)?;
+                        let sockets = match tcp_names(self.child.id(), self.address.port(), timeout)
+                        {
+                            Ok(sockets) => sockets,
+                            Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
+                            Err(error) => return Err(error),
+                        };
                         if sockets.lines().any(|line| line == expected)
                             && sockets.lines().any(|line| line == literal_listener)
                         {
                             self.assert_running()?;
                             return Ok(stream);
                         }
-                        // An attacker that wins the gap after reservation can keep this stream
-                        // open indefinitely. Its HTTP response will never be read.
-                        pause_until(deadline)?;
+                        // A port forward can accept and close sockets before its guest service
+                        // boots. Retry a new socket after this bounded verification attempt.
+                        if pause_until(candidate_deadline).is_err() {
+                            break;
+                        }
                     }
                 }
                 Err(error)
                     if matches!(
                         error.kind(),
-                        io::ErrorKind::ConnectionRefused | io::ErrorKind::TimedOut
+                        io::ErrorKind::ConnectionRefused
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::TimedOut
                     ) =>
                 {
                     pause_until(deadline)?;
@@ -115,6 +127,11 @@ impl OwnedChild {
         } else {
             Ok(())
         }
+    }
+
+    /// Reap the direct child after a service-specific graceful shutdown request.
+    pub fn wait_for_exit(&mut self, timeout: Duration) -> io::Result<bool> {
+        wait_for_exit(&mut self.child, timeout)
     }
 
     /// Stop only our direct child. Subprocess graphs and cross-session recovery require separate

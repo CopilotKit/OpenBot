@@ -197,6 +197,42 @@ impl Profile {
         verify_resource(&self.resources, name, resource)
     }
 
+    #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+    pub(super) fn verify_resource_directory(&self, directory: &str) -> Result<(), Problem> {
+        if self.resources.canonicalize().map_err(invalid_package)? != self.resources
+            || !owned_like(&self.resources, &self.resources)
+        {
+            return Err(invalid_package(
+                "The native resource directory changed after preflight.",
+            ));
+        }
+        let manifest = read_pinned_manifest(&self.resources, self.manifest_sha256())?;
+        let prefix = format!("{directory}/");
+        let mut declared = std::collections::BTreeSet::new();
+        for (name, resource) in &manifest.files {
+            if let Some(file) = name.strip_prefix(&prefix) {
+                verify_resource(&self.resources, name, resource)?;
+                declared.insert(std::ffi::OsStr::new(file));
+            }
+        }
+        let actual = fs::read_dir(self.resources.join(directory))
+            .map_err(invalid_package)?
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<io::Result<std::collections::BTreeSet<_>>>()
+            .map_err(invalid_package)?;
+        if declared.is_empty()
+            || !actual
+                .iter()
+                .map(|name| name.as_os_str())
+                .eq(declared.iter().copied())
+        {
+            return Err(invalid_package(format!(
+                "{directory} does not match its verified resource inventory."
+            )));
+        }
+        Ok(())
+    }
+
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     pub(super) fn stage_intelligence_migrations(&self, destination: &Path) -> Result<(), Problem> {
         if self.resources.canonicalize().map_err(invalid_package)? != self.resources {
