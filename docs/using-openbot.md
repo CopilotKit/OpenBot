@@ -344,6 +344,12 @@ loaded from that site until you press it; then that one picture loads. A video o
 from another site works the same way, with **Show video** or **Show audio**, and a diagram with
 pictures from the web has one **Show images** button under it.
 
+An interface a Bot builds as a page of its own (a custom component, or one published in the
+Playground) loads no picture or video from another website at all, and has no **Show image**
+button: a button inside that page would be the Bot's, not yours. It shows the picture's
+description in its place. Pictures from OpenBot itself, and pictures written into the page, show
+as usual, and the page's scripts and styles still load from the sites it names.
+
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your
 conversation in a picture's address, so OpenBot loads nothing from another site until you choose
