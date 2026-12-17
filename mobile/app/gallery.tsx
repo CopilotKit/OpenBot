@@ -517,7 +517,7 @@ export default function Gallery() {
             <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
           </View>
         </Part>
-        <Part title="A list's rows, to the screen's edges">
+        <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
             <ListRow
               leading={<Monogram name="Acme" />}
@@ -603,6 +603,22 @@ export default function Gallery() {
               icon={IconAlertCircle}
               tone="danger"
               text="This reply stopped before it finished."
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Pictures from the web">
+          {/* A Bot's reply naming pictures on other websites: each held until Show image. */}
+          <View className="gap-3">
+            <Message
+              from="bot"
+              text={[
+                "Here is the quarter, with the chart.",
+                "",
+                "![Revenue chart](https://picsum.photos/seed/openbot/600/300)",
+                "",
+                "The ![logo](https://picsum.photos/seed/logo/48/48) team signed on Monday.",
+              ].join("\n")}
             />
           </View>
         </Part>
