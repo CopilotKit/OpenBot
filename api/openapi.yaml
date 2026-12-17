@@ -70562,7 +70562,7 @@ components:
             notAdmin:
               value:
                 type: https://open.bot/errors/bot-access-forbidden
-                title: You can't change this Bot.
+                title: You can't change who has this Bot.
                 status: 403
                 detail: Only the Bot's owner, its Bot admins and your organization's admins can do that.
                 code: BOT_ACCESS_FORBIDDEN
