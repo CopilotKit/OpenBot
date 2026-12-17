@@ -180,6 +180,9 @@ xcrun stapler validate OpenBot.app
 
 An ad-hoc build fails every one of them, which is why it needs "Open Anyway".
 
+Like Desktop Windows signing, it builds with `OPENBOT_RELEASE_REPOSITORY` set to the repository it
+runs in, so a fork's signed Mac build is the fork's distribution and opens no welcome page.
+
 Each build also has to be its own architecture all the way down.
 [`desktop/scripts/verify-mac-arch.sh`](../desktop/scripts/verify-mac-arch.sh) runs `lipo -archs` on
 every Mach-O file in the app and in the app inside the `.dmg`: the app itself, its frameworks, the

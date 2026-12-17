@@ -133,6 +133,11 @@ concurrency:
   # on the same commit waits for the run in progress (scripts/workflow-concurrency.test.ts).
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
+# The repository this build is made in, as desktop-signing.yml names it: a fork's signed Mac build
+# is the fork's distribution (deployment_release.rs), and opens no welcome page.
+env:
+  OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
+
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
   # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR and main's push
