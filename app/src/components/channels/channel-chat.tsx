@@ -233,11 +233,11 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
-  conversationModelQueryOptions,
-  modelCatalogueQueryOptions,
-} from "@/lib/models/queries";
-import { useConversationModel } from "@/lib/models/run-model";
+  useConversationModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
@@ -2210,10 +2210,8 @@ export function ChannelChat({
    * model.
    */
   const picksModel = useBotTakesModelChoice(botProfile);
-  const models = useQuery({
-    ...modelCatalogueQueryOptions(),
-    enabled: picksModel,
-  });
+  // This conversation's list: only what its Bot allows, where Bot Admin narrows it.
+  const models = usePickerCatalogue({ conversationId: channel.id }, picksModel);
   const runModel = useConversationModel(
     channel.id,
     picksModel ? models.data : undefined,

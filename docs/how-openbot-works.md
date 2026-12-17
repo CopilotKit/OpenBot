@@ -104,6 +104,33 @@ Bot, the Personal Assistant, which can do a bit of everything. Make another Bot 
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
 
+### Instructions & skills
+
+Where Bot Admin is on, a Bot's page has an **Instructions & skills** tab: the files that make the Bot
+what it is, as a folder you can open. The **determined/** folder is written by the Bot's admins and
+applies to everyone who talks to the Bot.
+
+- **INSTRUCTIONS.md** is the Bot's standing instructions: its job, its tone, what it must always or
+  never do. Open it, press **Edit**, change the text and save.
+- **skills/** holds one folder per skill. A skill is the instructions for one kind of job, in its
+  **SKILL.md**, with any files that job works from beside it, such as a PDF or a template. The Bot
+  reads a skill's name and description first and opens the rest only when the job comes up. This is
+  how skills work in Claude and ChatGPT too. **New skill in determined/** adds one: a name, when to
+  use it, its instructions, and any files.
+
+A saved change reaches the Bot's next conversation; a conversation already under way keeps going as
+it started. Some skills are shared by several Bots. Editing one of those gives this Bot its own
+copy, says so before you save, and leaves the other Bots' copy as it was. A Bot set up in a file that
+the deployment owns shows its instructions without **Edit**, and says where to change them.
+
+Who may change them follows your role on the Bot (see "Roles on a Bot (Bot Admin)" in
+[coworkers.md](coworkers.md)): its owner, its Bot admins and the organization's admins edit; a User
+reads the same files and downloads them, with no **Edit**, **Delete** or **New skill**.
+
+You can also ask the Bot to do it: "add a line to the Sales Bot's instructions", or "write a skill
+for our weekly pipeline review". It shows the lines that change on an approval card first, and
+deleting a file asks every time.
+
 ### Moving a conversation to another Bot
 
 A conversation with one Bot can go on with another. Right-click the conversation in the

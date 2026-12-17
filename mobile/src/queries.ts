@@ -533,9 +533,18 @@ export const queries = {
         (page) => page.routines,
       ),
   }),
-  /** The models a Bot may run on. */
-  modelCatalogue: () => ({
-    queryKey: ["models", "catalogue"],
-    queryFn: () => getModelCatalogue(ORGANIZATION_ID),
+  /**
+   * The models a Bot may run on. For a chat's picker, the chat's: where Bot Admin is offered and its
+   * Bot allows only some models, the server lists only those, its default always among them.
+   */
+  modelCatalogue: (conversationId?: string) => ({
+    queryKey: conversationId
+      ? ["models", "catalogue", { conversation: conversationId }]
+      : ["models", "catalogue"],
+    queryFn: () =>
+      getModelCatalogue(
+        ORGANIZATION_ID,
+        conversationId ? { conversation: conversationId } : undefined,
+      ),
   }),
 };

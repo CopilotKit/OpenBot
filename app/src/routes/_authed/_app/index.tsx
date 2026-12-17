@@ -57,8 +57,7 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { usePickedBotModel } from "@/lib/models/run-model";
+import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
   type FirstTaskState,
@@ -275,16 +274,17 @@ function RouteComponent() {
    * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  const models = useQuery(modelCatalogueQueryOptions());
   /** The Bot named with `@` in the box, before sending: null while OpenBot is still to pick. */
   const [mentioned, setMentioned] = useState<string | null>(null);
   /*
    * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
-   * The picker shows that Bot's default, which is what the first message runs on.
+   * The picker shows that Bot's default, which is what the first message runs on, and only the
+   * models it allows, where Bot Admin narrows it.
    */
   const addressed =
     lockedBot ??
     (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  const models = usePickerCatalogue({ botId: addressed?.id });
   const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
 

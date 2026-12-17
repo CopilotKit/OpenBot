@@ -44,8 +44,11 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { useDraftModel, usePickedBotModel } from "@/lib/models/run-model";
+import {
+  useDraftModel,
+  usePickedBotModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { findBotOrganization } from "@/lib/organizations/link-organization";
 import {
   useAnyBotSkillCommands,
@@ -308,20 +311,21 @@ function NewConversation({ composition }: { composition: string }) {
    * picks its own model (`usePickedBotModel`, home's own).
    */
   const openBotPicks = recipients.length === 0;
-  const models = useQuery({
-    ...modelCatalogueQueryOptions(),
-    enabled: pickable || openBotPicks,
-  });
-  const draftModel = useDraftModel(
-    pickable ? models.data : undefined,
-    pickable ? selected[0]?.defaultModel : undefined,
-  );
   /** The Bot named with `@` while nobody is in To:: its default is what the first message runs on. */
   const [mentioned, setMentioned] = useState<string | null>(null);
   const mentionedBot =
     openBotPicks && mentioned
       ? profiles?.find((profile) => profile.id === mentioned)
       : undefined;
+  // The chosen Bot's list: only the models it allows, where Bot Admin narrows it.
+  const models = usePickerCatalogue(
+    { botId: pickable ? selected[0]?.id : mentionedBot?.id },
+    pickable || openBotPicks,
+  );
+  const draftModel = useDraftModel(
+    pickable ? models.data : undefined,
+    pickable ? selected[0]?.defaultModel : undefined,
+  );
   const pickedBotModel = usePickedBotModel(
     openBotPicks ? models.data : undefined,
     profiles,

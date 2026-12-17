@@ -7145,6 +7145,10 @@ function settingsAsk(tool, args, target) {
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "edit_bot_determined_file":
+      return determinedFileAsk(asked, args, target);
+    case "set_bot_models":
+      return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -7372,6 +7376,30 @@ function routinesAsk(tool, target) {
 function botNamed(target) {
   const change = target && typeof target === "object" ? target.change : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+function botAsked(args, target) {
+  const named = botNamed(target);
+  if (named)
+    return named;
+  const bot = args && typeof args === "object" ? args.bot : undefined;
+  return typeof bot === "string" ? bot.trim() : "";
+}
+function determinedFileAsk(asked, args, target) {
+  const bot = botAsked(args, target);
+  const whose = bot ? `${bot}'s` : "a Bot's";
+  const path = args && typeof args === "object" ? args.path : undefined;
+  if (asked === "delete")
+    return `delete a file from ${whose} skills`;
+  if (path === "INSTRUCTIONS.md")
+    return `change ${whose} instructions`;
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const skill = typeof path === "string" ? /^skills\/([^/]+)\//.exec(path)?.[1] : undefined;
+  const added = change?.before !== undefined && change.before.text === null;
+  if (added && typeof path === "string" && path.endsWith("/SKILL.md"))
+    return `add a skill to ${bot || "a Bot"}`;
+  if (added && skill)
+    return `add a file to ${whose} skill ${skill}`;
+  return skill ? `change ${whose} skill ${skill}` : `change ${whose} skills`;
 }
 function manageAgentsAsk(asked, args, target) {
   const change = target && typeof target === "object" ? target.change : undefined;
