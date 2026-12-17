@@ -542,6 +542,33 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
+      unavailableBot: zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
   run: zod
@@ -748,6 +775,33 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      unavailableBot: zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),

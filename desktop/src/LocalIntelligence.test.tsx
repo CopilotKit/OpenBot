@@ -2576,7 +2576,13 @@ test("a renewal refused for another organization's sign-in offers the sign-in to
     cancel_local_eval: [null],
   });
   await userEvent.click(signIn);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Sign out and continue" }),
+  );
   await waitFor(() => expect(started).toEqual([startableUrls]));
+  expect(
+    invokeCalls.find((call) => call.command === "sign_in_to_copilotkit")?.args,
+  ).toMatchObject({ switchAccount: true });
   // Renewed with the acceptance the person gave, after the sign-in.
   expect(renewals()).toEqual([
     null,

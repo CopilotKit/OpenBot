@@ -44,6 +44,7 @@ import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRunStatus } from "@/components/channels/run-status";
 import {
@@ -363,6 +364,8 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+/** No turn's refusal drawn: the notice over the box says it for all of them. */
+const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
 const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
 
@@ -1225,6 +1228,17 @@ export function ChannelChat({
   useClearWhenHoldEnds(runError, () =>
     setRunError((shown) => (shown === runError ? null : shown)),
   );
+  /*
+   * A turn that failed reads the conversation again: if the person lost its Bot meanwhile (its share
+   * taken, or deleted), the server says so on the conversation (`unavailableBot`): a notice over the
+   * box to write in names the Bot and who to ask, and the box turns off.
+   */
+  useEffect(() => {
+    if (runError)
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(channel.id),
+      });
+  }, [runError, channel.id]);
   /**
    * The turns of this mount the server refused for the person, by the id of the person's message:
    * the sentence it said (`refusedForPerson`). Unlike `runError`, the next turn doesn't clear one:
@@ -4673,14 +4687,22 @@ export function ChannelChat({
   const stopShown =
     !endsTurn && (agentWorking || runsInFlight > 0 || carriedByServer);
   /*
+   * A Bot the person can no longer use is said once, by the notice over the box that names it and who
+   * to ask (`unavailableBot`). The turn it refused says nothing of its own under the messages then:
+   * two notices said the same thing. A server that doesn't name the Bot leaves the turn's own line as
+   * the only word, so the person is never told nothing.
+   *
    * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET, STOPPED BY THE PERSON, ENDED STOPPED. Its
    * notice said when it goes on, with Stop (`onStopResume`); once pressed, the turn is over.
    */
-  const shownEnding =
-    stoppedTurn?.resumesAt !== undefined &&
-    stoppedTurn.resumesAt === stoppedResume
+  const lostBot = channel.unavailableBot !== undefined;
+  const shownEnding = lostBot
+    ? null
+    : stoppedTurn?.resumesAt !== undefined &&
+        stoppedTurn.resumesAt === stoppedResume
       ? stoppedAsSuch
       : stoppedTurn;
+  const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -4755,6 +4777,7 @@ export function ChannelChat({
                   channelId={channel.id}
                   disabled={
                     !channel.active ||
+                    Boolean(channel.unavailableBot) ||
                     historyLoading ||
                     agent.isRunning ||
                     turnsInFlight > 0 ||
@@ -4820,8 +4843,8 @@ export function ChannelChat({
                 />
               </>
             }
-            // Readiness is handled by `say`; deletion is the only disabled-chat state.
-            disabled={!channel.active}
+            // Readiness is handled by `say`. A deleted Bot, or one the person can no longer use, can't reply.
+            disabled={!channel.active || Boolean(channel.unavailableBot)}
             messages={withVoiceChats(
               transcript.map(shownAnswer),
               voiceArchive.entries,
@@ -4911,7 +4934,10 @@ export function ChannelChat({
                     {failureSaid(answer.error)}
                   </p>
                 ) : null}
-                {channel.active ? null : (
+                {/* Which Bot the person lost, why and who to ask, from the server's read. */}
+                {channel.unavailableBot ? (
+                  <LostBotNotice bot={channel.unavailableBot} />
+                ) : channel.active ? null : (
                   <p
                     className="pb-2 text-sm text-muted-foreground"
                     role="status"
@@ -5033,7 +5059,7 @@ export function ChannelChat({
              */
             stopped={shownEnding ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.
-            refusals={refused.refusals}
+            refusals={shownRefusals}
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
@@ -5042,7 +5068,7 @@ export function ChannelChat({
              * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              shownEnding !== null || refused.refusals.size > 0 ? (
+              shownEnding !== null || shownRefusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -5059,7 +5085,7 @@ export function ChannelChat({
                     onlyWhenSaid={!picksModel}
                     said={[
                       ...(shownEnding !== null ? [shownEnding.message] : []),
-                      ...refused.refusals.values(),
+                      ...shownRefusals.values(),
                     ]}
                   />
                 </>

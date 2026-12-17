@@ -1290,6 +1290,54 @@ components:
         answers it. An owner or an admin governs it: its people, its sign-in
         and its policy. A member uses it. The list can grow: a client reads a
         role it doesn't know as a member.
+    LostBot:
+      type: object
+      description: >-
+        A Bot the person can no longer use: which one, why, and who to ask.
+        Sent where something of theirs depends on it, such as a conversation
+        with it or what it raised, so the screen can say so in place.
+      required: [botId, botName, ownerName, reason, sentence]
+      properties:
+        botId:
+          type: string
+          description: The Bot's id.
+        botName:
+          type: string
+          description: The Bot's name, as the person knew it.
+        ownerName:
+          type:
+            - string
+            - 'null'
+          description: >-
+            The name of the person who owns the Bot, who can share it again.
+            Null when nobody owns it, or for the person's own Bot.
+        reason:
+          type: string
+          x-extensible-enum: [unshared, deleted]
+          description: >-
+            Why the person can't use it. unshared: it isn't shared with them
+            any more, or with a team they are in. deleted: it was deleted.
+            The list can grow: a client reads a reason it doesn't know as
+            unshared, and shows the sentence.
+        sentence:
+          type: string
+          description: >-
+            What happened and what to do, in one or two sentences for the
+            person.
+          example: Sales Bot isn't shared with you any more. Ask Dana Lee to share it with you again.
+    LostBotItems:
+      description: >-
+        Items a Bot raised for the person that are off their list because
+        they can no longer use that Bot, and how many.
+      allOf:
+        - $ref: '#/components/schemas/LostBot'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: integer
+              minimum: 1
+              description: How many of the person's open items it raised.
     NoticeId:
       type: string
       minLength: 1

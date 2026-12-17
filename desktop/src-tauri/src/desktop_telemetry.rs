@@ -1852,6 +1852,22 @@ fn main() {
     calls.push_str(&args.join(" "));
     calls.push('\n');
     std::fs::write(dir.join("calls"), calls).unwrap();
+    // The CLI's own sign-in, once `signed_in` asked for it: `login --json` keeps a sign-in that
+    // still works and opens no browser (`runLoginJson`'s `already_authenticated`), and `logout`
+    // forgets it. Without one, `login` signs in through the browser.
+    if dir.join("session-model").exists() {
+        let session = dir.join("session");
+        if args.first().map(String::as_str) == Some("logout") {
+            let _ = std::fs::remove_file(&session);
+            return;
+        }
+        if args.first().map(String::as_str) == Some("login") && args.iter().any(|arg| arg == "--json") {
+            let already = session.exists();
+            std::fs::write(&session, "").unwrap();
+            println!("{{\"already_authenticated\":{already},\"type\":\"completed\"}}");
+            return;
+        }
+    }
     if dir.join("slow").exists() {
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
@@ -1926,6 +1942,13 @@ fn main() {
         /// Later `local <command>` calls add `lines` to the CLI's log, as the CLI does.
         pub(crate) fn log_to(&self, command: &str, lines: &str) {
             std::fs::write(self.dir.join(format!("log-{command}")), lines).unwrap();
+        }
+
+        /// The CLI is signed in, and keeps its sign-in as the real one does: `login --json` answers
+        /// `already_authenticated` without a browser until `logout`.
+        pub(crate) fn signed_in(&self) {
+            std::fs::write(self.dir.join("session-model"), "").unwrap();
+            std::fs::write(self.dir.join("session"), "").unwrap();
         }
 
         /// Every call so far, one line each, arguments space-separated.
@@ -2060,7 +2083,7 @@ mod tests {
 
         // Every hook that links: none reaches the CLI.
         link_account_background(&handle);
-        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn { signed_in: true }));
+        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn::signed_in(true)));
         let _ = finish_account_check(&handle, Ok(local_eval::Terms::NotRequired));
         let _ = finish_account_setup(&handle, Ok(()));
         link_account_after_start(&handle);
@@ -2248,9 +2271,8 @@ mod tests {
         let (finished, completed) = mpsc::channel();
         let account = "a".repeat(64);
         let expected = account.clone();
-        let signed = finish_sign_in_with(
-            Ok(local_eval::AccountSignIn { signed_in: true }),
-            move || {
+        let signed =
+            finish_sign_in_with(Ok(local_eval::AccountSignIn::signed_in(true)), move || {
                 entered.send(()).unwrap();
                 if proceed.recv_timeout(Duration::from_secs(5)).is_err() {
                     return;
@@ -2267,9 +2289,8 @@ mod tests {
                     })
                 });
                 finished.send(result).unwrap();
-            },
-        );
-        assert_eq!(signed, Ok(local_eval::AccountSignIn { signed_in: true }));
+            });
+        assert_eq!(signed, Ok(local_eval::AccountSignIn::signed_in(true)));
         let started = waiting.recv_timeout(Duration::from_secs(2));
         release.send(()).ok();
         assert!(
@@ -2286,7 +2307,7 @@ mod tests {
     #[test]
     fn unsuccessful_sign_in_preserves_its_result_without_linking() {
         for result in [
-            Ok(local_eval::AccountSignIn { signed_in: false }),
+            Ok(local_eval::AccountSignIn::signed_in(false)),
             Err(local_eval::Failure::UnexpectedExit),
         ] {
             let expected = result;
@@ -2883,7 +2904,7 @@ mod tests {
             .unwrap();
         let _ = finish_sign_in(
             fresh.handle(),
-            Ok(local_eval::AccountSignIn { signed_in: true }),
+            Ok(local_eval::AccountSignIn::signed_in(true)),
         );
         let _ = finish_account_check(fresh.handle(), required());
         assert_eq!(fresh.state::<DesktopTelemetry>().queued(), vec![]);
