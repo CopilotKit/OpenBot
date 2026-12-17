@@ -175,9 +175,13 @@ test("the compact provider list keeps less common options behind a disclosure", 
   expect(list).not.toBeNull();
   expect(list?.querySelectorAll("[data-slot=item]")).toHaveLength(4);
   expect(openAi.getAttribute("data-size")).toBe("xs");
-  expect(list?.querySelector("[data-provider-letter]")).toBeNull();
-  await button(view, "Gemini");
-  await button(view, "Grok");
+  // Gemini and Grok publish no mark we may show (shared/marks/README.md): their letter, not a logo.
+  expect(
+    (await button(view, "Gemini")).querySelector("[data-provider-letter]"),
+  ).not.toBeNull();
+  expect(
+    (await button(view, "Grok")).querySelector("[data-provider-letter]"),
+  ).not.toBeNull();
   expect(view.queryByRole("button", { name: "OpenRouter" })).toBeNull();
 
   const more = await button(view, "More providers");
@@ -360,4 +364,49 @@ test("adding a second provider preserves the first and its default across reload
   await button(again, "Add more");
   fireEvent.click(await button(again, "Continue"));
   await atStep(again, "apps");
+});
+
+test("where the server keeps one connection, the summary offers Change and Back", async () => {
+  // No connection list (an older or single-connection server), so no Add more.
+  serveOnboarding("cloud-member", {
+    personalAi: { uses: "personal", required: true, available: true },
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  expect(view.queryByRole("button", { name: "Add more" })).toBeNull();
+  await button(view, "Back");
+  fireEvent.click(await button(view, "Change"));
+  await chooser(view);
+  // Back from the chooser returns to the summary, not to the step before.
+  fireEvent.click(await button(view, "Back"));
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  await atStep(view, "ai");
+});
+
+test("the connected summary has Back to the step before", async () => {
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [
+      {
+        id: "openai",
+        provider: "openai",
+        login: "api-key",
+        ready: true,
+        isDefault: true,
+        problem: null,
+        model: null,
+        endpointHost: null,
+        connectedAt: "2026-12-16T00:00:00Z",
+      },
+    ],
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  await button(view, "Add more");
+  fireEvent.click(await button(view, "Back"));
+  await waitFor(() =>
+    expect(
+      (view.router.state.location.search as { step?: string }).step,
+    ).not.toBe("ai"),
+  );
 });

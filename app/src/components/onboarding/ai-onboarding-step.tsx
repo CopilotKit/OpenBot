@@ -92,6 +92,8 @@ export function AiOnboardingStep({
     enabled: kind !== "personal",
   });
   const [adding, setAdding] = React.useState(false);
+  // Replacing the connection where the server keeps one per scope and so offers no Add more.
+  const [changing, setChanging] = React.useState(false);
   const [selected, setSelected] = React.useState<AiConnectionProvider | null>(
     null,
   );
@@ -111,7 +113,7 @@ export function AiOnboardingStep({
     (own?.uses === "personal" ||
       own?.uses === "organization" ||
       rows.some(({ entry }) => entry.ready));
-  const summary = usable && !adding;
+  const summary = usable && !adding && !changing;
   const availableScopes: ConnectionScope[] = canShare
     ? ["personal", "organization"]
     : [scope];
@@ -178,6 +180,7 @@ export function AiOnboardingStep({
     setSelected(null);
     setScope(undefined);
     setAdding(false);
+    setChanging(false);
   }
 
   function changeScope(nextScope: ConnectionScope) {
@@ -341,8 +344,16 @@ export function AiOnboardingStep({
                 Add more
               </Button>
             )}
-            {!summary && (adding || back) && (
-              <Button onClick={adding ? closeChooser : back} variant="ghost">
+            {summary && !canAdd && (
+              <Button onClick={() => setChanging(true)} variant="ghost">
+                Change
+              </Button>
+            )}
+            {(adding || changing || back) && (
+              <Button
+                onClick={adding || changing ? closeChooser : back}
+                variant="ghost"
+              >
                 Back
               </Button>
             )}

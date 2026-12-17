@@ -307,14 +307,11 @@ function ProviderPanel({ children }: { children: ReactNode }) {
   );
 }
 
-const ONBOARDING_PROVIDER_MARKS: Partial<Record<AiConnectionProvider, string>> =
-  {
-    google: "gemini",
-    xai: "grok",
-    bedrock: "bedrock",
-  };
-
-/** Use the onboarding artwork in the compact picker, connection summary and workspace preview. */
+/**
+ * A provider's mark, or its first letter where it has none we may show (Gemini, Grok and Amazon
+ * Bedrock: `shared/marks/README.md` says why). The same in the compact picker, the connection
+ * summary and the workspace preview as everywhere else.
+ */
 export function ProviderTile({
   plain = false,
   provider,
@@ -324,12 +321,9 @@ export function ProviderTile({
   provider: AiProvider | undefined;
   header?: boolean;
 }) {
-  const mark =
-    (plain && provider ? ONBOARDING_PROVIDER_MARKS[provider.id] : undefined) ??
-    provider?.mark ??
-    null;
+  const mark = provider?.mark ?? null;
   const lettered =
-    !plain && provider && provider.id !== "openai-compatible" && !markFor(mark);
+    provider && provider.id !== "openai-compatible" && !markFor(mark);
   return (
     <ItemMedia
       className={
