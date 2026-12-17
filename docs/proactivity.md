@@ -7,8 +7,8 @@ Routines lists your routines and goals, with a row for each proactive Bot that o
 
 A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
 an eye on what is in flight in OpenBot, and brings you what needs you in one place: a morning brief
-at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. It is first in the
-main menu, above Bots, with a count of what needs you.
+at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. Its row is at the
+top of Conversations, under **Needs you**, which carries the count of what needs you.
 
 ## Turn proactivity on or off
 
@@ -267,7 +267,8 @@ old.
 
 ## Your Tasks list
 
-Everything your Bots bring you is on one list, the Chief of Staff's **Tasks**: what they raised,
+Everything your Bots bring you is on one list, **All tasks**, opened from **Needs you** or beside the
+Chief of Staff's name: what they raised,
 the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
 
 - **Needs you**: what waits on you, ranked, **Now** first.
