@@ -28,6 +28,7 @@ const GUEST_ADDRESS: &str = "10.0.2.100";
 const GUEST_HOST: &str = "127.0.0.1:17648";
 const GUEST_ORIGIN: &str = "http://127.0.0.1:17648";
 const GUEST_SOCKET_PATH: &str = "/api/intelligence/client/websocket";
+const ACTIVITY: &str = "/api/v2/organizations/default/recorder/activity";
 
 #[derive(Clone)]
 pub(crate) struct RecorderEndpoint {
@@ -134,7 +135,7 @@ fn guest_method(path: &str) -> Option<Method> {
         "/api/v2/organizations/default/recorder/me"
         | "/api/v2/organizations/default/recorder/learning"
         | GUEST_SOCKET_PATH => Some(Method::GET),
-        "/api/v2/organizations/default/recorder/activity" => Some(Method::POST),
+        ACTIVITY => Some(Method::POST),
         "/api/v2/organizations/default/recorder-connections/current" => Some(Method::DELETE),
         _ => {
             let id = path
@@ -213,6 +214,11 @@ async fn forward_guest(
     ] {
         if let Some(value) = downstream.headers().get(&name) {
             request = request.header(name, value);
+        }
+    }
+    if downstream.method() == Method::POST && downstream.uri().path() == ACTIVITY {
+        for value in downstream.headers().get_all("idempotency-key") {
+            request = request.header("idempotency-key", value);
         }
     }
     let body: RelayBody = if socket {
