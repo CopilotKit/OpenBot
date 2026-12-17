@@ -1,0 +1,126 @@
+#!/usr/bin/env ruby
+# Build the guest-only assets for the native Self-Contained Computer.
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "tmpdir"
+
+STOCK_SHA256 = "59aa7d36a3fc02477511332569ca563d1bcfd0d3c5c1a49a103745dfcaba638c"
+LLVM_VERSION = "23.1.7"
+GUEST_ROOT = "/opt/openbot-managed-stock"
+ASSET_DIR = "/usr/lib/openbot-vnext-qemu"
+SERVICE = "openbot-managed-computer.service"
+CGROUP = "/sys/fs/cgroup/openbotvnext.slice/#{SERVICE}"
+BPFT = "/usr/sbin/bpftool"
+PINS = '/sys/fs/bpf/openbot-vnext/${INVOCATION_ID}'
+HOOKS = {
+    "bind4" => "bind4", "bind6" => "bind6", "post_bind4" => "postbind4", "post_bind6" => "postbind6",
+    "sock_release" => "sockrelease", "connect4" => "connect4", "connect6" => "connect6",
+    "sendmsg4" => "sendmsg4", "sendmsg6" => "sendmsg6"
+}.freeze
+
+def install(root, path, contents, mode: 0o644)
+    destination = File.join(root, path.delete_prefix("/"))
+    FileUtils.mkdir_p(File.dirname(destination))
+    File.binwrite(destination, contents)
+    File.chmod(mode, destination)
+end
+
+def guest_policy_dropin(recorder_ports)
+    start = [
+        "+/usr/bin/sha256sum --check #{ASSET_DIR}/stock-computer.sha256",
+        "+/usr/bin/mkdir -p #{PINS}/maps",
+        "+#{BPFT} prog loadall #{ASSET_DIR}/guest-policy.bpf.o #{PINS}/programs pinmaps #{PINS}/maps"
+    ]
+    recorder_ports.each do |port|
+        key = [port].pack("V").bytes.map { |byte| "%02x" % byte }.join(" ")
+        start << "+#{BPFT} map update pinned #{PINS}/maps/openbot_rec key hex #{key} value hex 01 00 00 00"
+    end
+    stop = []
+    HOOKS.each do |hook, program|
+        command = "#{CGROUP} #{hook} pinned #{PINS}/programs/#{program}"
+        start << "+#{BPFT} cgroup attach #{command}"
+        stop << "-+#{BPFT} cgroup detach #{command}"
+    end
+    files = HOOKS.values.map { |name| "#{PINS}/programs/#{name}" }
+    files.concat(%w[openbot_owner openbot_binding openbot_listen openbot_rec openbot_local].map { |name| "#{PINS}/maps/#{name}" })
+    stop << "-+/usr/bin/rm -f #{files.join(" ")}"
+    stop << "-+/usr/bin/rmdir #{PINS}/maps #{PINS}/programs #{PINS}"
+
+    lines = [
+        "[Unit]",
+        "Requires=openbot-vnext-private-uplink.service",
+        "After=openbot-vnext-private-uplink.service",
+        "ConditionPathExists=/dev/virtio-ports/openbot-vnext.ready",
+        "",
+        "[Service]",
+        "RootDirectoryStartOnly=yes",
+        "Slice=openbotvnext.slice",
+        "BindReadOnlyPaths=#{ASSET_DIR}/resolv.conf:/etc/resolv.conf",
+        "BindReadOnlyPaths=#{GUEST_ROOT}/app/bin/openbot-computer:/app/bin/openbot-computer",
+        "CapabilityBoundingSet=~CAP_MKNOD CAP_NET_RAW CAP_BPF CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE"
+    ]
+    lines.concat(start.map { |command| "ExecStartPre=#{command}" })
+    lines << "ExecStartPost=+/usr/bin/systemctl --no-block start openbot-vnext-guest-ready.service"
+    lines.concat(stop.map { |command| "ExecStopPost=#{command}" })
+    lines.join("\n") + "\n"
+end
+
+abort "Usage: ruby build.rb OUTPUT_DIRECTORY [RECORDER_LOOPBACK_PORT ...]" if ARGV.empty?
+output = File.expand_path(ARGV.shift)
+abort "The output directory must be new." if File.exist?(output) || File.symlink?(output)
+recorder_ports = ARGV.map do |token|
+    abort "Invalid Recorder loopback port #{token.inspect}." unless token.match?(/\A[1-9]\d{0,4}\z/)
+    port = Integer(token, 10)
+    abort "Invalid Recorder loopback port #{port}." unless port.between?(1, 65535) && port != 4100
+    port
+end.uniq.sort
+abort "At most eight explicit Recorder loopback ports are supported." if recorder_ports.length > 8
+
+clang = ENV.fetch("OPENBOT_BPF_CLANG", "/opt/homebrew/opt/llvm/bin/clang")
+version, status = Open3.capture2e(clang, "--version")
+abort "This bundle requires LLVM #{LLVM_VERSION}." unless status.success? && version.match?(/clang version #{Regexp.escape(LLVM_VERSION)}\b/)
+lld = ENV.fetch("OPENBOT_BPF_LLD", "/opt/homebrew/bin/ld.lld")
+version, status = Open3.capture2e(lld, "--version")
+abort "This bundle requires LLD #{LLVM_VERSION}." unless status.success? && version.match?(/LLD #{Regexp.escape(LLVM_VERSION)}\b/)
+source = File.join(__dir__, "guest-policy.bpf.c")
+
+Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
+    root = File.join(temporary, "root")
+    object = File.join(temporary, "guest-policy.bpf.o")
+    options = [
+        "--target=bpfel", "-mcpu=v3", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-parameter", "-fdebug-compilation-dir=/openbot-qemu-guest",
+        "-fdebug-prefix-map=#{__dir__}=/openbot-qemu-guest"
+    ]
+    abort "The guest policy failed to compile." unless system(clang, *options, "-c", source, "-o", object)
+
+    reporter = File.join(temporary, "guest-ready")
+    reporter_flags = [
+        "--target=aarch64-linux-gnu", "--ld-path=#{lld}", "-std=c11", "-O2", "-nostdlib", "-static",
+        "-ffreestanding", "-fno-stack-protector", "-Werror", "-Wall", "-Wextra", "-Wl,-e,_start", "-Wl,--build-id=none"
+    ]
+    reporter_source = File.join(__dir__, "guest-ready.c")
+    abort "The guest reporter failed to compile." unless system(clang, *reporter_flags, reporter_source, "-o", reporter)
+    install(root, "#{ASSET_DIR}/guest-ready", File.binread(reporter), mode: 0o755)
+    install(root, "#{ASSET_DIR}/guest-policy.bpf.o", File.binread(object))
+    install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{STOCK_SHA256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
+    install(root, "#{ASSET_DIR}/resolv.conf", "nameserver 192.0.2.1\noptions use-vc timeout:2 attempts:1\n")
+    install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
+    install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))
+    install(root, "/etc/systemd/system/openbotvnext.slice",
+            "[Unit]\nDescription=OpenBot Desktop vNext Computer policy scope\n\n[Slice]\n")
+    install(root, "/etc/systemd/system/openbot-vnext-private-uplink.service", File.binread(File.join(__dir__, "uplink.service")))
+    install(root, "/etc/systemd/system/openbot-vnext-guest-ready.service", File.binread(File.join(__dir__, "guest-ready.service")))
+    install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports))
+    assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
+    manifest = {
+        "stockComputerSha256" => STOCK_SHA256,
+        "llvmVersion" => LLVM_VERSION,
+        "recorderLoopbackPorts" => recorder_ports,
+        "files" => assets.to_h { |path| [path, Digest::SHA256.file(File.join(root, path)).hexdigest] }
+    }
+    install(root, "#{ASSET_DIR}/manifest.json", JSON.pretty_generate(manifest) + "\n")
+    File.rename(root, output)
+end
