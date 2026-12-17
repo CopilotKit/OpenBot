@@ -1070,6 +1070,14 @@ deny-lists the address, retires the connector credentials they granted and their
 (see Linked accounts), and stops their Bots' computers. Reactivating them lifts a deny-list entry
 SCIM wrote, never one an administrator wrote.
 
+When the account of someone on the deny-list is deleted, the entry stays, and OpenBot adds a keyed
+hash of the address beside it: HMAC-SHA256 of the address, trimmed and lower-cased, under a key
+derived from `KEY_ENCRYPTION_KEY`. Sign-in refuses an address that matches either one. For now the
+address is kept too, so a server still on the previous version refuses it during an upgrade or after
+a rollback. A later version removes the address and keeps only the hash. If `KEY_ENCRYPTION_KEY`
+changes, those hashes stop matching. Entries for people who still have an account keep their address
+and aren't affected.
+
 ### Embedded sign-in
 
 An app that already signs its own people in can open OpenBot for them without a second login. These
