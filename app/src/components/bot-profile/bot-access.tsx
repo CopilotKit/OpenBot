@@ -553,7 +553,7 @@ function CheckRows({
         return (
           <Fragment key={`${via.source}:${via.team?.id ?? index}`}>
             {index > 0 ? <Separator /> : null}
-            <Item size="sm">
+            <Item data-source={via.source} size="sm">
               <ItemContent className="min-w-0">
                 <ItemTitle className="w-auto [overflow-wrap:anywhere]">
                   {words.who}
