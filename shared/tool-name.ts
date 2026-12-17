@@ -653,6 +653,17 @@ export function settingsAsk(
         }[String(asked)] ?? `change ${bot}'s routines and triggers`
       );
     }
+    // Bot Admin's Sharing, as its buttons say it, on the Bot its preview names (`change.bot`).
+    case "manage_bot_access": {
+      const bot = botNamed(target) || "a Bot";
+      return (
+        {
+          grant: `share ${bot}`,
+          remove: `remove someone's access to ${bot}`,
+          transfer: `give ${bot} a new owner`,
+        }[String(asked)] ?? `change who can use ${bot}`
+      );
+    }
     // Bot Admin's routine drafts: the box that drafts one from a description, Change on Posts in, and
     // Test, as Routines & triggers says them, on the Bot its preview names (`change.bot`).
     case "build_bot_routine": {

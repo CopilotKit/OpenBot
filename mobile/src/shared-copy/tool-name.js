@@ -7292,6 +7292,22 @@ function settingsAsk(tool, args, target) {
         resume: `turn on a routine or trigger on ${bot}`
       }[String(asked)] ?? `change ${bot}'s routines and triggers`;
     }
+    case "manage_bot_access": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        grant: `share ${bot}`,
+        remove: `remove someone's access to ${bot}`,
+        transfer: `give ${bot} a new owner`
+      }[String(asked)] ?? `change who can use ${bot}`;
+    }
+    case "build_bot_routine": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        draft: `draft a routine for ${bot}`,
+        change: `change a routine on ${bot}`,
+        test: `test a routine on ${bot}`
+      }[String(asked)] ?? `change ${bot}'s routines`;
+    }
     case "manage_enterprise_history":
       return {
         sync_now: "sync enterprise history now",

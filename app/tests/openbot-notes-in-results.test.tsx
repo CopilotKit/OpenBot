@@ -45,6 +45,7 @@ import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CALLS as BOT_ROUTINES_CALLS } from "./settings-tool-cards-bot-routines.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import { CALLS as BUILD_BOT_ROUTINE_CALLS } from "./settings-tool-cards-build-bot-routine.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
@@ -302,6 +303,21 @@ const GITHUB_SOURCE = {
 };
 
 const MORE_ANSWERS: { tool: string; result: string }[] = [
+  // Bot Admin's Sharing: who a Bot is shared with, the shape manage-bot-access-card.test.tsx draws.
+  {
+    tool: "manage_bot_access",
+    result: read({
+      action: "read",
+      bot: { id: "bot_scout", name: "Scout", avatarSeed: "scout-7" },
+      owner: { id: "maya", name: "Maya Chen" },
+      sharedWith: [
+        { type: "team", id: "sales", name: "Sales", role: "user" },
+        { type: "user", id: "ana", name: "Ana Ruiz", role: "bot_admin" },
+      ],
+      openToEveryone: false,
+      screen: { label: "Sharing", path: "/bots/bot_scout/sharing" },
+    }),
+  },
   // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
   { tool: "manage_shared_conversation", result: ADDED_RESULT },
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
@@ -676,6 +692,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...TASKS_CALLS,
     ...EVENT_WAKE_UP_CALLS,
     ...BOT_ROUTINES_CALLS,
+    ...BUILD_BOT_ROUTINE_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",
