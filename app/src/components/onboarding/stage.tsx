@@ -129,11 +129,11 @@ export function Stage({
           }}
         >
           {right}
-          {/* Let the calendar grow inside its own pane on wide windows and with the page on narrow ones. */}
+          {/* The iframe scrolls on wide windows. On narrow windows its height follows the content. */}
           {bookingPanel && (
             <motion.div
               animate={{ opacity: 1 }}
-              className="relative flex flex-col px-3 py-4 max-[22rem]:px-0 sm:px-4 lg:absolute lg:inset-0 lg:overflow-y-auto lg:overscroll-contain lg:p-6"
+              className="relative flex flex-col px-3 py-4 max-[22rem]:px-0 sm:px-4 lg:absolute lg:inset-0 lg:min-h-0 lg:p-6"
               data-booking-panel=""
               initial={reduced ? false : { opacity: 0 }}
               transition={{ duration: reduced ? 0 : 0.2, ease: SETTLE_EASE }}

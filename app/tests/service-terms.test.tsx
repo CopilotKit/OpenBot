@@ -1030,7 +1030,7 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 describe.skipIf(!asked)("Onboarding after accepting terms", () => {
   for (const engine of engines) {
     for (const window of [{ width: 1024, height: 640 }, PHONE]) {
-      test(`a tall Business calendar keeps its controls reachable at ${window.width}, in ${engine}`, async () => {
+      test(`a tall Business calendar has one scroll area at ${window.width}, in ${engine}`, async () => {
         const server = new FakeServer("toAgree");
         server.terms.acceptanceNeeded = false;
         const page = await open(
@@ -1082,8 +1082,8 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
               );
             }, ORIGIN);
           await expectSettled(() =>
-            frame.evaluate((element) => element.getBoundingClientRect().height),
-          ).toBe(1100);
+            pane.locator("[data-booking-calendar]").getAttribute("data-ready"),
+          ).toBe("");
           await style(page);
           const sizes = await pane.evaluate((element) => ({
             documentHeight: document.documentElement.scrollHeight,
@@ -1102,23 +1102,22 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           );
           if (window.width >= 1024) {
             expect(sizes.documentHeight).toBe(window.height);
-            expect(sizes.paneContent).toBeGreaterThan(sizes.paneHeight);
+            expect(sizes.paneContent).toBe(sizes.paneHeight);
             const after = await left.boundingBox();
             expect(after?.width).toBe(before?.width);
             expect(after?.y).toBe(before?.y);
+            const nextTime = content.getByRole("button", { name: "Next" });
+            await nextTime.click();
             expect(
-              await pane.evaluate((element) => {
-                element.scrollTop = element.scrollHeight;
-                return element.scrollTop;
-              }),
+              await nextTime.evaluate(() => globalThis.scrollY),
             ).toBeGreaterThan(0);
             expect(await page.evaluate(() => scrollY)).toBe(0);
-            await pane.evaluate((element) => {
-              element.scrollTop = 0;
-            });
+            expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
+            await nextTime.evaluate(() => globalThis.scrollTo(0, 0));
           } else {
             expect(sizes.documentHeight).toBeGreaterThan(window.height);
             expect(sizes.paneContent).toBe(sizes.paneHeight);
+            expect((await frame.boundingBox())?.height).toBe(1100);
           }
           expect((await frame.boundingBox())?.width).toBeGreaterThanOrEqual(
             320,

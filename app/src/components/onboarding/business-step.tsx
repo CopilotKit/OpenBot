@@ -3,6 +3,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { appConfig } from "@/lib/generated/application-config";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
+import { cn } from "@/lib/utils";
 import { BookingCalendar } from "./booking-calendar";
 import PrismaticBurst from "./prism-burst";
 import { Stage } from "./stage";
@@ -36,9 +37,14 @@ export function BusinessStep({ next, back }: StepProps) {
   }, [offer]);
 
   const bookingPanel = booking && (
-    <div className="m-auto flex w-full min-w-0 max-w-lg flex-col gap-3">
+    <div
+      className={cn(
+        "m-auto flex w-full min-w-0 max-w-lg flex-col gap-3",
+        offer === "calendar" && "lg:my-0 lg:min-h-0 lg:flex-1",
+      )}
+    >
       <h2
-        className="self-start rounded-md bg-background px-3 py-2 text-base font-semibold max-[22rem]:ml-3"
+        className="shrink-0 self-start rounded-md bg-background px-3 py-2 text-base font-semibold max-[22rem]:ml-3"
         ref={heading}
         tabIndex={-1}
       >
@@ -50,6 +56,7 @@ export function BusinessStep({ next, back }: StepProps) {
         </p>
       ) : (
         <BookingCalendar
+          fitDesktopPane
           onBooked={onBooked}
           onFailed={onFailed}
           place="onboarding"
