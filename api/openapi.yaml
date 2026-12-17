@@ -5057,6 +5057,56 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/share:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags:
+        - Conversations
+      operationId: sharePrivateAnswer
+      summary: Share a private answer with the conversation, or keep it
+      description: 'Share with the conversation a Bot''s answer worked out with the asker''s own apps (a reply whose private is set), or keep it to them. Only the person whose answer it is may decide: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still be shared; a shared one stays shared, and sharing it again changes nothing. Only once the answer is finished: one the Bot is still working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A line that isn''t a private answer is not found. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. Where the organization doesn''t have Bot admin, refused with 403 BOT_ADMIN_OFF.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharePrivateAnswerRequest'
+      responses:
+        '200':
+          description: The answer as everyone in the conversation now reads it, with its new state.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationTurnNotFound'
+        '409':
+          $ref: '#/components/responses/PrivateAnswerNotFinished'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -42729,6 +42779,19 @@ components:
         botId:
           type: string
           description: The Bot that is in the conversation.
+    SharePrivateAnswerRequest:
+      type: object
+      description: Whether the asker shares a private answer with the conversation.
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - share
+            - keep
+          description: share shows the answer to everyone in the conversation, and the conversation's Bots read it from then on; keep keeps it to the asker.
     DrawnComponent:
       type: object
       description: One gallery component a Bot drew in a message.
@@ -42868,6 +42931,44 @@ components:
         name:
           type: string
           description: The tool's name.
+    PrivateAnswerConnect:
+      type: object
+      description: 'For the person whose answer it is only: one of their own apps the Bot needed and they haven''t connected, so they can connect it and ask again.'
+      required:
+        - appId
+        - title
+      properties:
+        appId:
+          type: string
+          description: The app's id, as listApps names it.
+        title:
+          type: string
+          description: The app's name.
+    PrivateAnswer:
+      type: object
+      description: 'On a Bot''s reply in a shared conversation, an answer the Bot worked out with the asker''s own apps (their own Gmail, say), in a session only they reach. Only that person reads it until they share it with the conversation: for anyone else text is empty and steps, runId and connectApp are absent, until state is shared. Absent on every other reply, and where the organization doesn''t have Bot admin.'
+      required:
+        - personId
+        - state
+      properties:
+        personId:
+          type: string
+          description: Whose own apps the Bot used, and the only person who reads the answer until it is shared.
+        state:
+          type: string
+          x-extensible-enum:
+            - held
+            - kept
+            - shared
+          description: held is waiting for that person to share it or keep it to themselves; kept they kept it to themselves; shared everyone in the conversation reads it. Shared is final.
+        apps:
+          type: array
+          maxItems: 20
+          description: The names of the person's own apps the Bot used for it, as their app list names them.
+          items:
+            type: string
+        connectApp:
+          $ref: '#/components/schemas/PrivateAnswerConnect'
     ConversationMessage:
       type: object
       description: 'One thing said in a conversation: a person''s message, or one Bot''s reply.'
@@ -42975,6 +43076,8 @@ components:
           description: In a shared conversation, the tools a finished turn used, in order.
           items:
             $ref: '#/components/schemas/ConversationStep'
+        private:
+          $ref: '#/components/schemas/PrivateAnswer'
     ConversationMessagePage:
       type: object
       required:
@@ -66281,7 +66384,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SharedConversationRefused:
-      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question or decide its approval (CONVERSATION_ONLY_ASKER). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
+      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -66426,6 +66529,27 @@ components:
                 code: CONVERSATION_TURN_OVER
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PrivateAnswerNotFinished:
+      description: The Bot is still working out the private answer, so there is nothing to share or keep yet.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notFinished:
+              value:
+                type: https://open.bot/errors/private-answer-not-finished
+                title: Not finished yet.
+                status: 409
+                detail: The Bot is still working on that answer.
+                code: PRIVATE_ANSWER_NOT_FINISHED
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     ServiceUnavailable:
