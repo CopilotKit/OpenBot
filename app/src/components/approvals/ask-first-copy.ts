@@ -40,16 +40,25 @@ export {
   MODE_TITLE,
 } from "@openbot/shared/approval-settings-words";
 
+/*
+ * Ask before sets what would ask; the approval mode decides who answers (the server,
+ * approvals/auto-mode.ts `liftable`). FOUND IN TESTING (16 Dec 2026): "Choose Every change to
+ * approve routine edits" read as if the person answers them, and with Auto on the safety check
+ * does, so a tester read Auto as a way round Every change. So the row says who answers in each mode,
+ * as Cowork's own table does ("Needs approval": asks in Manual; in Auto "runs without asking you,
+ * unless an automated check flags the action", https://claude.com/docs/cowork/safety.md).
+ */
 export const ASK_BEFORE_DESCRIPTION =
-  "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.";
+  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change adds routine edits to your apps, websites, and files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
 
 /*
  * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a
  * safety check decide instead. What auto may decide is what the server lets it lift
  * (approvals/auto-mode.ts `liftable`): sending and posting, and the ordinary changes Ask before or
- * Auto-review would ask about. Deleting, sharing, paying and sign-in details ask in every mode.
+ * Auto-review would ask about. Deleting, sharing, paying, sign-in details, security settings, a
+ * rule that asks and a tool set to Always ask come to the person in every mode.
  */
 export const MODE_DESCRIPTION =
-  "In Auto, OpenBot's safety check approves safe steps for you, such as sending and posting. Bots still ask before deleting, sharing, paying, or changing sign-in details.";
+  "In Manual, Bots ask you. In Auto, OpenBot's safety check answers instead, for sending, posting, and routine edits. Deleting, sharing, paying, sign-in details, rules that ask, and tools set to Always ask still come to you.";
 
 export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
