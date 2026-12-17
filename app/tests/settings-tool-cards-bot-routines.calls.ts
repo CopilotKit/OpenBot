@@ -16,10 +16,12 @@ import { ranResult, readResult } from "./settings-tool-cards-skills.calls";
 const BOT = "sales-desk";
 const [ROUTINE, , TRIGGER] = getListBotRoutinesAndTriggersResponseMock().items;
 const PAUSED = getPauseBotRoutineOrTriggerResponseMock().item;
+/** The screen every answer names, as the server does. */
+const ROUTINES = [{ label: "Routines", path: `/bots/${BOT}/routines` }];
 
 /** The preview of pausing the Monday review, as the server words it. */
 export const PAUSE_CHANGE = {
-  summary: `Pause "Monday pipeline review" for everyone who uses this Bot`,
+  summary: `Pause Maya Chen's routine "Monday pipeline review" on Sales desk`,
   before: { item: ROUTINE },
   after: { item: PAUSED },
   changes: [{ label: "State", before: "On", after: "Paused" }],
@@ -44,6 +46,7 @@ export const CALLS: Call[] = [
     state: "done",
     result: readResult({
       botId: BOT,
+      screens: ROUTINES,
       ...getListBotRoutinesAndTriggersResponseMock(),
     }),
   },
@@ -71,7 +74,12 @@ export const CALLS: Call[] = [
       itemId: ROUTINE?.id,
     },
     state: "done",
-    result: ranResult({ botId: BOT, item: PAUSED, ...PAUSE_CHANGE }),
+    result: ranResult({
+      botId: BOT,
+      screens: ROUTINES,
+      item: PAUSED,
+      ...PAUSE_CHANGE,
+    }),
   },
   {
     id: "call-bot-routines-resume-refused",
@@ -100,6 +108,7 @@ export const CALLS: Call[] = [
     state: "done",
     result: readResult({
       botId: BOT,
+      screens: ROUTINES,
       item: TRIGGER,
       ...getListBotRoutineOrTriggerRunsResponseMock(),
     }),

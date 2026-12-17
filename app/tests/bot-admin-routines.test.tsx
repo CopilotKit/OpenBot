@@ -269,13 +269,12 @@ test("where Bot Admin is off, the list says the server's sentence and shows noth
   server.use(
     http.get(
       "*/api/v2/organizations/:organizationId/bots/:botId/routines-and-triggers",
-      () =>
-        problem("BOT_ADMIN_OFF", "Bot Admin isn't on for this organization."),
+      () => problem("BOT_ADMIN_OFF", "Bot Admin isn't available to you."),
     ),
   );
   const view = draw();
   expect((await view.findByRole("alert")).textContent).toBe(
-    "Bot Admin isn't on for this organization.",
+    "Bot Admin isn't available to you.",
   );
   expect(view.queryByRole("switch")).toBeNull();
 });
