@@ -68,6 +68,7 @@ export * from "./sessions/sessions.zod";
 export * from "./shared-use/shared-use.zod";
 export * from "./sign-in-requests/sign-in-requests.zod";
 export * from "./skills/skills.zod";
+export * from "./support-access/support-access.zod";
 export * from "./tasks/tasks.zod";
 export * from "./team-bots/team-bots.zod";
 export * from "./teams/teams.zod";
