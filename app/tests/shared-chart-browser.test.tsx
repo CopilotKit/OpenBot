@@ -335,7 +335,13 @@ async function drawnChart(page: Page) {
 
 async function shot(page: Page, name: string) {
   if (!shots) return;
-  await page.waitForTimeout(150);
+  // Taken once a frame has been drawn after what the test waited for, so the view is the one on screen.
+  await page.evaluate(
+    () =>
+      new Promise((drawn) =>
+        requestAnimationFrame(() => requestAnimationFrame(drawn)),
+      ),
+  );
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
