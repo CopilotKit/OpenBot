@@ -76,10 +76,11 @@ files in the first user message. Some adapters drop system messages, and every a
 model the person's message. Editing the role reaches the next message in an open conversation,
 said as replacing the earlier role.
 
-For an agent connected by its address, the working rules go there too, first in that block, and
-the system message carries who the Bot is and nothing more. Its own framework owns its system
-prompt, and OpenBot's rules play the part a CLAUDE.md file does. A harness OpenBot runs, and
-OpenBot's own Bots, keep the working rules in their system message.
+For an agent connected by its address, the working rules go in the conversation too, in a user
+message of their own just before the person's first message, and the system message carries who the
+Bot is and nothing more. Its own framework owns its system prompt, and OpenBot's rules play the part
+a CLAUDE.md file does. A harness OpenBot runs, and OpenBot's own Bots, keep the working rules in
+their system message.
 
 ## Instructions for every Bot
 
@@ -206,10 +207,11 @@ Endpoint registration uses target checks. Cloud metadata addresses are refused u
 
 Every run carries the Bot's standing message as the first message of `messages`, a system message
 with the id `standing-role:<bot id>`, once, including the runs that carry a turn on after one of
-OpenBot's tools answered: who the Bot is. OpenBot's working rules and the Bot's role, with the
-organization's instructions and the person's own, come at the front of the person's first message
-in a conversation, between `<conversation_instructions>` and `</conversation_instructions>`, and
-again only on a message where they changed. What the Bot may use comes on the person's message, between
+OpenBot's tools answered: who the Bot is. The Bot's role, with the organization's instructions and
+the person's own, comes at the front of the person's first message in a conversation, between
+`<conversation_instructions>` and `</conversation_instructions>`, and again only on a message where
+they changed. OpenBot's working rules come the same way in a user message of their own just before
+it, between `<openbot_working_rules>` and `</openbot_working_rules>`. What the Bot may use comes on the person's message, between
 `<your_tools>` and `</your_tools>`: on the conversation's first message, and again only when it
 changes ([What your agent is sent](agent-frameworks.md#what-your-agent-is-sent)). OpenBot's tools arrive in `tools`; when your agent
 calls one, it ends its run with the call unanswered, and OpenBot runs it and sends the result in
