@@ -87,8 +87,8 @@ with **Open conversation** beside it for the conversation it ran in. A goal's pa
 **Runs**. Or ask any of your Bots "how did
 my morning routine go?"; it reads the same runs with `list_routines`.
 
-Routine runs are not on your Chief of Staff's page: its **Made** tab lists the artifacts your Bots
-made for you, and **Done** under **Tasks** is what on that list was finished today. Both link here.
+Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
+you, and **Done** on **All tasks** is what on that list was finished today. Both link here.
 
 ## Creating one
 

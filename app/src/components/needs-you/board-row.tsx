@@ -1,4 +1,3 @@
-import { IconDots } from "@/components/icons";
 import {
   Fragment,
   type ReactNode,
@@ -6,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { IconDots } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -58,6 +58,9 @@ export function BoardRow({
   wholeDetail = false,
   readDetail = false,
   onSelect,
+  actionsBeside = false,
+  quiet = false,
+  actionsOnHover = false,
 }: {
   icon: ReactNode;
   /** Where a task's row stands, for finding it: "failed", "stopped", "working". */
@@ -91,6 +94,21 @@ export function BoardRow({
   readDetail?: boolean;
   /** A click on the text does this instead of opening the row in place. */
   onSelect?: () => void;
+  /**
+   * The answers stay on the right of the words at every width, as in the Needs you sheet, where the
+   * row is short (no detail) and a line of buttons under each row made the list twice as long.
+   */
+  actionsBeside?: boolean;
+  /**
+   * The Needs you sheet's row: no box round the icon, no divider, a regular-weight title on up to two
+   * lines and a soft fill on hover, so a long list reads as items, not as one block.
+   */
+  quiet?: boolean;
+  /**
+   * The answers show while the pointer or the focus is on the row (and always on a touch screen), so
+   * a list of the same "Work on it" and ✕ isn't a column of buttons down its right side.
+   */
+  actionsOnHover?: boolean;
 }) {
   const [opened, setOpened] = useState(false);
   const open = opened || openFromParent === true;
@@ -103,15 +121,24 @@ export function BoardRow({
   ));
   return (
     <div
-      className="@container/board-row flex flex-col gap-2 px-3.5 py-3"
+      className={cn(
+        "@container/board-row flex flex-col gap-2",
+        quiet
+          ? "group/board-row relative rounded-lg px-2.5 py-2 transition-colors focus-within:bg-muted hover:bg-muted"
+          : "px-3.5 py-3",
+      )}
       data-slot="item"
       data-task-state={state}
     >
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <span
           className={cn(
-            "flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-[13px] [&_svg]:size-4",
-            waiting && ["border-warning/30", statusFill.warning],
+            quiet
+              ? "mt-px flex size-5 shrink-0 items-center justify-center"
+              : [
+                  "flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-[13px] [&_svg]:size-4",
+                  waiting && ["border-warning/30", statusFill.warning],
+                ],
           )}
         >
           {icon}
@@ -127,6 +154,7 @@ export function BoardRow({
               <RowText
                 detail={detail}
                 open={open || wholeDetail || readDetail}
+                quiet={quiet}
                 title={title}
                 whole={wholeDetail}
               />
@@ -135,6 +163,7 @@ export function BoardRow({
             <RowText
               detail={detail}
               open={open || wholeDetail || readDetail}
+              quiet={quiet}
               title={title}
               whole={wholeDetail}
             />
@@ -155,9 +184,18 @@ export function BoardRow({
           <div
             className={cn(
               // Narrow: a line of its own, under the words (past the icon). Wide: on the right.
-              "flex min-w-0 basis-full items-center gap-1.5 pl-10 @[40rem]/board-row:shrink-0 @[40rem]/board-row:basis-auto @[40rem]/board-row:pl-0",
+              "flex min-w-0 items-center gap-1.5",
+              actionsBeside
+                ? "shrink-0"
+                : "basis-full pl-10 @[40rem]/board-row:shrink-0 @[40rem]/board-row:basis-auto @[40rem]/board-row:pl-0",
               // Folded and still too long, it wraps: nothing is ever cut off.
               folded ? "flex-wrap" : "flex-nowrap",
+              /*
+               * Over the end of the row, not beside it, so the title has the row's whole width at rest;
+               * on hover they fade in on the row's own fill, which fades out under the words' end.
+               */
+              actionsOnHover &&
+                "absolute inset-y-0 right-0 rounded-r-lg bg-linear-to-r from-transparent via-25% via-muted to-muted pr-2.5 pl-10 opacity-0 transition-opacity focus-within:opacity-100 group-hover/board-row:opacity-100 group-focus-within/board-row:opacity-100 pointer-coarse:static pointer-coarse:bg-none pointer-coarse:p-0 pointer-coarse:opacity-100",
             )}
             data-slot="item-actions"
             ref={actionLine}
@@ -303,21 +341,28 @@ function RowText({
   detail,
   open,
   whole,
+  quiet = false,
 }: {
   title: ReactNode;
   detail?: string | null;
   open: boolean;
   whole: boolean;
+  quiet?: boolean;
 }) {
   return (
     <>
       <span
         className={cn(
-          "block font-medium text-sm leading-snug",
-          // Read in full where the row is narrow; cut to a line beside its actions where it is wide.
-          open
-            ? "line-clamp-none"
-            : "line-clamp-none @[40rem]/board-row:line-clamp-1",
+          "block text-sm leading-snug",
+          quiet
+            ? "line-clamp-2 font-normal"
+            : [
+                "font-medium",
+                // Read in full where the row is narrow; cut to a line beside its actions where it is wide.
+                open
+                  ? "line-clamp-none"
+                  : "line-clamp-none @[40rem]/board-row:line-clamp-1",
+              ],
         )}
         data-slot="item-title"
       >
