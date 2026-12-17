@@ -79,11 +79,11 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
     actions: "read",
     issues: "read",
   });
-  expect(gate.outputs?.flaky_tests).toBe(
-    expression("steps.flaky.outputs.list"),
-  );
+  // The tests set aside go to `release tests` as a file in the run's artifact, never as an output.
+  expect(gate.outputs?.flaky_tests).toBeUndefined();
   const read = (gate.steps ?? []).find((step) => step.id === "flaky");
   expect(read?.if).toBe("steps.decide.outputs.mode == 'tests'");
+  expect(read?.with?.artifact).toBe("flaky-tests-quarantine");
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
   expect(decide?.run).toBe('bun scripts/release-ci-gate.ts "$GITHUB_SHA"');
