@@ -16641,7 +16641,7 @@ paths:
         - Product events
       operationId: recordFirstTouch
       summary: Record which visit to OpenBot's website brought a new OpenBot Desktop installation
-      description: 'Tell OpenBot Cloud which visit to OpenBot''s website brought a new OpenBot Desktop installation, so the installation''s later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website''s welcome page once with the installation''s random usage-data id. The page sends that id here, with the first visit it kept, only while the person accepts the website''s tracking: with tracking off it sends nothing, and with tracking on and no visit kept it sends the id alone, so installations no campaign brought are counted too. Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation''s first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report is kept for 30 days, joined or not, then deleted. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website''s own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.'
+      description: 'Tell OpenBot Cloud which visit to OpenBot''s website brought a new OpenBot Desktop installation, so the installation''s later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website''s welcome page once with the installation''s random usage-data id. The page sends that id here, with the first visit it kept, only while the person accepts the website''s tracking: with tracking off it sends nothing, and with tracking on and no visit kept it sends the id alone, so installations no campaign brought are counted too. Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation''s first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry. A report that arrives after the installation''s sign-in is joined only by a later sign-in that reports the same installation, within the report''s 30 days. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report is kept for 30 days, joined or not, then deleted. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website''s own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.'
       security: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -16665,7 +16665,7 @@ paths:
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/FirstTouchOriginRefused'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -54834,43 +54834,51 @@ components:
         gclid:
           type: string
           minLength: 1
-          maxLength: 512
-          description: Google Ads' click id, `gclid`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' click id, `gclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         gbraid:
           type: string
           minLength: 1
-          maxLength: 512
-          description: Google Ads' app click id, `gbraid`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' app click id, `gbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         wbraid:
           type: string
           minLength: 1
-          maxLength: 512
-          description: Google Ads' web click id, `wbraid`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' web click id, `wbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         fbclid:
           type: string
           minLength: 1
-          maxLength: 512
-          description: Meta's click id, `fbclid`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Meta''s click id, `fbclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         liFatId:
           type: string
           minLength: 1
-          maxLength: 512
-          description: LinkedIn's click id, `li_fat_id`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'LinkedIn''s click id, `li_fat_id`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         rdtCid:
           type: string
           minLength: 1
-          maxLength: 512
-          description: Reddit's click id, `rdt_cid`.
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Reddit''s click id, `rdt_cid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
         landingPath:
           type: string
           minLength: 1
-          maxLength: 512
-          description: The path of the page the visit landed on, without its query.
+          maxLength: 256
+          pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$
+          description: 'The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path''s own (the website keeps no other).'
         referrerHost:
           type: string
           minLength: 1
           maxLength: 253
-          description: The host of the site the visit came from, if any.
+          pattern: ^[A-Za-z0-9.-]+$
+          description: 'The host name of the site the visit came from, if any: letters, digits, `.` and `-` only, never a path, port or address.'
         firstSeenAt:
           type: string
           format: date-time
@@ -77079,6 +77087,27 @@ components:
                 detail: This receipt isn't here. Receipts are kept for 30 days.
                 code: NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    FirstTouchOriginRefused:
+      description: The request came from a browser on a site other than OpenBot's website (PERMISSION_DENIED). Nothing in it was read or kept. A request with no Origin (no browser) is not refused for this.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
                 retryable: false
                 requestId: req_example
                 traceId: trace_example

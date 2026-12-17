@@ -102,6 +102,80 @@ test("the address takes only POST, with an Idempotency-Key and no sign-in, and a
   for (const code of ["401", "404"])
     expect(Object.keys(operation.responses)).not.toContain(code);
   expect(Object.keys(operation.responses)).toContain("429");
+  // The 403 is the origin's own, not the shared one about roles, sign-in or account deletion.
+  expect(operation.responses["403"]).toEqual({
+    $ref: "#/components/responses/FirstTouchOriginRefused",
+  });
+  expect(
+    JSON.stringify(spec.components.responses.FirstTouchOriginRefused),
+  ).toContain("Only OpenBot's website may send this from a browser.");
+  // The body's budget is published, and a body over it is refused with 413.
+  expect(Object.keys(operation.responses)).toContain("413");
+  expect(operation.description).toContain("4 KiB (4,096 bytes of UTF-8 JSON)");
+});
+
+test("each click id, the landing path and the referring host keep only the characters the website keeps", () => {
+  const body = (firstTouch: Record<string, unknown>) =>
+    RecordFirstTouchBody.strict().safeParse({
+      installationId: INSTALLATION,
+      firstTouch,
+    }).success;
+  const CONTROL = ["a\u0000b", "line\nbreak", "del\u007f", "c1\u0085"];
+  for (const id of [
+    "gclid",
+    "gbraid",
+    "wbraid",
+    "fbclid",
+    "liFatId",
+    "rdtCid",
+  ]) {
+    // What the website keeps of a click id (open.bot's first-touch CLICK_ID rule).
+    for (const kept of ["Cj0KCQiA-x_y.z~1", "x".repeat(256)])
+      expect(body({ [id]: kept })).toBe(true);
+    for (const refused of [
+      ...CONTROL,
+      "x".repeat(257),
+      "has space",
+      "a/b",
+      "a@b",
+      "é",
+    ])
+      expect(body({ [id]: refused })).toBe(false);
+  }
+  // A path of the page, never its query or fragment, nor a page on another site.
+  for (const kept of [
+    "/",
+    "/download",
+    "/de/blog/2026/what's-new",
+    "/a:b@c;d=e,f+g%20",
+  ])
+    expect(body({ landingPath: kept })).toBe(true);
+  for (const refused of [
+    ...CONTROL.map((value) => `/${value}`),
+    "/download?token=secret",
+    "/page#section",
+    "download",
+    "https://open.bot/download",
+    "/with space",
+    `/${"x".repeat(256)}`,
+  ])
+    expect(body({ landingPath: refused })).toBe(false);
+  // A host name, never an address, a path or a port.
+  for (const kept of [
+    "www.google.com",
+    "news.ycombinator.com",
+    "t.co",
+    "xn--caf-dma.example",
+  ])
+    expect(body({ referrerHost: kept })).toBe(true);
+  for (const refused of [
+    ...CONTROL,
+    "visitor@example.com",
+    "example.com/path",
+    "example.com:8080",
+    "exa mple.com",
+  ])
+    expect(body({ referrerHost: refused })).toBe(false);
 });
 
 test("the body is the installation's version 4 UUID, and what the website kept, and nothing else", () => {
@@ -195,7 +269,7 @@ test("the visit holds its campaign tags and click ids, bounded, never empty, and
       continue;
     }
     expect(field.minLength).toBe(1);
-    expect(field.maxLength).toBeLessThanOrEqual(512);
+    expect(field.maxLength).toBeLessThanOrEqual(256);
   }
   const body = (firstTouch: Record<string, unknown>) =>
     RecordFirstTouchBody.strict().safeParse({

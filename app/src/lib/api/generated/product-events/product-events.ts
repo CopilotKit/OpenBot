@@ -12,6 +12,7 @@ import type {
 import type {
   AppError,
   DesktopInstallation,
+  FirstTouchOriginRefusedResponse,
   FirstTouchReport,
   ForbiddenResponse,
   IdempotencyConflictResponse,
@@ -330,7 +331,7 @@ export const getRecordFirstTouchUrl = () => {
 };
 
 /**
- * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only while the person accepts the website's tracking: with tracking off it sends nothing, and with tracking on and no visit kept it sends the id alone, so installations no campaign brought are counted too. Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report is kept for 30 days, joined or not, then deleted. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only while the person accepts the website's tracking: with tracking off it sends nothing, and with tracking on and no visit kept it sends the id alone, so installations no campaign brought are counted too. Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry. A report that arrives after the installation's sign-in is joined only by a later sign-in that reports the same installation, within the report's 30 days. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report is kept for 30 days, joined or not, then deleted. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
  * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
  */
 export const recordFirstTouch = async (
@@ -377,7 +378,7 @@ export const getRecordFirstTouchMutationKey = () =>
 export const getRecordFirstTouchMutationOptions = <
   TError =
     | InvalidRequestResponse
-    | ForbiddenResponse
+    | FirstTouchOriginRefusedResponse
     | PayloadTooLargeResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -424,7 +425,7 @@ export type RecordFirstTouchMutationResult = NonNullable<
 export type RecordFirstTouchMutationBody = FirstTouchReport;
 export type RecordFirstTouchMutationError =
   | InvalidRequestResponse
-  | ForbiddenResponse
+  | FirstTouchOriginRefusedResponse
   | PayloadTooLargeResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -440,7 +441,7 @@ export type RecordFirstTouchMutationVariables = {
 export const useRecordFirstTouch = <
   TError =
     | InvalidRequestResponse
-    | ForbiddenResponse
+    | FirstTouchOriginRefusedResponse
     | PayloadTooLargeResponse
     | TooManyRequestsResponse
     | ServerErrorResponse

@@ -42,51 +42,59 @@ export interface FirstTouch {
    */
   utmContent?: string;
   /**
-   * Google Ads' click id, `gclid`.
+   * Google Ads' click id, `gclid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   gclid?: string;
   /**
-   * Google Ads' app click id, `gbraid`.
+   * Google Ads' app click id, `gbraid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   gbraid?: string;
   /**
-   * Google Ads' web click id, `wbraid`.
+   * Google Ads' web click id, `wbraid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   wbraid?: string;
   /**
-   * Meta's click id, `fbclid`.
+   * Meta's click id, `fbclid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   fbclid?: string;
   /**
-   * LinkedIn's click id, `li_fat_id`.
+   * LinkedIn's click id, `li_fat_id`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   liFatId?: string;
   /**
-   * Reddit's click id, `rdt_cid`.
+   * Reddit's click id, `rdt_cid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~-]+$
    */
   rdtCid?: string;
   /**
-   * The path of the page the visit landed on, without its query.
+   * The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path's own (the website keeps no other).
    * @minLength 1
-   * @maxLength 512
+   * @maxLength 256
+   * @pattern ^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$
    */
   landingPath?: string;
   /**
-   * The host of the site the visit came from, if any.
+   * The host name of the site the visit came from, if any: letters, digits, `.` and `-` only, never a path, port or address.
    * @minLength 1
    * @maxLength 253
+   * @pattern ^[A-Za-z0-9.-]+$
    */
   referrerHost?: string;
   /** When the website first saw the visit. */
