@@ -515,7 +515,6 @@ export * from "./botIsolated";
 export * from "./botIsolationOffReason";
 export * from "./botKey";
 export * from "./botLearned";
-export * from "./botLearnedForbiddenResponse";
 export * from "./botLearnedPerson";
 export * from "./botLearnedSkill";
 export * from "./botLearnedSkillFilesItem";

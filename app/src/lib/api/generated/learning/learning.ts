@@ -25,8 +25,8 @@ import type {
   ApprovePersonLearningProposalParams,
   ApproveSkillSharingHeaders,
   AutomaticLearningOffResponse,
+  BotAdminRefusedResponse,
   BotLearned,
-  BotLearnedForbiddenResponse,
   BotLearnedSkill,
   BotLearnedSkillNameTakenResponse,
   BotLearnedSkillNotFoundResponse,
@@ -7288,7 +7288,7 @@ export const getGetBotLearnedQueryOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7335,7 +7335,7 @@ export type GetBotLearnedQueryResult = NonNullable<
 export type GetBotLearnedQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
-  | BotLearnedForbiddenResponse
+  | BotAdminRefusedResponse
   | BotNotFoundResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -7347,7 +7347,7 @@ export function useGetBotLearned<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7379,7 +7379,7 @@ export function useGetBotLearned<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7411,7 +7411,7 @@ export function useGetBotLearned<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7439,7 +7439,7 @@ export function useGetBotLearned<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7517,7 +7517,7 @@ export const getGetBotLearnedSkillQueryOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7584,7 +7584,7 @@ export type GetBotLearnedSkillQueryResult = NonNullable<
 export type GetBotLearnedSkillQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
-  | BotLearnedForbiddenResponse
+  | BotAdminRefusedResponse
   | BotLearnedSkillNotFoundResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -7596,7 +7596,7 @@ export function useGetBotLearnedSkill<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7634,7 +7634,7 @@ export function useGetBotLearnedSkill<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7672,7 +7672,7 @@ export function useGetBotLearnedSkill<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7706,7 +7706,7 @@ export function useGetBotLearnedSkill<
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -7812,7 +7812,7 @@ export const getEditBotLearnedSkillMutationOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | IdempotencyConflictResponse
     | TooManyRequestsResponse
@@ -7871,7 +7871,7 @@ export type EditBotLearnedSkillMutationBody = EditBotLearnedSkillRequest;
 export type EditBotLearnedSkillMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
-  | BotLearnedForbiddenResponse
+  | BotAdminRefusedResponse
   | BotLearnedSkillNotFoundResponse
   | IdempotencyConflictResponse
   | TooManyRequestsResponse
@@ -7894,7 +7894,7 @@ export const useEditBotLearnedSkill = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | IdempotencyConflictResponse
     | TooManyRequestsResponse
@@ -7983,7 +7983,7 @@ export const getForgetBotLearnedSkillMutationOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | IdempotencyConflictResponse
     | TooManyRequestsResponse
@@ -8041,7 +8041,7 @@ export type ForgetBotLearnedSkillMutationResult = NonNullable<
 export type ForgetBotLearnedSkillMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
-  | BotLearnedForbiddenResponse
+  | BotAdminRefusedResponse
   | BotLearnedSkillNotFoundResponse
   | IdempotencyConflictResponse
   | TooManyRequestsResponse
@@ -8063,7 +8063,7 @@ export const useForgetBotLearnedSkill = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | IdempotencyConflictResponse
     | TooManyRequestsResponse
@@ -8150,7 +8150,7 @@ export const getMoveBotLearnedSkillMutationOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | BotLearnedSkillNameTakenResponse
     | TooManyRequestsResponse
@@ -8206,7 +8206,7 @@ export type MoveBotLearnedSkillMutationResult = NonNullable<
 export type MoveBotLearnedSkillMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
-  | BotLearnedForbiddenResponse
+  | BotAdminRefusedResponse
   | BotLearnedSkillNotFoundResponse
   | BotLearnedSkillNameTakenResponse
   | TooManyRequestsResponse
@@ -8227,7 +8227,7 @@ export const useMoveBotLearnedSkill = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
-    | BotLearnedForbiddenResponse
+    | BotAdminRefusedResponse
     | BotLearnedSkillNotFoundResponse
     | BotLearnedSkillNameTakenResponse
     | TooManyRequestsResponse

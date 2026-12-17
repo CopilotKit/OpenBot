@@ -27895,7 +27895,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotLearnedForbidden'
+          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotNotFound'
         '429':
@@ -27943,7 +27943,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotLearnedForbidden'
+          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotLearnedSkillNotFound'
         '429':
@@ -28002,7 +28002,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotLearnedForbidden'
+          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotLearnedSkillNotFound'
         '409':
@@ -28039,7 +28039,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotLearnedForbidden'
+          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotLearnedSkillNotFound'
         '409':
@@ -28081,7 +28081,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotLearnedForbidden'
+          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotLearnedSkillNotFound'
         '409':
@@ -72575,38 +72575,6 @@ components:
                 detail: This skill has no name OpenBot can record, so it can't be approved here.
                 code: LEARNING_PROPOSAL_UNNAMED
                 category: validation
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    BotLearnedForbidden:
-      description: Bot Admin isn't offered here (`BOT_ADMIN_OFF`), or the caller may not read or change this part of the Bot's `learned/` folder (`PERMISSION_DENIED`).
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            'off':
-              value:
-                type: https://open.bot/errors/bot-admin-off
-                title: Bot Admin isn't available.
-                status: 403
-                detail: Bot Admin isn't available in this organization.
-                code: BOT_ADMIN_OFF
-                category: permission
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            denied:
-              value:
-                type: https://open.bot/errors/permission-denied
-                title: Permission denied.
-                status: 403
-                detail: Only someone who can change this Bot can do this.
-                code: PERMISSION_DENIED
-                category: permission
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
