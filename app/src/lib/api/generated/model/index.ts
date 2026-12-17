@@ -1412,6 +1412,8 @@ export * from "./learningUnavailableResponse";
 export * from "./learningUnreachableResponse";
 export * from "./leaveArtifactPresenceHeaders";
 export * from "./leaveConversationPresenceHeaders";
+export * from "./licence";
+export * from "./licenceUnavailableResponse";
 export * from "./limitParameter";
 export * from "./linearTriggerConfig";
 export * from "./linearTriggerConfigKind";
