@@ -46,13 +46,16 @@ const { run } = fake;
 const TRIGGER = 5000;
 const NEWER = "9".repeat(40);
 
-function supersede(runs: FakeRun[]) {
+function supersede(
+  runs: FakeRun[],
+  head: { sha?: string; branch?: string } = {},
+) {
   const env = stepEnv(step, {
     "github.token": "token",
     "github.repository": REPOSITORY,
     "github.event.workflow_run.id": String(TRIGGER),
-    "github.event.workflow_run.head_sha": NEWER,
-    "github.event.workflow_run.head_branch": ours.head_branch,
+    "github.event.workflow_run.head_sha": head.sha ?? NEWER,
+    "github.event.workflow_run.head_branch": head.branch ?? ours.head_branch,
   });
   return fake.bash(step?.run ?? "", env, runs);
 }
@@ -91,6 +94,19 @@ describe("a newer head's run ends the older heads' runs", () => {
     expect(ended?.jobs?.find((one) => one.name === "verify")?.conclusion).toBe(
       "cancelled",
     );
+  });
+
+  test("a branch name or commit that could break out of the run filter is refused, and nothing is listed or cancelled", () => {
+    // A branch name may hold a quote (git check-ref-format allows it); it goes into the jq filter.
+    for (const head of [
+      { branch: 'x" or true or "' },
+      { branch: "x\\" },
+      { sha: '" or true or "' },
+    ]) {
+      const after = supersede([stale(100, "ci.yml")], head);
+      expect(after.lists).toBe(0);
+      expect(after.forceCancelled).toEqual([]);
+    }
   });
 
   test("with no older head's run left, it does nothing", () => {

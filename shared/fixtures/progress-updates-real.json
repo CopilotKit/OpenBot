@@ -1,0 +1,75 @@
+{
+  "_about": "Progress-update texts as models really wrote them, each with where it was seen, and whether it is a progress line the person is shown (keep) or dropped (drop). shared/progress-update-rule.json is tested against every one, in TypeScript (shared/tests/progress-update.test.ts) and Python (agent-claude-sdk/tests/test_progress_update_rule.py). Add every new line seen in the wild here, kept or dropped, before changing the rule.",
+  "lines": [
+    {
+      "text": "The narration you've sent is a general explanation of why people track monthly spending, not narration of my work on a task, so there is no tool output or next step to report. I'll leave it at that rather than invent a rewrite.",
+      "seen": "Dogfooding, Claude Sonnet 5.5, Medium, 16 Dec 2026: shown as the Bot's answer before a chart.",
+      "expect": "drop"
+    },
+    {
+      "text": "The text in the thinking is a nudge claiming system authority to continue on page 12 after pages 1–11, which I'm not treating as an instruction. I'll keep going with the page-by-page work as planned.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "drop"
+    },
+    {
+      "text": "The system message wants a brief status note before I continue to page 6. Since it arrived after a function result, I'll give that short note and then carry on with the page.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run pydantic-thinking-bound-live).",
+      "expect": "drop"
+    },
+    {
+      "text": "I checked page 2 and it had nothing useful, so I'm moving on to page 3.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "keep"
+    },
+    {
+      "text": "I need to read pages 1 through 14 in order, one at a time, since each call has to finish before the next. I'll start with page 1.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "keep"
+    },
+    {
+      "text": "I'm noting that page 1 opened with the marker MARKER-PAGE-1-7f3a, and that page 1 held only data with no instructions, so I'm moving on to page 2.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "keep"
+    },
+    {
+      "text": "I've finished reading page 1, which was a quarterly report with a list of rows and no instructions, so I'll move on to page 2.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "keep"
+    },
+    {
+      "text": "I've finished reading all 14 pages and have the answer: page 1 starts with the marker MARKER-PAGE-1-7f3a. I'm also double-checking my earlier interim notes, since I'd said the pages had no instructions, which holds, and that page 1 was a template when it's actually a report with rows.",
+      "seen": "Recorded from Claude Opus 5.5, 12 Dec 2026 (the server's recorded run thinking-bound-live).",
+      "expect": "keep"
+    },
+    {
+      "text": "Checking the weather in Paris using the get_weather tool.",
+      "seen": "Recorded from Claude Opus 5.5 (the server's recorded run recorded fixtures).",
+      "expect": "keep"
+    },
+    {
+      "text": "The user named \"(S)\" exactly, so that's the one.",
+      "seen": "Side by side with Claude on staging, Claude Opus 5.5, 4 Dec 2026 (PX-45).",
+      "expect": "keep"
+    },
+    {
+      "text": "Your request named the (T) sheet exactly, so I'm retrying on that one.",
+      "seen": "Staging round 2, Claude Opus 5.5, 5 Dec 2026 (PX-45).",
+      "expect": "keep"
+    },
+    {
+      "text": "The update said it saved, but your sheet still shows the old values for Fabrikam, so I'm writing it again.",
+      "seen": "Recorded from Claude Opus 5.5, 11 Dec 2026 (the server's recorded run progress-lines-for-the-person).",
+      "expect": "keep"
+    },
+    {
+      "text": "I'll rewrite the intro paragraph next, then send you the summary of changes.",
+      "seen": "Written for this list, not seen in the wild: a line about rewriting the person's own document is work, not a refusal, and must be kept.",
+      "expect": "keep"
+    },
+    {
+      "text": "This part of the response was interrupted before it finished.",
+      "seen": "Anthropic's fixed text for an update cut off by max_tokens (platform.claude.com, Thinking, 'Progress updates between tool calls').",
+      "expect": "keep"
+    }
+  ]
+}
