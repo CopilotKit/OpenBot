@@ -1399,6 +1399,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationMessage'
+              examples:
+                shared:
+                  $ref: '#/components/examples/SharedPrivateAnswerExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '403':
@@ -7228,6 +7231,9 @@ components:
     SentConversationMessageExample:
       summary: "A message waiting for its answer."
       value: {"id": "m1", "queued": true}
+    SharedPrivateAnswerExample:
+      summary: "An answer from the asker's own Gmail, now shared with the conversation."
+      value: {"id": "m2", "role": "bot", "personId": "usr_9b1c6f0e", "botId": "general-assistant", "text": "You have two unread emails from Acme about the renewal.", "status": "completed", "createdAt": "2026-11-14T12:00:20.000Z", "private": {"personId": "usr_9b1c6f0e", "state": "shared", "apps": ["Gmail"]}}
     CarryOnConversationRequestExample:
       summary: "Slack was connected from the Bot's card."
       value: {"botId": "general-assistant", "apps": ["Slack"], "toolCallIds": ["call_7Qm2"]}

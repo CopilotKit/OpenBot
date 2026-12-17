@@ -5125,6 +5125,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationMessage'
+              examples:
+                shared:
+                  $ref: '#/components/examples/SharedPrivateAnswerExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -21207,7 +21210,6 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway:
-  /api/v2/organizations/{organizationId}/bots/{botId}/access:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/BotId'
@@ -21217,10 +21219,6 @@ paths:
       operationId: getBotModelGateway
       summary: Read whether a connected Bot runs on this OpenBot's models
       description: Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
-        - Bot access
-      operationId: getBotAccess
-      summary: Read who has access to a Bot
-      description: Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -21230,7 +21228,6 @@ paths:
       responses:
         '200':
           description: Whether the Bot runs on this OpenBot's models.
-          description: The Bot's access.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -21249,17 +21246,12 @@ paths:
                   $ref: '#/components/examples/BotModelGatewayNotDeclared'
                 notApplicable:
                   $ref: '#/components/examples/BotModelGatewayNotApplicable'
-                $ref: '#/components/schemas/BotAccess'
-              examples:
-                shared:
-                  $ref: '#/components/examples/BotAccessExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/BotForbidden'
-          $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotNotFound'
         '429':
@@ -21274,6 +21266,104 @@ paths:
       operationId: updateBotModelGateway
       summary: Let a connected Bot run on this OpenBot's models, or stop it
       description: 'Turn on or off whether a connected Bot may call the organization''s models through OpenBot. While it is on and the Bot''s address says it can, each run of the Bot is sent the run''s model and a short-lived credential for OpenBot''s model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot''s address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotModelGatewayInput'
+            examples:
+              turnOn:
+                value:
+                  'on': true
+              turnOff:
+                value:
+                  'on': false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModelGateway'
+              examples:
+                inUse:
+                  $ref: '#/components/examples/BotModelGatewayInUse'
+                'off':
+                  $ref: '#/components/examples/BotModelGatewayOff'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotModelGatewayConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/access:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot access
+      operationId: getBotAccess
+      summary: Read who has access to a Bot
+      description: Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's access.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccess'
+              examples:
+                shared:
+                  $ref: '#/components/examples/BotAccessExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/access/grants/{principalType}/{principalId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -21298,17 +21388,6 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BotModelGatewayInput'
-            examples:
-              turnOn:
-                value:
-                  'on': true
-              turnOff:
-                value:
-                  'on': false
-      responses:
-        '200':
-          description: The switch, as saved.
               $ref: '#/components/schemas/BotAccessGrantRequest'
             examples:
               botAdmin:
@@ -21325,12 +21404,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotModelGateway'
-              examples:
-                inUse:
-                  $ref: '#/components/examples/BotModelGatewayInUse'
-                'off':
-                  $ref: '#/components/examples/BotModelGatewayOff'
                 $ref: '#/components/schemas/BotAccess'
               examples:
                 shared:
@@ -21340,11 +21413,6 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/AdminOnly'
-        '404':
-          $ref: '#/components/responses/BotNotFound'
-        '409':
-          $ref: '#/components/responses/BotModelGatewayConflict'
           $ref: '#/components/responses/BotAdminRefused'
         '404':
           $ref: '#/components/responses/BotAccessNotFound'
@@ -45724,6 +45792,10 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        audience:
+          $ref: '#/components/schemas/ConversationAudience'
+        access:
+          $ref: '#/components/schemas/ConversationMemberAccess'
     FirstRunStart:
       type: object
       required:
@@ -45739,11 +45811,6 @@ components:
         body:
           description: The runtime's JSON answer, as it gave it.
     CreatedConversation:
-        audience:
-          $ref: '#/components/schemas/ConversationAudience'
-        access:
-          $ref: '#/components/schemas/ConversationMemberAccess'
-    ConversationResponse:
       type: object
       required:
         - conversation
@@ -57981,14 +58048,6 @@ components:
       required:
         - id
         - name
-    BotAccessOwner:
-      type: object
-      description: The person who owns a Bot. They always have full access to it.
-      required:
-        - id
-        - name
-        - email
-        - image
       properties:
         id:
           type: string
@@ -58043,6 +58102,22 @@ components:
         'on':
           type: boolean
           description: True to let the Bot run on this OpenBot's models, false to stop it.
+    BotAccessOwner:
+      type: object
+      description: The person who owns a Bot. They always have full access to it.
+      required:
+        - id
+        - name
+        - email
+        - image
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type:
+            - string
+            - 'null'
           description: What OpenBot calls them. Null until they choose.
         email:
           type: string
@@ -73283,8 +73358,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SharedConversationRefused:
-      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question or decide its approval (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
-      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
+      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -77383,8 +77457,6 @@ components:
                 traceId: trace_example
     BotModelGatewayConflict:
       description: 'The Bot isn''t a connected Bot: it comes with OpenBot, or OpenBot runs it, so it already uses OpenBot''s models. Or the Idempotency-Key was already used for a different request.'
-    BotAdminRefused:
-      description: Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), or the caller isn't the Bot's owner, one of its Bot admins or an admin of the organization (BOT_ACCESS_FORBIDDEN), or holds no role here (PERMISSION_DENIED), as Forbidden says.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -77411,6 +77483,20 @@ components:
                 status: 409
                 detail: That Idempotency-Key was used for a different request.
                 code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAdminRefused:
+      description: Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), or the caller isn't the Bot's owner, one of its Bot admins or an admin of the organization (BOT_ACCESS_FORBIDDEN), or holds no role here (PERMISSION_DENIED), as Forbidden says.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
             'off':
               value:
                 type: https://open.bot/errors/bot-admin-off
@@ -83553,6 +83639,21 @@ components:
       summary: The Bot that was added.
       value:
         botId: research-assistant
+    SharedPrivateAnswerExample:
+      summary: An answer from the asker's own Gmail, now shared with the conversation.
+      value:
+        id: m2
+        role: bot
+        personId: usr_9b1c6f0e
+        botId: general-assistant
+        text: You have two unread emails from Acme about the renewal.
+        status: completed
+        createdAt: '2026-11-14T12:00:20.000Z'
+        private:
+          personId: usr_9b1c6f0e
+          state: shared
+          apps:
+            - Gmail
     ConversationMessagePageExample:
       summary: A person's message and a Bot's reply, newest first.
       value:

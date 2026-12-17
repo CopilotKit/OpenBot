@@ -28,7 +28,6 @@ import { ChatGoogle } from "@langchain/google";
 import { appNoteMessage } from "./app-notes.ts";
 import { firstCallReport } from "./context-room.ts";
 import { forGemini } from "./history.ts";
-import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
 import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
