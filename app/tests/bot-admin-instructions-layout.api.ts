@@ -116,7 +116,7 @@ export const MODELS: BotModels = {
   botId: DEAL_DESK.id,
   defaultModel: "openai/gpt-6.1-terra",
   allowed: "some",
-  models: ["openai/gpt-6.1-terra", "openai/gpt-6.1-pro"],
+  models: ["openai/gpt-6.1-terra", "openai/gpt-6.2-sol"],
   chosenHere: true,
 };
 

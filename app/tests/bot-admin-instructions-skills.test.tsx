@@ -464,20 +464,20 @@ test("Allowed models saves only the models ticked, with the default always among
     view.container.querySelector(
       `[data-model="${name}"] [role="checkbox"]`,
     ) as HTMLElement;
-  await waitFor(() => expect(pick("openai/gpt-6.1-pro")).not.toBeNull());
+  await waitFor(() => expect(pick("openai/gpt-6.2-sol")).not.toBeNull());
   // The default is ticked and can't be unticked.
   const fallback = pick("openai/gpt-6.1-terra");
   expect(fallback.getAttribute("aria-checked")).toBe("true");
   expect(fallback.hasAttribute("data-disabled")).toBe(true);
 
-  await click(pick("openai/gpt-6.1-pro"));
+  await click(pick("openai/gpt-6.2-sol"));
   await click(view.getByRole("button", { name: "Save" }));
   expect(sent).toEqual([
     {
       at: "models",
       body: {
         allowed: "some",
-        models: ["openai/gpt-6.1-terra", "openai/gpt-6.1-pro"],
+        models: ["openai/gpt-6.1-terra", "openai/gpt-6.2-sol"],
       },
     },
   ]);

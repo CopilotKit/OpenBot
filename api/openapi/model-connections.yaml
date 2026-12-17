@@ -370,7 +370,9 @@ paths:
         themselves may choose, and only while choosing a model is on. Where
         Bot Admin is offered and the conversation's Bot allows only some
         models, a model it doesn't allow is refused (403
-        BOT_MODEL_NOT_ALLOWED); its default is always allowed.
+        BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a
+        conversation of several Bots, the model must be one every Bot in it
+        allows, and the refusal names the first Bot that doesn't.
       security:
         - webSession: []
         - appOAuth: [model-choices:write]
@@ -386,7 +388,7 @@ paths:
             examples:
               chosen:
                 value:
-                  model: gpt-6.1-pro
+                  model: gpt-6.2-sol
                   effort: xhigh
               defaults:
                 value:
@@ -3004,7 +3006,8 @@ components:
         The conversation is somebody else's choice to make, an administrator
         turned choosing a model off, or the caller may not use Bots
         (PERMISSION_DENIED). Or, where Bot Admin is offered, the
-        conversation's Bot doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
+        conversation's Bot, or one of its Bots, doesn't allow that model
+        (BOT_MODEL_NOT_ALLOWED).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3506,13 +3509,13 @@ components:
             vendor: openai
             efforts: [low, medium, high]
             defaultEffort: medium
-          - id: gpt-6.1-pro
-            label: GPT-6.1 Pro
+          - id: gpt-6.2-sol
+            label: GPT-6.2 Sol
             vendor: openai
             efforts: [medium, high, xhigh]
             defaultEffort: high
-          - id: gpt-6.1-mini
-            label: GPT-6.1 Mini
+          - id: gpt-6-luna
+            label: GPT-6 Luna
             vendor: openai
         choosable: true
         listed: true
@@ -3529,7 +3532,7 @@ components:
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
-        model: gpt-6.1-pro
+        model: gpt-6.2-sol
         effort: xhigh
     ModelChoiceOnConnectionExample:
       summary: A model chosen on a connection that isn't the default, which can't run now.

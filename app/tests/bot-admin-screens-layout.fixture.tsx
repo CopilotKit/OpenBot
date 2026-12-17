@@ -80,7 +80,7 @@ const BOTS = [
       instructions:
         "Answer from the help centre first. When a customer is upset or asks for a refund, open a ticket in Zendesk and tell them a person will reply within a day. Never promise a date for a fix.",
       defaultModel: {
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5-5",
         source: "provider",
         effort: null,
       },
@@ -203,18 +203,18 @@ const MODELS = {
   provider: "anthropic",
   source: "provider",
   exposure: "allowed",
-  default: "claude-sonnet-4-5",
+  default: "claude-sonnet-5-5",
   models: [
     {
-      id: "claude-opus-4-5",
-      label: "Claude Opus 4.5",
+      id: "claude-opus-5-5",
+      label: "Claude Opus 5.5",
       vendor: "anthropic",
       efforts: ["low", "medium", "high"],
       defaultEffort: "high",
     },
     {
-      id: "claude-sonnet-4-5",
-      label: "Claude Sonnet 4.5",
+      id: "claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5",
       vendor: "anthropic",
       efforts: ["low", "medium", "high"],
       defaultEffort: "medium",

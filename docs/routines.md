@@ -525,6 +525,9 @@ How it runs:
 - A person's routines take at most 30 events an hour and 720 a day. An event over that, or one that
   arrives when the app is no longer on for the Bot, is a skipped run. The run history marks it
   Skipped and says why.
+- It has no next run. Everywhere it is shown (the Routines page and the routine's own page, the
+  Bot's activity, the phone, and the Bot's own list of your routines) it says the event that starts
+  it, with no time zone, and "When an event arrives" where a scheduled routine says its next run.
 
 A Bot can set one up when asked, with `build_bot_routine`: list the events the Bot's apps can send,
 and make a trigger from one of them. Making one asks on the approval card every time, showing the

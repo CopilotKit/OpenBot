@@ -39,7 +39,7 @@ export const GetModelCatalogueQueryParams = zod.object({
     .regex(getModelCatalogueQueryConversationRegExp)
     .optional()
     .describe(
-      "One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's one Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. Anywhere else, for a conversation of several Bots, or for one that isn't the caller's, the catalogue is answered as without it.",
+      "One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. In a conversation of several Bots, to the ones every Bot in it allows (a Bot that allows every model narrows nothing); where they share none, models is empty and choosable false. Anywhere else, or for a conversation that isn't the caller's, the catalogue is answered as without it.",
     ),
   bot: zod
     .string()
@@ -380,7 +380,7 @@ export const GetModelChoiceResponse = zod
   );
 
 /**
- * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed.
+ * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
  * @summary Choose the model for a conversation
  */
 

@@ -89,12 +89,12 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
     {
       id: "model_1",
       kind: "model",
-      title: "claude-sonnet-4-5",
+      title: "claude-sonnet-5-5",
       at: "2026-12-16T12:41:03.200Z",
       offsetMs: 200,
       durationMs: 2100,
       status: "ok",
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5-5",
       tokens: {
         input: 1840,
         output: 212,
@@ -107,7 +107,7 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
       toolCallId: null,
       input: {
         provider: "anthropic",
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5-5",
         inputTokens: 1840,
         prompt: "hidden",
       },
@@ -155,6 +155,37 @@ export const getExportBotComplianceResponseMock = (): BotComplianceExport => ({
       ],
     },
   ],
+  botLearned: {
+    readable: true,
+    revision: "rev_7d1e",
+    skills: [
+      {
+        name: "renewal-quotes",
+        description: "How this team words a renewal quote.",
+        files: [
+          {
+            path: "SKILL.md",
+            text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency.",
+          },
+        ],
+      },
+    ],
+    changes: [
+      {
+        skillName: "renewal-quotes",
+        forgottenAt: null,
+        forgottenBy: null,
+        editedAt: "2026-12-10T16:20:00.000Z",
+        editedBy: { id: "user_maya", name: "Maya Chen" },
+        files: [
+          {
+            path: "SKILL.md",
+            text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency.",
+          },
+        ],
+      },
+    ],
+  },
 });
 
 export const getListBotAuditLogMockHandler = (

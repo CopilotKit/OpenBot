@@ -41,7 +41,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * A model as the model picker names it (`modelNameIn`): the catalogue's label where the picker
- * offers it, else the rule the catalogue names models by ("claude-sonnet-4-5" is Claude Sonnet 4.5).
+ * offers it, else the rule the catalogue names models by ("claude-sonnet-5-5" is Claude Sonnet 5.5).
  */
 export function useModelName(): (id: string) => string {
   const catalogue = useQuery(modelCatalogueQueryOptions());
