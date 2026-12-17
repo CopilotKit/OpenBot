@@ -142,7 +142,7 @@ const WHOLE = new Set([
  * with no tabs, each with a way back to it. All tasks keeps Look now and Settings, by role and name.
  */
 const header = async (page: Page, { lookNow }: { lookNow: boolean }) => {
-  expect(await page.getByRole("tab").count()).toBe(0);
+  await expectSettled(() => page.getByRole("tab").count()).toBe(0);
   await expectSettled(() =>
     page.locator('a[href="/chief-of-staff"]').count(),
   ).toBeGreaterThan(0);

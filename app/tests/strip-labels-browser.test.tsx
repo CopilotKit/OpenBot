@@ -271,8 +271,8 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
               });
               await routines.waitFor();
               await expectSettled(() => routines.isVisible()).toBe(true);
-              expect(
-                await nav
+              await expectSettled(() =>
+                nav
                   .getByRole("link", { name: "Chief of Staff", exact: true })
                   .count(),
               ).toBe(0);
