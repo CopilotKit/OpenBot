@@ -21,6 +21,8 @@ import type {
   AdminOnlyResponse,
   CancelManagementEnrollmentHeaders,
   InvalidRequestResponse,
+  Licence,
+  LicenceUnavailableResponse,
   ManagementConflictResponse,
   ManagementEnrollment,
   ManagementServiceFailedResponse,
@@ -263,6 +265,192 @@ export function useGetManagementEnrollment<
     organizationId,
     options,
   );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetLicenceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/licence`;
+};
+
+/**
+ * Return the CopilotKit licence this OpenBot runs on now: who it is licensed to, when it ends, and whether it renews by itself. A self-hosted OpenBot registered as a deployment with CopilotKit (`usageReporting` in the chart) reports to CopilotKit's licensing service, which sends a renewal once the licence has 15 days or less left; OpenBot switches to it with no restart, so expiresAt moves on by itself. One that isn't renews by hand, with a new licence in COPILOTKIT_LICENSE_TOKEN. notice says when an administrator should act. The licence is the whole OpenBot's, so it is answered only in the organization `default`, and only to its administrators. Where OpenBot runs on an Intelligence project key and no licence (OpenBot Cloud, OpenBot Desktop), and in any other organization, it answers 404 with the code LICENCE_UNAVAILABLE, which a client reads as nothing to show. A server that answers it says `licence` true in getDeploymentCapabilities.
+ * @summary Read this OpenBot's CopilotKit licence and whether it renews by itself
+ */
+export const getLicence = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Licence> => {
+  return apiRequest<Licence>(getGetLicenceUrl(organizationId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLicenceQueryKey = (organizationId: string) => {
+  return [`/api/v2/organizations/${organizationId}/licence`] as const;
+};
+
+export const getGetLicenceQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLicence>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LicenceUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getLicence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLicenceQueryKey(organizationId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLicence>>> = ({
+    signal,
+  }) => getLicence(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLicence>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetLicenceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLicence>>
+>;
+export type GetLicenceQueryError =
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | LicenceUnavailableResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetLicence<
+  TData = Awaited<ReturnType<typeof getLicence>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LicenceUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getLicence>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLicence>>,
+          TError,
+          Awaited<ReturnType<typeof getLicence>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetLicence<
+  TData = Awaited<ReturnType<typeof getLicence>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LicenceUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getLicence>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLicence>>,
+          TError,
+          Awaited<ReturnType<typeof getLicence>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetLicence<
+  TData = Awaited<ReturnType<typeof getLicence>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LicenceUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getLicence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read this OpenBot's CopilotKit licence and whether it renews by itself
+ */
+
+export function useGetLicence<
+  TData = Awaited<ReturnType<typeof getLicence>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LicenceUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getLicence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetLicenceQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,

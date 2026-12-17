@@ -29171,6 +29171,52 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/licence:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - CopilotKit management
+      operationId: getLicence
+      summary: Read this OpenBot's CopilotKit licence and whether it renews by itself
+      description: 'Return the CopilotKit licence this OpenBot runs on now: who it is licensed to, when it ends, and whether it renews by itself. A self-hosted OpenBot registered as a deployment with CopilotKit (`usageReporting` in the chart) reports to CopilotKit''s licensing service, which sends a renewal once the licence has 15 days or less left; OpenBot switches to it with no restart, so expiresAt moves on by itself. One that isn''t renews by hand, with a new licence in COPILOTKIT_LICENSE_TOKEN. notice says when an administrator should act. The licence is the whole OpenBot''s, so it is answered only in the organization `default`, and only to its administrators. Where OpenBot runs on an Intelligence project key and no licence (OpenBot Cloud, OpenBot Desktop), and in any other organization, it answers 404 with the code LICENCE_UNAVAILABLE, which a client reads as nothing to show. A server that answers it says `licence` true in getDeploymentCapabilities.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: This OpenBot's licence.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Licence'
+              examples:
+                renewsByItself:
+                  $ref: '#/components/examples/LicenceRenewsByItselfExample'
+                byHand:
+                  $ref: '#/components/examples/LicenceByHandExample'
+                notRenewing:
+                  $ref: '#/components/examples/LicenceNotRenewingExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/LicenceUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/management/enrollment:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -39485,6 +39531,9 @@ components:
         tokenUsage:
           type: boolean
           description: Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.
+        licence:
+          type: boolean
+          description: 'Whether this OpenBot runs on a CopilotKit licence and answers getLicence to the administrators of the organization `default`: when the licence ends, and whether it renews by itself. Absent or false, there is no licence to show (OpenBot Cloud and OpenBot Desktop run on an Intelligence project key), and a client shows no licence screen.'
         learning:
           type: boolean
           description: 'Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots'' Learning tools. False, an app shows none of Learning''s screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered.'
@@ -59433,6 +59482,50 @@ components:
             - invalid-licence
             - unreachable
           description: 'Which refusal lastError is, where a client acts on it. not-entitled: this OpenBot''s licence doesn''t include managed updates (it isn''t a team licence, or managed updates were turned off for its organization), so connecting again fails the same way until they are added to it. invalid-licence: the licence wasn''t accepted (invalid or expired). unreachable: the managed updates service couldn''t be reached when OpenBot last tried to connect by itself; it tries again within the hour. A later OpenBot may add a code; read one you don''t know as no code.'
+    Licence:
+      type: object
+      description: The CopilotKit licence this OpenBot runs on now, and whether it renews by itself.
+      required:
+        - expiresAt
+        - renewal
+      properties:
+        licensedTo:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The organization the licence is issued to, as CopilotKit signed it.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the licence in force ends: a renewal''s end once one was taken, so it moves on by itself where renewal is automatic. OpenBot doesn''t start on an expired licence.'
+        renewal:
+          type: string
+          x-extensible-enum:
+            - automatic
+            - by-hand
+          description: 'automatic: this OpenBot reports to CopilotKit''s licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn''t report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don''t know as by-hand.'
+        renewedAt:
+          type: string
+          format: date-time
+          description: When OpenBot last took a renewal of this licence. Absent when it hasn't.
+        lastReportedAt:
+          type: string
+          format: date-time
+          description: When a report last got through to CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.
+        lastReportProblem:
+          type: string
+          x-extensible-enum:
+            - credential-rejected
+            - unreachable
+            - refused
+            - renewal-unusable
+          description: 'What went wrong with the last report, where renewal is automatic and it failed; absent when it got through. credential-rejected: the licensing service refused the deployment credential. unreachable: OpenBot couldn''t reach the licensing service, or it timed out. refused: it answered with an error. renewal-unusable: the renewal it sent wasn''t a valid, later licence of the same licence, so OpenBot kept the one it has. A later OpenBot may add a value; read one you don''t know as refused.'
+        notice:
+          type: string
+          x-extensible-enum:
+            - expiring
+            - not-renewing
+          description: 'When an administrator should act; absent when nothing needs doing. expiring: renewal is by hand, and the licence ends within 30 days. not-renewing: renewal is automatic, but the last report failed, or the licence ends within 14 days without a renewal (renewals arrive with 15 days left). A later OpenBot may add a value; read one you don''t know as expiring.'
     MoveKind:
       type: string
       x-extensible-enum:
@@ -72899,6 +72992,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    LicenceUnavailable:
+      description: This OpenBot runs on no CopilotKit licence (it runs on an Intelligence project key), or the organization isn't `default`.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/licence-unavailable
+                title: There's no licence to show here.
+                status: 404
+                detail: This OpenBot doesn't run on a CopilotKit licence.
+                code: LICENCE_UNAVAILABLE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ManagementConflict:
       description: This OpenBot is already connected, CopilotKit's management service refused to connect it, or the Idempotency-Key was used for a different request.
       headers:
@@ -80508,6 +80622,27 @@ components:
       value:
         state: opted-out
         agentInstalledByChart: true
+    LicenceRenewsByItselfExample:
+      value:
+        licensedTo: Acme Corp
+        expiresAt: '2027-01-26T09:00:00Z'
+        renewal: automatic
+        renewedAt: '2026-12-27T09:04:11Z'
+        lastReportedAt: '2026-12-27T10:04:09Z'
+    LicenceByHandExample:
+      value:
+        licensedTo: Acme Corp
+        expiresAt: '2027-01-08T00:00:00Z'
+        renewal: by-hand
+        notice: expiring
+    LicenceNotRenewingExample:
+      value:
+        licensedTo: Acme Corp
+        expiresAt: '2027-01-08T00:00:00Z'
+        renewal: automatic
+        lastReportedAt: '2026-12-20T08:00:02Z'
+        lastReportProblem: credential-rejected
+        notice: not-renewing
     ExportEstimateExample:
       value:
         counts:

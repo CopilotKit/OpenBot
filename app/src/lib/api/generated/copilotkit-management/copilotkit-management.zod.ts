@@ -155,6 +155,71 @@ export const GetManagementEnrollmentResponse = zod
   );
 
 /**
+ * Return the CopilotKit licence this OpenBot runs on now: who it is licensed to, when it ends, and whether it renews by itself. A self-hosted OpenBot registered as a deployment with CopilotKit (`usageReporting` in the chart) reports to CopilotKit's licensing service, which sends a renewal once the licence has 15 days or less left; OpenBot switches to it with no restart, so expiresAt moves on by itself. One that isn't renews by hand, with a new licence in COPILOTKIT_LICENSE_TOKEN. notice says when an administrator should act. The licence is the whole OpenBot's, so it is answered only in the organization `default`, and only to its administrators. Where OpenBot runs on an Intelligence project key and no licence (OpenBot Cloud, OpenBot Desktop), and in any other organization, it answers 404 with the code LICENCE_UNAVAILABLE, which a client reads as nothing to show. A server that answers it says `licence` true in getDeploymentCapabilities.
+ * @summary Read this OpenBot's CopilotKit licence and whether it renews by itself
+ */
+
+export const GetLicenceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getLicenceResponseLicensedToMax = 255;
+
+export const GetLicenceResponse = zod
+  .object({
+    licensedTo: zod
+      .string()
+      .min(1)
+      .max(getLicenceResponseLicensedToMax)
+      .optional()
+      .describe(
+        "The organization the licence is issued to, as CopilotKit signed it.",
+      ),
+    expiresAt: zod.iso
+      .datetime({ offset: true })
+      .describe(
+        "When the licence in force ends: a renewal's end once one was taken, so it moves on by itself where renewal is automatic. OpenBot doesn't start on an expired licence.",
+      ),
+    renewal: zod
+      .string()
+      .describe(
+        "automatic: this OpenBot reports to CopilotKit's licensing service as a registered deployment, and takes each renewal with no restart. by-hand: it doesn't report (no deployment ID set, or an air-gapped install), so a new licence goes in COPILOTKIT_LICENSE_TOKEN before expiresAt. A later OpenBot may add a value; read one you don't know as by-hand.",
+      ),
+    renewedAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        "When OpenBot last took a renewal of this licence. Absent when it hasn't.",
+      ),
+    lastReportedAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        "When a report last got through to CopilotKit's licensing service, where renewal is automatic. Absent when none has yet.",
+      ),
+    lastReportProblem: zod
+      .string()
+      .optional()
+      .describe(
+        "What went wrong with the last report, where renewal is automatic and it failed; absent when it got through. credential-rejected: the licensing service refused the deployment credential. unreachable: OpenBot couldn't reach the licensing service, or it timed out. refused: it answered with an error. renewal-unusable: the renewal it sent wasn't a valid, later licence of the same licence, so OpenBot kept the one it has. A later OpenBot may add a value; read one you don't know as refused.",
+      ),
+    notice: zod
+      .string()
+      .optional()
+      .describe(
+        "When an administrator should act; absent when nothing needs doing. expiring: renewal is by hand, and the licence ends within 30 days. not-renewing: renewal is automatic, but the last report failed, or the licence ends within 14 days without a renewal (renewals arrive with 15 days left). A later OpenBot may add a value; read one you don't know as expiring.",
+      ),
+  })
+  .describe(
+    "The CopilotKit licence this OpenBot runs on now, and whether it renews by itself.",
+  );
+
+/**
  * Ask CopilotKit's management service to connect this OpenBot. OpenBot sends its CopilotKit licence and its name. Where OpenBot's own chart installs the management agent (agentInstalledByChart true), it connects by licence: the answer is waiting for approval with a short code, as below, and once the code is approved OpenBot collects the install's one-time token on its own, the agent picks it up, and the state is connecting, with no Helm command. A licence alone never approves anything. This also ends an opt-out: after an administrator disconnected OpenBot, this is how managed updates are turned back on, and OpenBot asks by itself again from then on. Where the chart turned the agent off, it is the approval flow: OpenBot gets back a short code and the page where somebody signed in to CopilotKit, as an admin of the organization the licence names, approves it (the OAuth device authorization grant, RFC 8628); OpenBot then waits for the approval on its own, and once approved the answer carries the Helm command that installs the agent, with nothing secret in it. Read getManagementEnrollment to follow either. A licence the service refuses answers 409 with the service's sentence, and the state keeps lastErrorCode. Started again while it is already under way, it changes nothing and answers where it stands. Already connected answers 409. Only an administrator of the organization `default` may start it, and only where getManagementEnrollment applies.
  * @summary Start connecting this OpenBot to CopilotKit management
  */

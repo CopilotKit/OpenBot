@@ -4,10 +4,18 @@
 import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
-import type { ManagementEnrollment } from "../model";
+import type { Licence, ManagementEnrollment } from "../model";
 
 export const getGetManagementEnrollmentResponseMock =
   (): ManagementEnrollment => ({ state: "not-connected" });
+
+export const getGetLicenceResponseMock = (): Licence => ({
+  licensedTo: "Acme Corp",
+  expiresAt: "2027-01-26T09:00:00Z",
+  renewal: "automatic",
+  renewedAt: "2026-12-27T09:04:11Z",
+  lastReportedAt: "2026-12-27T10:04:09Z",
+});
 
 export const getStartManagementEnrollmentResponseMock =
   (): ManagementEnrollment => ({
@@ -38,6 +46,32 @@ export const getGetManagementEnrollmentMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetManagementEnrollmentResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetLicenceMockHandler = (
+  overrideResponse?:
+    | Licence
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<Licence> | Licence),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/licence",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetLicenceResponseMock(),
         { status: 200 },
       );
     },
@@ -95,6 +129,7 @@ export const getCancelManagementEnrollmentMockHandler = (
 };
 export const getCopilotkitManagementMock = () => [
   getGetManagementEnrollmentMockHandler(),
+  getGetLicenceMockHandler(),
   getStartManagementEnrollmentMockHandler(),
   getCancelManagementEnrollmentMockHandler(),
 ];
