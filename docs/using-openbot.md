@@ -379,11 +379,24 @@ loaded from that site until you press it; then that one picture loads. A video o
 from another site works the same way, with **Show video** or **Show audio**, and a diagram with
 pictures from the web has one **Show images** button under it.
 
+OpenBot Mobile does the same in a Bot's answer: a picture from another website shows as a box with
+**Show image**, and a picture inside a sentence as a small **Show image from** link. Press it and
+that one picture loads.
+
 An interface a Bot builds as a page of its own (a custom component, or one published in the
 Playground) loads no picture or video from another website at all, and has no **Show image**
 button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
-as usual.
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+
+Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
+words from your conversation. A Bot that read something written to trick it could put your
+conversation in a picture's address, so OpenBot loads nothing from another site until you choose
+to.
+
+Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
+Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
+a grey box.
 
 ### What a page a Bot builds can load
 
@@ -398,15 +411,6 @@ A page a Bot builds can load what a page Claude builds can, and nothing else:
 
 A script or style from any other site doesn't load, and the page draws without it. Bots are told
 which sites these are, so they build pages that work.
-
-Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
-words from your conversation. A Bot that read something written to trick it could put your
-conversation in a picture's address, so OpenBot loads nothing from another site until you choose
-to.
-
-Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
-Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
-a grey box.
 
 ## Open the canvas again
 

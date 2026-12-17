@@ -27,8 +27,11 @@ permissions: {}
 # A newer push replaces the run before it. A label change waits for the run in progress instead,
 # then runs, so the latest answer is the one that stands.
 concurrency:
-  group: main-is-green-${{ github.event.pull_request.number || inputs.pull_request }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled' && github.event.action != 'ready_for_review' }}
+  # A dispatch is never cancelled, in a group of its own. Only a newer push ends the run in
+  # progress; a label, a reopen, marking ready or the sweep's re-run on the same commit waits for it
+  # (scripts/workflow-concurrency.test.ts).
+  group: main-is-green-${{ github.event_name == 'pull_request' && 'pull' || 'dispatch' }}-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 jobs:
   check:

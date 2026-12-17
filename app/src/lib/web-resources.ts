@@ -1,3 +1,4 @@
+import { hostOfAddress, isOwnAddressOf } from "@openbot/shared/web-address";
 import { embedConfig } from "@/lib/embed/config";
 
 /**
@@ -19,7 +20,8 @@ import { embedConfig } from "@/lib/embed/config";
  *
  * One rule for every surface: the reply's renderer (`rehypeHoldWebResources`, after the sanitizer
  * in `BotMarkdown`), an artifact's HTML and SVG (artifacts/kinds/sanitize.ts), a slide's picture and
- * the interface components a Bot draws (lib/copilot/a2ui-media.tsx) all ask `isOwnAddress`.
+ * the interface components a Bot draws (lib/copilot/a2ui-media.tsx) all ask `isOwnAddress`, which
+ * reads shared/web-address.ts, the same rule OpenBot Mobile's replies keep (mobile/src/held-images.ts).
  */
 
 const FALLBACK_BASE = "http://openbot.invalid/";
@@ -52,20 +54,7 @@ export function isOwnAddress(
   origins: readonly string[] = ownOrigins(),
   base: string = pageBase(),
 ): boolean {
-  let url: URL;
-  try {
-    url = new URL(address.trim(), base);
-  } catch {
-    return false;
-  }
-  if (
-    url.protocol === "data:" ||
-    url.protocol === "blob:" ||
-    url.protocol === "about:"
-  )
-    return true;
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  return origins.includes(url.origin);
+  return isOwnAddressOf(address, origins, base);
 }
 
 /** A web address on another host, as it would load: the one kind a click can show. */
@@ -81,11 +70,7 @@ export function isWebAddress(address: string): boolean {
 
 /** The host a web address is on, for the placeholder to name, or nothing. */
 export function hostOf(address: string): string | undefined {
-  try {
-    return new URL(address.trim(), pageBase()).hostname || undefined;
-  } catch {
-    return undefined;
-  }
+  return hostOfAddress(address, pageBase());
 }
 
 /**

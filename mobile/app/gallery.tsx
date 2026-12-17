@@ -626,6 +626,22 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Pictures from the web">
+          {/* A Bot's reply naming pictures on other websites: each held until Show image. */}
+          <View className="gap-3">
+            <Message
+              from="bot"
+              text={[
+                "Here is the quarter, with the chart.",
+                "",
+                "![Revenue chart](https://picsum.photos/seed/openbot/600/300)",
+                "",
+                "The ![logo](https://picsum.photos/seed/logo/48/48) team signed on Monday.",
+              ].join("\n")}
+            />
+          </View>
+        </Part>
+
         <Part only={params.only} title="Conversation cards">
           {/* As the web app's transcript draws them: the same words, the same presses. */}
           <View className="gap-4">

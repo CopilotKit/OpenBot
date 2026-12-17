@@ -27,11 +27,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-note-${{ github.event.pull_request.number || inputs.pull_request }}
-  # A dispatch is never cancelled: it is the only run a bot's pull request gets. Marking a draft
-  # ready changes no code: that run waits for the one in progress on the same head instead of
-  # cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
+  # A dispatch is never cancelled, in a group of its own: it is the only run a bot's pull request
+  # gets. Only a newer push ends the run in progress; an edit, a reopen, marking ready or a re-run
+  # on the same commit waits for it (scripts/workflow-concurrency.test.ts).
+  group: release-note-${{ github.event_name == 'pull_request' && 'pull' || 'dispatch' }}-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 jobs:
   release-note:
