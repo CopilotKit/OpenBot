@@ -40,6 +40,8 @@ pub mod move_to_cloud;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
 #[cfg(target_os = "macos")]
+pub mod native_operator_license;
+#[cfg(target_os = "macos")]
 pub mod native_vnext_process;
 pub mod netavark_rules;
 pub mod onepassword;
