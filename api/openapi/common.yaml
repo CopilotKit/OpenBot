@@ -238,6 +238,7 @@ tags:
   - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
   - { name: Bot access, description: "Who has which role on a Bot in Bot Admin: its one owner, and the people and teams it is shared with as a User or a Bot admin. A person's role is the highest of every grant that reaches them. Offered only where getDeployment's botAdmin is true; everywhere else these operations answer 403 BOT_ADMIN_OFF." }
   - { name: Bot folders, description: "Part of Bot admin: the Org library an organization's admins curate, each person's own My bots, the folders inside both, and where each Bot sits. Folders only organize: a folder never shares a Bot, and moving one never changes who can see or use it." }
+  - { name: Bot sharing, description: "Bot Admin: whether a Bot shares its conversations and what it learns with the people it is shared with, at which level for each person and team, the conversations a Bot shares with a person, and a conversation's private marker. A person's private chats are never shared. Offered only where getDeployment says botAdmin." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -800,6 +801,11 @@ paths:
   /api/v2/organizations/{organizationId}/bot-folders/{folderId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-folders~1{folderId}' }
   /api/v2/organizations/{organizationId}/bot-places: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places' }
   /api/v2/organizations/{organizationId}/bot-places/{botId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places~1{botId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1sharing' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing/principals/{principalType}/{principalId}: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1sharing~1principals~1{principalType}~1{principalId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/shared-conversations: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1shared-conversations' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/join: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1join' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/audience: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1audience' }
 components:
   securitySchemes:
     webSession:
@@ -1001,6 +1007,8 @@ components:
             token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
             assistant-imports:read: Read the signed-in person's imports from other assistants and what each brought in, and their reminder to import a fresh export.
             assistant-imports:write: Upload and import the signed-in person's exports from other assistants, and change their reminder to import a fresh export.
+            bot-sharing:read: Read a Bot's sharing, when the signed-in person may manage the Bot's access.
+            bot-sharing:write: Change a Bot's sharing and each person's and team's level, when the signed-in person may manage the Bot's access.
     apiKey:
       type: http
       scheme: bearer

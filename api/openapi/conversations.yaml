@@ -3911,6 +3911,10 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        audience:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -4085,6 +4089,10 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        audience:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationPage:
       type: object
       required:
@@ -4167,6 +4175,15 @@ components:
             the caller is in it and records it; one they are not in is not
             found. The conversation named is not changed. Read only with
             shared.
+        private:
+          type: boolean
+          default: false
+          description: >-
+            True keeps the new shared conversation private: none of its Bots
+            shares it with the people it is shared with, even a Bot whose
+            Share conversations is on (getBotSharing). Its starter can share
+            it later (setConversationAudience). Read only with shared, and
+            only where getDeployment says botAdmin.
     UpdateConversationRequest:
       type: object
       additionalProperties: false
@@ -4595,6 +4612,8 @@ components:
           type: boolean
           description: 'For a person: whether they started the group, and so may take
             others out of it.'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationMemberPage:
       type: object
       required:
@@ -5959,12 +5978,14 @@ components:
             - bot_added
             - bot_removed
             - started_from
+            - joined
           description: >-
             added, actorId added personId; removed, actorId took personId out;
             left, actorId left; bot_added and bot_removed, actorId added or
             took out botId; started_from, the conversation was started from
-            startedFrom. A client reads an action it doesn't know by the
-            line's text.
+            startedFrom; joined, actorId joined a conversation its Bot shares
+            with them (joinSharedConversation). A client reads an action it
+            doesn't know by the line's text.
         actorId:
           type: string
           description: The person who made the change.
@@ -6750,8 +6771,11 @@ components:
         configuration doesn't name them, or their organization switched shared
         conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who
         asked the Bot may stop its turn, answer its question or decide its
-        approval (CONVERSATION_ONLY_ASKER). Or the caller holds no role here,
-        or may not do this (PERMISSION_DENIED), as Forbidden says.
+        approval (CONVERSATION_ONLY_ASKER). Or the caller is in it read only,
+        where getDeployment says botAdmin, and may read it but not post,
+        reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or
+        the caller holds no role here, or may not do this (PERMISSION_DENIED),
+        as Forbidden says.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -6778,6 +6802,17 @@ components:
                 status: 403
                 detail: Only the person who asked can do that.
                 code: CONVERSATION_ONLY_ASKER
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            readOnly:
+              value:
+                type: https://open.bot/errors/conversation-read-only
+                title: You can only read this conversation.
+                status: 403
+                detail: You can read this conversation, but not post in it.
+                code: CONVERSATION_READ_ONLY
                 category: permission
                 retryable: false
                 requestId: req_example
