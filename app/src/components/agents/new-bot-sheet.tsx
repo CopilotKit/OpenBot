@@ -27,6 +27,7 @@ import {
   IconInfoCircle,
   IconLayoutGrid,
   IconLock,
+  IconPlugConnected,
   IconUsers,
 } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -128,6 +129,7 @@ export function NewBotSheet({
   onClose,
   onCreated,
   template,
+  agentAddress,
 }: {
   open: boolean;
   onClose: () => void;
@@ -135,6 +137,12 @@ export function NewBotSheet({
   onCreated: (agentId: string) => void;
   /** The template to fill the form in from (`shared/bot-templates.ts`). */
   template?: BotTemplate;
+  /**
+   * The address of an agent to connect, from a link (`linkedAgentAddress`): the sheet opens to
+   * connect it, and the address step starts with it filled in. Nothing is sent until the person
+   * presses Create Bot.
+   */
+  agentAddress?: string;
 }) {
   return (
     <Sheet
@@ -150,7 +158,11 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow onCreated={onCreated} startFrom={template} />
+        <NewBotFlow
+          onCreated={onCreated}
+          startAddress={agentAddress}
+          startFrom={template}
+        />
       </SheetContent>
     </Sheet>
   );
@@ -244,9 +256,12 @@ function defaultInstructions(name: string, runtime: Runtime): string {
 function NewBotFlow({
   onCreated,
   startFrom,
+  startAddress,
 }: {
   onCreated: (agentId: string) => void;
   startFrom?: BotTemplate;
+  /** An agent's address from a link: the flow connects that agent, and its address step starts filled in. */
+  startAddress?: string;
 }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const personal = capabilities?.edition === "personal";
@@ -286,8 +301,14 @@ function NewBotFlow({
   const [visibility, setVisibility] = useState<Visibility>("private");
   /** Run it here unless the person picks otherwise: the answer that needs nothing set up. */
   const [runtime, setRuntime] = useState<Runtime | null>({ kind: "builtin" });
-  const custom = !builtInAvailable;
-  const [endpoint, setEndpoint] = useState("");
+  /*
+   * Opened from a link with an agent's address, the sheet is for connecting that agent: Continue on
+   * the first step goes on to the framework, never to making a Bot that runs here, which would leave
+   * the address behind.
+   */
+  const connecting = startAddress !== undefined;
+  const custom = !builtInAvailable || connecting;
+  const [endpoint, setEndpoint] = useState(startAddress ?? "");
   const [key, setKey] = useState("");
   /** Whether Continue was pressed on the address, which is when its error becomes worth showing. */
   const [tried, setTried] = useState(false);
@@ -711,6 +732,8 @@ function NewBotFlow({
                         onRemove={() => chooseTemplate(undefined)}
                         template={template}
                       />
+                    ) : startAddress !== undefined ? (
+                      <AgentAddressNote address={startAddress} />
                     ) : null
                   }
                   personal={personal}
@@ -743,7 +766,8 @@ function NewBotFlow({
                   onVisibility={setVisibility}
                   visibility={visibility}
                   modelField={
-                    builtInAvailable && canChoose(catalogue) ? (
+                    // An agent somebody runs picks its own model, so a sheet for one asks for none.
+                    builtInAvailable && !connecting && canChoose(catalogue) ? (
                       <Field>
                         <FieldLabel>
                           Default model
@@ -1148,7 +1172,7 @@ function AboutStep({
         <>
           <FieldSet>
             <FieldLegend variant="label">Who can see it</FieldLegend>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {VISIBILITY_OPTIONS.map((option) => {
                 const Icon = option.icon;
                 return (
@@ -1184,7 +1208,7 @@ function AboutStep({
           <FieldDescription>
             It always uses the account of whoever is asking.
           </FieldDescription>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {apps.map((app) => (
               // The tile holds the label, and beside Routines an example and a link the box's name
               // must not take in, so they sit outside the label.
@@ -1292,6 +1316,32 @@ function TemplateNote({
 }
 
 /**
+ * The agent the sheet was opened to connect, from a link, above the name: its address as the link
+ * gave it, and what comes next. The address step starts with it filled in, where it can still be
+ * changed, and nothing is sent until Create Bot. Filled like the template's note, which takes the same
+ * place.
+ */
+function AgentAddressNote({ address }: { address: string }) {
+  return (
+    <Item data-testid="new-bot-agent-address" size="sm" variant="muted">
+      <ItemMedia variant="icon">
+        <IconPlugConnected aria-hidden="true" />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>Connect your own agent</ItemTitle>
+        <ItemDescription className="line-clamp-none text-pretty">
+          <span className="break-all">{address}</span>
+          <span className="block">
+            Name the Bot, then choose your agent's framework and check its
+            address.
+          </span>
+        </ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+}
+
+/**
  * The personal edition's apps: every app that is turned on, by name, with nothing to tick. A new Bot
  * gets all of them, as every Bot has, and turning one off in Connections takes it from every Bot
  * (`EVERY_BOT_REFUSAL` in the server). A box to untick would promise a
@@ -1315,7 +1365,15 @@ function EveryAppList({
           {loadFailure(turnedOn.error, "Couldn't load your apps.")}
         </p>
       ) : servers.length > 0 ? (
-        <ul aria-label="Apps it can use" className="grid gap-2 sm:grid-cols-2">
+        /*
+         * One column that may shrink (`grid-cols-1`, minmax(0, 1fr)) on a phone. With no columns
+         * named, the grid's one column grew to its widest row, the Routines row with its example, and
+         * every row ran past the sheet's edge at 390px (found in the end-to-end check, 17 Dec 2026).
+         */
+        <ul
+          aria-label="Apps it can use"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
           {servers.map((server) => (
             <li
               className={cn(
@@ -1325,7 +1383,13 @@ function EveryAppList({
               key={server.id}
             >
               <PluginLogo logo={server.logo} />
-              <span className="min-w-0 truncate font-medium">
+              {/* The app's name keeps its room; Routines' example gives way first on a phone. */}
+              <span
+                className={cn(
+                  "min-w-0 truncate font-medium",
+                  server.id === ALWAYS_ON_APP && "shrink-0",
+                )}
+              >
                 {server.title}
               </span>
               {server.id === ALWAYS_ON_APP ? <RoutinesAppHint /> : null}
