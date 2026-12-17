@@ -268,6 +268,7 @@ import {
 } from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
+import { ProgressLine } from "./progress-line";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { AttachedDiffButton } from "./sent-file-card";
@@ -4610,6 +4611,8 @@ export function ChatTranscript({
       <TranscriptAttachments attachments={item.attachments} />
     ) : item.kind === "files" ? (
       <TranscriptBotFiles attachments={item.attachments} />
+    ) : item.kind === "progress" ? (
+      <ProgressLine text={item.text} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at

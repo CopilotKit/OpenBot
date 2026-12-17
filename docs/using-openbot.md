@@ -110,6 +110,17 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## See what a Bot is doing
+
+While a Bot works, the line under your message says what it's doing: the step it's on, or a short
+note on what it found and what it does next. When it finishes, its steps fold into one line, such as
+**Worked through 4 steps**, with its answer below. Press the line to see each step and each note, in
+order.
+
+The notes are never part of the answer. Some models write them for you as they work, Claude among
+them, and a connected Bot can send them too. A note that isn't about the work, such as one that talks
+about what it was given instead, is left out.
+
 ## When a Bot goes round in circles
 
 A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
