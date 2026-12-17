@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the apps a Bot uses, each with whose account it acts on and how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return one page of the apps a Bot uses, each with whose account it acts on and how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary List a Bot's connectors
  */
 
@@ -250,7 +250,7 @@ export const AddBotConnectorResponse = zod
               chosen: zod
                 .boolean()
                 .describe(
-                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
+                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
                 ),
               organizationLevel: zod
                 .union([
@@ -283,7 +283,7 @@ export const AddBotConnectorResponse = zod
   .describe("One app on a Bot, with every action it offers now.");
 
 /**
- * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read one of a Bot's connectors
  */
 
@@ -398,7 +398,7 @@ export const GetBotConnectorResponse = zod
               chosen: zod
                 .boolean()
                 .describe(
-                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
+                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
                 ),
               organizationLevel: zod
                 .union([
@@ -584,7 +584,7 @@ export const UpdateBotConnectorLevelsResponse = zod
               chosen: zod
                 .boolean()
                 .describe(
-                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
+                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
                 ),
               organizationLevel: zod
                 .union([

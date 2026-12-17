@@ -1,7 +1,7 @@
-# Bot connectors (Bot Admin): each app a Bot uses, with one level per action (Allowed, Ask first or
+# Bot connectors (Bot admin): each app a Bot uses, with one level per action (Allowed, Ask first or
 # Off), whose account it acts on, and adding an app to a Bot.
 #
-# Bot Admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and a
+# Bot admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and a
 # Bot's apps behave exactly as the Bot grants operations describe. A level is checked when the Bot
 # calls the action, from the very next call. It never changes the list of tools a conversation was
 # started with: an action turned Off stays listed and its call is refused.
@@ -23,7 +23,7 @@ paths:
         once the Bot holds at least one of its actions, or a level was set on
         one. Anybody who can use the Bot may list them. Apps come in order of
         their title. A missing cursor starts at the first page and nextCursor
-        null ends the list. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+        null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       security:
         - webSession: []
         - appOAuth: [bot-grants:read]
@@ -133,7 +133,7 @@ paths:
         and the organization's own level where an admin set one for every Bot.
         The organization's level wins where it is stricter. Anybody who can use
         the Bot may read it. An app the organization hasn't added is not found.
-        Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+        Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       security:
         - webSession: []
         - appOAuth: [bot-grants:read]
@@ -380,7 +380,7 @@ components:
           type: boolean
           description: >-
             A level is set for this action on this Bot. False for an action
-            whose level carries on from before Bot Admin: allowed where the Bot
+            whose level carries on from before Bot admin: allowed where the Bot
             was given the action, off where it wasn't. Nothing a Bot already
             does changes until somebody sets a level.
         organizationLevel:
@@ -446,7 +446,7 @@ components:
   responses:
     BotConnectorsForbidden:
       description: >-
-        Bot Admin isn't on for this organization, or the caller may not change
+        Bot admin isn't on for this organization, or the caller may not change
         this Bot's connectors: only its owner, a Bot admin or an organization
         admin may.
       headers:
@@ -460,9 +460,9 @@ components:
             botAdminOff:
               value:
                 type: https://open.bot/errors/bot-admin-off
-                title: Bot Admin isn't available.
+                title: Bot admin isn't available.
                 status: 403
-                detail: Bot Admin isn't available to you.
+                detail: Bot admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false

@@ -24,7 +24,7 @@ export interface BotConnectorAction {
   level: BotActionLevelAnswer;
   /** The level OpenBot gives this action when its app is newly added to a Bot: reads and ordinary changes allowed; sending, sharing, publishing, paying and sign-in or security changes ask; deleting off. */
   defaultLevel: BotActionLevelAnswer;
-  /** A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level. */
+  /** A level is set for this action on this Bot. False for an action whose level carries on from before Bot admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level. */
   chosen: boolean;
   /** What an admin set for this action for every Bot, where it is ask or off. Null where the organization leaves it to each Bot. */
   organizationLevel: BotActionLevelAnswer | null;

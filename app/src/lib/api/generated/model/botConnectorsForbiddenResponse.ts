@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Bot Admin isn't on for this organization, or the caller may not change this Bot's connectors: only its owner, a Bot admin or an organization admin may.
+ * Bot admin isn't on for this organization, or the caller may not change this Bot's connectors: only its owner, a Bot admin or an organization admin may.
  */
 export type BotConnectorsForbiddenResponse = Problem;
