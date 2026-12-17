@@ -17,6 +17,7 @@ import {
   type GateState,
   gateNotice,
   gateState,
+  reachSentence,
 } from "@openbot/shared/feature-gates";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -161,6 +162,33 @@ describe("the rule, for every gate the API can name", () => {
       kind: "on",
     });
   });
+
+  test("where Bots can reach you names only the ways that are on, and none where none is", () => {
+    const cases: [Parameters<typeof reachSentence>[0], string][] = [
+      [
+        { slack: true, teams: true, sms: true },
+        "Bots reach you here once you link Slack or Microsoft Teams, or connect a phone.",
+      ],
+      [
+        { slack: true, teams: true, sms: false },
+        "Bots reach you here once you link Slack or Microsoft Teams.",
+      ],
+      [
+        { slack: false, teams: false, sms: true },
+        "Bots reach you here once you connect a phone.",
+      ],
+      [
+        { slack: true, teams: false, sms: true },
+        "Bots reach you here once you link Slack, or connect a phone.",
+      ],
+      // OpenBot Cloud: nothing is named that isn't there.
+      [
+        { slack: false, teams: false, sms: false },
+        "Bots reach you in OpenBot for now.",
+      ],
+    ];
+    for (const [on, says] of cases) expect(reachSentence(on)).toBe(says);
+  });
 });
 
 type Scene = {
@@ -265,6 +293,11 @@ describe("a Bot's Reaching you, in each state", () => {
       expect(item.tagName).not.toBe("BUTTON");
       expect(item.querySelector("a, button")).toBeNull();
     }
+    // Nothing above the rows sends them to Slack, Teams or a phone either.
+    expect(
+      await view.findByText("Bots reach you in OpenBot for now."),
+    ).toBeTruthy();
+    expect(view.queryByText(/In a Slack or Teams channel/)).toBeNull();
   });
 
   test("on an OpenBot a company runs, its admin is taken to Setup for Slack and Teams, and nobody is sent to an admin", async () => {
@@ -332,5 +365,11 @@ describe("a Bot's Reaching you, in each state", () => {
       view.getByRole("button", { name: /^Link Microsoft Teams/ }),
     ).toBeTruthy();
     expect(view.queryByRole("button", { name: /^Connect a phone/ })).toBeNull();
+    // Only the ways that are on: no phone where text messages aren't.
+    expect(
+      view.getByText(
+        "Bots reach you here once you link Slack or Microsoft Teams.",
+      ),
+    ).toBeTruthy();
   });
 });

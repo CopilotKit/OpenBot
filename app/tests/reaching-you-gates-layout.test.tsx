@@ -288,6 +288,15 @@ describe.skipIf(!asked)("Reaching you says why each way is off", () => {
                 fullPage: true,
               });
             }
+            // In every scene here no way is on for the person: nothing above the rows names one.
+            expect(
+              await page
+                .getByText("Bots reach you in OpenBot for now.")
+                .isVisible(),
+            ).toBe(true);
+            expect(
+              await page.getByText(/In a Slack or Teams channel/).count(),
+            ).toBe(0);
             for (const [title, says, link] of scene.rows) {
               const row = page
                 .locator("[data-slot='item']")

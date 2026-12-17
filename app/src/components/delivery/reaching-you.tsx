@@ -56,7 +56,7 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
-import { gateNotice } from "@openbot/shared/feature-gates";
+import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
 import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -185,10 +185,11 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     const gate = gates[transport];
     return gate.pending ? null : gate;
   };
+  /** Whether this way of reaching the person is set up here and on for them. */
+  const on = (transport: Transport) =>
+    !!transports.data?.[transport] && gateOf(transport)?.state.kind === "on";
   const open = (transport: Transport) =>
-    (!!transports.data?.[transport] &&
-      gateOf(transport)?.state.kind === "on") ||
-    (transport === "sms" && challengeId !== "");
+    on(transport) || (transport === "sms" && challengeId !== "");
   const summary = (transport: Transport) => {
     if (transport === "sms" && challengeId) {
       return "A verification code is on its way. Enter it to finish.";
@@ -236,8 +237,14 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         {connected.isPending || !destinations ? null : destinations.length ===
           0 ? (
           <PageEmpty icon={IconSend} title="No destinations connected">
-            Bots reach you here once you link Slack or Microsoft Teams, or
-            connect a phone.
+            {/* Only the ways that are on here: on OpenBot Cloud, with no Slack, it said to link Slack. */}
+            {transports.data && Object.values(gates).every((g) => !g.pending)
+              ? reachSentence({
+                  slack: on("slack"),
+                  teams: on("teams"),
+                  sms: on("sms"),
+                })
+              : null}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -301,7 +308,12 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         </ConfirmDialog>
       </PageSection>
       <PageSection
-        description="In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
+        // Said only where Slack or Teams is on: it explains a channel nobody here can link.
+        description={
+          on("slack") || on("teams")
+            ? "In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
+            : undefined
+        }
         title="Connect a conversation"
       >
         {transports.data && Object.values(gates).every((g) => !g.pending) ? (

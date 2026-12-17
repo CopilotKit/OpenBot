@@ -34,7 +34,11 @@ import {
   type TablerIcon,
 } from "../src/icons";
 import { queries } from "../src/queries";
-import { gateNotice, gateState } from "../src/shared-copy/feature-gates";
+import {
+  gateNotice,
+  gateState,
+  reachSentence,
+} from "../src/shared-copy/feature-gates";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
@@ -261,8 +265,7 @@ export default function BotReachScreen() {
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Text tone="muted" className="px-1 text-sm">
-        Continue a conversation with this Bot in Slack, Microsoft Teams, or by
-        text message.
+        Continue a conversation with this Bot outside OpenBot.
       </Text>
       <Notice
         message={
@@ -275,7 +278,14 @@ export default function BotReachScreen() {
       <Section title="Connected destinations">
         {connected.data?.length === 0 ? (
           <Text tone="muted" className="px-1 text-sm">
-            No destinations connected.
+            {/* Only the ways this OpenBot offers, as the web app says it (shared/feature-gates.ts). */}
+            {transports.data
+              ? `No destinations connected. ${reachSentence({
+                  slack: available.has("slack"),
+                  teams: available.has("teams"),
+                  sms: available.has("sms"),
+                })}`
+              : "No destinations connected."}
           </Text>
         ) : null}
         {connected.data?.length ? (
@@ -318,10 +328,13 @@ export default function BotReachScreen() {
         ) : null}
       </Section>
       <Section title="Connect a conversation">
-        <Text tone="muted" className="px-1 text-sm">
-          In a Slack or Teams channel that others can read, the Bot replies to
-          you in a direct message.
-        </Text>
+        {/* Said only where Slack or Teams is offered: it explains a channel nobody here can link. */}
+        {available.has("slack") || available.has("teams") ? (
+          <Text tone="muted" className="px-1 text-sm">
+            In a Slack or Teams channel that others can read, the Bot replies to
+            you in a direct message.
+          </Text>
+        ) : null}
         {transports.data && (deployment.data || deployment.error) ? (
           <Rows>
             {TRANSPORTS.map((transport) => (

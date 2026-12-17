@@ -184,6 +184,28 @@ export function notAvailableText(
 }
 
 /**
+ * Where a Bot can reach the person, naming only the ways that are on for them: "Bots reach you here
+ * once you link Slack or Microsoft Teams, or connect a phone." With none on, nowhere is named: on
+ * OpenBot Cloud, with no Slack, it said to link Slack all the same.
+ */
+export function reachSentence(on: {
+  slack: boolean;
+  teams: boolean;
+  sms: boolean;
+}): string {
+  const chats = [on.slack && "Slack", on.teams && "Microsoft Teams"].filter(
+    (name): name is string => Boolean(name),
+  );
+  const ways = [
+    chats.length > 0 && `link ${chats.join(" or ")}`,
+    on.sms && "connect a phone",
+  ].filter((way): way is string => Boolean(way));
+  return ways.length === 0
+    ? "Bots reach you in OpenBot for now."
+    : `Bots reach you here once you ${ways.join(", or ")}.`;
+}
+
+/**
  * What to say about a gate that isn't on, or null where it is. `subject` names the feature as the
  * screen does where that reads better than the gate's own name ("A browser" on the browser page).
  */
