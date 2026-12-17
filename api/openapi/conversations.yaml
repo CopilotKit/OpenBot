@@ -3603,11 +3603,11 @@ paths:
         attaches no person and no organization to it. When the installation's
         first sign-in to OpenBot Cloud reports the same id
         (recordDesktopInstallation), OpenBot joins the two once and says so
-        with its product telemetry. A report that arrives after that sign-in
-        is not joined: OpenBot Desktop reports the installation only when the
-        person signs in, never when a launch resumes a saved sign-in, so a
-        late report waits for a new sign-in that may not come. The first
-        report for an installation is
+        with its product telemetry, whichever arrives second: OpenBot Desktop
+        reports the installation only when the person signs in, never when a
+        launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
+        for 30 days and a report that arrives after it joins at once. The
+        first report for an installation is
         the one kept: a later one is accepted and changes nothing. A report is
         kept for 30 days, joined or not, then deleted. OpenBot Cloud only,
         with its product telemetry on: anywhere else, and on OpenBot Cloud

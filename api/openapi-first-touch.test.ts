@@ -356,9 +356,8 @@ test("the description says who sends it, what consent it follows, where it is ke
   expect(text).toContain("OpenBot Cloud only");
   expect(text).toContain("answers 429");
   expect(text).toContain("a browser on any other site is refused with 403");
-  // What it can't do today is said plainly: a report after the sign-in is not joined.
-  expect(text).toContain(
-    "A report that arrives after that sign-in is not joined",
-  );
+  // Either order joins: Desktop reports at a sign-in only, so the sign-in is kept for a late report.
+  expect(text).toContain("whichever arrives second");
   expect(text).toContain("never when a launch resumes a saved sign-in");
+  expect(text).toContain("a report that arrives after it joins at once");
 });
