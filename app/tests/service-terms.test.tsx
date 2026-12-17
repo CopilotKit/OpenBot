@@ -118,6 +118,7 @@ class FakeServer {
   onboarding: { step: number; completedAt: string | null };
   accepts: unknown[] = [];
   termsReads = 0;
+  allowPersonalAi = false;
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
 
@@ -187,6 +188,22 @@ class FakeServer {
       this.onboarding = { ...this.onboarding, step };
       return { status: 200, json: { onboarding: this.onboarding } };
     }
+    if (
+      this.allowPersonalAi &&
+      path === `${ME}/ai-connection` &&
+      method === "GET"
+    )
+      return {
+        status: 200,
+        json: {
+          connection: null,
+          organization: { ready: false, provider: null },
+          uses: "none",
+          required: true,
+          available: true,
+          signIns: [],
+        },
+      };
     if (path === `${ORGANIZATION}/deployment`)
       return {
         status: 200,
@@ -1011,6 +1028,38 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 
 describe.skipIf(!asked)("Onboarding after accepting terms", () => {
   for (const engine of engines) {
+    for (const theme of THEMES) {
+      test(`the AI picker and workspace preview show their artwork in ${theme}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        server.allowPersonalAi = true;
+        const page = await open(
+          "/onboarding?step=ai",
+          server,
+          engine,
+          theme,
+          WIDE,
+        );
+        try {
+          const provider = (name: string) =>
+            page.getByRole("button", { name, exact: true });
+          await provider("ChatGPT").locator("img[data-mark]").waitFor();
+          await provider("Claude").locator("img[data-mark]").waitFor();
+          await provider("More providers").click();
+          await style(page);
+          await provider("Gemini").locator(".icon-brain").waitFor();
+          await provider("Grok").locator(".icon-message-circle").waitFor();
+          await provider("Amazon Bedrock").locator(".icon-server").waitFor();
+          const backdrop = await page
+            .locator("[data-workspace-preview]")
+            .evaluate((preview) => getComputedStyle(preview).backgroundImage);
+          expect(backdrop).toContain("radial-gradient");
+          await shoot(page, "ai-picker", engine, theme, WIDE);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
     for (const [theme, window] of [
       ["light", WIDE],
       ["dark", { width: 1024, height: 640 }],

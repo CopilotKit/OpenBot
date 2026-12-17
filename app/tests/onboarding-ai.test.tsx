@@ -177,10 +177,10 @@ test("the compact provider list keeps less common options behind a disclosure", 
   expect(openAi.getAttribute("data-size")).toBe("xs");
   expect(list?.querySelector("[data-provider-letter]")).toBeNull();
   expect(
-    (await button(view, "Gemini")).querySelector(".icon-key"),
+    (await button(view, "Gemini")).querySelector(".icon-brain"),
   ).not.toBeNull();
   expect(
-    (await button(view, "Grok")).querySelector(".icon-plug"),
+    (await button(view, "Grok")).querySelector(".icon-message-circle"),
   ).not.toBeNull();
   expect(view.queryByRole("button", { name: "OpenRouter" })).toBeNull();
 
@@ -188,9 +188,13 @@ test("the compact provider list keeps less common options behind a disclosure", 
   fireEvent.click(more);
   expect(more.getAttribute("aria-expanded")).toBe("true");
   await button(view, "OpenRouter");
-  await button(view, "Any OpenAI-compatible endpoint");
   expect(
-    (await button(view, "Amazon Bedrock")).querySelector(".icon-key"),
+    (await button(view, "Any OpenAI-compatible endpoint")).querySelector(
+      ".icon-cloud",
+    ),
+  ).not.toBeNull();
+  expect(
+    (await button(view, "Amazon Bedrock")).querySelector(".icon-server"),
   ).not.toBeNull();
   fireEvent.click(more);
   expect(more.getAttribute("aria-expanded")).toBe("false");

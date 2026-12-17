@@ -19,17 +19,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { HarnessMark } from "@/components/agents/harness-mark";
+import { HarnessMark, MARK_TILE } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
 import {
+  type Icon,
   IconAlertTriangleFilled,
+  IconBrain,
   IconChevronDown,
   IconChevronRight,
   IconCircleCheckFilled,
   IconCloud,
   IconExternalLink,
-  IconKey,
-  IconPlug,
+  IconMessageCircle,
+  IconServer,
   IconSparkles,
 } from "@/components/icons";
 import {
@@ -152,6 +154,7 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
@@ -309,10 +312,14 @@ function ProviderPanel({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * A provider's mark on the row's tile, or a cloud for a custom endpoint. Onboarding uses
- * connection-type icons for providers whose marks OpenBot doesn't bundle.
- */
+const ONBOARDING_PROVIDER_ICONS: Partial<Record<AiConnectionProvider, Icon>> = {
+  google: IconBrain,
+  xai: IconMessageCircle,
+  bedrock: IconServer,
+  "openai-compatible": IconCloud,
+};
+
+/** Use vendored provider marks and OpenBot's own icons for unbranded onboarding rows. */
 export function ProviderTile({
   plain = false,
   provider,
@@ -322,7 +329,10 @@ export function ProviderTile({
   provider: AiProvider | undefined;
   header?: boolean;
 }) {
-  const ConnectionIcon = provider?.logins.some(isSignIn) ? IconPlug : IconKey;
+  const ProviderIcon =
+    plain && provider?.mark === null
+      ? (ONBOARDING_PROVIDER_ICONS[provider.id] ?? IconSparkles)
+      : undefined;
   const lettered =
     !plain &&
     provider &&
@@ -340,10 +350,18 @@ export function ProviderTile({
       data-provider-letter={lettered ? "" : undefined}
       variant={plain ? "default" : "icon"}
     >
-      {provider?.id === "openai-compatible" ? (
+      {ProviderIcon ? (
+        <span
+          aria-hidden
+          className={cn(
+            "grid shrink-0 place-items-center rounded-md bg-muted",
+            header ? "size-8" : MARK_TILE,
+          )}
+        >
+          <ProviderIcon />
+        </span>
+      ) : provider?.id === "openai-compatible" ? (
         <IconCloud aria-hidden />
-      ) : plain && provider?.mark === null ? (
-        <ConnectionIcon aria-hidden />
       ) : lettered ? (
         <span
           aria-hidden="true"

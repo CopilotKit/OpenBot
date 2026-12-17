@@ -75,7 +75,7 @@ export function WorkspacePreview({
   const name = identity?.name?.trim();
   return (
     <div
-      className="absolute inset-0 flex flex-col gap-4 overflow-hidden bg-muted bg-linear-to-bl from-muted to-sidebar pt-6 pl-8 xl:pl-10"
+      className="onboarding-preview-backdrop absolute inset-0 flex flex-col gap-4 overflow-hidden pt-6 pl-8 xl:pl-10"
       data-workspace-preview=""
     >
       <p className="pr-24 text-sm text-muted-foreground">
