@@ -30,6 +30,13 @@ export type Carry = {
   said: string;
   /** Calls a broken try started and never finished, to be closed before the next try. */
   unfinished: string[];
+  /**
+   * Calls a broken try finished writing before it broke: each closed with TOOL_CALL_END the moment
+   * its arguments were whole, so the caller may already be running it (`streamStep`). Such a try is
+   * never asked again, as one that broke inside a call is not: a new try could make the same call a
+   * second time.
+   */
+  finished?: string[];
   /** A try is under way after a failure, and says `openbot.reconnected` once it answers. */
   reconnecting: boolean;
   /**
