@@ -279,6 +279,7 @@ export * from "./botResponse";
 export * from "./botRoleDescription";
 export * from "./botSharedApp";
 export * from "./botSharedUse";
+export * from "./botSkillFilePathParameter";
 export * from "./botsRead";
 export * from "./botsReadResult";
 export * from "./botsReadScope";
