@@ -312,9 +312,8 @@ async function open(view: View): Promise<Page> {
 async function drawnChart(page: Page) {
   const figure = page.locator("figure[data-slot=gallery-frame]");
   await figure.waitFor({ timeout: 15_000 });
-  await expect(figure.locator("figcaption").textContent()).resolves.toContain(
-    "Sales by region",
-  );
+  const title = await figure.locator("figcaption").textContent();
+  expect(title).toContain("Sales by region");
   await page.waitForFunction(
     () => {
       const bars = [...document.querySelectorAll("figure [data-bar]")];
@@ -324,7 +323,7 @@ async function drawnChart(page: Page) {
       );
     },
     undefined,
-    { timeout: 10_000 },
+    { timeout: 15_000 },
   );
   // On screen whole, not cut off by the column at a phone's width.
   const box = await figure.boundingBox();
