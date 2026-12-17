@@ -38,8 +38,8 @@ export const SUPPORT_ENTRY_CLOCK_SKEW_SECONDS = 60;
 /** Where the console sends the browser, on the OpenBot's own address: a form POST of `ticket`. */
 export const SUPPORT_ENTRY_PATH = "/support/enter";
 
-/** An organization id as OpenBot makes them. */
-const OrganizationId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+/** An organization id as OpenBot accepts them (the server's `OPENBOT_TEST_ORGANIZATIONS` rule). */
+const OrganizationId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 
 export const SupportEntryClaims = z.object({
   iss: z.literal(SUPPORT_ENTRY_ISSUER),
