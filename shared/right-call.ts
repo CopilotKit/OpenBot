@@ -57,10 +57,33 @@ export type ReachedBy = {
    * known at this door (both are said).
    */
   inFront?: boolean;
+  /**
+   * The tool's arguments as the JSON text the call carries, where the door knows them (a found call
+   * that didn't fit: the fields its definition takes, what the Bot sent, a `<placeholder>` for each
+   * required one it left out). Then the call is written out whole ({@link foundCallLine}), not
+   * described.
+   */
+  args?: string;
 };
+
+/**
+ * One call of a found tool through `call_found_tool`, written out whole: its exact name, and its
+ * arguments as JSON text. A line a Bot can copy as it stands, and a test can read back as JSON after
+ * `call_found_tool `.
+ *
+ * FOUND LIVE (#2665, 16 Dec 2026): a Bot told only to "call it again with its arguments" sent the
+ * same bad call or asked the person; given this line, it retried at once. Claude Code's wrong doors
+ * end the same way: the exact next call ("call ToolSearch with query \"select:Monitor\", then retry
+ * this call"), and the tool's input schema beside it.
+ */
+export function foundCallLine(tool: string, args: string): string {
+  return `${CALL_FOUND_TOOL} ${JSON.stringify({ name: tool, arguments: args })}`;
+}
 
 /** The call that reaches a tool the Bot holds, written out. */
 export function rightCallFor(tool: string, reached: ReachedBy = {}): string {
+  if (reached.args !== undefined && reached.inFront !== true)
+    return `To use it, call ${CALL_FOUND_TOOL} with its exact name and its arguments as JSON text, like this:\n${foundCallLine(tool, reached.args)}`;
   const search = reached.search ?? SEARCH_TOOLS;
   const load =
     search === SEARCH_TOOLS
