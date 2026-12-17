@@ -119,7 +119,12 @@ test("admin previews asynchronously loaded published source with saved samples i
       agent: null,
       message: null,
       content: {
-        html: [PUBLISHED.publishedHtml],
+        // Whole, so drawn with the frame's picture policy first (lib/copilot/sandboxed-frame.tsx).
+        html: [
+          expect.stringMatching(
+            /^<html><head><meta http-equiv="Content-Security-Policy" content="img-src http:\/\/localhost[^"]* data: blob:; media-src [^"]*"><\/head><body><p id="title">Published<\/p><\/body><\/html>$/,
+          ),
+        ],
         css: PUBLISHED.publishedCss,
         jsFunctions: `window.__args = {"title":"Sample title"};\n${PUBLISHED.publishedJsFunctions}`,
         generating: false,

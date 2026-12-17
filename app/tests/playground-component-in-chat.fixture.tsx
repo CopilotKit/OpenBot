@@ -2,7 +2,6 @@ import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,
   CopilotKitProvider,
-  OpenGenerativeUIActivityRenderer,
 } from "@copilotkit/react-core/v2";
 import { NOT_SHOWN, NOT_SHOWN_TAIL } from "@openbot/shared/component-markers";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -11,6 +10,7 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
+import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import { SandboxedTools } from "@/lib/copilot/sandboxed-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -107,9 +107,7 @@ function PlaygroundPreview() {
     <div className="p-6">
       <div className="rounded-lg border p-4">
         <div className="mb-2 font-medium text-sm">Preview</div>
-        <OpenGenerativeUIActivityRenderer
-          activityType="open-generative-ui"
-          agent={null}
+        <SandboxedFrame
           content={{
             css: INVOICE.source.css,
             cssComplete: true,
@@ -119,7 +117,6 @@ function PlaygroundPreview() {
             jsFunctionsComplete: true,
             generating: false,
           }}
-          message={null}
         />
       </div>
     </div>
