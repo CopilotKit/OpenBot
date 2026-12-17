@@ -100,6 +100,29 @@ the Bot is published yet, and the Bot's **Sharing** page names those apps to its
 administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
 an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
+### Roles on a Bot (Bot Admin)
+
+Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
+testing, off everywhere else), a Bot can be shared with a person or a team in one of two roles:
+
+| Role          | What it can do                                                                  |
+| ------------- | ------------------------------------------------------------------------------- |
+| **User**      | Chat with the Bot.                                                              |
+| **Bot admin** | Also change what the Bot does, and share it with others as a User or Bot admin. |
+
+The Bot's owner keeps full access, and an organization's administrators can do everything a Bot
+admin can on every Bot. Only the owner or an administrator deletes a Bot; a Bot admin never does.
+
+A person's role is the highest that reaches them: owning the Bot, being named, a team they're in, a
+Team Bot publication or assignment, or a Bot open to everyone (each of the last three gives User).
+The Bot's access (`/api/v2/organizations/{organizationId}/bots/{botId}/access`) lists who it is
+shared with; its `check` answers what one person can do and every way it reaches them.
+
+Ask any Bot to share a Bot, to stop sharing it, or who has it (`manage_bot_access`). Sharing and
+stopping show a card with the role before and after and ask every time, and a routine can't do
+either. A Bot connected over AG-UI is shared and answered exactly as a built-in one. Where Bot Admin
+isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots are shared as above.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the
