@@ -275,6 +275,7 @@ const pressMove = (page: Page) =>
 const SCREENS: Screen[] = [
   conversation("edit", "can't be emptied"),
   conversation("forget", "Forgotten"),
+  conversation("move", "Rename one first"),
   {
     name: "screen-learned",
     path: "/bots/bot-dealdesk/skills",

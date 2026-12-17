@@ -9,9 +9,9 @@ import { ranResult } from "./settings-tool-cards-skills.calls";
 
 export type Call = {
   id: string;
-  scene: "edit" | "forget";
+  scene: "edit" | "forget" | "move";
   ask: string;
-  tool: "edit_learned_skill" | "forget_learned_skill";
+  tool: "edit_learned_skill" | "forget_learned_skill" | "move_learned_skill";
   args: Record<string, unknown>;
   change?: unknown;
   state: "waiting" | "done" | "refused";
@@ -42,6 +42,21 @@ const EDIT_ARGS = {
   skillName: "Score deal risk",
   files: [{ path: "SKILL.md", text: SKILL_AFTER }],
 };
+
+const MOVE_ARGS = { botId: "bot-dealdesk", skillName: "Score deal risk" };
+
+const MOVED_SKILL = {
+  ...SCORE,
+  files: [
+    { path: "SKILL.md", binary: false },
+    { path: "score_deal_risk.ts", binary: false },
+  ],
+};
+
+// The server's own words for a move (confirmed by the server builder, 16 Dec).
+const MOVE_SUMMARY = `Move Deal Desk's learned skill "Score deal risk" to determined/`;
+const MOVE_AFFECTED =
+  "Everyone who uses Deal Desk stops getting it as a learned skill and gets it from determined/ instead, from their next conversation.";
 
 const FORGET_ARGS = {
   botId: "bot-dealdesk",
@@ -183,11 +198,76 @@ export const CALLS: Call[] = [
       screens: SCREENS,
     }),
   },
+  // move_learned_skill, written against the shape given to the server builder: input
+  // { botId?, skillName }; preview before { skill }, after { skill, folder: "determined" }; output the
+  // same change fields with `moved` naming the skill, as forget's `forgotten` does.
+  {
+    id: "call-learned-move-waiting",
+    scene: "move",
+    ask: "Make Score deal risk a skill we own.",
+    tool: "move_learned_skill",
+    args: MOVE_ARGS,
+    state: "waiting",
+    change: {
+      summary: MOVE_SUMMARY,
+      before: { skill: MOVED_SKILL },
+      after: { skill: MOVED_SKILL, folder: "determined" },
+      affected: MOVE_AFFECTED,
+      changes: [
+        {
+          label: "Score deal risk",
+          before: "learned/global/",
+          after: "determined/",
+        },
+      ],
+      bot: { id: "bot-dealdesk", name: "Deal Desk" },
+    },
+  },
+  {
+    id: "call-learned-move-done",
+    scene: "move",
+    ask: "Yes, move it.",
+    tool: "move_learned_skill",
+    args: MOVE_ARGS,
+    state: "done",
+    result: ranResult({
+      kind: "learned_skill_move",
+      summary: MOVE_SUMMARY,
+      affected: MOVE_AFFECTED,
+      moved: {
+        name: "Score deal risk",
+        scope: "global",
+        botId: "bot-dealdesk",
+        botName: "Deal Desk",
+        folder: "determined",
+      },
+      before: { skill: MOVED_SKILL },
+      after: { skill: MOVED_SKILL, folder: "determined" },
+      changes: [
+        {
+          label: "Score deal risk",
+          before: "learned/global/",
+          after: "determined/",
+        },
+      ],
+      screens: SCREENS,
+    }),
+  },
+  {
+    id: "call-learned-move-refused",
+    scene: "move",
+    ask: "And move Pipeline review too.",
+    tool: "move_learned_skill",
+    args: { botId: "bot-dealdesk", skillName: "Pipeline review" },
+    state: "refused",
+    result:
+      "Refused. This Bot already has a skill called Pipeline review in determined/. Rename one first.",
+  },
 ];
 
 /**
  * The approval requests waiting on the person, as the approval inbox answers them. Every waiting call
- * here asks every time (a forget, an edit of a global skill), which the server says with `closed`;
+ * here asks every time (a forget, a move, an edit of a global skill), which the server says with `closed`;
  * `{ closed: false }` is a server that leaves it off, as the always-ask bug of 16 Dec did.
  */
 export function waitingRequests({ closed = true } = {}): unknown[] {

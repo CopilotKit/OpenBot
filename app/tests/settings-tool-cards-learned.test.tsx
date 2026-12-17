@@ -226,8 +226,54 @@ async function answersOn(name: Call["scene"]) {
   };
 }
 
-// A forget (any scope) and an edit of a global skill ask every time: only Allow once and Deny.
-for (const name of ["forget", "edit"] as const)
+test("moving a learned skill waits with the folder it leaves and the one it goes to, then shows it moved, and a name already in determined/ is refused", async () => {
+  const view = scene("move");
+  const waiting = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const approval = waiting.querySelector<HTMLElement>(
+    "[data-learned-approval=move]",
+  );
+  expect(approval).not.toBeNull();
+  if (!approval) return;
+  expect(
+    approval.querySelector("[data-learned-skill='Score deal risk']"),
+  ).not.toBeNull();
+  expect(approval.querySelector("[data-scope=global]")).not.toBeNull();
+  // From learned/global/ to determined/, in that order, with the arrow named between them.
+  const folders = [...approval.querySelectorAll<HTMLElement>("[data-folder]")];
+  expect(folders.map((folder) => folder.dataset.folder)).toEqual([
+    "from",
+    "to",
+  ]);
+  expect(folders[0]?.textContent).toContain("learned/global/Score deal risk/");
+  expect(folders[1]?.textContent).toContain("determined/Score deal risk/");
+  expect(
+    within(approval).getByRole("img", { name: "would move to" }),
+  ).toBeTruthy();
+
+  const cards = cardsOf(view.container);
+  const done = cards.find(
+    (card) =>
+      card.dataset.state === "done" &&
+      card.querySelector("[data-learned-card=move]"),
+  );
+  expect(done).toBeDefined();
+  if (!done) return;
+  expect(done.querySelector("[data-learned-move=moved]")).not.toBeNull();
+  expect(within(done).getByRole("img", { name: "moved to" })).toBeTruthy();
+  expect(done.querySelector("a[href='/bots/bot-dealdesk/skills']")).not.toBe(
+    null,
+  );
+
+  const refused = cards.find((card) => card.dataset.state === "refused");
+  expect(refused?.textContent).toContain(
+    "already has a skill called Pipeline review in determined/",
+  );
+});
+
+// A forget (any scope), a move and an edit of a global skill ask every time: only Allow once and Deny.
+for (const name of ["forget", "edit", "move"] as const)
   test(`a waiting ${name} of a learned skill, which asks every time, offers only Allow once and Deny`, async () => {
     const answers = await answersOn(name);
     expect(answers.radios).toHaveLength(2);
@@ -242,7 +288,7 @@ for (const name of ["forget", "edit"] as const)
  * an always-ask tool shows "Allow for this conversation" and "Always allow" (seen 16 Dec). When the
  * shared card knows these tools ask every time on its own, this passes and `test.failing` goes.
  */
-for (const name of ["forget", "edit"] as const)
+for (const name of ["forget", "edit", "move"] as const)
   test.failing(`a waiting ${name} of a learned skill offers only Allow once and Deny even when the approval leaves out closed`, async () => {
     serverSaysClosed = false;
     const answers = await answersOn(name);

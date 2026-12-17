@@ -90,7 +90,7 @@ Where Bot Admin is on, a Bot's **Instructions & skills** tab shows what the Bot 
 - **Edit** changes one file's text and saves it at once. The Bot uses the new text from its next conversation. SKILL.md can't be saved empty: forget the skill instead.
 - **Forget** removes the whole skill, all its files, after you confirm in place. The Bot stops using it from its next conversation. It can't be undone.
 - **Move to determined/** (on a global skill) turns what the Bot learned into a skill people own: it leaves learned/ and appears under determined/, where it is edited like any other written skill.
-- **Ask your Bot.** "Edit the learned skill Score deal risk so it says above 50" or "forget my learned Preferences skill" works too. The Bot shows the change on an approval card first, each file's text before and after, and forgetting asks every time.
+- **Ask your Bot.** "Edit the learned skill Score deal risk so it says above 50", "forget my learned Preferences skill" or "move Score deal risk to determined/" works too. The Bot shows the change on an approval card first: each file's text before and after for an edit, and for a move the folder it leaves and the one it goes to. Forgetting, moving and editing a skill the Bot learned for everyone ask every time, with only Allow once and Deny.
 
 ## Credentials and permissions
 

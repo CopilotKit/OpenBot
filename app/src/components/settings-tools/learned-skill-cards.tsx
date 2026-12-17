@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { createTwoFilesPatch } from "diff";
 import { DiffFrame } from "@/components/channels/diff-view";
 import { Badge } from "@/components/gallery/frame";
-import { IconBrain } from "@/components/icons";
+import { IconArrowDown, IconBrain, IconFolder } from "@/components/icons";
 import { MetaLine } from "@/components/meta-line";
+import { Badge as UiBadge } from "@/components/ui/badge";
 import {
   Item,
   ItemContent,
@@ -29,8 +30,8 @@ import {
 import { botNamed } from "./update-bot-apps-card";
 
 /**
- * `edit_learned_skill` and `forget_learned_skill`, drawn: a skill a Bot learned, from Bot Admin's
- * learned/ folder, edited or forgotten. The skill is shown as learned/ shows it (its name, its
+ * `edit_learned_skill`, `forget_learned_skill` and `move_learned_skill`, drawn: a skill a Bot learned,
+ * from Bot Admin's learned/ folder, edited, forgotten or moved to determined/. The skill is shown as learned/ shows it (its name, its
  * one-liner, whose it is), an edit as a diff of each file it changes, and a forget as what the Bot
  * stops doing. The approval card shows the same before anything is saved.
  *
@@ -199,11 +200,15 @@ function FileDiffs({
 
 /** The card's title, the same while it waits, once it ran and once it was refused. */
 export function learnedSkillTitle(
-  tool: "edit_learned_skill" | "forget_learned_skill",
+  tool: "edit_learned_skill" | "forget_learned_skill" | "move_learned_skill",
   name: string | undefined,
 ): string {
   if (tool === "edit_learned_skill")
     return name ? `Edit the learned skill “${name}”` : "Edit a learned skill";
+  if (tool === "move_learned_skill")
+    return name
+      ? `Move the learned skill “${name}” to determined/`
+      : "Move a learned skill to determined/";
   return name ? `Forget the learned skill “${name}”` : "Forget a learned skill";
 }
 
@@ -399,6 +404,161 @@ export function ForgetLearnedSkillCard({
     />
   );
 }
+
+/**
+ * What moving does, said first: the skill becomes one people wrote, as it reaches the Bot now, and the
+ * learned copy goes, so the Bot gets it once (moveBotLearnedSkill's own words).
+ */
+const MOVED =
+  "It becomes a skill people wrote, in determined/, as it reaches the Bot now, and the learned copy is forgotten, so the Bot gets it once. Only this Bot has it.";
+
+/** Who a moved skill reaches, where the server doesn't say: the same people, from determined/. */
+const MOVE_REACHES =
+  "Everyone who uses this Bot stops getting it as a learned skill and gets it from determined/ instead, from their next conversation.";
+
+/**
+ * Where a moved skill was and where it goes, as Instructions and skills names its two roots: the
+ * learned/ chip and path above, an arrow, the determined/ chip and path below. Stacked, for the chat's
+ * narrow column.
+ */
+function FolderMove({ name, made }: { name: string; made: boolean }) {
+  const row = (
+    scope: string,
+    variant: "warning" | "in-progress",
+    path: string,
+    side: "from" | "to",
+  ) => (
+    <div className="flex min-w-0 flex-col gap-1" data-folder={side}>
+      <span>
+        <UiBadge variant={variant}>{scope}</UiBadge>
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 font-mono text-muted-foreground text-xs">
+        <IconFolder aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-all">{path}</span>
+      </span>
+    </div>
+  );
+  return (
+    <CardRows>
+      <div
+        className="flex flex-col gap-2 p-3"
+        data-learned-move={made ? "moved" : "would-move"}
+      >
+        {row(
+          "Learned · shared with everyone",
+          "warning",
+          `learned/global/${name}/`,
+          "from",
+        )}
+        <IconArrowDown
+          aria-label={made ? "moved to" : "would move to"}
+          className="size-4 text-muted-foreground"
+          role="img"
+        />
+        {row("Determined", "in-progress", `determined/${name}/`, "to")}
+      </div>
+    </CardRows>
+  );
+}
+
+function MoveBody({
+  skill,
+  bot,
+  change,
+  made,
+}: {
+  skill: LearnedShown;
+  bot: string | undefined;
+  change: unknown;
+  made: boolean;
+}) {
+  const view = changeViewOf(change);
+  return (
+    <div className="flex flex-col gap-3" data-learned-card="move">
+      <LearnedSkillLine
+        bot={bot}
+        skill={skill}
+        {...(skill.files.length ? { files: skill.files.length } : {})}
+      />
+      <Labelled label={made ? "Where it went" : "Where it would go"}>
+        <FolderMove made={made} name={skill.name} />
+      </Labelled>
+      <p className="text-muted-foreground text-sm">{MOVED}</p>
+      {/* The server's sentence on who it reaches, or the card's own where it sends none. */}
+      <Reach
+        affected={view?.affected.summary ? view.affected : null}
+        made={made}
+        {...(view?.affected.summary ? {} : { note: MOVE_REACHES })}
+      />
+    </div>
+  );
+}
+
+/** Only a Bot's own learned skill moves: one shown with no scope is the Bot's. */
+const asGlobal = (skill: LearnedShown): LearnedShown => ({
+  ...skill,
+  scope: skill.scope ?? "global",
+});
+
+export function MoveLearnedSkillCard({
+  args,
+  output,
+  state,
+  reason,
+}: SettingsToolCardProps) {
+  // `moved` names the skill; the change fields' `before` has its one-liner and its files.
+  const answered = learnedOf(output?.moved);
+  const was = previewOf(output).before;
+  const found = answered
+    ? {
+        ...answered,
+        description: answered.description || was?.description || "",
+        files: answered.files.length ? answered.files : (was?.files ?? []),
+      }
+    : (was ?? askedLearned(args));
+  const skill = found ? asGlobal(found) : null;
+  // `moved.botName`, read into the skill, names the Bot; else the roster does.
+  const shownBot = useBotName(skill, args);
+  const made = state === "done" && answered !== null;
+  const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
+  return (
+    <SettingsChangeCard
+      change={null}
+      icon={IconBrain}
+      lead={
+        skill && state !== "refused" && state !== "failed" ? (
+          made ? (
+            <MoveBody bot={shownBot} change={output} made skill={skill} />
+          ) : (
+            <LearnedSkillLine bot={shownBot} skill={skill} />
+          )
+        ) : undefined
+      }
+      state={state}
+      stateLabels={{ running: "Moving", done: "Moved", refused: "Not moved" }}
+      title={learnedSkillTitle("move_learned_skill", skill?.name)}
+      {...(reason ? { reason } : {})}
+      {...(link ? { link } : {})}
+    />
+  );
+}
+
+export const MoveLearnedSkillApproval: SettingsApprovalBody = ({
+  args,
+  change,
+}) => {
+  const preview = previewOf(change);
+  const found = preview.before ?? preview.after ?? askedLearned(args);
+  const skill = found ? asGlobal(found) : null;
+  const bot = useBotName(skill, args);
+  if (!skill) return null;
+  return (
+    <div className="flex flex-col gap-3" data-learned-approval="move">
+      {change.summary ? <p className="text-sm">{change.summary}</p> : null}
+      <MoveBody bot={bot} change={change} made={false} skill={skill} />
+    </div>
+  );
+};
 
 export const ForgetLearnedSkillApproval: SettingsApprovalBody = ({
   args,
