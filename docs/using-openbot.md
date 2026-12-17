@@ -796,24 +796,69 @@ Where your organization has Bot admin (it is being tried out with a few organiza
 admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
-used them. Each Bot's row shows who it is shared with (its owner first, then teams and people; hold
-the pointer over one for their name), its conversations, and whether it is **Active** (used in the
-last 30 days), **New** (made in the last 30 days and not used yet) or **Quiet**. Somebody else's
-private Bot is listed for an admin but doesn't open.
+used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
+a Bot is used, in Bot Admin" below), and a **Spend** column in the list. Under the figures,
+**Requests** lists the apps people asked for on the Bots you look after, to approve or decline. Each
+Bot's row shows who it is shared with (its owner first on blue, then teams and people; hold the
+pointer over one for their name), its conversations, and whether it is **Active** (used in the last
+30 days), **New** (made in the last 30 days and not used yet) or **Quiet**. Somebody else's private
+Bot is listed for an admin but doesn't open.
 
-Press a Bot to open it on its **Overview**: its instructions, then what is set on it in groups
-(Behavior, Access, More), each row saying what it is and its current answer and opening the page that
-changes it. **Model** opens the Bot's default model, for every new conversation and routine, and the
-models people may switch to in a conversation, which is every model OpenBot offers for now. The other
-tabs are **Instructions & skills**, **Routines & triggers** (its routines and proactivity),
-**Connectors** (its apps and approvals), **Sharing** and **Activity**. Each tab has its own address,
-so you can link to it. **Open chat** starts a conversation with the Bot, and the close button goes
-back to Bot admin.
+### Bot admin's sidebar and folders
+
+Beside the list, Bot admin's sidebar has **Home**, then the **Org library** (the Bots admins curate
+for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
+only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
+offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to
+you, and opens its **Sharing** tab, so you choose who can use it. Putting it in a folder, the Org
+library included, shares it with nobody. See "Organizing Bots in folders" in
+[Coworkers](coworkers.md#organizing-bots-in-folders).
+
+### A Bot in Bot admin
+
+Press a Bot to open it. It opens for whoever sets the Bot up: its owner, its Bot admins and the
+organization's admins. Anybody else it is shared with opens the Bot's own page instead. A Bot has six
+tabs, each with its own address, so you can link to it. **Open chat** starts a conversation with the
+Bot, and the close button goes back to Bot admin.
+
+- **Overview**: its instructions, then a row for each thing set on it, saying what it is and its
+  current answer, and opening the tab or page that changes it:
+  - **Model**: its default model, for every new conversation and routine, and the models people may
+    switch to in a conversation.
+  - **Skills**: what it knows how to do. Opens **Instructions & skills**.
+  - **Routines & triggers**: the work it starts by itself. Opens **Routines & triggers**.
+  - **Connectors**: the apps it can use, and when it asks first. Opens **Connectors**.
+  - **Private computer**: "One per person, only for this Bot", **On** or **Off**: each person gets a
+    computer of their own that only this Bot uses. Opens **Connectors**, where it is switched.
+  - **Sharing**: who can use it. Opens **Sharing**.
+  - **Spend this month**: what it has spent against its monthly limit, with a bar that turns amber
+    past 85% of the limit, and red at it. See "Set a Bot's monthly spend limit, in Bot Admin" below.
+  - **Audit log and traces**: "Kept 1 year". Only your organization's admins see this row. See
+    "See a Bot's audit log and traces, in Bot Admin" below.
+
+  Under them, what the Bot's own Overview has for you: what it needs from you, **For you** and
+  **Manage**.
+- **Instructions & skills**: its INSTRUCTIONS.md and its skills, as files in a tree beside the open
+  one, and what it learned, in **learned/**. See "Instructions & skills" in
+  [How OpenBot works](how-openbot-works.md).
+- **Routines & triggers**: everything that runs the Bot on its own, whoever set it up. See "A Bot's
+  routines and triggers, in Bot Admin" in [Routines](routines.md).
+- **Connectors**: its apps, each action's level (Allowed, Ask first or Off), and the apps people
+  asked for. See "A Bot's connectors (Bot admin)" in [Approvals](approvals.md).
+- **Sharing**: who can use it, as a User or a Bot admin, its owner, and its shared conversations and
+  learning. See "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md).
+- **Activity**: how the Bot is used, for its owner, its Bot admins and your organization's admins,
+  and, for your organization's admins alone, its audit log and traces. See the next sections.
 
 With Bot admin, a link to one of a Bot's own pages (its Overview, Settings, Skills, Routines,
 Proactivity, Apps, Approvals, Sharing or Activity) opens the matching tab in Bot admin, if you set
 that Bot up. Anybody else it is shared with keeps the Bot's own page, as everyone does where Bot admin
 isn't offered.
+
+Your Bot can explain and do each of these jobs for you: ask it how, or ask it to (for example "Make a
+Sales folder in the Org library" or "Pause Maya's Monday routine on Deal Desk"). Anything it changes
+shows on a card first.
+
 ## See how a Bot is used, in Bot Admin
 
 Where Bot Admin is on, a Bot's page has an **Activity** tab. It shows how the Bot was used over the
@@ -837,7 +882,8 @@ and the people using any Bot out of everyone in the organization ("of 62 in the 
 The Activity tab and Bot Admin home show counts and names only. A Bot admin never sees what anybody
 wrote or what the Bot answered: not a message, not a conversation's title, not a file. An
 organization admin sees every Bot's Activity and Bot Admin home; a Bot's owner and its Bot admins
-see that Bot's Activity (see "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md)).
+see that Bot's Activity (see "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md)). Anybody
+else isn't shown the tab, and its address opens the Bot's Overview.
 
 You can also ask your Bot, for example "How is the Deal Desk Bot used this week?" or, as an admin,
 "How are our Bots used this month?". It answers with the same numbers as a card in the conversation,

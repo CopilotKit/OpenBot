@@ -27,7 +27,12 @@ import {
 } from "@/lib/bot-admin/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { organizationBotUsageQueryOptions } from "@/lib/bot-usage/queries";
+import { usd } from "@/lib/bot-usage/words";
+import { BotAdminAppRequests } from "@/components/bot-connectors/bot-admin-app-requests";
 import { BotStatus } from "./bot-status";
+import { BotAdminHomeStats } from "./home-stats";
 import { Participants } from "./participants";
 
 /** The window Bot Admin home counts over, as the prototype and the leaders' usage pages open at. */
@@ -42,12 +47,20 @@ const DAYS = 30;
  * figures wrap at 768px, and the full pane stretches a list of a dozen Bots across a wide window.
  * The wide column (896px) holds both.
  *
- * NO SPEND YET. The prototype has a Spend figure and column, but nothing prices a Bot's use yet;
- * they arrive with the spend limits, which price it.
+ * SPEND IS THE ORGANIZATION'S ADMINS'. The prototype has a Spend figure and column. Only an
+ * organization admin is answered the organization's Bot usage (`organizationBotUsageQueryOptions`),
+ * so for them the figures are its tiles (`BotAdminHomeStats`, with estimated spend) and the table has
+ * a Spend column from the same read; anybody else who looks after Bots sees the figures they may see.
+ *
+ * Then the app requests waiting on the Bots the reader looks after (`BotAdminAppRequests`), before
+ * the table: what needs them comes first.
  */
 export function BotAdminHome() {
   const organization = useCurrentOrganizationName();
   const summary = useQuery(botAdminSummaryQueryOptions(DAYS));
+  const admin = isOrganizationAdmin(
+    useQuery(currentUserQueryOptions()).data?.role,
+  );
   return (
     <PageShell
       description={`Every Bot in ${organization ?? "your organization"}. Pick one to set it up, or use + next to a folder to add one.`}
@@ -60,8 +73,17 @@ export function BotAdminHome() {
         </p>
       ) : (
         <>
-          <Figures summary={summary.data} />
-          <BotsTable summary={summary.data} />
+          {admin ? (
+            <PageSection title="Usage">
+              <div className="mt-2">
+                <BotAdminHomeStats days={DAYS} />
+              </div>
+            </PageSection>
+          ) : (
+            <Figures summary={summary.data} />
+          )}
+          <BotAdminAppRequests />
+          <BotsTable admin={admin} summary={summary.data} />
         </>
       )}
     </PageShell>
@@ -133,16 +155,34 @@ export function changeNote(
  * the ids the summary names: an admin's in the organization's scope, so somebody else's private
  * Bot is named but not opened (`administers`).
  */
-function BotsTable({ summary }: { summary: BotAdminSummary }) {
-  const role = useQuery(currentUserQueryOptions()).data?.role;
+function BotsTable({
+  summary,
+  admin,
+}: {
+  summary: BotAdminSummary;
+  /** An organization admin: the Bots in the organization's scope, and each one's spend. */
+  admin: boolean;
+}) {
   const ids = summary.bots.map((bot) => bot.botId);
   const profiles = useQuery(
-    botsByIdQueryOptions(
-      ids,
-      isOrganizationAdmin(role) ? "organization" : "caller",
-    ),
+    botsByIdQueryOptions(ids, admin ? "organization" : "caller"),
   );
   const byId = new Map(profiles.data?.map((bot) => [bot.id, bot]));
+  // The same read as the figures above (one request), for each Bot's estimated spend.
+  const offered = useBotAdmin();
+  const usage = useQuery({
+    ...organizationBotUsageQueryOptions(DAYS),
+    enabled: admin && offered,
+  });
+  const spendOf = admin
+    ? (botId: string): string =>
+        usage.data
+          ? usd(
+              usage.data.byBot.find((row) => row.botId === botId)
+                ?.estimatedUsd ?? 0,
+            )
+          : ""
+    : undefined;
 
   if (summary.bots.length === 0)
     return (
@@ -166,12 +206,20 @@ function BotsTable({ summary }: { summary: BotAdminSummary }) {
             <TableHead className="w-1/2">Bot</TableHead>
             <TableHead>Participants</TableHead>
             <TableHead className="text-right">Conversations</TableHead>
+            {spendOf ? (
+              <TableHead className="text-right">Spend</TableHead>
+            ) : null}
             <TableHead>Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {summary.bots.map((bot) => (
-            <BotRow bot={bot} key={bot.botId} profile={byId.get(bot.botId)} />
+            <BotRow
+              bot={bot}
+              key={bot.botId}
+              profile={byId.get(bot.botId)}
+              spend={spendOf?.(bot.botId)}
+            />
           ))}
         </TableBody>
       </Table>
@@ -182,9 +230,12 @@ function BotsTable({ summary }: { summary: BotAdminSummary }) {
 function BotRow({
   bot,
   profile,
+  spend,
 }: {
   bot: BotAdminBotSummary;
   profile: AgentProfile | undefined;
+  /** Its estimated spend in the days counted, for an organization admin; no cell for anyone else. */
+  spend: string | undefined;
 }) {
   const name = profile?.name ?? "";
   const identity = (
@@ -225,6 +276,14 @@ function BotRow({
       <TableCell className="text-right align-middle tabular-nums">
         {bot.conversations.toLocaleString()}
       </TableCell>
+      {spend === undefined ? null : (
+        <TableCell
+          className="text-right align-middle tabular-nums"
+          data-cell="spend"
+        >
+          {spend}
+        </TableCell>
+      )}
       <TableCell className="align-middle">
         <BotStatus status={bot.status} />
       </TableCell>

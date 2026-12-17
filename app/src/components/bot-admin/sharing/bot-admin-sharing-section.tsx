@@ -37,8 +37,8 @@ import { PersonSharingSection } from "./person-sharing-section";
 import { LEARNING_CHECKS, LEVELS } from "./words";
 
 /**
- * Bot Admin's sharing on a Bot's own page, until Bot Admin's Access page takes the cards (slice 1):
- * the two sharing cards and each person's and team's sharing, for someone who may manage the Bot,
+ * Bot Admin's sharing, on a Bot's Sharing tab in Bot Admin and on the Bot's own page: the two
+ * sharing cards and each person's and team's sharing, for someone who may manage the Bot,
  * and for anyone, the conversations it shares with them, to join. Nothing outside Bot Admin.
  */
 export function BotAdminSharingSection({ agent }: { agent: AgentProfile }) {

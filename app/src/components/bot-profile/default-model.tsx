@@ -330,8 +330,8 @@ export function DefaultModelSection({
 
 /**
  * Allowed models, under Default model (Bot Admin only): a row with the Bot's choice that opens it,
- * drawn the way Default model opens its own. Slice 1's model popover hosts the same
- * `BotAllowedModels` once it lands. Nothing at all where Bot Admin isn't offered.
+ * drawn the way Default model opens its own. Bot admin's Overview opens the same
+ * `BotAllowedModels` from its Model row. Nothing at all where Bot Admin isn't offered.
  */
 function AllowedModelsRow({ botId }: { botId: string }) {
   const botAdmin = useBotAdmin();
