@@ -4,9 +4,10 @@
  * (GET /repos/CopilotKit/OpenBot/rulesets/28439267, recorded 11 Dec 2026 in required-checks.fixture.json,
  * with "guards on main's tip" added as the ruleset was before .github/workflows/guards.yml merged,
  * "server compatibility", posted by the server's CI's GitHub App, added 12 Dec 2026, and its bypass
- * list as GitHub returned it on 17 Dec 2026), and "main is green" (29405054, recorded 17 Dec 2026 in
- * required-checks-no-bypass.fixture.json), the ruleset with nobody on its bypass list that the
- * server's check moves to. The script runs against a `gh` that returns them, or a drifted copy.
+ * list as GitHub returned it on 17 Dec 2026), "server compatibility" (29757193, recorded 17 Dec 2026
+ * in required-checks-server.fixture.json), the ruleset with nobody on its bypass list that the
+ * server's check moved to, and "main is green" (29405054, required-checks-no-bypass.fixture.json),
+ * another such ruleset. The script runs against a `gh` that returns them, or a drifted copy.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
@@ -59,16 +60,13 @@ const requiring = (ruleset: Ruleset, contexts: string[]): Ruleset => ({
   ),
 });
 
-/** Step 1, done in the settings: the server's check out of the main ruleset, into its own with nobody on the bypass list. */
+/** Since 17 Dec 2026: the server's check out of the main ruleset (as GitHub then listed it), into its own. */
 const MAIN_AFTER = requiring(
   MAIN,
   requiredByRuleset(MAIN).filter((name) => name !== SERVER),
 );
-const SERVER_RULESET: Ruleset = {
-  ...requiring(NO_BYPASS, [SERVER]),
-  id: 29999999,
-  name: SERVER,
-};
+/** "server compatibility" (29757193), as GitHub returned it on 17 Dec 2026: nobody on its bypass list. */
+const SERVER_RULESET = fixture("required-checks-server.fixture.json");
 
 /** The list as it was before 17 Dec 2026: the server's check in the main ruleset. */
 const OLD: Listed = {
