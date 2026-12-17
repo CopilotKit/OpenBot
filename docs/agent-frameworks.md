@@ -924,9 +924,10 @@ your agent's instructions, which Agno accepts as a function
 ```python
 # Agno's AG-UI interface hands the agent only the newest user message, so the system messages a
 # client sends (in OpenBot, who the Bot is) never reach the model, nor what an earlier message
-# said (in OpenBot, the Bot's rules, role and instructions, told on the conversation's first
-# message, and its tools, told on the message where they first change). Keep both for the request,
-# and make them part of the agent's instructions.
+# said (in OpenBot, the Bot's role and instructions, told on the conversation's first message, its
+# working rules, told in a message of their own just before it, and its tools, told on the message
+# where they first change). Keep both for the request, and make them part of the agent's
+# instructions.
 import re
 from contextvars import ContextVar
 
@@ -934,6 +935,7 @@ from fastapi import Request
 
 client_instructions: ContextVar[list[str]] = ContextVar("client_instructions", default=[])
 SAID_ONCE = [
+    re.compile(r"<openbot_working_rules>\n.*?\n</openbot_working_rules>", re.S),
     re.compile(r"<conversation_instructions>\n.*?\n</conversation_instructions>", re.S),
     re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S),
 ]
@@ -1054,24 +1056,29 @@ Amazon Bedrock model id, with the credentials of the process it runs in.
 ## A2A agents through the AG-UI A2A middleware
 
 `@ag-ui/a2a-middleware` puts its own prompt in place of a run's first system message, and its
-orchestrator then reads that one system message only. Add the run's system messages to the
-middleware's `instructions` on a clone made for the run, and take them out of its messages. Do this
-where your server starts the run, with `agent` your `A2AMiddlewareAgent` and `INSTRUCTIONS` the
-instructions you built it with:
+orchestrator then reads that one system message and the newest user message only. Add the run's
+system messages and OpenBot's working rules (a user message of their own, between
+`<openbot_working_rules>` and `</openbot_working_rules>`) to the middleware's `instructions` on a
+clone made for the run, and take them out of its messages. Do this where your server starts the run,
+with `agent` your `A2AMiddlewareAgent` and `INSTRUCTIONS` the instructions you built it with:
 
 ```ts
-  // The A2A middleware replaces a run's first system message with its own prompt, so the
-  // client's system messages (the Bot's role, its tool guidance) go into its instructions.
+  // The A2A middleware replaces a run's first system message with its own prompt, and its
+  // orchestrator reads only the newest user message, so the client's system messages (who the Bot
+  // is) and OpenBot's working rules, told in a message of their own, go into its instructions.
   const middleware = agent.clone();
-  const system = input.messages.flatMap((message) =>
-    message.role === "system" ? [message.content] : [],
+  const told = (message: (typeof input.messages)[number]) =>
+    message.role === "system" ||
+    (message.role === "user" &&
+      typeof message.content === "string" &&
+      message.content.includes("<openbot_working_rules>"));
+  const kept = input.messages.flatMap((message) =>
+    told(message) ? [String(message.content)] : [],
   );
-  middleware.instructions = [INSTRUCTIONS, ...system].join("\n\n");
-  input.messages = input.messages.filter(
-    (message) => message.role !== "system",
-  );
+  middleware.instructions = [INSTRUCTIONS, ...kept].join("\n\n");
+  input.messages = input.messages.filter((message) => !told(message));
   const run = middleware.run(input);
 ```
 
-The orchestrator's model is then told the role and the tool guidance with the middleware's own
-instructions. Choose **An agent you already run** in New Bot.
+The orchestrator's model is then told the working rules with the middleware's own instructions, and
+the role and the tool guidance on the person's message. Choose **An agent you already run** in New Bot.
