@@ -18,7 +18,7 @@ export interface UpdateBotRoutineRequest {
    */
   instruction?: string;
   /**
-   * Five cron fields, at most every 15 minutes.
+   * Five cron fields, at most every 15 minutes. Refused for a routine an app event starts, which has no schedule.
    * @minLength 9
    * @maxLength 120
    */

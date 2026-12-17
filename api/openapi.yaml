@@ -165,6 +165,8 @@ tags:
     description: 'Events from an app that wake a Bot''s check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn''t match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day.'
   - name: Bot routines and triggers
     description: 'Bot Admin: everything that starts one Bot on its own, whoever set it up (its routines, goals, check-ins, goal triggers and event wake-ups), with pause, resume and each one''s run history. Only a Bot''s owner, its Bot admins and organization admins see them, and only where Bot Admin is on. Never what anybody said in a conversation.'
+  - name: Bot routine events
+    description: 'Bot Admin: routines a Bot runs each time one of its connected apps sends an event, such as a new email. Only apps the Bot can use are offered, each routine listens on its maker''s own account and runs as them, one run per event and never twice for the same one, at most 30 events an hour and 720 a day per person. Only a Bot''s owner, its Bot admins and organization admins, and only where Bot Admin is on.'
   - name: Bot routine drafts
     description: 'Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post; a test that runs it now with the output only to the tester, warned before any write to an app and with writes simulated if asked; and changing it. Only a Bot''s owner, its Bot admins and organization admins, and only where Bot Admin is on.'
   - name: Enterprise history sync
@@ -36398,6 +36400,111 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot routine events
+      operationId: listBotRoutineEvents
+      x-openbot-singleton: true
+      summary: List the app events that can start one of a Bot's routines
+      description: 'Bot Admin. The events each of this Bot''s connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can''t start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else''s, so an app the caller hasn''t connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The apps and their events.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineEventCatalogue'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotRoutineEventCatalogueExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutinesBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-triggers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Bot routine events
+      operationId: createBotRoutineTrigger
+      summary: Make a routine of a Bot that an app event starts
+      description: 'Bot Admin. Make a routine of this Bot that runs each time one of its connected apps sends the event chosen (listBotRoutineEvents), paused, so it can be tested before it is switched on (resumeBotRoutineOrTrigger). The routine is the caller''s: it listens on the caller''s own account of the app, never anybody else''s, runs as them, and its runs post where destination says, by default a new conversation for each event titled from the event. Each event starts one run, and only events that arrive after it is switched on: nothing from before. A repeat of the same event never runs twice. A person''s routines take at most 30 events an hour and 720 a day; one over that, or one that arrives when the app is no longer on for the Bot, is a skipped run that says why. Refused when the app is not on for the Bot, the caller hasn''t connected it, or it doesn''t send that event. Only this Bot''s owner, a Bot admin of it or an administrator of the organization may ask. Recorded on the audit trail. A repeated request with the same Idempotency-Key and body returns the first answer.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotRoutineTriggerRequest'
+            examples:
+              request:
+                value:
+                  appId: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  instruction: If the email is from a customer, summarize what they need and draft a reply.
+      responses:
+        '201':
+          description: The routine, made paused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineDetailResponse'
+              examples:
+                made:
+                  $ref: '#/components/examples/BotRoutineTriggerDetailExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotRoutineTrigger'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutinesBotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/routines/drafts:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -65271,20 +65378,126 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
-    BotRoutineDraftRequest:
+    BotRoutineEventType:
+      type: object
+      required:
+        - type
+        - name
+        - description
+      properties:
+        type:
+          type: string
+          description: The event's type, as createBotRoutineTrigger takes it.
+        name:
+          type: string
+          description: The event in a few words, as the app names it, such as "New email".
+        description:
+          type: string
+          description: What the event is, in a sentence, or empty.
+    BotRoutineEventApp:
+      type: object
+      description: One of the Bot's connected apps, and the events it can send.
+      required:
+        - appId
+        - title
+        - logo
+        - events
+        - note
+      properties:
+        appId:
+          type: string
+          description: The app's id, as the Bot's Connectors tab names it.
+        title:
+          type: string
+        logo:
+          type:
+            - string
+            - 'null'
+          description: The app's logo, an address the app can show, or null for none.
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/BotRoutineEventType'
+        note:
+          type:
+            - string
+            - 'null'
+          description: Why its events can't be chosen by the caller yet, such as "Connect Gmail under Apps to use its events.", or null when they can.
+    BotRoutineEventCatalogue:
+      type: object
+      required:
+        - apps
+        - note
+      properties:
+        apps:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/BotRoutineEventApp'
+        note:
+          type:
+            - string
+            - 'null'
+          description: Why nothing can be listed, in one sentence for the person, such as "Connected apps aren't set up in this OpenBot." Null otherwise.
+    BotRoutineDestinationRequest:
       type: object
       additionalProperties: false
       required:
-        - description
+        - mode
       properties:
-        description:
+        mode:
+          type: string
+          enum:
+            - conversation
+            - new_each_run
+            - per_event
+          description: As BotRoutineDestination's mode. conversation keeps the conversation it has.
+        titleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: For new_each_run and per_event, as BotRoutineDestination's. Left out, "{routine} · {date}".
+        eventKey:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \{[^{}]+\}
+          description: Required for per_event, as BotRoutineDestination's, with at least one {field}.
+    BotRoutineTriggerRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - appId
+        - eventType
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-z0-9_-]+$
+          description: One of the apps listBotRoutineEvents lists.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Z0-9_]+$
+          description: One of that app's events, as listBotRoutineEvents lists it.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: 'Its name. Left out, the app and the event, such as "Gmail: new email".'
+        instruction:
           type: string
           minLength: 1
           maxLength: 2000
           pattern: \S
-          description: What the routine does and when, in plain words.
-        timezone:
-          $ref: '#/components/schemas/TimeZoneName'
+          description: What the Bot does with each event. Left out, it summarizes the event and says what needs doing.
+        destination:
+          $ref: '#/components/schemas/BotRoutineDestinationRequest'
     BotRoutineDestination:
       type: object
       description: Where each run of a routine posts.
@@ -65312,7 +65525,7 @@ components:
             - string
             - 'null'
           maxLength: 200
-          description: 'For new_each_run and per_event, the new conversation''s title, with {date} for the run''s date, {routine} for the routine''s name and {field} or {field.inner} for a field of the event that started it, such as "Deal: {deal.name}". A field the event doesn''t have is left empty. Null for conversation.'
+          description: 'For new_each_run and per_event, the new conversation''s title, with {date} for the run''s date, {routine} for the routine''s name, {event} for the event that started it in a line, and {field} or {field.inner} for a field of that event, such as "Deal: {deal.name}". A field the event doesn''t have is left empty. Null for conversation.'
         eventKey:
           type:
             - string
@@ -65380,7 +65593,7 @@ components:
           description: How many changes to an app counted as done without being sent. 0 when writes is real.
         input:
           type: string
-          description: What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine."
+          description: 'What the run started with, in words, such as "Ran as if it were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine." or, for a routine an app event starts, "Used your newest Gmail item: Email from Jane Doe: Q3 pricing."'
         gate:
           type: object
           description: The routine's Only if condition and its answer for this test.
@@ -65412,6 +65625,29 @@ components:
         wouldHavePostedIn:
           type: string
           description: Where a real run posts, in words, which this test left alone, such as "Weekly pipeline review" or "a new thread".
+    BotRoutineEventTrigger:
+      type: object
+      description: The app event that starts a routine.
+      required:
+        - appId
+        - appTitle
+        - logo
+        - eventType
+        - eventName
+      properties:
+        appId:
+          type: string
+        appTitle:
+          type: string
+        logo:
+          type:
+            - string
+            - 'null'
+        eventType:
+          type: string
+        eventName:
+          type: string
+          description: The event in a few words, such as "New email".
     BotRoutineDetail:
       type: object
       description: One routine of a Bot in full, as Bot Admin shows it when it is opened. Never what anybody said in a conversation.
@@ -65434,7 +65670,7 @@ components:
           description: What the Bot does on each run, in the words it is given.
         cron:
           type: string
-          description: The schedule as five cron fields, read in timezone. item.when says it in words.
+          description: The schedule as five cron fields, read in timezone. item.when says it in words. Empty for a routine an app event starts (startedBy), which has no schedule.
         timezone:
           $ref: '#/components/schemas/TimeZoneName'
         destination:
@@ -65444,6 +65680,32 @@ components:
             - $ref: '#/components/schemas/BotRoutineTest'
             - type: 'null'
           description: The caller's own newest test of this routine, or null when they have not tested it.
+        startedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRoutineEventTrigger'
+            - type: 'null'
+          description: The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.
+    BotRoutineDetailResponse:
+      type: object
+      required:
+        - routine
+      properties:
+        routine:
+          $ref: '#/components/schemas/BotRoutineDetail'
+    BotRoutineDraftRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - description
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+          description: What the routine does and when, in plain words.
+        timezone:
+          $ref: '#/components/schemas/TimeZoneName'
     BotRoutineDraftReading:
       type: object
       required:
@@ -65469,38 +65731,6 @@ components:
             - string
             - 'null'
           description: For needsMore and refused, what to change, in one sentence for the person. Null otherwise.
-    BotRoutineDetailResponse:
-      type: object
-      required:
-        - routine
-      properties:
-        routine:
-          $ref: '#/components/schemas/BotRoutineDetail'
-    BotRoutineDestinationRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - mode
-      properties:
-        mode:
-          type: string
-          enum:
-            - conversation
-            - new_each_run
-            - per_event
-          description: As BotRoutineDestination's mode. conversation keeps the conversation it has.
-        titleTemplate:
-          type: string
-          minLength: 1
-          maxLength: 200
-          pattern: \S
-          description: For new_each_run and per_event, as BotRoutineDestination's. Left out, "{routine} · {date}".
-        eventKey:
-          type: string
-          minLength: 1
-          maxLength: 200
-          pattern: \{[^{}]+\}
-          description: Required for per_event, as BotRoutineDestination's, with at least one {field}.
     UpdateBotRoutineRequest:
       type: object
       additionalProperties: false
@@ -65520,7 +65750,7 @@ components:
           type: string
           minLength: 9
           maxLength: 120
-          description: Five cron fields, at most every 15 minutes.
+          description: Five cron fields, at most every 15 minutes. Refused for a routine an app event starts, which has no schedule.
         timezone:
           $ref: '#/components/schemas/TimeZoneName'
         destination:
@@ -65537,6 +65767,11 @@ components:
             - real
             - simulated
           description: 'real: anything the run writes to an app really happens, as in a real run. simulated: each change to an app counts as done for the test and is never sent; reads are real. Chosen by the person after the warning that a test runs for real, so there is no default.'
+        event:
+          type: object
+          additionalProperties: true
+          maxProperties: 200
+          description: For a routine an app event starts (startedBy), the sample event to run it with, as the app sends it. Left out, the test uses the newest real item of that kind from the caller's own account of the app, and says so in input; where none can be read, it is refused with what to do. Ignored for a routine on a schedule.
     BotRoutineTestResponse:
       type: object
       required:
@@ -75507,6 +75742,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    InvalidBotRoutineTrigger:
+      description: 'The routine can''t be made: the app isn''t on for the Bot or every action of it is Off, the caller hasn''t connected it, it doesn''t send that event, connected apps aren''t set up here, or a malformed field.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Connect Gmail under Apps first. A routine listens on your own account, never anybody else's.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidBotRoutineChange:
       description: 'The change or the test can''t be made: a schedule more often than every 15 minutes or not five cron fields, a time zone OpenBot doesn''t know, a per-event destination with no event key, a test already going, or a malformed field.'
       headers:
@@ -83314,6 +83570,70 @@ components:
             why: null
             source: event
         nextCursor: null
+    BotRoutineEventCatalogueExample:
+      summary: A Bot with Gmail and HubSpot on, and HubSpot not connected by the caller.
+      value:
+        apps:
+          - appId: gmail
+            title: Gmail
+            logo: null
+            events:
+              - type: GMAIL_NEW_GMAIL_MESSAGE
+                name: New email
+                description: Runs when a new email arrives in your inbox.
+            note: null
+          - appId: hubspot
+            title: HubSpot
+            logo: null
+            events:
+              - type: HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER
+                name: Deal stage changed
+                description: ''
+            note: Connect HubSpot under Apps to use its events.
+        note: null
+    BotRoutineTriggerDetailExample:
+      summary: A routine a new email starts, paused, a new conversation for each email.
+      value:
+        routine:
+          item:
+            id: routine_5d2e8a41-0c3b-4f7a-9e6d-1b2c3d4e5f60
+            kind: routine
+            name: 'Gmail: new email'
+            state: paused
+            source:
+              id: gmail
+              name: Gmail
+            when: When Gmail sends New email
+            onlyIf: null
+            does: Summarize this event and say what, if anything, needs doing.
+            partOf: null
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: true
+            lastRun: null
+            nextRunAt: null
+            canResume: true
+          draft: true
+          instruction: Summarize this event and say what, if anything, needs doing.
+          cron: ''
+          timezone: UTC
+          destination:
+            mode: new_each_run
+            conversationTitle: null
+            titleTemplate: '{event}'
+            eventKey: null
+            words: A new conversation for each event, titled from the event
+          lastTest: null
+          startedBy:
+            appId: gmail
+            appTitle: Gmail
+            logo: null
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            eventName: New email
     BotRoutineDraftedExample:
       summary: A routine drafted from a description.
       value:

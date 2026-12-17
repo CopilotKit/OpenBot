@@ -14,7 +14,7 @@ export interface BotRoutineDestination {
    */
   conversationTitle: string | null;
   /**
-   * For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name and {field} or {field.inner} for a field of the event that started it, such as "Deal: {deal.name}". A field the event doesn't have is left empty. Null for conversation.
+   * For new_each_run and per_event, the new conversation's title, with {date} for the run's date, {routine} for the routine's name, {event} for the event that started it in a line, and {field} or {field.inner} for a field of that event, such as "Deal: {deal.name}". A field the event doesn't have is left empty. Null for conversation.
    * @maxLength 200
    * @nullable
    */
