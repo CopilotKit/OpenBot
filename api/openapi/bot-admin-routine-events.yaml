@@ -253,6 +253,9 @@ components:
           description: What the Bot does with each event. Left out, it summarizes the event and says what needs doing.
         destination:
           $ref: ./bot-admin-routine-drafts.yaml#/components/schemas/BotRoutineDestinationRequest
+        onlyIf:
+          $ref: ./bot-admin-routine-drafts.yaml#/components/schemas/BotRoutineOnlyIfRequest
+          description: Its Only if condition, checked on each event before its run starts. Left out, every event runs it.
   responses:
     InvalidBotRoutineTrigger:
       description: "The routine can't be made: the app isn't on for the Bot or every

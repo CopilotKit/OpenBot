@@ -3,6 +3,7 @@
  */
 import type { BotRoutineDestination } from "./botRoutineDestination";
 import type { BotRoutineEventTrigger } from "./botRoutineEventTrigger";
+import type { BotRoutineOnlyIf } from "./botRoutineOnlyIf";
 import type { BotRoutineOrTrigger } from "./botRoutineOrTrigger";
 import type { BotRoutineTest } from "./botRoutineTest";
 import type { TimeZoneName } from "./timeZoneName";
@@ -24,4 +25,6 @@ export interface BotRoutineDetail {
   lastTest: BotRoutineTest | null;
   /** The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule. */
   startedBy?: BotRoutineEventTrigger | null;
+  /** The routine's Only if condition in full: its words, how it is checked and its rules. Null when it has none, so every event runs it. Absent from a server from before Only if, read as none. item.onlyIf says the same words. */
+  onlyIf?: BotRoutineOnlyIf | null;
 }

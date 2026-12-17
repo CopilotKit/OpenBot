@@ -476,7 +476,7 @@ export const getUpdateBotRoutineUrl = (
 };
 
 /**
- * Bot Admin. Change a routine of this Bot, whoever set it up: its name, what the Bot does, its schedule, its time zone, or where its runs post (the same conversation every run, a new conversation each run with a title made from a template, or one conversation per event key). Only the fields sent change. The routine stays the person's who set it up and still runs as them, whoever changes it. A new schedule follows the same rules as a new routine's. Recorded on the audit trail with who changed it, before and after. The same people as listBotRoutinesAndTriggers may ask. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Bot Admin. Change a routine of this Bot, whoever set it up: its name, what the Bot does, its schedule, its time zone, where its runs post (the same conversation every run, a new conversation each run with a title made from a template, or one conversation per event key), or for a routine an app event starts its Only if condition (onlyIf). Only the fields sent change. The routine stays the person's who set it up and still runs as them, whoever changes it. A new schedule follows the same rules as a new routine's. Recorded on the audit trail with who changed it, before and after. The same people as listBotRoutinesAndTriggers may ask. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Change one of a Bot's routines
  */
 export const updateBotRoutine = async (
