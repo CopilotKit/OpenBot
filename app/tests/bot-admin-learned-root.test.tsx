@@ -121,6 +121,25 @@ const server = setupServer(
   http.get("*/api/v2/organizations/:organizationId/deployment", () =>
     HttpResponse.json({ botAdmin }),
   ),
+  // Bot Admin switched off while the page is open: every learned/ address refuses, as slice 0's
+  // BotAdminRefused does, and the deployment says no from then on.
+  http.all("*/api/v2/organizations/:organizationId/bots/:botId/learned*", () =>
+    botAdmin
+      ? undefined
+      : HttpResponse.json(
+          {
+            type: "https://open.bot/errors/bot-admin-off",
+            title: "Bot Admin is off.",
+            status: 403,
+            detail: "Bot Admin isn't offered in this organization.",
+            code: "BOT_ADMIN_OFF",
+          },
+          {
+            status: 403,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        ),
+  ),
   getGetBotLearnedMockHandler(() => listed()),
   getGetBotLearnedSkillMockHandler(({ params }) => {
     const skill = find(
@@ -275,6 +294,21 @@ test("outside Bot Admin there is no learned/ root, and nothing about it is asked
   await settleReactWork();
   expect(view.container.querySelector("[data-no-root]")).not.toBeNull();
   expect(requests.some((one) => one.includes("/learned"))).toBe(false);
+});
+
+test("when Bot Admin is switched off while the page is open, a refused read asks again and learned/ goes", async () => {
+  const view = draw();
+  await view.findByRole("navigation", { name: "learned" });
+  const asked = requests.filter((one) => one.endsWith("/deployment")).length;
+  botAdmin = false;
+  // The next read of learned/ (a focus, a refresh) is refused with BOT_ADMIN_OFF.
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: ["bot-learned"] });
+  });
+  await view.findByText("no learned root");
+  expect(
+    requests.filter((one) => one.endsWith("/deployment")).length,
+  ).toBeGreaterThan(asked);
 });
 
 test("learned/ lists the Bot's own skills under global/ and only the caller's own under per-user/", async () => {

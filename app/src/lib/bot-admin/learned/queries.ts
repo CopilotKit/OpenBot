@@ -10,6 +10,7 @@ import type {
   BotLearnedSource,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { botAdminCall } from "@/lib/bot-admin/refused";
 
 /**
  * What a Bot learned, as the `learned/` folder of its Instructions and skills in Bot Admin.
@@ -39,10 +40,12 @@ export function botLearnedQueryOptions(botId: string) {
     queryKey: botLearnedKeys.list(botId),
     staleTime: 30_000,
     queryFn: ({ signal }): Promise<BotLearnedFolder> =>
-      getBotLearned(organizationId(), botId, {
-        signal,
-        fallback: "Couldn't load what this Bot learned.",
-      }),
+      botAdminCall(() =>
+        getBotLearned(organizationId(), botId, {
+          signal,
+          fallback: "Couldn't load what this Bot learned.",
+        }),
+      ),
   });
 }
 
@@ -56,9 +59,11 @@ export function botLearnedSkillQueryOptions(
     queryKey: botLearnedKeys.skill(botId, scope, skillName),
     staleTime: 30_000,
     queryFn: ({ signal }): Promise<LearnedSkillDetail> =>
-      getBotLearnedSkill(organizationId(), botId, scope, skillName, {
-        signal,
-        fallback: "Couldn't load this learned skill.",
-      }),
+      botAdminCall(() =>
+        getBotLearnedSkill(organizationId(), botId, scope, skillName, {
+          signal,
+          fallback: "Couldn't load this learned skill.",
+        }),
+      ),
   });
 }

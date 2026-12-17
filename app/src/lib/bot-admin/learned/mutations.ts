@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import * as learningApi from "@/lib/api/generated/learning/learning";
 import type { EditBotLearnedSkillRequestFilesItem } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { refreshedIfBotAdminOff } from "@/lib/bot-admin/refused";
 import { inBackground } from "@/lib/in-background";
 import {
   botLearnedKeys,
@@ -53,6 +54,9 @@ export function editBotLearnedSkillMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't save this learned skill. Try again." },
       ),
+    onError: (error) => {
+      refreshedIfBotAdminOff(error);
+    },
     onSuccess: (skill, edit) => {
       queryClient.setQueryData(
         botLearnedKeys.skill(edit.botId, edit.scope, edit.skillName),
@@ -78,6 +82,9 @@ export function forgetBotLearnedSkillMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't forget this learned skill. Try again." },
       ),
+    onError: (error) => {
+      refreshedIfBotAdminOff(error);
+    },
     onSuccess: (_answer, ref) => {
       queryClient.removeQueries({
         queryKey: botLearnedKeys.skill(ref.botId, ref.scope, ref.skillName),
@@ -103,6 +110,9 @@ export function moveBotLearnedSkillMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't move this skill to determined/. Try again." },
       ),
+    onError: (error) => {
+      refreshedIfBotAdminOff(error);
+    },
     onSuccess: (_answer, ref) => {
       queryClient.removeQueries({
         queryKey: botLearnedKeys.skill(ref.botId, ref.scope, ref.skillName),

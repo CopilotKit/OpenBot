@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { MetaLine } from "@/components/meta-line";
 import { Textarea } from "@/components/ui/textarea";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import {
   editBotLearnedSkillMutationOptions,
   forgetBotLearnedSkillMutationOptions,
