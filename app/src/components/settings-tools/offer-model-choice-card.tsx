@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { IconCheck, IconCpu } from "@/components/icons";
 import { connectionName } from "@/lib/ai-connection/describe";
@@ -15,12 +14,11 @@ import {
   switchModel,
   thinks,
 } from "@/lib/models/effort";
+import type { CatalogueConnection, ModelOption } from "@/lib/models/queries";
 import {
-  type CatalogueConnection,
-  type ModelOption,
-  modelCatalogueQueryOptions,
-} from "@/lib/models/queries";
-import { useConversationModel } from "@/lib/models/run-model";
+  useConversationModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { cn } from "@/lib/utils";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
@@ -157,7 +155,7 @@ function ModelChoice({
   offer: Offer;
   conversationId: string;
 }) {
-  const catalogue = useQuery(modelCatalogueQueryOptions(conversationId)).data;
+  const catalogue = usePickerCatalogue({ conversationId }).data;
   const conversation = useConversationModel(conversationId, catalogue);
   const groups = pickerGroups(catalogue).filter(
     (group) => !providerRetired(group),

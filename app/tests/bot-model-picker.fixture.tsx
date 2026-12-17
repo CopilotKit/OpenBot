@@ -1,11 +1,13 @@
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { useConversationModel } from "@/lib/models/run-model";
+import {
+  useConversationModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -19,7 +21,7 @@ import { queryClient } from "@/query-client";
 const CONVERSATION = "conversation-deal-desk";
 
 function Conversation() {
-  const models = useQuery(modelCatalogueQueryOptions(CONVERSATION));
+  const models = usePickerCatalogue({ conversationId: CONVERSATION });
   const run = useConversationModel(CONVERSATION, models.data);
   return (
     <div className="flex min-h-svh flex-col justify-end bg-background px-4 pb-24">

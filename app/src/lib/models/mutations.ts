@@ -63,7 +63,9 @@ export function setConversationModelMutationOptions(queryClient: QueryClient) {
       if (error instanceof ClientError && error.code === BOT_MODEL_NOT_ALLOWED)
         inBackground(
           queryClient.invalidateQueries({
-            queryKey: modelCatalogueQueryOptions(variables.channelId).queryKey,
+            queryKey: modelCatalogueQueryOptions({
+              conversationId: variables.channelId,
+            }).queryKey,
           }),
         );
     },

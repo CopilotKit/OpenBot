@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
@@ -20,9 +20,24 @@ import {
   type ModelCatalogue,
   type ModelExposure,
   modelCatalogueQueryOptions,
+  type PickerFor,
 } from "./queries";
 
 const SAVE_FAILED_TOAST = "conversation-model-save";
+
+/**
+ * The models a picker offers, for its conversation or the Bot chosen before it exists: every
+ * picker of what a Bot runs on reads its list here (`modelCatalogueQueryOptions`), so Bot Admin's
+ * narrowing holds in each alike. While a newly chosen Bot's list is read, the picker keeps the list
+ * it had rather than vanishing.
+ */
+export function usePickerCatalogue(picker: PickerFor, enabled = true) {
+  return useQuery({
+    ...modelCatalogueQueryOptions(picker),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
 
 /**
  * What the composer says when the model a person picked for a conversation stopped being offered
@@ -143,7 +158,7 @@ export function useConversationModel(
       queryClient
         // This conversation's list, as its picker reads it: a model its Bot stopped allowing is said.
         .fetchQuery({
-          ...modelCatalogueQueryOptions(channelId),
+          ...modelCatalogueQueryOptions({ conversationId: channelId }),
           staleTime: 0,
         })
         .then((fresh) => {

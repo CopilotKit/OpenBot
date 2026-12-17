@@ -300,7 +300,12 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
-            expect(errors).toEqual([]);
+            // WebKit's notice that a resize settled over two frames is no error of the page's.
+            expect(
+              errors.filter(
+                (error) => !error.startsWith("ResizeObserver loop"),
+              ),
+            ).toEqual([]);
           } finally {
             await page.close();
           }

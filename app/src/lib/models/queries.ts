@@ -116,21 +116,32 @@ export const modelKeys = {
 };
 
 /**
- * With a conversation, the models its picker offers: where Bot Admin is offered and the
- * conversation's Bot allows only some models, the server lists only those, the Bot's default always
- * among them. Under the catalogue's key, so a change that reads the catalogue again reads these too.
+ * Whose picker a list is for: a conversation's, or a Bot's chosen before its conversation exists
+ * (home's picker, a new conversation's). Neither: the organization's list, for a screen that isn't a
+ * picker of what one Bot runs on (an admin's lists, usage, a Bot's own settings).
  */
-export function modelCatalogueQueryOptions(conversationId?: string) {
+export type PickerFor = { conversationId?: string; botId?: string };
+
+/**
+ * The models a picker offers, the one source every picker reads: where Bot Admin is offered and the
+ * picker's Bot allows only some models, the server lists only those, the Bot's default always among
+ * them (getModelCatalogue with `conversation` or `bot`). A conversation decides over a Bot. Under
+ * the catalogue's key, so a change that reads the catalogue again reads every picker's too.
+ */
+export function modelCatalogueQueryOptions(picker: PickerFor = {}) {
+  const scope = picker.conversationId
+    ? ({ conversation: picker.conversationId } as const)
+    : picker.botId
+      ? ({ bot: picker.botId } as const)
+      : undefined;
   return queryOptions({
-    queryKey: conversationId
-      ? ([...modelKeys.catalogue, conversationId] as const)
+    queryKey: scope
+      ? ([...modelKeys.catalogue, scope] as const)
       : modelKeys.catalogue,
     queryFn: async ({ signal }): Promise<ModelCatalogue> =>
       getModelCatalogue(
         organizationId(),
-        conversationId
-          ? { view: "offered", conversation: conversationId }
-          : { view: "offered" },
+        { view: "offered", ...scope },
         { signal, fallback: "Couldn't load models" },
       ),
     // The server keeps the provider's listing for ten minutes; asking more often learns nothing.
