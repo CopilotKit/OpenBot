@@ -32,7 +32,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,

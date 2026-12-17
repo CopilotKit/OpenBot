@@ -32,7 +32,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";

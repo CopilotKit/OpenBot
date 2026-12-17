@@ -49,7 +49,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";

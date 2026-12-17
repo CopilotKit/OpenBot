@@ -21,7 +21,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import {
   type BotSharingState,
   botSharingQueryOptions,
