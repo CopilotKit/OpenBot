@@ -1971,6 +1971,18 @@ components:
             Whether the deployment's configuration names them as an
             administrator, which nobody can change here: they stay an
             administrator and keep their access.
+        organizationAiSignIns:
+          type: array
+          description: >-
+            The AI providers they signed in to for this organization with
+            their own account (a ChatGPT or Claude plan, an xAI account),
+            each listed once. Removing them from the organization ends each
+            of these sign-ins. Listed in the organization's list of people
+            (listPeople) only, to an administrator. Absent elsewhere, and
+            from a server older than this field, which a client reads as
+            not known rather than none.
+          items:
+            $ref: './model-connections.yaml#/components/schemas/AiConnectionProviderAnswer'
     PersonPage:
       type: object
       required: [people, nextCursor]
