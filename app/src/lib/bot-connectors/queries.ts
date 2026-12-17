@@ -93,18 +93,6 @@ export function countsInWords(counts: BotConnectorCounts): string {
   return counts.askFirst > 0 ? `${on}, ${counts.askFirst} ask first` : on;
 }
 
-/** Whose account the app acts in, as the row's chip says it. */
-export function accountInWords(
-  account: BotConnectorSummary["account"],
-): string {
-  if (account.mode === "shared")
-    return account.setUpBy
-      ? `Shared account, set up by ${account.setUpBy.name}`
-      : "Shared account";
-  if (account.mode === "none") return "No account needed";
-  return "Each person's own account";
-}
-
 /**
  * Whether "Reset to default" changes anything for an action: its level isn't already the one a newly
  * added app would get. An action nobody set (`chosen` false) carries on from before Bot admin, so it

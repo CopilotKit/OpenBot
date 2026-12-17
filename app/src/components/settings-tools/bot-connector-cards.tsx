@@ -1,6 +1,5 @@
 import { connectorName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
-import { AccountChip } from "@/components/bot-connectors/connectors-tab";
 import { LEVELS, LevelBadge } from "@/components/bot-connectors/levels";
 import { IconArrowRight, IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -25,9 +24,9 @@ import { AskedList } from "./update-my-settings-card";
 
 /**
  * The chat cards for Bot admin's connector tools, drawn as the Connectors tab draws a connector: the
- * app's mark, its name, how many actions are on, whose account it acts in, then each action that
- * moved, its level before and after as the tab's own level badges. Live, on the approval card, and
- * after a reload from what the tool answered.
+ * app's mark, its name, how many actions are on, then each action that moved, its level before and
+ * after as the tab's own level badges. Live, on the approval card, and after a reload from what the
+ * tool answered.
  *
  * - `set_bot_connector_levels`: one or more of an app's actions on a Bot set to Allowed, Ask first
  *   or Off, or back to default.
@@ -53,29 +52,16 @@ export function connectorOf(
     typeof candidate?.appId !== "string" ||
     typeof candidate.title !== "string" ||
     !candidate.counts ||
-    typeof candidate.counts !== "object" ||
-    !candidate.account ||
-    typeof candidate.account !== "object"
+    typeof candidate.counts !== "object"
   )
     return null;
   const counts = candidate.counts as Record<string, unknown>;
-  const account = candidate.account as Record<string, unknown>;
-  const setUpBy = account.setUpBy as Record<string, unknown> | null;
   return {
     appId: candidate.appId,
     title: candidate.title,
     logo: typeof candidate.logo === "string" ? candidate.logo : null,
     description:
       typeof candidate.description === "string" ? candidate.description : "",
-    account: {
-      mode: typeof account.mode === "string" ? account.mode : "personal",
-      setUpBy:
-        setUpBy &&
-        typeof setUpBy.id === "string" &&
-        typeof setUpBy.name === "string"
-          ? { id: setUpBy.id, name: setUpBy.name }
-          : null,
-    },
     counts: {
       total: typeof counts.total === "number" ? counts.total : 0,
       on: typeof counts.on === "number" ? counts.on : 0,
@@ -177,7 +163,7 @@ export function LevelChangeRows({
 
 /**
  * The app the card is about, as the Connectors tab's row draws it, stacked for the chat column: its
- * mark and name, how many actions are on, and whose account it acts in.
+ * mark and name, and how many actions are on.
  */
 function ConnectorLead({
   connector,
@@ -199,15 +185,12 @@ function ConnectorLead({
           {title}
         </span>
         {connector ? (
-          <>
-            <span
-              className="text-muted-foreground text-xs"
-              data-slot="connector-counts"
-            >
-              {countsInWords(connector.counts)}
-            </span>
-            <AccountChip account={connector.account} />
-          </>
+          <span
+            className="text-muted-foreground text-xs"
+            data-slot="connector-counts"
+          >
+            {countsInWords(connector.counts)}
+          </span>
         ) : null}
       </div>
     </div>

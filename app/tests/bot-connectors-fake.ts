@@ -48,8 +48,6 @@ export type ConnectorsState = {
    * default, as on an app newly added.
    */
   before?: Record<string, Level>;
-  /** Who connected a shared account, by app. */
-  sharedBy?: Record<string, string>;
 };
 
 export function actionsOf(
@@ -82,15 +80,11 @@ export function connectorOf(
   appId: string,
 ): BotConnector {
   const actions = actionsOf(state, appId);
-  const sharedBy = state.sharedBy?.[appId];
   return {
     appId,
     title: TITLES[appId]?.title ?? appId,
     logo: null,
     description: TITLES[appId]?.description ?? "",
-    account: sharedBy
-      ? { mode: "shared", setUpBy: { id: "user-priya", name: sharedBy } }
-      : { mode: "personal", setUpBy: null },
     counts: {
       total: actions.length,
       on: actions.filter((each) => each.effectiveLevel !== "off").length,

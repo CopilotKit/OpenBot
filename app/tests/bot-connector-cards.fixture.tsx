@@ -40,14 +40,13 @@ queryClient.setQueryData(agentKeys.list(false), [
   { id: "deal-desk", name: "Deal Desk", avatarSeed: "deal-desk" },
 ] as never);
 
-/** After the change: Send email Off, drafts Ask first; Slack's account shared by Priya. */
+/** After the change: Send email Off, drafts Ask first. */
 const after: ConnectorsState = {
   apps: [GMAIL, SLACK],
   chosen: {
     [`${GMAIL}/GMAIL_SEND_EMAIL`]: "off",
     [`${GMAIL}/GMAIL_CREATE_EMAIL_DRAFT`]: "ask",
   },
-  sharedBy: { [SLACK]: "Priya Shah" },
 };
 const BOT_REF = { id: "deal-desk", name: "Deal Desk" };
 

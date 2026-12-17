@@ -180,9 +180,8 @@ card says it waited too long, and **Continue without it** lets it go on without 
 ## A Bot's connectors (Bot admin)
 
 Where your organization has Bot admin, each Bot has a **Connectors** tab: every app the Bot uses,
-one row each. A row shows the app, what it is, how many of its actions are on and how many ask first
-("4 of 5 actions on, 1 ask first"), and whose account it acts in: **Each person's own account**, or
-**Shared account, set up by** whoever connected it.
+one row each. A row shows the app, what it is, and how many of its actions are on and how many ask
+first ("4 of 5 actions on, 1 ask first").
 
 Open a row to see the app's actions, grouped **Read** and **Write**. Each action has one level:
 

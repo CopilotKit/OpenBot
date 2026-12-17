@@ -43,8 +43,8 @@ function putConnector(
 
 /** A connector without its actions: the row the Bot's list draws. */
 function summaryOf(connector: BotConnector): BotConnectorSummary {
-  const { appId, title, logo, description, account, counts } = connector;
-  return { appId, title, logo, description, account, counts };
+  const { appId, title, logo, description, counts } = connector;
+  return { appId, title, logo, description, counts };
 }
 
 /** Set one or more of an app's actions on a Bot to Allowed, Ask first or Off, or back to default. */

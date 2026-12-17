@@ -15,7 +15,6 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -32,7 +31,6 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { updateBotConnectorLevelsMutationOptions } from "@/lib/bot-connectors/mutations";
 import {
   type ActionLevel,
-  accountInWords,
   type BotConnector,
   type BotConnectorAction,
   type BotConnectorSummary,
@@ -156,8 +154,8 @@ function PrivateComputerRow({ agent }: { agent: AgentProfile }) {
 }
 
 /**
- * One app's line: its mark, its name, what it is and how many of its actions are on, and whose
- * account it acts in. The Connectors tab's row and the chat cards draw the same line.
+ * One app's line: its mark, its name, what it is and how many of its actions are on. The Connectors
+ * tab's row and the chat cards draw the same line.
  */
 export function ConnectorLine({
   connector,
@@ -179,22 +177,6 @@ export function ConnectorLine({
         </ItemDescription>
       </ItemContent>
     </>
-  );
-}
-
-/** Whose account the app acts in, as a chip: a shared account stands out, as Atai drew it. */
-export function AccountChip({
-  account,
-}: {
-  account: BotConnectorSummary["account"];
-}) {
-  return (
-    <Badge
-      data-account={account.mode}
-      variant={account.mode === "shared" ? "warning" : "secondary"}
-    >
-      {accountInWords(account)}
-    </Badge>
   );
 }
 
@@ -225,8 +207,7 @@ function ConnectorRow({
         size="sm"
       >
         <ConnectorLine connector={connector} />
-        <ItemActions className="flex-wrap justify-end">
-          <AccountChip account={connector.account} />
+        <ItemActions>
           <Chevron aria-hidden className="size-4 text-muted-foreground" />
         </ItemActions>
       </Item>
@@ -383,7 +364,9 @@ function ActionRow({
             disabled={update.isPending}
             level={level}
             name={label}
-            resetTo={resettable(action) ? levelOf(action.defaultLevel) : undefined}
+            resetTo={
+              resettable(action) ? levelOf(action.defaultLevel) : undefined
+            }
             onPick={(next) =>
               update.mutate({
                 botId: agentId,

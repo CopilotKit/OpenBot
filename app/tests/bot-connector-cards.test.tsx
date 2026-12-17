@@ -13,7 +13,7 @@ import { test } from "./renderer-crash";
  * done, running, refused and failed, and waiting on the person as their approval cards, beside the
  * Connectors tab they change. Drawn by the call's name and result as the transcript draws them.
  *
- * Each card draws the app as the tab's row draws it (its mark, name, count and account) and each
+ * Each card draws the app as the tab's row draws it (its mark, name and count) and each
  * action's level before and after as the tab's own level badges, so a person reads the card as the
  * tab. In the app's stylesheet, light and dark, at a laptop's width and a phone's: nothing scrolls
  * sideways and every card is whole inside the window.
