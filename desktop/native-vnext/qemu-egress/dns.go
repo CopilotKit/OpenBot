@@ -4,7 +4,6 @@ import (
     "context"
     "encoding/binary"
     "errors"
-    "fmt"
     "io"
     "net"
     "net/netip"
@@ -12,17 +11,10 @@ import (
     "time"
 
     "golang.org/x/net/dns/dnsmessage"
-    "gvisor.dev/gvisor/pkg/tcpip"
-    "gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
-    "gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
-    "gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
-    "gvisor.dev/gvisor/pkg/tcpip/stack"
 )
 
 const (
     dnsPort       = 53
-    dnsMinUDP     = 512
-    dnsMaxUDP     = 1232
     dnsMaxRequest = 4096
     dnsMaxTCP     = 65535
     dnsTimeout    = 2 * time.Second
@@ -33,53 +25,6 @@ type dnsResolver func(context.Context, string) ([]netip.Addr, error)
 func lookupSystem(ctx context.Context, name string) ([]netip.Addr, error) {
     // Use Darwin's normal resolver selection, including interface-specific DNS.
     return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
-}
-
-func installDNS(ctx context.Context, network *stack.Stack, resolve dnsResolver) error {
-    var sockets []*gonet.UDPConn
-    for _, bind := range []struct {
-        ip       netip.Addr
-        protocol tcpip.NetworkProtocolNumber
-    }{{gatewayV4, ipv4.ProtocolNumber}, {gatewayV6, ipv6.ProtocolNumber}} {
-        address := tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFromSlice(bind.ip.AsSlice()), Port: dnsPort}
-        socket, err := gonet.DialUDP(network, &address, nil, bind.protocol)
-        if err != nil {
-            for _, open := range sockets {
-                _ = open.Close()
-            }
-            return fmt.Errorf("bind private DNS on %s: %w", bind.ip, err)
-        }
-        sockets = append(sockets, socket)
-    }
-    for _, socket := range sockets {
-        context.AfterFunc(ctx, func() { _ = socket.Close() })
-        for range 4 {
-            go serveUDPDNS(ctx, socket, resolve)
-        }
-    }
-    return nil
-}
-
-func serveUDPDNS(ctx context.Context, socket *gonet.UDPConn, resolve dnsResolver) {
-    var packet [dnsMaxUDP + 1]byte
-    for {
-        size, peer, err := socket.ReadFrom(packet[:])
-        if err != nil {
-            return
-        }
-        remote, ok := peer.(*net.UDPAddr)
-        if !ok || remote.Port == 0 || size > dnsMaxUDP {
-            continue
-        }
-        ip := remote.AddrPort().Addr().Unmap()
-        if ip != guestV4 && ip != guestV6 {
-            continue
-        }
-        reply := answerDNS(ctx, packet[:size], dnsMaxUDP, resolve)
-        if len(reply) != 0 {
-            _, _ = socket.WriteTo(reply, peer)
-        }
-    }
 }
 
 func serveTCPDNS(ctx context.Context, connection net.Conn, resolve dnsResolver) {
@@ -102,7 +47,7 @@ func serveTCPDNS(ctx context.Context, connection net.Conn, resolve dnsResolver) 
         if _, err := io.ReadFull(connection, packet[:size]); err != nil {
             return
         }
-        reply := answerDNS(ctx, packet[:size], dnsMaxTCP, resolve)
+        reply := answerDNS(ctx, packet[:size], resolve)
         if len(reply) == 0 {
             return
         }
@@ -114,7 +59,7 @@ func serveTCPDNS(ctx context.Context, connection net.Conn, resolve dnsResolver) 
     }
 }
 
-func answerDNS(ctx context.Context, packet []byte, limit int, resolve dnsResolver) []byte {
+func answerDNS(ctx context.Context, packet []byte, resolve dnsResolver) []byte {
     var request dnsmessage.Message
     if err := request.Unpack(packet); err != nil || request.Response {
         return nil
@@ -125,24 +70,19 @@ func answerDNS(ctx context.Context, packet []byte, limit int, resolve dnsResolve
     }}
     if request.OpCode != 0 {
         reply.RCode = dnsmessage.RCodeNotImplemented
-        return packDNSReply(reply, limit)
+        return packDNSReply(reply)
     }
     if request.Truncated || len(request.Questions) != 1 ||
         len(request.Answers) > 0 || len(request.Authorities) > 0 || len(request.Additionals) > 1 {
         reply.RCode = dnsmessage.RCodeFormatError
-        return packDNSReply(reply, limit)
+        return packDNSReply(reply)
     }
     if len(request.Additionals) == 1 {
         option := request.Additionals[0].Header
         if option.Type != dnsmessage.TypeOPT || option.Name.String() != "." || option.TTL>>16&0xff != 0 {
             reply.RCode = dnsmessage.RCodeFormatError
-            return packDNSReply(reply, limit)
+            return packDNSReply(reply)
         }
-        if limit == dnsMaxUDP {
-            limit = min(dnsMaxUDP, max(dnsMinUDP, int(option.Class)))
-        }
-    } else if limit == dnsMaxUDP {
-        limit = dnsMinUDP
     }
     question := request.Questions[0]
     reply.Questions = request.Questions
@@ -183,7 +123,7 @@ func answerDNS(ctx context.Context, packet []byte, limit int, resolve dnsResolve
             }
         }
     }
-    return packDNSReply(reply, limit)
+    return packDNSReply(reply)
 }
 
 func validDNSName(name string) bool {
@@ -204,19 +144,15 @@ func validDNSName(name string) bool {
     return true
 }
 
-func packDNSReply(reply dnsmessage.Message, limit int) []byte {
+func packDNSReply(reply dnsmessage.Message) []byte {
     wire, err := reply.Pack()
-    if err == nil && len(wire) <= limit {
+    if err == nil && len(wire) <= dnsMaxTCP {
         return wire
     }
     reply.Answers = nil
-    if limit == dnsMaxTCP {
-        reply.RCode = dnsmessage.RCodeServerFailure
-    } else {
-        reply.Truncated = true
-    }
+    reply.RCode = dnsmessage.RCodeServerFailure
     wire, err = reply.Pack()
-    if err != nil || len(wire) > limit {
+    if err != nil || len(wire) > dnsMaxTCP {
         return nil
     }
     return wire

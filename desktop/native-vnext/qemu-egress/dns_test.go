@@ -24,7 +24,7 @@ func TestDNSPreservesAddressSetForGuestPolicy(t *testing.T) {
                 return addresses, nil
             }
             var reply dnsmessage.Message
-            if err := reply.Unpack(answerDNS(context.Background(), query, dnsMaxUDP, resolve)); err != nil {
+            if err := reply.Unpack(answerDNS(context.Background(), query, resolve)); err != nil {
                 t.Fatal(err)
             }
             expectedCount := 2
@@ -66,7 +66,7 @@ func TestDNSUnusableQuestionsDoNotReachSystemResolver(t *testing.T) {
             }
             wire := packDNSQuestion(t, test.kind, test.name)
             var reply dnsmessage.Message
-            if err := reply.Unpack(answerDNS(context.Background(), wire, dnsMaxUDP, resolve)); err != nil {
+            if err := reply.Unpack(answerDNS(context.Background(), wire, resolve)); err != nil {
                 t.Fatal(err)
             }
             if reply.RCode != test.code || len(reply.Answers) != 0 {
@@ -76,7 +76,7 @@ func TestDNSUnusableQuestionsDoNotReachSystemResolver(t *testing.T) {
     }
 }
 
-func TestDNSOversizedUDPAnswersRequestTCPRetry(t *testing.T) {
+func TestTCPDNSReturnsLargeAddressSet(t *testing.T) {
     var addresses []netip.Addr
     for suffix := 1; suffix <= 80; suffix++ {
         addresses = append(addresses, netip.AddrFrom4([4]byte{198, 51, 100, byte(suffix)}))
@@ -84,13 +84,7 @@ func TestDNSOversizedUDPAnswersRequestTCPRetry(t *testing.T) {
     resolve := func(context.Context, string) ([]netip.Addr, error) { return addresses, nil }
     wire := packDNSQuestion(t, dnsmessage.TypeA, "many.example.test.")
     var reply dnsmessage.Message
-    if err := reply.Unpack(answerDNS(context.Background(), wire, dnsMaxUDP, resolve)); err != nil {
-        t.Fatal(err)
-    }
-    if !reply.Truncated || len(reply.Answers) != 0 || len(reply.Questions) != 1 {
-        t.Fatalf("expected TC with original question; got %d answers, TC=%t", len(reply.Answers), reply.Truncated)
-    }
-    if err := reply.Unpack(answerDNS(context.Background(), wire, dnsMaxTCP, resolve)); err != nil {
+    if err := reply.Unpack(answerDNS(context.Background(), wire, resolve)); err != nil {
         t.Fatal(err)
     }
     if reply.Truncated || len(reply.Answers) != len(addresses) {
