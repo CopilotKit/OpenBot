@@ -17,6 +17,7 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
+import { BotPauses } from "@/components/approvals/inline-approval";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
   ANSWER_PROMPT,
@@ -4802,7 +4803,17 @@ export function ChannelChat({
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />
                 ) : null}
-                {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
+                {/*
+                 * What the Bot stopped its own run to ask, held by the server as an approval: the
+                 * same card as any approval, where the turn ended. A pause about a tool call is
+                 * drawn at that call instead.
+                 */}
+                <BotPauses threadId={channel.threadId} />
+                {/*
+                 * The same, from a server that doesn't hold a Bot's pause: answered from this page,
+                 * as the next run's `resume`. A pause the server holds is marked as its own and is
+                 * never drawn here (`botRaisedInterrupts`), so nothing is drawn twice.
+                 */}
                 <BotApprovalNotice
                   agent={agent}
                   botName={botName}

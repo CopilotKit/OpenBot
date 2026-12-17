@@ -30,6 +30,7 @@ import {
   updateApprovalPreferences,
   updatePersonApprovalRule,
 } from "@/lib/api/generated/approvals/approvals";
+import type { BotInterrupt } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { inBackground } from "@/lib/in-background";
@@ -149,6 +150,13 @@ export type ApprovalQueueData = {
         closed?: boolean;
       };
     };
+    /**
+     * Set when the Bot paused its own run to ask (an AG-UI interrupt) and the server holds that pause
+     * as this approval: why it paused, what it asks, and the form of the answer. Missing from
+     * OpenBot's own approvals, and from a server that leaves a Bot's pause to the browser
+     * (`bot-raised-interrupts.ts`).
+     */
+    interrupt?: BotInterrupt;
   }[];
   questions: {
     id: string;
@@ -671,10 +679,23 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ).asksEveryStep,
     staleTime: Number.POSITIVE_INFINITY,
   });
-export const decideApproval = (id: string, decision: ApprovalDecision) =>
-  decideApprovalRequest(organizationId(), ME, id, { decision }, once(), {
-    fallback: "Your decision could not be saved.",
-  });
+/**
+ * Decide one approval. `response` is the person's answer to a Bot's own pause that asks for more
+ * than yes or no (`interrupt.responseSchema`), sent with allow_once; left out for anything else.
+ */
+export const decideApproval = (
+  id: string,
+  decision: ApprovalDecision,
+  response?: unknown,
+) =>
+  decideApprovalRequest(
+    organizationId(),
+    ME,
+    id,
+    response === undefined ? { decision } : { decision, response },
+    once(),
+    { fallback: "Your decision could not be saved." },
+  );
 export const revokeConversationGrant = (id: string) =>
   deleteConversationGrant(organizationId(), ME, id, once(), {
     fallback: "Couldn't turn that off. Try again.",
@@ -992,8 +1013,16 @@ function decided(
  */
 export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
-    mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
-      decideApproval(id, choice),
+    mutationFn: ({
+      id,
+      choice,
+      response,
+    }: {
+      id: string;
+      choice: ApprovalDecision;
+      /** The answer to a Bot's pause that asks for input (`decideApproval`). */
+      response?: unknown;
+    }) => decideApproval(id, choice, response),
     onSuccess: (answer, { id }) => markDecided(queryClient, id, answer),
   });
 
