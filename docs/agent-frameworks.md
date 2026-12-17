@@ -804,13 +804,14 @@ your own `system_prompt`, after a line saying to follow them within the agent's 
 
 With an earlier release, the adapter sends Claude only the last message of a run, so the system
 messages never reach it. Save this file beside your server, and write `SystemMessagesAdapter(` where
-your code says `ClaudeAgentAdapter(`. Your options, your own `system_prompt` and
-`add_claude_fastapi_endpoint` stay as they are.
+your code says `ClaudeAgentAdapter(`. Your options, your own `system_prompt` (text, a file or
+Claude Code's preset) and `add_claude_fastapi_endpoint` stay as they are.
 
 ```python
 import hashlib
 import os
 import tempfile
+from pathlib import Path
 
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
@@ -820,31 +821,47 @@ class SystemMessagesAdapter(ClaudeAgentAdapter):
 
     The adapter sends Claude only the last message of a run, so the system messages a
     client sends never reach it. This puts them ahead of your own system_prompt on every
-    run. The prompt goes to Claude Code in a file, because the SDK passes a prompt string
-    as one command-line argument and a long one stops Claude Code from starting
-    ("Argument list too long"). --system-prompt-snapshot off has a resumed conversation
-    read this run's instructions rather than the ones its first request recorded.
+    run, whether that is text, a file or Claude Code's preset. Text goes to Claude Code in
+    a file, because the SDK passes a prompt string as one command-line argument and a
+    long one stops Claude Code from starting ("Argument list too long").
+    --system-prompt-snapshot off has a resumed conversation read this run's instructions
+    rather than the ones its first request recorded. With ag-ui-claude-sdk 0.3.0 or later
+    and run_guidance=True, the adapter does this itself, and this steps aside.
     """
 
     prompts = tempfile.mkdtemp(prefix="system-prompts-")
 
     def build_options(self, input_data=None, **kwargs):
         options = super().build_options(input_data, **kwargs)
+        if getattr(self, "_run_guidance", False):
+            return options
         messages = input_data.messages if input_data else []
-        system = dict.fromkeys(m.content for m in messages if m.role == "system")
-        prompt = "\n\n".join(p for p in [*system, options.system_prompt] if p)
-        thread = input_data.thread_id if input_data else ""
-        name = hashlib.sha256(thread.encode()).hexdigest()
-        path = os.path.join(self.prompts, f"{name}.md")
-        with open(path, "w", encoding="utf-8") as file:
-            file.write(prompt)
-        options.system_prompt = {"type": "file", "path": path}
-        options.extra_args = {**options.extra_args, "system-prompt-snapshot": "off"}
+        system = "\n\n".join(dict.fromkeys(m.content for m in messages if m.role == "system" and m.content))
+        own = options.system_prompt
+        if isinstance(own, dict) and own.get("type") == "preset":
+            # Claude Code's own prompt stays; the system messages come first in what is added to it.
+            options.system_prompt = {**own, "append": "\n\n".join(p for p in (system, own.get("append")) if p)}
+        else:
+            if isinstance(own, dict) and own.get("type") == "file":
+                own = (Path(options.cwd or ".") / own["path"]).read_text(encoding="utf-8")
+            elif isinstance(own, dict):
+                if not isinstance(own.get("prompt"), str):
+                    raise ValueError(f"Unsupported system_prompt: {own!r}")
+                own = own["prompt"]
+            thread = input_data.thread_id if input_data else ""
+            path = os.path.join(self.prompts, f"{hashlib.sha256(thread.encode()).hexdigest()}.md")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write("\n\n".join(p for p in (system, own) if p))
+            options.system_prompt = {"type": "file", "path": path}
+        options.extra_args = {**(options.extra_args or {}), "system-prompt-snapshot": "off"}
         return options
 ```
 
 It puts the run's system messages ahead of your own `system_prompt`, on every run, in one file per
-conversation in a folder only your server's user can read. The prompt goes in a file because
+conversation in a folder only your server's user can read. With Claude Code's preset, they go first
+in the text added to it (`append`). It keeps working when you move to 0.3.0 or later; once you turn
+on `run_guidance` there, it steps aside and the adapter tells Claude the role itself, and you can
+delete the file. The prompt goes in a file because
 `ag-ui-claude-sdk` adds every context entry the app sends to it, and the Python SDK passes a prompt
 string to Claude Code as a single command-line argument. Linux refuses one longer than 128 KB, and
 Windows a command line longer than about 32 KB, so Claude Code would not start. Anthropic's docs say
