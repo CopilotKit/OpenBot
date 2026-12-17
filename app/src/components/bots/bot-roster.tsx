@@ -27,6 +27,7 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
+import { NeedsYouStrip } from "@/components/needs-you/strip";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -81,7 +82,6 @@ export const ROSTER_SECTIONS = {
   included: { group: "included" },
 } as const satisfies Record<string, BotPagesFilter>;
 
-import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 /**
  * Every Bot the person can reach, in the one place they are listed: what needs the person first,
  * then pinned, then their own, then the ones shared with them, then the ones included with OpenBot,
@@ -205,9 +205,11 @@ export function BotRoster() {
   return (
     <>
       {/*
-       * No Needs you row here: what waits on the person is the Chief of Staff's, on its own row
-       * below and at the top of Conversations. A Bot waiting on them keeps its badge.
+       * What waits on the person, in one row that opens the Chief of Staff's Tasks tab, where the
+       * whole list is ranked and decided. A Bot waiting on them stays in its own section below too,
+       * with its badge.
        */}
+      <NeedsYouStrip />
       {searchBox}
       {/*
        * AVAILABLE BOTS FIRST, AND ONLY SECTIONS WITH BOTS IN THEM. An empty Yours used to sit above
@@ -494,36 +496,6 @@ function RosterRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  /*
-   * THE CHIEF OF STAFF IS ONE PLACE. Its row opens its conversation, as its row in Conversations does.
-   * No count: what it raised is under Needs you, with every other Bot's.
-   */
-  const chief = useQuery({
-    ...chiefOfStaffQueryOptions(),
-    select: (answer) =>
-      answer.chiefOfStaff?.botId === agent.id
-        ? answer.chiefOfStaff.conversationId
-        : null,
-  }).data;
-  if (chief)
-    return (
-      <Item
-        data-chief-of-staff-bot=""
-        render={<Link params={{ channelId: chief }} to="/channel/$channelId" />}
-        size="sm"
-      >
-        <ItemMedia>
-          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>{agent.name}</ItemTitle>
-          <ItemDescription>Your Chief of Staff</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        </ItemActions>
-      </Item>
-    );
   const waiting = state ? waitingOnYou(state) : 0;
   return (
     <Item

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
 import { answerBotAttention, answerBotsList } from "./bots-api";
@@ -11,6 +10,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every section's name on the strip is written in full, at every width and zoom, in light and dark.
@@ -260,26 +260,17 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
             const page = await open(engine, width, theme, zoom);
             try {
               const nav = sections(page);
-              /*
-               * The section from the report, the Chief of Staff, is a row at the top of the
-               * Conversations panel now, not on the strip; the strip's longest name, Routines,
-               * stands in for it, by its role and its whole name, on screen.
-               */
-              const routines = nav.getByRole("link", {
-                name: "Routines",
+              // The section from the report, by its role and its whole name, on screen.
+              const chief = nav.getByRole("link", {
+                name: "Chief of Staff",
                 exact: true,
               });
-              await routines.waitFor();
-              await expectSettled(() => routines.isVisible()).toBe(true);
-              await expectSettled(() =>
-                nav
-                  .getByRole("link", { name: "Chief of Staff", exact: true })
-                  .count(),
-              ).toBe(0);
+              await chief.waitFor();
+              await expectSettled(() => chief.isVisible()).toBe(true);
               await shot(nav, `${engine}-${theme}-${width}-${zoom}`);
               const measured = await measure(nav);
-              // The whole main menu is there: Chats and every primary destination on the strip.
-              expect(measured.length).toBeGreaterThanOrEqual(6);
+              // The whole main menu is there: Chats and every primary destination.
+              expect(measured.length).toBeGreaterThanOrEqual(7);
               for (const label of measured) {
                 // What is written is the name a screen reader says, all of it.
                 const item = nav

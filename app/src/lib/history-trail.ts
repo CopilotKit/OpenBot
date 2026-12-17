@@ -206,8 +206,8 @@ export function useOpenedFrom(): string | null {
 
 /**
  * The pages drawn as tabs, each tab a page of its own with an address: a Bot's (Overview,
- * Proactivity, Settings: `BotTabs`) and the Chief of Staff's (its page, All tasks and
- * Made, linked from its header). Each answers the page's own address for one of its tabs' addresses, and
+ * Proactivity, Settings: `BotTabs`) and the Chief of Staff's (Chat, Tasks, Made:
+ * `ChiefOfStaffTabs`). Each answers the page's own address for one of its tabs' addresses, and
  * nothing for any other.
  */
 const TABBED_PAGES: ((pathname: string) => string | null)[] = [

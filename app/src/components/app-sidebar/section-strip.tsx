@@ -26,8 +26,8 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
 import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
 import {
+  isNavigationLink,
   type NavigationLink,
-  onTheStrip,
   useNavigationItems,
 } from "@/lib/navigation";
 import {
@@ -41,8 +41,9 @@ import {
   useOpenSection,
 } from "@/lib/sections";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
-import { AttentionNotices } from "../bot-profile/attention";
+import { BotsNavBadge } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
+import { ChiefOfStaffNavBadge } from "../chief-of-staff/needs-you-count";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
   AccountMenu,
@@ -149,7 +150,14 @@ function PageItem({ item }: { item: NavigationLink }) {
       active={section === item.id}
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
-      end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
+      end={
+        // The Chief of Staff carries the count of what is under its Needs you, as Bots does.
+        item.id === "chief-of-staff" ? (
+          <ChiefOfStaffNavBadge onIcon />
+        ) : recordingHere ? (
+          <RecordingDot {...recordingHere} />
+        ) : null
+      }
       icon={item.icon}
       label={STRIP_NAMES[item.id] ?? item.label}
       /*
@@ -327,21 +335,19 @@ export function SectionStrip() {
       }
       header={<HomeOrb />}
     >
-      {/*
-       * No count on Bots: the one number is the Chief of Staff's, at the top of Conversations. What
-       * waits on the person still reaches them as a browser notice, sent from here.
-       */}
-      <AttentionNotices />
       <PanelItem
         icon={IconMessages}
         id={CONVERSATIONS}
         label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
       />
       {navigation
-        .filter(onTheStrip)
+        .filter(isNavigationLink)
+        .filter((item) => item.section === "primary")
         .map((item) =>
           sectionHasPanel(item.id) ? (
             <PanelItem
+              // What waits on you across every Bot; the Bots panel puts a dot on each.
+              end={item.id === "bots" ? <BotsNavBadge onIcon /> : undefined}
               icon={item.icon}
               id={item.id}
               key={item.id}

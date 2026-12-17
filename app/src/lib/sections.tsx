@@ -9,8 +9,8 @@ import {
 } from "react";
 import { underConnections } from "@/lib/moves/moved-apps";
 import {
+  isNavigationLink,
   type NavigationLink,
-  onTheStrip,
   useNavigationItems,
 } from "@/lib/navigation";
 
@@ -24,12 +24,6 @@ import {
 export const CONVERSATIONS = "conversations";
 
 export type SectionId = typeof CONVERSATIONS | NavigationLink["id"];
-
-/**
- * Pages that are Conversations' though they aren't conversations: the Chief of Staff's, which has its
- * fixed row at the top of the Conversations panel rather than an icon of its own.
- */
-const CONVERSATIONS_PAGES = ["/chief-of-staff"];
 
 /** Where a section lives: its id and the address its pages start with. */
 export type SectionRoute = { id: SectionId; to: string };
@@ -46,10 +40,7 @@ export function sectionForPath(
   if (
     pathname === "/" ||
     pathname === "/channel" ||
-    pathname.startsWith("/channel/") ||
-    CONVERSATIONS_PAGES.some(
-      (page) => pathname === page || pathname.startsWith(`${page}/`),
-    )
+    pathname.startsWith("/channel/")
   ) {
     return CONVERSATIONS;
   }
@@ -71,7 +62,8 @@ export function useSectionRoutes(): SectionRoute[] {
   return useMemo(
     () =>
       navigation
-        .filter(onTheStrip)
+        .filter(isNavigationLink)
+        .filter((item) => item.section === "primary")
         .map((item) => ({ id: item.id, to: item.to })),
     [navigation],
   );

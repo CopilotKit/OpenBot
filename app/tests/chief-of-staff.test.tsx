@@ -693,6 +693,9 @@ function drawn(at: string) {
   return { view, router };
 }
 
+const tabs = (view: ReturnType<typeof render>) =>
+  within(view.getByRole("navigation", { name: "Chief of Staff pages" }));
+
 test("the old address under Settings, and its instructions', send people to the new ones", async () => {
   const old = drawn("/settings/chief-of-staff");
   await waitFor(() =>
@@ -722,8 +725,8 @@ test("it is simply there: opening the page without one makes it once, with the d
   // Every Bot covered, on the default schedule: nothing to send but the request itself.
   expect(writes[0]).toMatchObject({ method: "POST", body: {} });
   expect(writes[0]?.key).toBeTruthy();
-  // Its first look is running: All tasks says so, and where to watch it, its conversation.
-  const watch = await view.findByRole("button", { name: "Watch it look" });
+  // Its first look is running: the Tasks tab says so, and where to watch it.
+  const watch = await view.findByRole("button", { name: "Watch in Chat" });
   expect(watch.getAttribute("href")).toBe("/chief-of-staff");
   expect(view.queryByRole("button", { name: "Set up" })).toBeNull();
   await settleReactWork();
@@ -747,18 +750,23 @@ test("while an admin has proactivity off it isn't made, and the page says who tu
   expect(writes).toHaveLength(0);
 });
 
-/*
- * Its page is its conversation now, with no tabs: All tasks is a page of its own, back to it, with
- * Look now and Settings. The status line is on its Settings (chief-of-staff-follows-looks.test.tsx).
- */
-test("All tasks: back to the Chief of Staff, Look now and Settings, and no tabs", async () => {
+test("header: the status line, Look now and Settings; the tabs, Chat first", async () => {
   server.run = RECENT_LOOK;
   const { view, router } = drawn("/chief-of-staff/tasks");
-  expect(await view.findByRole("heading", { name: "All tasks" })).toBeTruthy();
-  expect(view.queryByRole("tab")).toBeNull();
   expect(
-    view.queryByRole("navigation", { name: "Chief of Staff pages" }),
-  ).toBeNull();
+    await view.findByRole("heading", { name: "Chief of Staff" }),
+  ).toBeTruthy();
+  const status = view.container.querySelector(
+    "[data-slot=chief-of-staff-status]",
+  );
+  expect(status?.textContent).toMatch(/^Last looked .+ · Next at .+ · 2 Bots$/);
+  const names = tabs(view)
+    .getAllByRole("tab")
+    .map((tab) => tab.textContent);
+  expect(names).toEqual(["Chat", "Tasks", "Made"]);
+  expect(
+    tabs(view).getByRole("tab", { name: /Tasks/ }).getAttribute("aria-current"),
+  ).toBe("page");
   expect(
     view
       .getByRole("button", { name: "Chief of Staff settings" })
@@ -1004,10 +1012,10 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(view.queryByText("Book the offsite")).toBeNull();
   fireEvent.click(show);
   expect(await view.findByText("Book the offsite")).toBeTruthy();
-  // Needs you carries the list's own count, the one the sidebar's Needs you row shows.
+  // The Tasks tab carries the list's own count, the one the sidebar shows.
   expect(
-    view.container.querySelector("[data-slot=page-section-count]")?.textContent,
-  ).toBe("6");
+    tabs(view).getByRole("img", { name: "6 things need you" }),
+  ).toBeTruthy();
 });
 
 /** The Useful button on the Needs you row of the item titled `title`. */
@@ -1635,7 +1643,7 @@ test("a Chief of Staff that has never looked runs its first look once, as its pa
   await queryClient.invalidateQueries();
   cleanup();
   const again = drawn("/chief-of-staff/tasks");
-  await again.view.findByRole("heading", { name: "All tasks" });
+  await again.view.findByRole("navigation", { name: "Chief of Staff pages" });
   await settleReactWork();
   expect(setUps()).toHaveLength(1);
 });
@@ -1649,7 +1657,7 @@ test("no first look while it is paused, proactivity is off, or it has looked alr
     writes = [];
     server.state = { chiefOfStaff, off };
     const { view } = drawn("/chief-of-staff/tasks");
-    await view.findByRole("heading", { name: "All tasks" });
+    await view.findByRole("navigation", { name: "Chief of Staff pages" });
     await settleReactWork();
     expect(setUps()).toHaveLength(0);
     cleanup();

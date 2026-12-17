@@ -6,14 +6,20 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
+import { NeedsYouCount } from "@/components/bot-profile/attention";
 import { IconEye, IconSettings } from "@/components/icons";
-import { WHOLE_ROWS } from "@/components/layout/page-parts";
+import { PageHeader, WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
+import {
+  SidebarToggle,
+  useSidebarToggleVisible,
+} from "@/components/layout/sidebar-toggle";
 import {
   sayLookAnswer,
   sayLookFailed,
 } from "@/components/proactivity/look-answer";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DEFAULT_SCHEDULE_MINUTES,
   lookNowMutationOptions,
@@ -26,8 +32,11 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
+import { needsYouSaid } from "@/lib/tasks-list/groups";
 import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { useNeedsYouCount } from "./needs-you-count";
 import { useFirstLook } from "./sees-more";
 
 /** Back to its settings, from one of their own screens (Schedule, Activity, Instructions). */
@@ -39,6 +48,8 @@ export const BACK_TO_SETTINGS = {
 /** The page's one sentence, under its title. */
 export const CHIEF_OF_STAFF_SENTENCE =
   "Looks across your Bots and apps and tells you what needs you.";
+
+export type ChiefOfStaffTab = "chat" | "tasks" | "made";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
@@ -198,18 +209,88 @@ export function useLookNow() {
   };
 }
 
-/** When it last looked, when it looks next and what it covers, under the settings' sentence. */
-export function StatusLine({ chief }: { chief: Configured }) {
+/** The sentence, and the status line under it once there is a Chief of Staff. */
+function description(chief: Configured | null, clock: ScheduleClock) {
+  return (
+    <>
+      {CHIEF_OF_STAFF_SENTENCE}
+      {chief ? (
+        <span
+          className="mt-1 block text-muted-foreground text-xs tabular-nums"
+          data-last-look={chief.lastRun?.outcome ?? "never"}
+          data-last-look-at={chief.lastRun?.startedAt}
+          data-slot="chief-of-staff-status"
+        >
+          {statusLine(chief, clock)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The header every tab shares: the title, the sentence and the status line under it, Look now and
+ * Settings. A skipped Look now says why under it, in the server's sentence.
+ */
+function Header({ chief }: { chief: Configured | null }) {
   const clock = usePersonClock();
   return (
-    <span
-      className="mt-1 block text-muted-foreground text-xs tabular-nums"
-      data-last-look={chief.lastRun?.outcome ?? "never"}
-      data-last-look-at={chief.lastRun?.startedAt}
-      data-slot="chief-of-staff-status"
+    <PageHeader
+      action={<HeaderActions chief={chief} />}
+      description={description(chief, clock)}
+      title="Chief of Staff"
+    />
+  );
+}
+
+/**
+ * Chat, Tasks and Made, each a page of its own with an address, as the Bots page draws its tabs
+ * (`BotsNavigation`). Chat opens first, as in Claude Duet. Tasks carries the Needs you count.
+ */
+export function ChiefOfStaffTabs({ tab }: { tab: ChiefOfStaffTab }) {
+  const count = useNeedsYouCount();
+  const trigger = (
+    value: ChiefOfStaffTab,
+    to: "/chief-of-staff" | "/chief-of-staff/tasks" | "/chief-of-staff/made",
+    label: ReactNode,
+  ) => (
+    <TabsTrigger
+      nativeButton={false}
+      render={
+        <Link
+          activeOptions={{ exact: true }}
+          aria-current={tab === value ? "page" : undefined}
+          to={to}
+        />
+      }
+      value={value}
     >
-      {statusLine(chief, clock)}
-    </span>
+      {label}
+    </TabsTrigger>
+  );
+  return (
+    <nav aria-label="Chief of Staff pages" className="flex items-center gap-2">
+      <Tabs value={tab}>
+        <TabsList variant="line">
+          {trigger("chat", "/chief-of-staff", "Chat")}
+          {trigger(
+            "tasks",
+            "/chief-of-staff/tasks",
+            <>
+              Tasks
+              {count > 0 ? (
+                <NeedsYouCount
+                  className="ml-0"
+                  count={count}
+                  label={needsYouSaid(count)}
+                />
+              ) : null}
+            </>,
+          )}
+          {trigger("made", "/chief-of-staff/made", "Made")}
+        </TabsList>
+      </Tabs>
+    </nav>
   );
 }
 
@@ -236,7 +317,7 @@ export function RoutineRunsAreOnRoutines() {
 }
 
 /** Said while the Chief of Staff is being made, or when it couldn't be. */
-export function SetUpNote({
+function SetUpNote({
   settingUp,
   setUpError,
 }: {
@@ -258,38 +339,67 @@ export function SetUpNote({
   return null;
 }
 
-/** Back to the Chief of Staff's conversation, from its lists. */
-const BACK_TO_CHIEF_OF_STAFF = {
-  label: "Chief of Staff",
-  linkProps: { to: "/chief-of-staff" },
-} as const;
-
 /**
- * All tasks and Made: a page each, back to the Chief of Staff's conversation, with its rows
- * in the page's prose column. All tasks keeps Look now.
+ * Tasks and Made: the header, the tabs, and the tab's rows in the page's prose column.
  */
 export function ChiefOfStaffFrame({
-  title,
-  description,
-  lookNow = false,
+  tab,
   children,
 }: {
-  title: string;
-  description: ReactNode;
-  lookNow?: boolean;
+  tab: Exclude<ChiefOfStaffTab, "chat">;
   children: (page: ReturnType<typeof useChiefOfStaff>) => ReactNode;
 }) {
   const page = useChiefOfStaff();
+  const clock = usePersonClock();
   return (
     <PageShell
-      action={lookNow ? <HeaderActions chief={page.chiefOfStaff} /> : undefined}
-      backButton={BACK_TO_CHIEF_OF_STAFF}
       className={WHOLE_ROWS}
-      description={description}
-      title={title}
+      action={<HeaderActions chief={page.chiefOfStaff} />}
+      description={description(page.chiefOfStaff, clock)}
+      title="Chief of Staff"
     >
+      <ChiefOfStaffTabs tab={tab} />
+      {/*
+       * Straight into the column, no wrapper: the column sets what comes first under the tabs 32px
+       * below them, as on the Bots page. Inside a wrapper, the first section kept its own 48px on top.
+       */}
       <SetUpNote settingUp={page.settingUp} setUpError={page.setUpError} />
       {children(page)}
     </PageShell>
+  );
+}
+
+/**
+ * Chat: the same header and tabs, centred as on the other tabs, over the Chief of Staff's
+ * conversation, which takes the rest of the pane, full width, as a conversation does.
+ */
+export function ChiefOfStaffChatFrame({
+  children,
+}: {
+  children: (page: ReturnType<typeof useChiefOfStaff>) => ReactNode;
+}) {
+  const page = useChiefOfStaff();
+  const toggle = useSidebarToggleVisible();
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {toggle ? (
+        <div className="flex h-14 w-full items-center gap-1 px-3">
+          <SidebarToggle />
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 px-4",
+          toggle ? "pt-8" : "pt-12",
+        )}
+      >
+        <Header chief={page.chiefOfStaff} />
+        <ChiefOfStaffTabs tab="chat" />
+        <SetUpNote settingUp={page.settingUp} setUpError={page.setUpError} />
+      </div>
+      <div className="mt-2 flex min-h-0 flex-1 flex-col border-border border-t">
+        {children(page)}
+      </div>
+    </div>
   );
 }

@@ -3,12 +3,12 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A screen opened from a tab goes back to that tab, by its in-page Back and by the browser's.
@@ -186,6 +186,7 @@ const back = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
 
 const BOT_TABS = "Bot pages";
+const CHIEF_TABS = "Chief of Staff pages";
 
 /** The page as the app draws it, saved when shots are asked for. */
 async function shoot(page: Page, name: string) {
@@ -253,34 +254,33 @@ describe.skipIf(!asked)("a screen opened from a tab goes back to it", () => {
       }
     }, 60_000);
 
-    /*
-     * The Chief of Staff's page is its conversation; All tasks is a page of its own with Settings in
-     * its header (Made has none). Its Settings' Back goes back to All tasks, as a tab's did.
-     */
-    test(`the Chief of Staff's All tasks, its Settings, then Back: All tasks, in ${name}`, async () => {
-      const address = "/chief-of-staff/tasks";
-      const page = await open(browser(), address);
-      try {
-        expect(await on(page, "All tasks")).toBe(address);
-        await page
-          .getByRole("button", { name: "Chief of Staff settings" })
-          .click();
-        expect(await on(page, "Chief of Staff settings")).toBe(
-          "/chief-of-staff/settings",
-        );
+    for (const [from, address] of [
+      ["Tasks", "/chief-of-staff/tasks"],
+      ["Made", "/chief-of-staff/made"],
+    ] as const)
+      test(`the Chief of Staff's ${from} tab, its Settings, then Back: ${from}, in ${name}`, async () => {
+        const page = await open(browser(), address);
+        try {
+          expect(await selected(page, CHIEF_TABS, from)).toBe(address);
+          await page
+            .getByRole("button", { name: "Chief of Staff settings" })
+            .click();
+          expect(await on(page, "Chief of Staff settings")).toBe(
+            "/chief-of-staff/settings",
+          );
 
-        await back(page, "Chief of Staff");
-        expect(await on(page, "All tasks")).toBe(address);
+          await back(page, "Chief of Staff");
+          expect(await selected(page, CHIEF_TABS, from)).toBe(address);
 
-        // The browser's Back, from Settings opened again.
-        await page.goForward();
-        await on(page, "Chief of Staff settings");
-        await page.goBack();
-        expect(await on(page, "All tasks")).toBe(address);
-      } finally {
-        await page.context().close();
-      }
-    }, 60_000);
+          // The browser's Back, from Settings opened again.
+          await page.goForward();
+          await on(page, "Chief of Staff settings");
+          await page.goBack();
+          expect(await selected(page, CHIEF_TABS, from)).toBe(address);
+        } finally {
+          await page.context().close();
+        }
+      }, 60_000);
 
     if (shots)
       for (const theme of ["light", "dark"] as const)

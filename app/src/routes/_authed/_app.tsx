@@ -1,6 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
@@ -97,18 +96,9 @@ function AppFrame() {
         <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
-        {/*
-         * The page, and the Needs you sheet (`NeedsYouPanel`), mounted here so every page has it. It
-         * floats over the page in a portal, so it takes no room here.
-         */}
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageArrival>
-              <Outlet />
-            </PageArrival>
-          </div>
-          <NeedsYouPanel />
-        </div>
+        <PageArrival>
+          <Outlet />
+        </PageArrival>
       </SidebarInset>
     </SidebarShell>
   );
