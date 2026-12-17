@@ -31,6 +31,7 @@ not touch the same lines:
 | `bot-admin-roles.yaml` | Bot Admin's roles: giving a Bot a new owner |
 | `bot-grants.yaml` | What a Bot was given: its grants and apps, giving and taking back an app, and app access requests |
 | `bot-admin-connectors.yaml` | Bot admin: a Bot's connectors, one level per action (Allowed, Ask first or Off), and adding an app to a Bot |
+| `bot-admin-app-requests.yaml` | Bot admin: the app access requests for a Bot, or for every Bot a person manages, grouped by app; approving and declining them, and telling everybody who asked |
 | `schedules.yaml` | Routines, check-ins and what they found, goals with their triggers and GitHub event sources, and a Bot's follow-ups |
 | `approvals.yaml` | Approvals and questions, approval rules and settings, reviewer guidance, boundaries, what-if, shared app accounts and folder access |
 | `organizations.yaml` | The organizations a person is a member of, and each one's members |

@@ -14,6 +14,7 @@ export * from "./audit-events/audit-events";
 export * from "./bot-access/bot-access";
 export * from "./bot-admin/bot-admin";
 export * from "./bot-folders/bot-folders";
+export * from "./bot-app-requests/bot-app-requests";
 export * from "./bot-connectors/bot-connectors";
 export * from "./bot-grants/bot-grants";
 export * from "./bot-routines-and-triggers/bot-routines-and-triggers";
