@@ -19573,6 +19573,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotInstructionsFile'
+              examples:
+                edited:
+                  $ref: '#/components/examples/BotInstructionsFileExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -19636,6 +19639,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -19744,6 +19750,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -19787,6 +19796,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -19886,6 +19898,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotModels'
+              examples:
+                some:
+                  $ref: '#/components/examples/BotModelsExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -79379,6 +79394,39 @@ components:
               id: 2fn8w1c6y4tq7h0mbe3s
               name: Dev Patel
             editedAt: '2026-11-03T09:12:00Z'
+    BotInstructionsFileExample:
+      value:
+        path: INSTRUCTIONS.md
+        supported: true
+        text: |-
+          You are Deal Desk, the Sales team's deal assistant.
+          Lead with the answer, then the evidence. Keep it short.
+        edited: true
+        editedBy:
+          id: 7hq2m4n8c1y6tq0be3s5
+          name: Maya Chen
+        editedAt: '2026-12-07T15:30:00Z'
+        maxLength: 32000
+    BotDeterminedSkillExample:
+      value:
+        slug: contracts-redline-review
+        title: Review a redline against our MSA
+        summary: Use when a .docx redline arrives.
+        ownBot: true
+        otherBots: 0
+        files:
+          - path: SKILL.md
+            bytes: 412
+            mediaType: text/markdown
+            text: true
+          - path: msa-2026.pdf
+            bytes: 482113
+            mediaType: application/pdf
+            text: false
+        editedBy:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          name: Dev Patel
+        editedAt: '2026-11-03T09:12:00Z'
     BotModelsExample:
       value:
         botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
