@@ -19,19 +19,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { HarnessMark, MARK_TILE } from "@/components/agents/harness-mark";
+import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
 import {
-  type Icon,
   IconAlertTriangleFilled,
-  IconBrain,
   IconChevronDown,
   IconChevronRight,
   IconCircleCheckFilled,
   IconCloud,
   IconExternalLink,
-  IconMessageCircle,
-  IconServer,
   IconSparkles,
 } from "@/components/icons";
 import {
@@ -154,7 +150,6 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
@@ -312,14 +307,14 @@ function ProviderPanel({ children }: { children: ReactNode }) {
   );
 }
 
-const ONBOARDING_PROVIDER_ICONS: Partial<Record<AiConnectionProvider, Icon>> = {
-  google: IconBrain,
-  xai: IconMessageCircle,
-  bedrock: IconServer,
-  "openai-compatible": IconCloud,
-};
+const ONBOARDING_PROVIDER_MARKS: Partial<Record<AiConnectionProvider, string>> =
+  {
+    google: "gemini",
+    xai: "grok",
+    bedrock: "bedrock",
+  };
 
-/** Use vendored provider marks and OpenBot's own icons for unbranded onboarding rows. */
+/** Use the onboarding artwork in the compact picker, connection summary and workspace preview. */
 export function ProviderTile({
   plain = false,
   provider,
@@ -329,15 +324,12 @@ export function ProviderTile({
   provider: AiProvider | undefined;
   header?: boolean;
 }) {
-  const ProviderIcon =
-    plain && provider?.mark === null
-      ? (ONBOARDING_PROVIDER_ICONS[provider.id] ?? IconSparkles)
-      : undefined;
+  const mark =
+    (plain && provider ? ONBOARDING_PROVIDER_MARKS[provider.id] : undefined) ??
+    provider?.mark ??
+    null;
   const lettered =
-    !plain &&
-    provider &&
-    provider.id !== "openai-compatible" &&
-    !markFor(provider.mark);
+    !plain && provider && provider.id !== "openai-compatible" && !markFor(mark);
   return (
     <ItemMedia
       className={
@@ -350,17 +342,7 @@ export function ProviderTile({
       data-provider-letter={lettered ? "" : undefined}
       variant={plain ? "default" : "icon"}
     >
-      {ProviderIcon ? (
-        <span
-          aria-hidden
-          className={cn(
-            "grid shrink-0 place-items-center rounded-md bg-muted",
-            header ? "size-8" : MARK_TILE,
-          )}
-        >
-          <ProviderIcon />
-        </span>
-      ) : provider?.id === "openai-compatible" ? (
+      {provider?.id === "openai-compatible" ? (
         <IconCloud aria-hidden />
       ) : lettered ? (
         <span
@@ -372,7 +354,7 @@ export function ProviderTile({
       ) : provider ? (
         <HarnessMark
           className={header ? "size-8 rounded-md dark:p-1" : undefined}
-          id={provider.mark}
+          id={mark}
           name={provider.name}
         />
       ) : (

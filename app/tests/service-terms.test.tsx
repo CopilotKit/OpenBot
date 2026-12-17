@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
-import type { ServiceTerms } from "@/lib/api/generated/model";
+import type { AiConnection, ServiceTerms } from "@/lib/api/generated/model";
 import {
   AcceptServiceTermsBody,
   AcceptServiceTermsResponse,
@@ -119,6 +119,7 @@ class FakeServer {
   accepts: unknown[] = [];
   termsReads = 0;
   allowPersonalAi = false;
+  personalAiConnection: AiConnection | null = null;
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
 
@@ -196,9 +197,9 @@ class FakeServer {
       return {
         status: 200,
         json: {
-          connection: null,
+          connection: this.personalAiConnection,
           organization: { ready: false, provider: null },
-          uses: "none",
+          uses: this.personalAiConnection?.ready ? "personal" : "none",
           required: true,
           available: true,
           signIns: [],
@@ -1047,14 +1048,44 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await provider("Claude").locator("img[data-mark]").waitFor();
           await provider("More providers").click();
           await style(page);
-          await provider("Gemini").locator(".icon-brain").waitFor();
-          await provider("Grok").locator(".icon-message-circle").waitFor();
-          await provider("Amazon Bedrock").locator(".icon-server").waitFor();
+          for (const name of ["Gemini", "Grok", "Amazon Bedrock"]) {
+            const logo = provider(name).locator("img[data-mark]");
+            await expectSettled(() => logo.count()).toBe(1);
+            await expectSettled(() =>
+              logo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0),
+            ).toBe(true);
+          }
+          await provider("Any OpenAI-compatible endpoint")
+            .locator(".icon-cloud")
+            .waitFor();
           const backdrop = await page
             .locator("[data-workspace-preview]")
             .evaluate((preview) => getComputedStyle(preview).backgroundImage);
           expect(backdrop).toContain("radial-gradient");
           await shoot(page, "ai-picker", engine, theme, WIDE);
+
+          server.personalAiConnection = {
+            provider: "google",
+            login: "endpoint",
+            model: null,
+            endpointHost: "generativelanguage.googleapis.com",
+            editable: true,
+            keySet: true,
+            ready: true,
+            saved: [],
+            source: "stored",
+            changedAt: null,
+          };
+          await page.goto(`${ORIGIN}/onboarding?step=about`);
+          const preview = page.locator("[data-workspace-preview]");
+          const logos = preview.locator('img[data-mark="Google Gemini"]');
+          await expectSettled(() => logos.count()).toBe(2);
+          await expectSettled(() =>
+            logos.evaluateAll((images: HTMLImageElement[]) =>
+              images.every((img) => img.naturalWidth > 0),
+            ),
+          ).toBe(true);
+          await shoot(page, "ai-connected-preview", engine, theme, WIDE);
         } finally {
           await page.close();
         }

@@ -36,19 +36,30 @@ Google has two from that set. `google.svg` is the single-colour G the model rows
 `google-color.svg` is the standard colour G, and it is the one that goes beside a sign-in: Google's
 sign-in guidelines allow no other G on a "Sign in with" button.
 
-**The AI provider pickers name three providers with no mark** (`shared/ai-provider-brands.ts`, which
-records every provider's name and mark and where each was read, audited 2026-12-10):
+**The default AI provider catalogue names three providers with no mark**
+(`shared/ai-provider-brands.ts`, audited 2026-12-10):
 
 - **Google Gemini.** Google gives Gemini's icon only to signed-in partners on its Partner Marketing
   Hub, with its permission, and says not to use the Google G in a business's product
   ([how to show Google's brand](https://partnermarketinghub.withgoogle.com/brands/google/branding-guidelines/how-to-show-googles-brand/)).
 - **Grok** (the `xai` row, renamed 2026-12-10, its id unchanged). xAI is now SpaceXSI, whose
   [brand kit](https://spacexsi.com/legal/brand-guidelines) holds SpaceX's marks alone, with no Grok
-  mark for this use. Lobehub's copy of the retired xAI mark (`xai.svg`) is gone, from the pickers and
-  from Import's Grok rows alike.
+  Grok asset in its download. The retired xAI mark (`xai.svg`) is gone from the pickers and
+  from Import's Grok rows.
 - **Amazon Bedrock.** AWS's [trademark guidelines](https://aws.amazon.com/trademark-guidelines/) ask
   that a reference to its services be "in plain text only (no logos)", and its service icons are
   licensed for architecture diagrams ([AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)).
+
+The split onboarding picker, connection summary and workspace preview use the product marks from
+[`@lobehub/icons-static-svg@1.107.0`](https://github.com/lobehub/lobe-icons). The three files are
+vendored verbatim and total 5,862 bytes. Other surfaces use the default catalogue mapping. The
+vendor guidelines above also apply to copies distributed through LobeHub.
+
+| Onboarding file | Upstream file |
+| --- | --- |
+| `gemini.svg` | `icons/gemini-color.svg` |
+| `grok.svg` | `icons/grok.svg` |
+| `bedrock.svg` | `icons/bedrock-color.svg` |
 
 The two PNGs sit inside an SVG wrapper only so every mark is one file type: both apps resolve a
 mark by globbing `*.svg`, and a second extension would mean a second rule in each.
@@ -56,8 +67,8 @@ mark by globbing `*.svg`, and a second extension would mean a second rule in eac
 Each of these carries a `<title>` naming the product, as every lobehub mark already does, because
 the linter rejects an SVG without one.
 
-Renamed to the harness or provider id they belong to, so a row finds its mark by its own id and
-there is no second mapping to keep in step.
+Most files take their harness or provider ID. The onboarding chooser maps the `google` and
+`xai` entries to the Gemini and Grok product marks.
 
 Each mark is its owner's trademark, used to identify that product in a picker and for nothing else.
 **Nothing here is invented.** A brand that publishes no mark shows its name alone. A monogram we
