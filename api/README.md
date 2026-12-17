@@ -62,6 +62,7 @@ not touch the same lines:
 | `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
 | `bot-admin-usage.yaml` | Bot Admin usage: how much each Bot is used, and the organization's Bots together, over 7, 30 or 90 days beside the days before, with estimated spend |
 | `bot-admin-spend.yaml` | Bot Admin spend limit: a monthly spend limit on each Bot, its spend this month against it, and setting, changing or removing it (organization admins only) |
+| `bot-admin-audit.yaml` | Bot Admin audit log and traces: a Bot's conversation events and changes, each run's steps, the trace's exports (JSON, OpenTelemetry, transcript) and the Bot's compliance file, for admins, without what anybody wrote |
 | `import-sync.yaml` | Enterprise history sync: an organization's Claude Enterprise or ChatGPT Enterprise history kept in step every hour with an admin's key; connecting, pausing, resuming, syncing now and disconnecting |
 
 An area file holds its operations under `paths`, and under `components` the schemas, parameters,

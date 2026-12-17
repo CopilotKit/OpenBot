@@ -23,6 +23,8 @@ import {
   usageDaysOf,
 } from "@/lib/bot-usage/queries";
 import { botTiles, footnote, periodLabel } from "@/lib/bot-usage/words";
+import { BotAuditLog } from "./audit-log";
+import { BotRunTraceView } from "./run-trace";
 import {
   MostActiveRows,
   PerDayChart,
@@ -46,26 +48,48 @@ import {
  * the Bot's owner, its Bot admins and the organization's admins: anybody else is refused, and this
  * says the server's sentence. The tab's route owns the period in its address (`?days=30`): give
  * `days` and `onDaysChange` to keep it there, or leave them out and the tab keeps it itself.
+ *
+ * Under it, for the organization's admins alone, the Bot's Audit log (audit-log.tsx); a run's trace
+ * opens in place of the tab (run-trace.tsx), kept the same way by `trace` and `onTraceChange`.
  */
 export function BotActivity({
   botId,
   days: asked,
   onDaysChange,
+  trace: askedTrace,
+  onTraceChange,
 }: {
   botId: string;
   days?: UsageDays;
   onDaysChange?: (days: UsageDays) => void;
+  /** The run whose trace is open in place of the tab (`?trace=`), for an admin. */
+  trace?: string | null;
+  onTraceChange?: (runId: string | null) => void;
 }) {
   const offered = useBotAdmin();
   const [own, setOwn] = useState<UsageDays>(asked ?? DEFAULT_USAGE_DAYS);
+  const [ownTrace, setOwnTrace] = useState<string | null>(askedTrace ?? null);
   const days = onDaysChange ? (asked ?? DEFAULT_USAGE_DAYS) : own;
+  const trace = onTraceChange ? (askedTrace ?? null) : ownTrace;
   const choose = (next: UsageDays) =>
     onDaysChange ? onDaysChange(next) : setOwn(next);
+  const openTrace = (runId: string | null) =>
+    onTraceChange ? onTraceChange(runId) : setOwnTrace(runId);
   if (!offered) return null;
+  // A run's trace opens in place of the tab, as the prototype opens it, with a way back.
+  if (trace)
+    return (
+      <BotRunTraceView
+        botId={botId}
+        onBack={() => openTrace(null)}
+        runId={trace}
+      />
+    );
   return (
     <div className="flex flex-col gap-3" data-slot="bot-activity">
       <PeriodMenu days={days} onChange={choose} />
       <ActivityBody botId={botId} days={days} />
+      <BotAuditLog botId={botId} onOpenTrace={openTrace} />
     </div>
   );
 }
