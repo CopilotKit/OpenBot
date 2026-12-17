@@ -221,6 +221,19 @@ test("picking an app's event makes the routine paused, first and open, starting 
   ).toBeTruthy();
 });
 
+/*
+ * Connect another app opens this Bot's own Connectors tab in Bot admin, by the Bot's id. It once went
+ * to the old Bot page by an agent id, which forwards to Bot admin only for some people.
+ */
+test("Connect another app opens this Bot's Connectors tab in Bot admin", async () => {
+  const view = draw();
+  const panel = await openPicker(view);
+  const link = within(panel).getByRole("link", { name: "Connect another app" });
+  expect(new URL((link as HTMLAnchorElement).href).pathname).toBe(
+    `/bot-admin/${BOT}/connectors`,
+  );
+});
+
 test("an app the person hasn't connected says so, and its events can't be picked", async () => {
   const view = draw();
   const panel = await openPicker(view);

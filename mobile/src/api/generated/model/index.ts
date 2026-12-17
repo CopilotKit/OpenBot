@@ -962,6 +962,7 @@ export * from "./routineRunAccepted";
 export * from "./routineRunPage";
 export * from "./routineRunSource";
 export * from "./routineSentence";
+export * from "./routineStartsOn";
 export * from "./routineSwitch";
 export * from "./runStopReason";
 export * from "./savedLogin";

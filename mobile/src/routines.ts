@@ -75,6 +75,8 @@ export const when = (iso: string | null | undefined, zone?: string | null) =>
 export function routineLines(routine: {
   enabled: boolean;
   nextRunAt?: string | null;
+  /** What starts it: an event one has no next run to say (the API's `startsOn`). */
+  startsOn?: "schedule" | "event";
   timezone?: string | null;
   lastRun?: { status: string | null; stopReason?: string | null } | null;
 }): { description: string; alert?: string } {
@@ -85,9 +87,11 @@ export function routineLines(routine: {
       : null;
   return {
     description: [
-      routine.enabled
-        ? `Next run ${when(routine.nextRunAt, routine.timezone)}`
-        : "Paused",
+      !routine.enabled
+        ? "Paused"
+        : routine.startsOn === "event"
+          ? "When an event arrives"
+          : `Next run ${when(routine.nextRunAt, routine.timezone)}`,
       unusual,
     ]
       .filter(Boolean)

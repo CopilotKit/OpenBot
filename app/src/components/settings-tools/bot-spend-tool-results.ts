@@ -30,7 +30,7 @@ const amount = (value: unknown): number =>
 export function botSpendResultOf(
   output: Record<string, unknown> | null,
 ): BotSpendResult | undefined {
-  if (!output || output.kind !== "bot_spend_limit") return undefined;
+  if (output?.kind !== "bot_spend_limit") return undefined;
   const limit = output.limit;
   if (!isObject(limit)) return undefined;
   const action =

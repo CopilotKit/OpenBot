@@ -208,11 +208,16 @@ function EventCatalogue({
           {failureSaid(make.error)}
         </p>
       ) : null}
+      {/*
+       * The Bot's own Connectors tab, beside this one in Bot admin, by the Bot's id: never the old
+       * Bot page by an agent id, which only forwards here for some people and leaves the rest on
+       * a page without the Bot's connectors.
+       */}
       <Link
         className="w-fit font-medium text-primary text-sm underline-offset-4 hover:underline"
         data-connect-another-app=""
-        params={{ agentId: botId }}
-        to="/bots/$agentId/apps"
+        params={{ botId }}
+        to="/bot-admin/$botId/connectors"
       >
         Connect another app
       </Link>
