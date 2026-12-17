@@ -7616,6 +7616,13 @@ var OWN_TOOLS = {
     done: "Looked for an app to add",
     answersTheModel: true
   },
+  openbot_deferred_placeholder: {
+    running: "Getting a tool ready",
+    done: "Got a tool ready",
+    attempted: "Use a tool it hadn't loaded",
+    failed: "Didn't use a tool it hadn't loaded",
+    answersTheModel: true
+  },
   [CALL_FOUND_TOOL]: {
     running: "Using a tool it found",
     done: "Used a tool it found",

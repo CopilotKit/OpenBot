@@ -1974,6 +1974,18 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for an app to add",
     answersTheModel: true,
   },
+  /*
+   * The stub that waits in every tool list from the first step, so a tool a search loads joins a list
+   * that already defers one (the server's `deferredPlaceholder`). It is not a tool: a call to it runs
+   * nothing and tells the model to load the tool it meant first.
+   */
+  openbot_deferred_placeholder: {
+    running: "Getting a tool ready",
+    done: "Got a tool ready",
+    attempted: "Use a tool it hadn't loaded",
+    failed: "Didn't use a tool it hadn't loaded",
+    answersTheModel: true,
+  },
   // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
   [CALL_FOUND_TOOL]: {
     running: "Using a tool it found",
