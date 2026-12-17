@@ -51,6 +51,9 @@ paths:
             application/json:
               schema:
                 $ref: './bot-admin-access.yaml#/components/schemas/BotAccess'
+              examples:
+                access:
+                  $ref: './bot-admin-access.yaml#/components/examples/BotAccessExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':

@@ -20979,6 +20979,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BotAccess'
+              examples:
+                access:
+                  $ref: '#/components/examples/BotAccessExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
