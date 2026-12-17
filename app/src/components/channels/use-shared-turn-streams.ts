@@ -67,12 +67,24 @@ type Stream = {
 const gatewayUrl = (clientUrl: string) =>
   clientUrl.startsWith("/") ? socketUrl(clientUrl) : clientUrl;
 
-/** A replay has caught up once it holds at least what the line shows. */
-const caughtUp = (building: RunReply, shown: RunReply | undefined) =>
+/**
+ * A replay has caught up once it holds at least what the line shows: its words, and every step drawn
+ * with as much of its arguments, and its answer once it had one. Taken over sooner, a chart drawn
+ * from a step's whole arguments went back to a half-drawn one while the replay's arguments came in.
+ */
+export const caughtUp = (building: RunReply, shown: RunReply | undefined) =>
   !shown ||
   building.ended !== null ||
   (building.text.length >= shown.text.length &&
-    building.steps.length >= shown.steps.length);
+    building.steps.length >= shown.steps.length &&
+    shown.steps.every((step) => {
+      const rebuilt = building.steps.find((one) => one.id === step.id);
+      return (
+        rebuilt !== undefined &&
+        rebuilt.arguments.length >= step.arguments.length &&
+        (step.result === undefined || rebuilt.result !== undefined)
+      );
+    }));
 
 export type SharedTurnStreams = {
   /** What each followed line shows, by message id. */

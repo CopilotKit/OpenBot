@@ -110,6 +110,17 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## See what a Bot is doing
+
+While a Bot works, the line under your message says what it's doing: the step it's on, or a short
+note on what it found and what it does next. When it finishes, its steps fold into one line, such as
+**Worked through 4 steps**, with its answer below. Press the line to see each step and each note, in
+order.
+
+The notes are never part of the answer. Some models write them for you as they work, Claude among
+them, and a connected Bot can send them too. A note that isn't about the work, such as one that talks
+about what it was given instead, is left out.
+
 ## When a Bot goes round in circles
 
 A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
@@ -261,6 +272,30 @@ and nothing is refused.
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
+## Where keys go
+
+Where you add a key, token or secret depends on what uses it. An API key a service gave you never
+goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
+into a conversation.
+
+- **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
+  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
+  its key when it asks for one.
+- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
+  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
+  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
+  can give a server a key, because every Bot in the organization would use it, so ask an admin. A
+  service with no MCP server has no place for its key in OpenBot yet.
+- **Your AI provider's key**, to run your Bots on your own account: Settings, under **AI providers**,
+  then **Use an API key**. Where your company runs OpenBot itself, an admin adds it in Admin, under
+  **Vault**, as a credential of type **Model** (see [When your AI can't answer](#when-your-ai-cant-answer)).
+- **A website login** goes in your **Vault**, when a Bot signs in to a site and you tick **Save to
+  Vault**. In the team edition the Vault holds website logins only; it is not the place for a
+  service's API key, and nothing saved there reaches an app.
+- **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
+  keys**, then **Create key**.
+
 ## View or download a file in a conversation
 
 A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
@@ -336,6 +371,47 @@ that to your **Standing instructions** once you approve the change on its card. 
 add a line such as "Answer in text, without drawings" yourself in **Settings**, under
 **Standing instructions**. Remove the line to have Bots draw again.
 
+## Pictures from the web in an answer
+
+A picture a Bot puts in a reply, an artifact or a drawn answer that comes from another website
+shows as a grey box with what it is, the site it's from, and a **Show image** button. Nothing is
+loaded from that site until you press it; then that one picture loads. A video or a recording
+from another site works the same way, with **Show video** or **Show audio**, and a diagram with
+pictures from the web has one **Show images** button under it.
+
+OpenBot Mobile does the same in a Bot's answer: a picture from another website shows as a box with
+**Show image**, and a picture inside a sentence as a small **Show image from** link. Press it and
+that one picture loads.
+
+An interface a Bot builds as a page of its own (a custom component, or one published in the
+Playground) loads no picture or video from another website at all, and has no **Show image**
+button: a button inside that page would be the Bot's, not yours. It shows the picture's
+description in its place. Pictures from OpenBot itself, and pictures written into the page, show
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+
+Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
+words from your conversation. A Bot that read something written to trick it could put your
+conversation in a picture's address, so OpenBot loads nothing from another site until you choose
+to.
+
+Pictures from OpenBot itself show straight away: the files you and your Bots send, the pictures a
+Bot makes, and the pictures saved in an artifact. In an exported file, a picture from the web stays
+a grey box.
+
+### What a page a Bot builds can load
+
+A page a Bot builds can load what a page Claude builds can, and nothing else:
+
+- **Scripts and styles** from the common public libraries: cdnjs.cloudflare.com,
+  cdn.jsdelivr.net/npm, cdn.tailwindcss.com, code.jquery.com, unpkg.com and cdn.plot.ly. That's
+  where charting and drawing libraries such as Chart.js, D3 and Plotly come from.
+- **Fonts** from Google Fonts.
+- **No calls to other websites.** The page can't send or fetch anything, OpenBot's own address
+  included, so it can't pass on what's in your conversation. Its data is written into the page.
+
+A script or style from any other site doesn't load, and the page draws without it. Bots are told
+which sites these are, so they build pages that work.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -359,14 +435,42 @@ drag.
 
 ## Change how a deck, dashboard or document looks
 
-A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
-title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
-amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
-Bot's artifacts get it, the ones you connect included.
+A Bot gives each deck, dashboard, document or page it makes a look that fits what it is about, as
+Claude does: a company's own brand colours when it is about that company or yours, and otherwise
+colours that suit the topic, calm for a finance review and bright for a children's party. One colour
+leads, quieter tints support it, and text stays easy to read on every colour. A deck gets a strong
+title slide and coloured section slides. Every Bot is told to do this, the ones you connect
+included, and downloads as PowerPoint, Word or PDF keep the look.
 
-To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
-#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
-as a new version of the artifact, and from then on that look replaces the default for it, in full.
+An artifact made without a look of its own is drawn in OpenBot's default, **Ink and blue**: title
+slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then amber.
+Ask for "OpenBot's own look" to get it.
+
+To change the look, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". Your words always win over
+the Bot's own choice. To have every artifact use your brand, say so in your **Standing instructions**.
+The Bot saves the new look as a new version of the artifact.
+
+A Bot designs a deck the way Claude does, with something to look at on every slide rather than walls
+of bullets. The title slide draws a visual in the deck's colours, and each section slide has a short
+line saying what the part covers. Between them, each slide takes the layout that fits what it says:
+
+- **Cards**, each with an icon, a short title, a line of text and a coloured tag, for points,
+  options or channels.
+- **Steps** joined by arrows, for a process, a plan or a timeline.
+- **A comparison**, with the recommended option raised above the others.
+- **Big numbers**, for the figures that matter.
+- **Rings**, for groups inside each other, and **a funnel**, for stages that narrow.
+- **Chips**, for short labels such as channels or audiences.
+
+Tables and bullet lists stay for content that really is a grid or a list. Documents, dashboards and
+pages are designed the same way, with figures, charts, callouts and diagrams where the content has
+that shape. Ask in your own words for a different layout on any slide: "make slide 4 a comparison",
+"show these as steps".
+
+If a dashboard fails to save, expand the message in the conversation. OpenBot names the field
+that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
+and what it received. Ask the Bot to fix that field and save again.
 
 ## Ask a Bot to delete, copy or comment on an artifact
 
@@ -441,6 +545,18 @@ the sites in the conversation, and a sign-out shows you which sites go and waits
 every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
+
+## When a Bot needs you in its browser, on your phone
+
+When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
+a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
+**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
+**Cancel request** if you don't want to, and the Bot is told nobody took over.
+
+The card stays until you answer it, also after you leave the conversation and come back. You can
+answer it on your computer instead: answering in one place clears it everywhere. Once it's
+answered, one line under the step says what came of it.
 
 ## Restore a Bot's computer from a saved copy
 
@@ -536,6 +652,14 @@ minutes.
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
 
+### Switch organization
+
+Where you belong to more than one organization, the menu under your name shows the one you're
+working in. Choose it to see the others and switch. Your own organization is **Personal**. If it has
+a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
+the sign-in page and your organization's settings use for it too. An organization you're added to
+shows the next time you open this list, without signing out.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
@@ -591,8 +715,23 @@ ended. Renewing may ask you to sign in again, or to accept the license agreement
 The license belongs to the organization you signed in to when you set OpenBot up. Renewing needs
 the sign-in to that same organization. If you've since signed in to another organization on this
 computer (in a terminal, for example), OpenBot says which organization the license belongs to and
-which one you're signed in to now, and offers **Sign in to** that organization. Sign in to it in
-your browser, and OpenBot renews the license.
+which one you're signed in to now. To renew it:
+
+1. Press **Switch organization**. It opens the CopilotKit dashboard in your browser, where you
+   choose the license's organization. The sign-in approves into whichever organization your browser
+   has open, so this comes first.
+2. Press **Sign in to** the license's organization. OpenBot asks first, because this signs OpenBot
+   on this computer out of the organization you're in now. Press **Sign out and continue**, or
+   **Cancel** to leave everything as it is.
+3. Approve the sign-in in your browser. OpenBot renews the license.
+
+If the sign-in still lands in the other organization, OpenBot says you're still signed in to it,
+with the same steps. Your browser had the other organization open: switch it, then sign in again.
+
+Whenever a button in the setup window ends where it started (Retry, a sign-in, Accept and renew),
+the window says that it didn't change anything, and how many times in a row. If it keeps happening,
+press **Get setup help** and include the logs from **Copy logs**. If something in the window fails
+with nothing on screen to say so, a line at the bottom says it didn't work, with **Close**.
 
 If the license can't be renewed even with the right sign-in, OpenBot says so and doesn't offer to
 try again, because trying again would get the same answer. In the setup window, press **Get setup
@@ -698,6 +837,15 @@ last active.
 A Bot can tell you how, but never signs a device out for you: signing out cuts off a sign-in, so you
 do it on the screen. In OpenBot Desktop connected to an OpenBot elsewhere, the page opens it in your
 browser.
+
+Your recent conversations, the 20 at the top of your list and any you opened in the last week, are
+kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
+Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
+device removes what it kept, and a deleted conversation never opens from it.
+
+OpenBot keeps no password of its own. To change your password, change it on the account you use to
+get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
+Bots is another thing: it's in your Vault.
 
 ## Delete your account
 

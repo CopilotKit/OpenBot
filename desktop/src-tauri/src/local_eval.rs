@@ -1127,6 +1127,23 @@ pub fn normalize_login(stack: &StackId, exit_code: i32, stdout: &[u8]) -> Result
 #[serde(rename_all = "camelCase")]
 pub struct AccountSignIn {
     pub signed_in: bool,
+    /**
+    The CLI was signed in already and opened no browser (`already_authenticated`): `login` keeps a
+    sign-in that still works, in whichever organization it is. On a Mac on 1.2.24, Sign in to the
+    licence's organization answered this in two seconds, four times, and the window drew the same
+    card again each time, a press that looked like nothing.
+    */
+    pub already_signed_in: bool,
+}
+
+impl AccountSignIn {
+    /// A sign-in that ended `signed_in` or not, through the browser.
+    pub fn signed_in(signed_in: bool) -> Self {
+        Self {
+            signed_in,
+            already_signed_in: false,
+        }
+    }
 }
 
 /**
@@ -1214,14 +1231,42 @@ pub fn normalize_account_sign_in(exit_code: i32, stdout: &[u8]) -> Result<Accoun
         .map(|line| serde_json::from_str::<Value>(line).map_err(|_| Failure::InvalidJson))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .filter_map(|event| event.get("type").and_then(Value::as_str).map(str::to_owned))
-        .rfind(|kind| kind == "completed" || kind == "failed")
+        .rfind(|event| {
+            matches!(
+                event.get("type").and_then(Value::as_str),
+                Some("completed" | "failed")
+            )
+        })
         .ok_or(Failure::InvalidStatus)?;
-    let signed_in = last == "completed";
+    let signed_in = last.get("type").and_then(Value::as_str) == Some("completed");
     if signed_in != (exit_code == 0) {
         return Err(Failure::ContractMismatch);
     }
-    Ok(AccountSignIn { signed_in })
+    let already_signed_in =
+        signed_in && last.get("already_authenticated").and_then(Value::as_bool) == Some(true);
+    Ok(AccountSignIn {
+        signed_in,
+        already_signed_in,
+    })
+}
+
+/// `copilotkit logout`: the CLI forgets its sign-in on this computer. It prints no JSON; its exit
+/// code is the answer.
+pub const ACCOUNT_SIGN_OUT_ARGUMENTS: [&str; 1] = ["logout"];
+
+/**
+`logout`, so the next `login` opens the browser. `login` keeps a sign-in that still works, in
+whichever organization it is, so a licence of another organization could never be renewed by
+signing in again (`Reason::OtherOrganization`). This is the way Claude Code (`/logout`, then log in)
+and JetBrains' IDEs (Log Out, then log in to the other account) switch accounts.
+*/
+pub fn account_sign_out(cli: &PinnedCli, limits: Limits, cancel: &Cancel) -> Result<(), Failure> {
+    let (code, _) = execute(cli, &ACCOUNT_SIGN_OUT_ARGUMENTS, None, limits, cancel)?;
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Failure::UnexpectedExit)
+    }
 }
 
 /// The evaluation agreement the licence needs, as the window shows it. No CLI prose is kept but
@@ -3310,11 +3355,36 @@ const INHERITED: &[&str] = &[
  */
 static ENGINE: std::sync::Mutex<Option<crate::engine::Address>> = std::sync::Mutex::new(None);
 
+/// Told the engine each time the app settles on it (`when_engine_used`).
+type EngineUsed = Box<dyn Fn(crate::engine::Engine) + Send + Sync>;
+static ENGINE_USED: std::sync::Mutex<Option<EngineUsed>> = std::sync::Mutex::new(None);
+
 /// Run the CLI on the engine OpenBot runs on.
 pub fn use_engine(address: &crate::engine::Address) {
     *ENGINE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(address.clone());
+    if let Some(tell) = ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        tell(address.engine);
+    }
+}
+
+/**
+`tell` is given the engine every time the app settles on one (`use_engine`): setup's engine check,
+Start, the relaunch that started a stopped machine, and the CLI's own first call. Every way the app
+finds its engine passes through `use_engine`, so whatever must know the engine (the usage data's
+engine, for one) learns it here rather than at each of them. Seen on Windows: a relaunch started
+OpenBot's stopped Podman machine without the check that recorded the engine, and every event after
+it said no engine at all.
+*/
+pub fn when_engine_used(tell: impl Fn(crate::engine::Engine) + Send + Sync + 'static) {
+    *ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(tell));
 }
 
 /// Whether the app has said which engine OpenBot runs on.
@@ -6253,13 +6323,22 @@ fn setup_followed(
 }
 
 /// The CopilotKit account sign-in against the installed CLI, always with a new code. While it
-/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened.
-pub fn account_sign_in_installed(attempt: &str) -> Result<AccountSignIn, Failure> {
+/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened. With
+/// `switch_account`, the CLI signs out first (`account_sign_out`), in the same turn, so the sign-in
+/// opens the browser even while another organization's sign-in still works.
+pub fn account_sign_in_installed(
+    attempt: &str,
+    switch_account: bool,
+) -> Result<AccountSignIn, Failure> {
     let showing = ShowingSignIn(attempt.to_owned());
     let attempt = Attempt::register(attempt);
     let saved_code = crate::local_update::cli_saved_sign_in_code();
     one_at_a_time(&attempt.0, Limits::for_account_sign_in(), |limits| {
         let cli = installed()?;
+        if switch_account {
+            account_sign_out(&cli, limits, &attempt.0)?;
+            log::info!("[account] signed out first, to sign in to another organization");
+        }
         account_sign_in(
             &cli,
             saved_code.as_deref(),
@@ -11742,7 +11821,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             current.argv().as_deref(),
@@ -11758,7 +11837,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(older.argv().as_deref(), Some("login\n--json"));
 
@@ -12001,18 +12080,21 @@ fn main() {
         );
         assert_eq!(
             normalize_account_sign_in(0, completed.as_bytes()),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             normalize_account_sign_in(
                 0,
                 b"{\"already_authenticated\":true,\"type\":\"completed\"}\n"
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn {
+                signed_in: true,
+                already_signed_in: true
+            })
         );
         assert_eq!(
             normalize_account_sign_in(1, b"{\"type\":\"failed\",\"error\":\"denied\"}\n"),
-            Ok(AccountSignIn { signed_in: false })
+            Ok(AccountSignIn::signed_in(false))
         );
         // An outcome that disagrees with how it exited is not believed.
         assert_eq!(

@@ -43,8 +43,6 @@ jobs:
       issues: read
     outputs:
       seed: ${{ steps.pick.outputs.seed }}
-      # The tests set aside, as JSON, for each shard's flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       - id: pick
         name: The seed, given or new
@@ -64,6 +62,8 @@ jobs:
       # what the last good read did, with a warning, and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
 
   # The suite, as ci.yml's `test` shards run it (the same runner class, installs and test:ci), with the
   # seed. Three shards, as CI's.
@@ -96,7 +96,7 @@ jobs:
       # shard. Without it every failure counted, and the run said "no list of them was written".
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.seed.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Before the tests, so a red or hung shard still names its seed.
       - name: Say the seed, and how to replay this order
         env:
@@ -115,6 +115,8 @@ jobs:
             echo '```'
             echo
             echo "Or this whole run: start Shuffled tests by hand, on this commit's branch, with seed \`$SEED\`."
+            echo
+            echo "Or only the files that failed, in this order, in a second: add seed \`$SEED\` and those files to \`tests/shuffled-replays.test.ts\` and run that file. The pull request that fixes a red shard adds them there, and every pull request replays them from then on."
           } >> "$GITHUB_STEP_SUMMARY"
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile

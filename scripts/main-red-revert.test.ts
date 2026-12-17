@@ -189,15 +189,18 @@ describe("main-red-revert.yml", () => {
     for (const name of workflow.on.workflow_run.workflows)
       expect(pushed).toContain(name);
   });
-  test("acts only on a red push run, never on a cancelled one", () => {
+  test("acts only on a red push run of this repository, never on a cancelled one", () => {
     for (const job of Object.values(workflow.jobs)) {
       expect(job.if).toContain("github.event.workflow_run.event == 'push'");
+      expect(job.if).toContain(
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+      );
       expect(job.if).not.toContain("cancelled");
       expect(job.if).toContain("'failure'");
     }
   });
-  test("least permissions: read by default; write only in the job that needs it", () => {
-    expect(workflow.permissions).toEqual({ contents: "read" });
+  test("least permissions: none by default; write only in the job that needs it", () => {
+    expect(workflow.permissions).toEqual({});
     const { rerun, revert } = workflow.jobs;
     expect(rerun?.permissions).toEqual({
       contents: "read",

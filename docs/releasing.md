@@ -293,6 +293,14 @@ The shell does all of it (`desktop/src-tauri/src/app_update.rs`); neither page r
 holds the updater's permissions. A self-hosted OpenBot in a browser has no shell, and never reads
 the feed.
 
+Candidates and betas are signed without the updater, so they don't update themselves: when one is
+older than the OpenBot it shows, OpenBot's page offers it a download (see
+[Test builds](desktop-updates.md#test-builds)). A test build that does carry the updater follows its
+own channel and every release: it also reads `https://downloads.copilotkit.ai/test/latest.json`
+where the mirror serves one, and is offered whichever is newest by semver
+(`1.2.0-rc.5 < 1.2.0-rc.6 < 1.2.0 < 1.2.24`), from the feed that named it. A stable build never
+reads the test channel.
+
 To see the bar without a release, build the desktop in debug with `TAURI_CONFIG` set to an overlay
 that gives it its own `identifier` and a `plugins.updater` with the real `pubkey`,
 `"endpoints": ["http://127.0.0.1:<port>/latest.json"]` and

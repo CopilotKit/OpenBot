@@ -11,6 +11,8 @@
  * The phone's copies are held to the web's originals (shared/tool-name.ts, shared/standing-rule.ts).
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DOCS_LAYOUT,
   DOCS_PAGE_BREAK,
@@ -105,6 +107,16 @@ const organizationChange: ApprovalActionWords = {
     closed: true,
   },
 };
+
+test("a command on the Bot's own computer says whose computer, never 'on workspace'", () => {
+  const asked = approvalAsk({
+    botId: "scout",
+    toolRef: "computer_run_command",
+    scope: "workspace",
+  });
+  expect(asked).toEndWith("on its computer");
+  expect(asked).not.toContain("workspace");
+});
 
 test("an organization change reads as the web card says it, with the Bot by name", () => {
   expect(approvalTitle(organizationChange, "General Assistant")).toBe(
@@ -273,6 +285,136 @@ test("every settings tool reads exactly as the web names it", () => {
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
+});
+
+/*
+ * FOUND BUILDING SHARED CONVERSATIONS FOR THE PHONE (16 Dec 2026): the phone kept its own list of the settings tools'
+ * words, and every tool added after it read as its raw name. A Bot adding someone to a shared conversation asked
+ * "Scout wants to manage shared conversation on OpenBot settings", where the web asks "add someone to a shared
+ * conversation"; `manage_conversation`, `manage_bot`, `share_bot` and a dozen more read the same way. The phone reads
+ * these words from its written copy of shared/tool-name.ts now, and every tool and every action that file names is
+ * held here, read out of the file itself, so a tool added later is held too.
+ */
+const sharedToolName = readFileSync(
+  join(import.meta.dir, "..", "..", "shared", "tool-name.ts"),
+  "utf8",
+);
+
+/** The body of one top-level function in shared/tool-name.ts, by its name. */
+function functionBody(name: string): string {
+  const start = sharedToolName.search(
+    new RegExp(`^(?:export )?function ${name}\\(`, "m"),
+  );
+  const end = sharedToolName.indexOf("\n}\n", start);
+  if (start < 0 || end < 0)
+    throw new Error(`No ${name} in shared/tool-name.ts`);
+  return sharedToolName.slice(start, end);
+}
+
+/**
+ * Each tool a `switch (tool)` names, with every action it names: the keys of its table (`add_person: "…"`), and the
+ * cases of the function it hands the action to (`manageBotAsk(asked, …)`).
+ */
+function toolsAndActions(body: string): { tool: string; actions: string[] }[] {
+  const cases = [...body.matchAll(/^ {4}case "([a-z_]+)":/gm)];
+  return cases.map((match, index) => {
+    const block = body.slice(match.index, cases[index + 1]?.index);
+    const handedTo = /return (\w+Ask)\(asked/.exec(block)?.[1];
+    const actions = [
+      ...[...block.matchAll(/^ {10}([a-z_]+):/gm)],
+      ...(handedTo
+        ? [...functionBody(handedTo).matchAll(/^ {4}case "([a-z_]+)":/gm)]
+        : []),
+    ].map((action) => action[1] as string);
+    return { tool: match[1] as string, actions: [...new Set(actions)] };
+  });
+}
+
+test("the settings tools' table was found, so every tool in it is held", () => {
+  const tools = toolsAndActions(functionBody("settingsAsk")).map(
+    (each) => each.tool,
+  );
+  expect(tools.length).toBeGreaterThan(25);
+  expect(tools).toContain("manage_shared_conversation");
+  expect(tools).toContain("manage_conversation");
+});
+
+test("every settings tool and every action it names reads on the phone as on the web, and its rule's title too", () => {
+  const named = { change: { bot: { name: "Scout" } } };
+  for (const { tool, actions } of toolsAndActions(
+    functionBody("settingsAsk"),
+  )) {
+    for (const action of [undefined, ...actions])
+      for (const target of [undefined, named]) {
+        const asked: ApprovalActionWords = {
+          botId: "scout",
+          toolRef: `openbot-settings/${tool}`,
+          scope: "openbot-settings",
+          args: action ? { action } : {},
+          target,
+        };
+        expect({ tool, action, said: approvalAsk(asked) }).toEqual({
+          tool,
+          action,
+          said: webApprovalPhrase(asked),
+        });
+      }
+    const rule = { toolRef: `openbot-settings/${tool}`, scope: "*" };
+    expect({ tool, title: ruleTitle(rule) }).toEqual({
+      tool,
+      title: webRuleTitle(rule),
+    });
+  }
+});
+
+test("every Routines screen tool the web names reads on the phone as on the web", () => {
+  for (const { tool } of toolsAndActions(functionBody("routinesAsk")))
+    for (const target of [
+      undefined,
+      { change: { subject: { name: "Ship 1.3" } } },
+    ]) {
+      const asked = {
+        botId: "scout",
+        toolRef: `routines/${tool}`,
+        scope: "routines",
+        target,
+      };
+      expect({ tool, said: approvalAsk(asked) }).toEqual({
+        tool,
+        said: webApprovalPhrase(asked),
+      });
+    }
+});
+
+test("a Bot's change to a shared conversation asks in the People list's words, never the tool's name", () => {
+  const asked = (tool: string, action?: string) =>
+    approvalTitle(
+      {
+        botId: "scout",
+        toolRef: `openbot-settings/${tool}`,
+        scope: "openbot-settings",
+        args: action ? { action } : {},
+      },
+      "Scout",
+    );
+  expect(asked("manage_shared_conversation", "start")).toBe(
+    "Scout wants to start a shared conversation",
+  );
+  expect(asked("manage_shared_conversation", "add_person")).toBe(
+    "Scout wants to add someone to a shared conversation",
+  );
+  expect(asked("manage_shared_conversation", "approve")).toBe(
+    "Scout wants to decide what a Bot asked to do",
+  );
+  expect(asked("manage_shared_conversation")).toBe(
+    "Scout wants to change a shared conversation",
+  );
+  expect(asked("manage_conversation", "leave")).toBe(
+    "Scout wants to leave a group conversation",
+  );
+  expect(asked("manage_conversation")).toBe(
+    "Scout wants to change your conversations",
+  );
 });
 
 /** A routine's Run now, waiting, as `prepareRoutineOperationCall` on the server works it out. */

@@ -316,6 +316,27 @@ Any run, watched or not, also stops when the Bot goes round in circles: OpenBot 
 is repeating itself, and stops the turn if it goes on. See
 [Using OpenBot, "When a Bot goes round in circles"](using-openbot.md#when-a-bot-goes-round-in-circles).
 
+### When a run can't use one of your apps
+
+A run nobody is watching can't stop to ask you to connect an app, so when it reaches an app it can't
+use (not connected yet, or a sign-in that has run out), it does what it can without that app and
+finishes. The run then reads **Waiting for you** in the routine's **Runs**, on its row in
+**Routines** and on the Bot's page, with what it needs ("This needs you: reconnect your Gmail") and
+**Open conversation** for the conversation it ran in. It is never shown as succeeded.
+
+It stops waiting by itself. Connect or reconnect the app, from **Apps** or from the card in the
+conversation, and the run ends with what it couldn't use ("Couldn't use Gmail: its connection needed
+reconnecting."). The routine's next run ends it the same way, and runs with the app if it is
+connected by then. An app only an admin can give, or actions the Bot wasn't given, wait for the next
+run.
+
+### When its conversation was deleted
+
+A routine reports into one conversation. If you delete that conversation, the routine's next start
+doesn't make a new one behind your back: the routine pauses, and that start is in its **Runs**,
+skipped, with why: "Paused: its conversation was deleted". Turn it back on, or press **Run now**, and it starts a fresh conversation
+named after the routine and reports there from then on.
+
 ## The fatigue rule
 
 A routine that fails posts exactly one message about it — the first failure after a success, not

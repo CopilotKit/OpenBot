@@ -25,17 +25,72 @@ describe("one run's reply, drawn from its events", () => {
       toolCallId: "t1",
       toolCallName: "search",
     });
-    expect(started.steps).toEqual([{ id: "t1", name: "search", done: false }]);
+    expect(started.steps).toEqual([
+      { id: "t1", name: "search", done: false, arguments: "" },
+    ]);
     const ended = applyRunEvent(started, {
       type: "TOOL_CALL_END",
       toolCallId: "t1",
     });
-    expect(ended.steps).toEqual([{ id: "t1", name: "search", done: true }]);
+    expect(ended.steps).toEqual([
+      { id: "t1", name: "search", done: true, arguments: "" },
+    ]);
     const second = drawn(
       { type: "TOOL_CALL_START", toolCallId: "t2", toolCallName: "read" },
       { type: "TOOL_CALL_RESULT", toolCallId: "t2", content: "ok" },
     );
-    expect(second.steps).toEqual([{ id: "t2", name: "read", done: true }]);
+    expect(second.steps).toEqual([
+      { id: "t2", name: "read", done: true, arguments: "", result: "ok" },
+    ]);
+  });
+
+  /*
+   * A shared line draws each call as a conversation of one does, so it needs what the call was given
+   * and what it answered, not only its name: a chart drawn from "{}" is "There is no data to chart".
+   */
+  test("a call's arguments are joined as they stream, and its answer is kept", () => {
+    const reply = drawn(
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: "c1",
+        toolCallName: "showBarChart",
+        metadata: { cpki_event_id: "e1" },
+      },
+      {
+        type: "TOOL_CALL_ARGS",
+        toolCallId: "c1",
+        delta: '{"title":"Sales",',
+        metadata: { cpki_event_id: "e2" },
+      },
+      {
+        type: "TOOL_CALL_ARGS",
+        toolCallId: "c1",
+        delta: '"points":[{"label":"North","value":12}]}',
+        metadata: { cpki_event_id: "e3" },
+      },
+      // The same delta again on one connection is drawn once.
+      {
+        type: "TOOL_CALL_ARGS",
+        toolCallId: "c1",
+        delta: '"points":[{"label":"North","value":12}]}',
+        metadata: { cpki_event_id: "e3" },
+      },
+      { type: "TOOL_CALL_END", toolCallId: "c1" },
+      {
+        type: "TOOL_CALL_RESULT",
+        toolCallId: "c1",
+        content: "It is now on screen for the person.",
+      },
+    );
+    expect(reply.steps).toEqual([
+      {
+        id: "c1",
+        name: "showBarChart",
+        done: true,
+        arguments: '{"title":"Sales","points":[{"label":"North","value":12}]}',
+        result: "It is now on screen for the person.",
+      },
+    ]);
   });
 
   test("an event already drawn is dropped", () => {

@@ -533,6 +533,33 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
+      unavailableBot: zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
@@ -724,6 +751,33 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      unavailableBot: zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -2449,13 +2503,39 @@ export const ListConversationMessagesResponse = zod.object({
             zod
               .object({
                 name: zod.string().describe("The tool's name."),
+                id: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "The tool call's id, as the run's TOOL_CALL events name it.",
+                  ),
+                arguments: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "What the Bot gave the tool, as the JSON it wrote. Cut when it is longer than 16,000 characters (see cut).",
+                  ),
+                result: zod
+                  .string()
+                  .optional()
+                  .describe(
+                    "What the tool answered, as the Bot read it. Absent while it has no answer. Cut when it is longer than 16,000 characters (see cut).",
+                  ),
+                cut: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "True when arguments or result was too long to keep whole and was cut. A client draws a cut step as its plain line, never as its card.",
+                  ),
               })
-              .describe("One tool a Bot's turn used."),
+              .describe(
+                "One tool a Bot's turn used, with what the Bot gave it and what it answered, so a client draws it as it draws that tool in a conversation with one Bot: a chart, a card, a file. id, arguments and result are absent on a step a server older than them saved; a client draws that step by its name alone.",
+              ),
           )
           .max(listConversationMessagesResponseMessagesItemStepsMax)
           .optional()
           .describe(
-            "In a shared conversation, the tools a finished turn used, in order.",
+            "In a shared conversation or a group, the tools a Bot's turn used, in order, each with what it was given and what it answered.",
           ),
       })
       .describe(

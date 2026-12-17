@@ -912,6 +912,22 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       entries: listed,
       counts: countsOf(filled ? all : []),
       nextCursor: null,
+      // A Bot the person lost (its share taken): its items are off the list, said in its place.
+      ...(view === "tasks-lost-bot"
+        ? {
+            unavailable: [
+              {
+                botId: "pipeline",
+                botName: "Pipeline Bot",
+                ownerName: "Ana Ruiz",
+                reason: "unshared",
+                sentence:
+                  "Pipeline Bot isn't shared with you any more. Ask Ana Ruiz to share it with you again.",
+                items: 3,
+              },
+            ],
+          }
+        : {}),
     });
   }
   // A paused run's answer, as the server gives it for that run (`PAUSED_ANSWERS`).
@@ -1176,6 +1192,7 @@ const START: Record<string, string> = {
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
   "tasks-paused": "/chief-of-staff/tasks",
+  "tasks-lost-bot": "/chief-of-staff/tasks",
   "look-recent": "/chief-of-staff/tasks",
   "look-running": "/chief-of-staff/tasks",
   made: "/chief-of-staff/made",

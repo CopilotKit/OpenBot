@@ -18,7 +18,19 @@ export type AgUiFrameEvent = {
   metadata?: { cpki_event_id?: string };
 };
 
-export type RunStep = { id: string; name: string; done: boolean };
+/**
+ * One tool call of the run, as far as it has come: its arguments as they stream (TOOL_CALL_ARGS
+ * deltas, joined), and what it answered once TOOL_CALL_RESULT says. `done` is its arguments in
+ * (TOOL_CALL_END) or its answer. A shared line draws each step as the conversation of one draws that
+ * call, so a chart is drawn while its arguments arrive and the saved line takes its place after.
+ */
+export type RunStep = {
+  id: string;
+  name: string;
+  done: boolean;
+  arguments: string;
+  result?: string;
+};
 
 export type RunReply = {
   text: string;
@@ -39,6 +51,14 @@ export const EMPTY_REPLY: RunReply = {
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
+/** A tool's answer as the transcript reads one: its text, or a connected Bot's parts as JSON. */
+const resultOf = (value: unknown) =>
+  typeof value === "string"
+    ? value
+    : value === undefined || value === null
+      ? ""
+      : JSON.stringify(value);
+
 function drawn(reply: RunReply, event: AgUiFrameEvent): RunReply {
   switch (event.type) {
     case "TEXT_MESSAGE_CONTENT":
@@ -50,17 +70,44 @@ function drawn(reply: RunReply, event: AgUiFrameEvent): RunReply {
         ...reply,
         steps: [
           ...reply.steps,
-          { id, name: textOf(event.toolCallName), done: false },
+          {
+            id,
+            name: textOf(event.toolCallName),
+            done: false,
+            arguments: "",
+          },
         ],
       };
     }
-    case "TOOL_CALL_END":
-    case "TOOL_CALL_RESULT": {
+    case "TOOL_CALL_ARGS": {
+      const id = textOf(event.toolCallId);
+      const delta = textOf(event.delta);
+      if (!delta) return reply;
+      return {
+        ...reply,
+        steps: reply.steps.map((step) =>
+          step.id === id
+            ? { ...step, arguments: step.arguments + delta }
+            : step,
+        ),
+      };
+    }
+    case "TOOL_CALL_END": {
       const id = textOf(event.toolCallId);
       return {
         ...reply,
         steps: reply.steps.map((step) =>
           step.id === id ? { ...step, done: true } : step,
+        ),
+      };
+    }
+    case "TOOL_CALL_RESULT": {
+      const id = textOf(event.toolCallId);
+      const result = resultOf(event.content);
+      return {
+        ...reply,
+        steps: reply.steps.map((step) =>
+          step.id === id ? { ...step, done: true, result } : step,
         ),
       };
     }

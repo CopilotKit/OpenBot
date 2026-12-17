@@ -6,6 +6,7 @@ import {
   IconAlertTriangle,
   IconChevronDown,
   IconChevronRight,
+  IconCircleCheck,
   IconFilePlus,
   IconFileText,
   IconFolder,
@@ -287,6 +288,150 @@ export function RunGuardNotice({
             </Button.Label>
           </Button>
         ) : null}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * A Bot's computer waiting on the person (../browser-wait.ts): the web app's card for it
+ * (app/src/components/computer/help-request-card.tsx `BrowserWaitCard`), drawn as the decision card below is. What the
+ * Bot needs, "Waiting on you" (or "You have control" once a person holds the wheel), then Take control, which opens the
+ * Bot's Computer, and Cancel request. It stays until the computer says the request is answered.
+ */
+export function ComputerWaitCard({
+  botName,
+  reason,
+  holding,
+  onTakeControl,
+  onCancel,
+  busy,
+  error,
+}: {
+  botName: string;
+  reason?: string;
+  /** A person holds the wheel now: nothing is left to take or cancel here. */
+  holding: boolean;
+  onTakeControl?: () => void;
+  /** Absent for a value the Bot asked for, which is typed or declined on the Computer. */
+  onCancel?: () => void;
+  busy?: boolean;
+  error?: string;
+}) {
+  const title = `${botName} needs you`;
+  return (
+    <View
+      accessibilityLabel={`Waiting on you: ${title}`}
+      className="overflow-hidden rounded-xl border border-border bg-surface"
+    >
+      <View className="flex-row items-start gap-4 px-4 pt-3 pb-2">
+        <View className="min-w-0 flex-1">
+          <Text className="font-medium text-sm leading-5">{title}</Text>
+          {reason ? (
+            <Text tone="muted" className="mt-0.5 text-xs leading-4">
+              {reason}
+            </Text>
+          ) : null}
+        </View>
+        <View className="h-5 justify-center">
+          <View
+            className={cn(
+              "rounded-md px-1.5 py-0.5",
+              holding ? "bg-fill" : statusInk.warning,
+            )}
+          >
+            <Text
+              variant="caption"
+              tone={holding ? "muted" : "warning"}
+              className="font-medium"
+            >
+              {holding ? "You have control" : "Waiting on you"}
+            </Text>
+          </View>
+        </View>
+      </View>
+      {error ? (
+        <Text
+          tone="danger"
+          accessibilityRole="alert"
+          className="px-4 pb-2 text-sm leading-5"
+        >
+          {error}
+        </Text>
+      ) : null}
+      {holding ? null : (
+        <View className="flex-row justify-end gap-2 border-border border-t px-4 py-2.5">
+          {onCancel ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 min-w-[76px] rounded-full px-3.5"
+              hitSlop={8}
+              isDisabled={busy}
+              accessibilityLabel="Cancel request"
+              accessibilityHint="Tells the Bot nobody will take over"
+              onPress={onCancel}
+            >
+              <Button.Label className="font-semibold text-[13px]">
+                {busy ? "Cancelling…" : "Cancel request"}
+              </Button.Label>
+            </Button>
+          ) : null}
+          {onTakeControl ? (
+            <Button
+              size="sm"
+              className="h-8 min-w-[76px] rounded-full px-3.5"
+              hitSlop={8}
+              isDisabled={busy}
+              accessibilityLabel="Take control"
+              accessibilityHint="Opens the Bot's computer so you can do this step"
+              onPress={onTakeControl}
+            >
+              <Button.Label className="font-semibold text-[13px]">
+                Take control
+              </Button.Label>
+            </Button>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A request from a Bot's computer that is over, under the step it named: one outlined row saying what came of it and
+ * what the Bot asked, as the web app's line (`HelpEnded`).
+ */
+export function ComputerWaitEnded({
+  title,
+  done,
+  reason,
+}: {
+  title: string;
+  /** The person did it: a check in green. Otherwise nobody did, a warning. */
+  done: boolean;
+  reason?: string;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={title}
+      className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3"
+    >
+      <View className="pt-0.5">
+        <Icon
+          icon={done ? IconCircleCheck : IconAlertTriangle}
+          size={16}
+          color={done ? "accent-success" : "accent-warning"}
+        />
+      </View>
+      <View className="flex-1 gap-0.5">
+        <Text className="font-medium text-sm leading-5">{title}</Text>
+        <Text tone="muted" className="text-xs leading-4">
+          {reason
+            ? `The Bot asked: “${reason}”`
+            : "The Bot asked you to take over its browser."}
+        </Text>
       </View>
     </View>
   );
