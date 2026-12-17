@@ -5,6 +5,8 @@
  *
  * - Everyone's lines, each with its author's face and name; a Bot's line says who asked it, and only that person can
  *   Cancel it while it is queued or Stop it while it works. Running turns stream live for everyone.
+ * - What a Bot's turn drew (a chart, a table, a question, an app it couldn't use), live and read back, as a
+ *   conversation of one draws each call (./line-draws.ts); its other steps as their lines.
  * - Membership lines ("Ada added Grace"), merged back to back, with the server's own sentence where the app can't name
  *   everyone.
  * - Who else has it open, as faces in the header, and who is typing, over the box.
@@ -18,7 +20,15 @@ import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import { router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AppState,
   FlatList,
@@ -61,6 +71,13 @@ import {
   Text,
 } from "../components";
 import {
+  askedIn,
+  DrawnContext,
+  DrawnList,
+  type DrawnSetting,
+  readReportAs,
+} from "../gallery";
+import {
   HidingHeader,
   useHeaderHeight,
   useHidingHeader,
@@ -70,8 +87,10 @@ import { conversationOf, showConversation } from "../on-screen";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
 import { readToolName } from "../shared-copy/tool-name";
+import { StepCard } from "../step-card";
 import { useLoad } from "../use-load";
 import { READING, sideRoom } from "../wide";
+import { lineDraws } from "./line-draws";
 import { noteSharedRefusal } from "./offered";
 import { type RunReply, shownText } from "./run-reply";
 import {
@@ -247,6 +266,17 @@ export function SharedConversation({
     [me, people, bots],
   );
   const alone = aloneWithOneBot([...people.keys()], bots.length, me);
+  // What every Bot line's cards share: how a report reads its figures, as the Bot that drew it, and the Bots' names.
+  // Each line adds which of its cards are arriving and what its questions were answered (BotLine).
+  const drawnSetting = useMemo<DrawnSetting>(
+    () => ({
+      arriving: NO_IDS,
+      answers: NO_ANSWERS,
+      readReport: (botId, name, args) => readReportAs(botId ?? "", name, args),
+      botName: (id) => names.bots.get(id),
+    }),
+    [names],
+  );
 
   const working = read.some(
     (line) => line.status === "running" || line.status === "queued",
@@ -435,12 +465,13 @@ export function SharedConversation({
             reply={live.replies.get(item.id)}
             stopping={stopping === item.id}
             onStop={onStop}
+            here={channelId}
           />
         );
       }
       return <PersonLine line={item} names={names} />;
     },
-    [heads, names, bots, live.replies, stopping, onStop],
+    [heads, names, bots, live.replies, stopping, onStop, channelId],
   );
 
   const back = inPane
@@ -482,37 +513,39 @@ export function SharedConversation({
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
           <View className="flex-1">
-            <FlatList
-              className="flex-1"
-              inverted
-              data={shown}
-              keyExtractor={(line) => line.id}
-              renderItem={renderItem}
-              {...hiding.scroll}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              style={side ? { paddingHorizontal: side } : undefined}
-              contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-              // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
-              ListHeaderComponent={
-                sending?.owes && !working ? (
-                  <Text variant="caption" tone="muted">
-                    Thinking
-                  </Text>
-                ) : undefined
-              }
-              // The top: room for the header, and the older lines are read once the person scrolls near it.
-              ListFooterComponent={
-                <View>
-                  <View style={{ height: headerHeight }} />
-                  {older.error ? (
-                    <Notice message="Couldn't load earlier messages." />
-                  ) : null}
-                </View>
-              }
-              onEndReached={() => void loadOlder()}
-              onEndReachedThreshold={0.5}
-            />
+            <DrawnContext.Provider value={drawnSetting}>
+              <FlatList
+                className="flex-1"
+                inverted
+                data={shown}
+                keyExtractor={(line) => line.id}
+                renderItem={renderItem}
+                {...hiding.scroll}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                style={side ? { paddingHorizontal: side } : undefined}
+                contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+                // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
+                ListHeaderComponent={
+                  sending?.owes && !working ? (
+                    <Text variant="caption" tone="muted">
+                      Thinking
+                    </Text>
+                  ) : undefined
+                }
+                // The top: room for the header, and the older lines are read once the person scrolls near it.
+                ListFooterComponent={
+                  <View>
+                    <View style={{ height: headerHeight }} />
+                    {older.error ? (
+                      <Notice message="Couldn't load earlier messages." />
+                    ) : null}
+                  </View>
+                }
+                onEndReached={() => void loadOlder()}
+                onEndReachedThreshold={0.5}
+              />
+            </DrawnContext.Provider>
             {empty ? (
               <View
                 pointerEvents="none"
@@ -639,6 +672,8 @@ export function SharedConversation({
 
 const NO_LINES: ConversationMessage[] = [];
 const NO_WAITS: ConversationWait[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
+const NO_ANSWERS: DrawnSetting["answers"] = new Map();
 
 /** The Bots' orbs and the people's faces, overlapping, as the header and an empty conversation show who is in it. */
 export function Faces({
@@ -769,6 +804,7 @@ export const BotLine = memo(function BotLine({
   reply,
   stopping,
   onStop,
+  here,
 }: {
   line: ConversationMessage;
   bot: Bot | undefined;
@@ -776,32 +812,65 @@ export const BotLine = memo(function BotLine({
   reply: RunReply | undefined;
   stopping: boolean;
   onStop: (line: ConversationMessage) => void;
+  /** The conversation it is in. */
+  here?: string;
 }) {
   const name = bot?.name ?? "A Bot no longer here";
   const mine = line.askedBy === names.me;
   const askedBy = askedBySaid(line.askedBy, names);
   const running = line.status === "running";
   const words = running ? shownText(line.text, reply) : line.text;
-  const steps =
-    running &&
-    reply &&
-    reply.steps.length >= Math.max(line.steps?.length ?? 0, 1)
-      ? reply.steps.map((step) => ({
-          id: step.id,
-          name: step.name,
-          done: step.done,
-        }))
-      : (line.steps ?? []).map((step, at) => ({
-          id: `${line.id}:step:${at}`,
-          name: step.name,
-          done: true,
-        }));
+  // The tools its turn used, drawn as a conversation of one draws each call (./line-draws.ts).
+  const draws = useMemo(() => lineDraws(line, reply), [line, reply]);
+  const { steps, components, cards } = draws;
+  const outer = useContext(DrawnContext);
+  const setting = useMemo<DrawnSetting>(
+    () => ({ ...outer, arriving: draws.arriving, answers: draws.answers }),
+    [outer, draws.arriving, draws.answers],
+  );
   const control = botLineControl(line.status, mine);
   const note = botLineNote(line, {
     mine,
     askedBy,
-    hasWords: Boolean(words) || steps.length > 0,
+    hasWords:
+      Boolean(words) ||
+      steps.length > 0 ||
+      components.length > 0 ||
+      cards.length > 0,
   });
+  // What the Bot drew stays drawn whatever its line comes to: waiting on someone, failed or stopped.
+  // Stacked under its words, a card's width each, as a conversation of one draws them.
+  const drew =
+    line.status === "queued" ||
+    (cards.length === 0 && components.length === 0) ? null : (
+      <DrawnContext.Provider value={setting}>
+        <View className="gap-3 self-stretch pt-1.5">
+          {cards.map((card) => (
+            <StepCard
+              key={card.id}
+              text={card.text}
+              stepId={card.id}
+              here={here}
+            />
+          ))}
+          <DrawnList
+            components={components}
+            botId={line.botId}
+            asked={askedIn(line)}
+          />
+        </View>
+      </DrawnContext.Provider>
+    );
+  const stepRows =
+    line.status === "queued"
+      ? null
+      : steps.map((step) => (
+          <MessageEvent
+            key={step.id}
+            icon={IconTool}
+            text={readToolName(step.name, !step.done).label}
+          />
+        ));
   const stoppedBy =
     line.status === "stopped" && line.stoppedBy
       ? line.stoppedBy === names.me
@@ -837,22 +906,20 @@ export const BotLine = memo(function BotLine({
         ) : null}
       </View>
       {note && line.status !== "running" ? (
-        <Text
-          variant="caption"
-          tone={note.tone}
-          accessibilityRole={note.tone === "danger" ? "alert" : undefined}
-        >
-          {note.text}
-        </Text>
+        <>
+          {stepRows}
+          <Text
+            variant="caption"
+            tone={note.tone}
+            accessibilityRole={note.tone === "danger" ? "alert" : undefined}
+          >
+            {note.text}
+          </Text>
+          {drew}
+        </>
       ) : (
         <>
-          {steps.map((step) => (
-            <MessageEvent
-              key={step.id}
-              icon={IconTool}
-              text={readToolName(step.name, !step.done).label}
-            />
-          ))}
+          {stepRows}
           {note ? (
             <Text variant="caption" tone="muted">
               {note.text}
@@ -861,6 +928,7 @@ export const BotLine = memo(function BotLine({
           {words ? (
             <Message from="bot" text={words} streaming={running} />
           ) : null}
+          {drew}
           {stoppedBy ? (
             <Text variant="caption" tone="muted">
               Stopped by {stoppedBy}.
