@@ -32,6 +32,8 @@ import { test } from "./renderer-crash";
 import {
   CALLS,
   EVENT_CALLS,
+  ONLY_IF_CALLS,
+  WITH_ONLY_IF,
   waitingRequests,
 } from "./settings-tool-cards-build-bot-routine.calls";
 
@@ -41,7 +43,8 @@ import {
  * WebKit: a routine drafted from the box (open, with its draft note, Test and Posts in's Change), the
  * warning before a test, the test's result, the Posts in menu with one conversation per event picked,
  * More triggers with the Bot's apps and their events (and an app not connected yet), a routine made
- * from Gmail's new email and its test, and the cards. Nothing scrolls sideways, no control is cut off, no row's words run under its
+ * from Gmail's new email and its test, its Only if being set and then saved, and the cards (an
+ * Only if change among them). Nothing scrolls sideways, no control is cut off, no row's words run under its
  * controls, and every card stays inside the conversation's column.
  *
  * Drawn in a real browser (bot-admin-routine-drafts.fixture.tsx).
@@ -73,6 +76,7 @@ const FROM_EVENT = getCreateBotRoutineTriggerResponseMock()
 function server() {
   let drafted = false;
   let triggered = false;
+  let onlyIf = false;
   return (method: string, path: string): unknown => {
     if (path === `${BOTS}/sales-desk/routine-events`)
       return getListBotRoutineEventsResponseMock();
@@ -80,8 +84,10 @@ function server() {
       triggered = true;
       return { routine: FROM_EVENT };
     }
-    if (path === `${BOTS}/sales-desk/routines/${FROM_EVENT.item.id}`)
-      return { routine: FROM_EVENT };
+    if (path === `${BOTS}/sales-desk/routines/${FROM_EVENT.item.id}`) {
+      if (method === "PATCH") onlyIf = true;
+      return { routine: onlyIf ? WITH_ONLY_IF : FROM_EVENT };
+    }
     if (triggered && path === `${BOTS}/sales-desk/routines-and-triggers`) {
       const page = getListBotRoutinesAndTriggersResponseMock();
       return { ...page, items: [FROM_EVENT.item, ...page.items] };
@@ -265,6 +271,41 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    name: "routine-triggers-only-if",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: async (page) => {
+      await pickNewEmail(page);
+      await page.locator("[data-only-if-change]").dispatchEvent("click");
+      await page.locator("[data-only-if-form]").waitFor();
+      await page
+        .getByRole("textbox", { name: "Field of rule 1" })
+        .fill("sender.email");
+      await page
+        .getByRole("textbox", { name: "Value of rule 1" })
+        .fill("legal@acme.example");
+      await page.getByRole("button", { name: "Add rule" }).click();
+    },
+  },
+  {
+    name: "routine-triggers-only-if-saved",
+    path: "/bots/sales-desk/routines-and-triggers",
+    ready: async (page) => {
+      await pickNewEmail(page);
+      await page.locator("[data-only-if-change]").dispatchEvent("click");
+      await page.locator("[data-only-if-form]").waitFor();
+      await page
+        .getByRole("textbox", { name: "Field of rule 1" })
+        .fill("subject");
+      await page
+        .getByRole("textbox", { name: "Value of rule 1" })
+        .fill("redline");
+      await page
+        .locator("[data-only-if-form] button[type=submit]")
+        .dispatchEvent("click");
+      await page.locator("[data-checked-by=rule]").waitFor();
+    },
+  },
+  {
     name: "routine-triggers-cards",
     path: "/conversation/build-bot-routine-events",
     ready: async (page) => {
@@ -274,6 +315,17 @@ const SCREENS: Screen[] = [
         .waitFor();
       await page.locator("[data-row=built-bot-routine]").first().waitFor();
       await page.locator("[data-row=routine-event-app]").first().waitFor();
+    },
+  },
+  {
+    name: "routine-only-if-cards",
+    path: "/conversation/build-bot-routine-only-if",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .first()
+        .waitFor();
+      await page.locator("[data-only-if]").first().waitFor();
     },
   },
   {
@@ -455,6 +507,7 @@ describe.skipIf(!asked)("Bot Admin's routine drafts, and their card", () => {
               const drawn = {
                 "routine-drafts-cards": CALLS,
                 "routine-triggers-cards": EVENT_CALLS,
+                "routine-only-if-cards": ONLY_IF_CALLS,
               }[screen.name];
               if (drawn)
                 expect(await page.locator("[data-settings-card]").count()).toBe(

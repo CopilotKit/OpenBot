@@ -95,7 +95,31 @@ export function routineDetailOf(value: unknown): BotRoutineDetailRecord | null {
     },
     lastTest: testOf(value.lastTest),
     startedBy: startedByOf(value.startedBy),
+    onlyIf: onlyIfOf(value.onlyIf),
   } as BotRoutineDetailRecord;
+}
+
+/** The condition an event must meet before the routine runs, or null for none. */
+function onlyIfOf(value: unknown): BotRoutineDetailRecord["onlyIf"] {
+  if (!isObject(value) || !text(value.words)) return null;
+  return {
+    words: text(value.words),
+    checkedBy: text(value.checkedBy) === "bot" ? "bot" : "rule",
+    checkedByWords: text(value.checkedByWords),
+    rules: Array.isArray(value.rules)
+      ? value.rules.flatMap((rule) =>
+          isObject(rule) && text(rule.field) && text(rule.operator)
+            ? [
+                {
+                  field: text(rule.field),
+                  operator: text(rule.operator),
+                  value: text(rule.value),
+                },
+              ]
+            : [],
+        )
+      : [],
+  };
 }
 
 /** The app event that starts a routine, or null for one on a schedule. */
@@ -251,6 +275,15 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
             variant="outline"
           >
             {routine.destination.words}
+          </Badge>
+        ) : null}
+        {routine.onlyIf ? (
+          <Badge
+            className="h-auto max-w-full whitespace-normal text-left"
+            data-only-if=""
+            variant="outline"
+          >
+            Only if {routine.onlyIf.words}
           </Badge>
         ) : null}
         <span className="text-muted-foreground text-xs">

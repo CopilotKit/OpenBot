@@ -23,6 +23,9 @@ import {
   EVENT_CALLS,
   FROM_EVENT,
   FROM_EVENT_CHANGE,
+  ONLY_IF_CALLS,
+  ONLY_IF_CHANGE,
+  WITH_ONLY_IF,
   waitingRequests,
 } from "./settings-tool-cards-build-bot-routine.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -345,6 +348,42 @@ test("a card drawn again from history is the same card", async () => {
   await again.findAllByText("Open the test conversation");
   expect(markup(again.container)).toEqual(before);
   expect(before.length).toBe(finished.length);
+});
+
+test("an Only if change asks every time with the condition before and after, and the saved routine shows it", async () => {
+  const view = draw(ONLY_IF_CALLS);
+  const [card] = await waitingCards(view, ONLY_IF_CALLS);
+  const asking = card as HTMLElement;
+  expect(
+    asking
+      .querySelector("[data-build-bot-routine-approval]")
+      ?.getAttribute("data-build-bot-routine-approval"),
+  ).toBe("change");
+  expect(
+    within(asking)
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual(["Allow once", "Deny"]);
+  const asked = [...asking.querySelectorAll("[data-testid=before-after]")].map(
+    (line) => line.textContent ?? "",
+  );
+  const [only] = ONLY_IF_CHANGE.changes;
+  expect(
+    asked.some(
+      (line) =>
+        line.includes(only?.before ?? "?") && line.includes(only?.after ?? "?"),
+    ),
+  ).toBe(true);
+
+  // Saved: the routine's card shows its condition in the server's words.
+  const saved = await waitFor(() => {
+    const found = view.container.querySelector(
+      "[data-row=built-bot-routine] [data-only-if]",
+    );
+    if (!found) throw new Error("not drawn yet");
+    return found;
+  });
+  expect(saved.textContent).toContain(WITH_ONLY_IF.onlyIf?.words ?? "?");
 });
 
 test("an app's events and a trigger drawn again from history are the same cards", async () => {
