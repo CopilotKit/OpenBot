@@ -37557,8 +37557,6 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers:
-  /api/v2/organizations/{organizationId}/bots/{botId}/sharing:
-  /api/v2/organizations/{organizationId}/bots/{botId}/usage:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/BotId'
@@ -37572,19 +37570,6 @@ paths:
         - webSession: []
         - appOAuth:
             - routines:read
-  /api/v2/organizations/{organizationId}/bot-folders:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-    get:
-      tags:
-        - Bot folders
-      operationId: listBotFolders
-      summary: List the Bot folders the caller can see
-      description: Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
-      security:
-        - webSession: []
-        - appOAuth:
-            - bots:read
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -37592,36 +37577,6 @@ paths:
       responses:
         '200':
           description: One page of the Bot's routines and triggers.
-          description: One page of folders.
-        - Bot sharing
-      operationId: getBotSharing
-      summary: Read a Bot's sharing
-      description: Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
-        - Bot Admin usage
-      operationId: getBotUsage
-      summary: Read how a Bot is used
-      description: |-
-        Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
-
-        A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth:
-            - bot-sharing:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The Bot's sharing.
-            - bots:read
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/BotUsageDays'
-      responses:
-        '200':
-          description: How the Bot is used.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -37634,18 +37589,6 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/BotRoutineOrTriggerPageExample'
-                $ref: '#/components/schemas/BotFolderPage'
-              examples:
-                lastPage:
-                  $ref: '#/components/examples/BotFolderPageLast'
-                $ref: '#/components/schemas/BotSharing'
-              examples:
-                conversationsOn:
-                  $ref: '#/components/examples/BotSharingExample'
-                $ref: '#/components/schemas/BotUsage'
-              examples:
-                busy:
-                  $ref: '#/components/examples/BotUsageExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -37654,13 +37597,6 @@ paths:
           $ref: '#/components/responses/BotRoutinesForbidden'
         '404':
           $ref: '#/components/responses/BotRoutinesBotNotFound'
-          $ref: '#/components/responses/BotFolderForbidden'
-        '404':
-          $ref: '#/components/responses/OrganizationNotFound'
-          $ref: '#/components/responses/BotSharingForbidden'
-          $ref: '#/components/responses/BotUsageRefused'
-        '404':
-          $ref: '#/components/responses/BotNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -37692,6 +37628,176 @@ paths:
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineOrTriggerResponse'
+              examples:
+                paused:
+                  $ref: '#/components/examples/BotRoutineOrTriggerPausedExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotRoutineSwitch'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutineItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotRoutineItemKind'
+      - $ref: '#/components/parameters/BotRoutineItemId'
+    post:
+      tags:
+        - Bot routines and triggers
+      operationId: resumeBotRoutineOrTrigger
+      summary: Resume one of a Bot's routines or triggers
+      description: 'Bot Admin. Switch a paused routine, goal, check-in, goal trigger or event wake-up of this Bot back on, whoever set it up, under the same rules as when its owner does it: a completed goal can''t be resumed, and a routine counts against its owner''s 20 switched on. Resuming one that is on answers the same. Recorded on the audit trail with who resumed it. The same people as listBotRoutinesAndTriggers may ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The item, on.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineOrTriggerResponse'
+              examples:
+                resumed:
+                  $ref: '#/components/examples/BotRoutineOrTriggerResumedExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotRoutineSwitch'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutineItemNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/runs:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotRoutineItemKind'
+      - $ref: '#/components/parameters/BotRoutineItemId'
+    get:
+      tags:
+        - Bot routines and triggers
+      operationId: listBotRoutineOrTriggerRuns
+      summary: List the runs of one of a Bot's routines or triggers
+      description: 'Bot Admin. Return one page of one item''s run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn''t finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of runs.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineOrTriggerRunPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotRoutineOrTriggerRunPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutineItemNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-folders:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Bot folders
+      operationId: listBotFolders
+      summary: List the Bot folders the caller can see
+      description: Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of folders.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotFolderPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotFolderPageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
     post:
       tags:
         - Bot folders
@@ -37739,18 +37845,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotRoutineOrTriggerResponse'
-              examples:
-                paused:
-                  $ref: '#/components/examples/BotRoutineOrTriggerPausedExample'
-        '400':
-          $ref: '#/components/responses/InvalidBotRoutineSwitch'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutineItemNotFound'
                 $ref: '#/components/schemas/BotFolderResponse'
               examples:
                 created:
@@ -37771,28 +37865,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/resume:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-      - $ref: '#/components/parameters/BotRoutineItemKind'
-      - $ref: '#/components/parameters/BotRoutineItemId'
-    post:
-      tags:
-        - Bot routines and triggers
-      operationId: resumeBotRoutineOrTrigger
-      summary: Resume one of a Bot's routines or triggers
-      description: 'Bot Admin. Switch a paused routine, goal, check-in, goal trigger or event wake-up of this Bot back on, whoever set it up, under the same rules as when its owner does it: a completed goal can''t be resumed, and a routine counts against its owner''s 20 switched on. Resuming one that is on answers the same. Recorded on the audit trail with who resumed it. The same people as listBotRoutinesAndTriggers may ask.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - routines:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '200':
-          description: The item, on.
   /api/v2/organizations/{organizationId}/bot-folders/{folderId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -37807,16 +37879,6 @@ paths:
         - webSession: []
         - appOAuth:
             - bots:write
-    patch:
-      tags:
-        - Bot sharing
-      operationId: updateBotSharing
-      summary: Change a Bot's sharing
-      description: 'Turn Share conversations or Share learning on or off, choose whether the Bot-wide conversation level applies to everyone with access or only to some, and set that level. Fields left out stay as they are. Turning Share conversations on never shares a conversation started before: only shared conversations started with the Bot while it is on reach its audience, and a person''s private chats never do. Turning it off takes everyone who came in through the Bot''s audience out of those conversations at once. When the change lets the caller read conversations they couldn''t read before, it is recorded as such on the audit trail and the people whose conversations it opens are told, with the caller named. Only someone who may manage the Bot''s access may change it. Recorded on the audit trail.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - bot-sharing:write
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -37836,15 +37898,6 @@ paths:
       responses:
         '200':
           description: The folder as it now is.
-              $ref: '#/components/schemas/BotSharingChange'
-            examples:
-              turnOn:
-                summary: Share conversations on; everything else stays as it is.
-                value:
-                  shareConversations: true
-      responses:
-        '200':
-          description: The Bot's sharing as it is now.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -37853,18 +37906,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotRoutineOrTriggerResponse'
-              examples:
-                resumed:
-                  $ref: '#/components/examples/BotRoutineOrTriggerResumedExample'
-        '400':
-          $ref: '#/components/responses/InvalidBotRoutineSwitch'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutineItemNotFound'
                 $ref: '#/components/schemas/BotFolderResponse'
               examples:
                 changed:
@@ -37877,18 +37918,6 @@ paths:
           $ref: '#/components/responses/BotFolderForbidden'
         '404':
           $ref: '#/components/responses/BotFolderNotFound'
-                $ref: '#/components/schemas/BotSharing'
-              examples:
-                conversationsOn:
-                  $ref: '#/components/examples/BotSharingExample'
-        '400':
-          $ref: '#/components/responses/InvalidRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotSharingForbidden'
-        '404':
-          $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -37897,22 +37926,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/runs:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-      - $ref: '#/components/parameters/BotRoutineItemKind'
-      - $ref: '#/components/parameters/BotRoutineItemId'
-    get:
-      tags:
-        - Bot routines and triggers
-      operationId: listBotRoutineOrTriggerRuns
-      summary: List the runs of one of a Bot's routines or triggers
-      description: 'Bot Admin. Return one page of one item''s run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn''t finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - routines:read
     delete:
       tags:
         - Bot folders
@@ -37949,7 +37962,6 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bot-places:
-  /api/v2/organizations/{organizationId}/bot-usage:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
     get:
@@ -37958,14 +37970,6 @@ paths:
       operationId: listBotPlaces
       summary: List where the caller's Bots sit
       description: 'Return one page of the places of the Bots the caller can see that sit in the Org library, and of the caller''s own Bots that sit in one of their My bots folders, in the order of the Bots'' ids. A Bot the caller owns that is listed nowhere here sits at the top of their My bots. A Bot the caller can use that is neither theirs nor in the Org library is listed nowhere here either: a client shows it as shared with them. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.'
-        - Bot Admin usage
-      operationId: getOrganizationBotUsage
-      summary: Read how the organization's Bots are used
-      description: |-
-        Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
-      x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
@@ -37976,12 +37980,7 @@ paths:
         - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
-          description: One page of runs.
           description: One page of places.
-        - $ref: '#/components/parameters/BotUsageDays'
-      responses:
-        '200':
-          description: How the organization's Bots are used.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -37990,28 +37989,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotRoutineOrTriggerRunPage'
-              examples:
-                answer:
-                  $ref: '#/components/examples/BotRoutineOrTriggerRunPageExample'
                 $ref: '#/components/schemas/BotPlacePage'
               examples:
                 lastPage:
                   $ref: '#/components/examples/BotPlacePageLast'
-                $ref: '#/components/schemas/OrganizationBotUsage'
-              examples:
-                busy:
-                  $ref: '#/components/examples/OrganizationBotUsageExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutineItemNotFound'
           $ref: '#/components/responses/BotFolderForbidden'
-          $ref: '#/components/responses/BotUsageRefused'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '429':
@@ -38034,6 +38021,157 @@ paths:
         - webSession: []
         - appOAuth:
             - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceBotRequest'
+            examples:
+              library:
+                summary: Into a folder of the Org library.
+                value:
+                  space: library
+                  folderId: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+              mine:
+                summary: Back to the top of its owner's My bots.
+                value:
+                  space: mine
+                  folderId: null
+      responses:
+        '200':
+          description: Where the Bot now sits.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotPlaceResponse'
+              examples:
+                placed:
+                  $ref: '#/components/examples/PlacedBot'
+        '400':
+          $ref: '#/components/responses/InvalidBotPlace'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: '#/components/responses/BotOrFolderNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot sharing
+      operationId: getBotSharing
+      summary: Read a Bot's sharing
+      description: Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-sharing:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's sharing.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharing'
+              examples:
+                conversationsOn:
+                  $ref: '#/components/examples/BotSharingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Bot sharing
+      operationId: updateBotSharing
+      summary: Change a Bot's sharing
+      description: 'Turn Share conversations or Share learning on or off, choose whether the Bot-wide conversation level applies to everyone with access or only to some, and set that level. Fields left out stay as they are. Turning Share conversations on never shares a conversation started before: only shared conversations started with the Bot while it is on reach its audience, and a person''s private chats never do. Turning it off takes everyone who came in through the Bot''s audience out of those conversations at once. When the change lets the caller read conversations they couldn''t read before, it is recorded as such on the audit trail and the people whose conversations it opens are told, with the caller named. Only someone who may manage the Bot''s access may change it. Recorded on the audit trail.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-sharing:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSharingChange'
+            examples:
+              turnOn:
+                summary: Share conversations on; everything else stays as it is.
+                value:
+                  shareConversations: true
+      responses:
+        '200':
+          description: The Bot's sharing as it is now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharing'
+              examples:
+                conversationsOn:
+                  $ref: '#/components/examples/BotSharingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/sharing/principals/{principalType}/{principalId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -38058,21 +38196,6 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaceBotRequest'
-            examples:
-              library:
-                summary: Into a folder of the Org library.
-                value:
-                  space: library
-                  folderId: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
-              mine:
-                summary: Back to the top of its owner's My bots.
-                value:
-                  space: mine
-                  folderId: null
-      responses:
-        '200':
-          description: Where the Bot now sits.
               $ref: '#/components/schemas/BotSharingPrincipalChange'
             examples:
               readOnly:
@@ -38096,18 +38219,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotPlaceResponse'
-              examples:
-                placed:
-                  $ref: '#/components/examples/PlacedBot'
-        '400':
-          $ref: '#/components/responses/InvalidBotPlace'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotFolderForbidden'
-        '404':
-          $ref: '#/components/responses/BotOrFolderNotFound'
                 $ref: '#/components/schemas/BotSharing'
               examples:
                 conversationsOn:
@@ -38129,8 +38240,6 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/shared-conversations:
-  /api/v2/organizations/{organizationId}/bots/{botId}/spend-limit:
-  /api/v2/organizations/{organizationId}/bots/{botId}/audit-log:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/BotId'
@@ -38151,40 +38260,6 @@ paths:
       responses:
         '200':
           description: One page of the conversations the Bot shares with the caller.
-        - Bot Admin spend limit
-      operationId: getBotSpendLimit
-      summary: Read a Bot's monthly spend limit
-      description: |-
-        Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
-        - Bot Admin audit
-      operationId: listBotAuditLog
-      summary: List a Bot's audit log
-      description: |-
-        Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
-
-        No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth:
-            - bots:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The Bot's spend limit and its spend this month.
-            - audit-events:read
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/BotAuditKind'
-        - $ref: '#/components/parameters/BotAuditLimit'
-        - $ref: '#/components/parameters/BotAuditCursor'
-      responses:
-        '200':
-          description: One page of the Bot's audit log.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -38197,25 +38272,12 @@ paths:
               examples:
                 one:
                   $ref: '#/components/examples/BotSharedConversationPageExample'
-                $ref: '#/components/schemas/BotAuditLogPage'
-              examples:
-                firstPage:
-                  $ref: '#/components/examples/BotAuditLogPageExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/BotSharingForbidden'
-                $ref: '#/components/schemas/BotSpendLimit'
-              examples:
-                near:
-                  $ref: '#/components/examples/BotSpendLimitExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotSpendLimitRefused'
-          $ref: '#/components/responses/BotAuditRefused'
         '404':
           $ref: '#/components/responses/BotNotFound'
         '429':
@@ -38286,19 +38348,6 @@ paths:
         - webSession: []
         - appOAuth:
             - conversations:write
-    put:
-      tags:
-        - Bot Admin spend limit
-      operationId: putBotSpendLimit
-      summary: Set or change a Bot's monthly spend limit
-      description: |-
-        Set a Bot's monthly spend limit, in US dollars, or change the one it has. It holds from the Bot's next conversation or run: a reply already running finishes. A Bot whose spend this month is already at or past the new limit refuses new conversations and runs at once (BOT_SPEND_LIMIT_REACHED); raising the limit above its spend lets them start again. Only the organization's admins can (PERMISSION_DENIED otherwise); the Bot's owner and its Bot admins read it but can't change it. Setting the limit it already has changes nothing. Recorded on the audit trail with the limit before and after. Returns the Bot's spend limit as it now is.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
-      security:
-        - webSession: []
-        - appOAuth:
-            - bots:write
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -38315,14 +38364,6 @@ paths:
       responses:
         '200':
           description: Who the conversation is shared with now.
-              $ref: '#/components/schemas/BotSpendLimitRequest'
-            examples:
-              raise:
-                value:
-                  monthlyLimitUsd: 200
-      responses:
-        '200':
-          description: The Bot's spend limit, as it now is.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -38335,10 +38376,6 @@ paths:
               examples:
                 private:
                   $ref: '#/components/examples/ConversationAudienceExample'
-                $ref: '#/components/schemas/BotSpendLimit'
-              examples:
-                near:
-                  $ref: '#/components/examples/BotSpendLimitExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -38349,9 +38386,6 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationAudienceConflict'
-          $ref: '#/components/responses/BotSpendLimitRefused'
-        '404':
-          $ref: '#/components/responses/BotNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -38389,25 +38423,6 @@ paths:
       responses:
         '200':
           description: The routine, drafted and paused, or what the description is missing.
-    delete:
-      tags:
-        - Bot Admin spend limit
-      operationId: deleteBotSpendLimit
-      summary: Remove a Bot's monthly spend limit
-      description: |-
-        Take a Bot's monthly spend limit away, so nothing about its spend refuses a run. A Bot that was refused for its limit starts again at its next conversation or run. Only the organization's admins can (PERMISSION_DENIED otherwise). Removing a limit the Bot doesn't have changes nothing. Recorded on the audit trail. Returns the Bot's spend limit as it now is.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
-      security:
-        - webSession: []
-        - appOAuth:
-            - bots:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '200':
-          description: The Bot's spend limit, as it now is.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -38464,31 +38479,6 @@ paths:
       responses:
         '200':
           description: The routine.
-  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-      - $ref: '#/components/parameters/BotRunId'
-    get:
-      tags:
-        - Bot Admin audit
-      operationId: getBotRunTrace
-      summary: Read a run's trace
-      description: |-
-        Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
-
-        Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
-
-        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth:
-            - audit-events:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The run's trace.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -38501,10 +38491,6 @@ paths:
               examples:
                 answer:
                   $ref: '#/components/examples/BotRoutineDetailExample'
-                $ref: '#/components/schemas/BotRunTrace'
-              examples:
-                trace:
-                  $ref: '#/components/examples/BotRunTraceExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -38513,9 +38499,6 @@ paths:
           $ref: '#/components/responses/BotRoutinesForbidden'
         '404':
           $ref: '#/components/responses/BotRoutineItemNotFound'
-          $ref: '#/components/responses/BotAuditRefused'
-        '404':
-          $ref: '#/components/responses/BotRunNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -38660,6 +38643,379 @@ paths:
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineTestResponse'
+              examples:
+                finished:
+                  $ref: '#/components/examples/BotRoutineTestFinishedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutineItemNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot Admin usage
+      operationId: getBotUsage
+      summary: Read how a Bot is used
+      description: |-
+        Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
+
+        A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/BotUsageDays'
+      responses:
+        '200':
+          description: How the Bot is used.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotUsage'
+              examples:
+                busy:
+                  $ref: '#/components/examples/BotUsageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotUsageRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Bot Admin usage
+      operationId: getOrganizationBotUsage
+      summary: Read how the organization's Bots are used
+      description: |-
+        Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/BotUsageDays'
+      responses:
+        '200':
+          description: How the organization's Bots are used.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationBotUsage'
+              examples:
+                busy:
+                  $ref: '#/components/examples/OrganizationBotUsageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotUsageRefused'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/spend-limit:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot Admin spend limit
+      operationId: getBotSpendLimit
+      summary: Read a Bot's monthly spend limit
+      description: |-
+        Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's spend limit and its spend this month.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                near:
+                  $ref: '#/components/examples/BotSpendLimitExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Bot Admin spend limit
+      operationId: putBotSpendLimit
+      summary: Set or change a Bot's monthly spend limit
+      description: |-
+        Set a Bot's monthly spend limit, in US dollars, or change the one it has. It holds from the Bot's next conversation or run: a reply already running finishes. A Bot whose spend this month is already at or past the new limit refuses new conversations and runs at once (BOT_SPEND_LIMIT_REACHED); raising the limit above its spend lets them start again. Only the organization's admins can (PERMISSION_DENIED otherwise); the Bot's owner and its Bot admins read it but can't change it. Setting the limit it already has changes nothing. Recorded on the audit trail with the limit before and after. Returns the Bot's spend limit as it now is.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSpendLimitRequest'
+            examples:
+              raise:
+                value:
+                  monthlyLimitUsd: 200
+      responses:
+        '200':
+          description: The Bot's spend limit, as it now is.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                near:
+                  $ref: '#/components/examples/BotSpendLimitExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Bot Admin spend limit
+      operationId: deleteBotSpendLimit
+      summary: Remove a Bot's monthly spend limit
+      description: |-
+        Take a Bot's monthly spend limit away, so nothing about its spend refuses a run. A Bot that was refused for its limit starts again at its next conversation or run. Only the organization's admins can (PERMISSION_DENIED otherwise). Removing a limit the Bot doesn't have changes nothing. Recorded on the audit trail. Returns the Bot's spend limit as it now is.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot's spend limit, as it now is.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSpendLimit'
+              examples:
+                none:
+                  $ref: '#/components/examples/BotSpendLimitNoneExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSpendLimitRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/audit-log:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot Admin audit
+      operationId: listBotAuditLog
+      summary: List a Bot's audit log
+      description: |-
+        Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
+
+        No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - audit-events:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/BotAuditKind'
+        - $ref: '#/components/parameters/BotAuditLimit'
+        - $ref: '#/components/parameters/BotAuditCursor'
+      responses:
+        '200':
+          description: One page of the Bot's audit log.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAuditLogPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/BotAuditLogPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotRunId'
+    get:
+      tags:
+        - Bot Admin audit
+      operationId: getBotRunTrace
+      summary: Read a run's trace
+      description: |-
+        Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
+
+        Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - audit-events:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The run's trace.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRunTrace'
+              examples:
+                trace:
+                  $ref: '#/components/examples/BotRunTraceExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: '#/components/responses/BotRunNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline/export:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -38703,10 +39059,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BotRoutineTestResponse'
-              examples:
-                finished:
-                  $ref: '#/components/examples/BotRoutineTestFinishedExample'
                 type: object
                 additionalProperties: true
                 description: 'For json, a BotRunTrace. For opentelemetry, an OTLP/JSON ExportTraceServiceRequest: resourceSpans, each with its resource and scopeSpans.'
@@ -38725,17 +39077,6 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutineItemNotFound'
-                $ref: '#/components/schemas/BotSpendLimit'
-              examples:
-                none:
-                  $ref: '#/components/examples/BotSpendLimitNoneExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotSpendLimitRefused'
           $ref: '#/components/responses/BotAuditRefused'
         '404':
           $ref: '#/components/responses/BotRunNotFound'
@@ -40352,11 +40693,22 @@ components:
       in: path
       required: true
       description: The item's id, as listBotRoutinesAndTriggers gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     BotFolderId:
       name: folderId
       in: path
       required: true
       description: The folder's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
     SharingPrincipalType:
       name: principalType
       in: path
@@ -40377,8 +40729,6 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
-        pattern: ^[A-Za-z0-9_-]+$
-      example: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
     BotRoutineId:
       name: routineId
       in: path
@@ -68614,68 +68964,6 @@ components:
           description: Routines, goals and check-ins in the order they were made, newest first; each goal's triggers and each check-in's event wake-ups right after it.
           items:
             $ref: '#/components/schemas/BotRoutineOrTrigger'
-    BotFolderSpaceAnswer:
-      type: string
-      description: 'Where a folder or a Bot sits, as the server answers it: library, the Org library; mine, My bots. A value a client doesn''t know reads as somewhere it doesn''t show.'
-      x-extensible-enum:
-        - library
-        - mine
-    BotFolder:
-      type: object
-      description: One folder, as the caller sees it. botCount and canEdit are the server's verdicts for the caller; a client shows them and never recomputes them.
-      required:
-        - id
-        - space
-        - parentId
-        - name
-        - botCount
-        - canEdit
-        - createdAt
-        - updatedAt
-      properties:
-        id:
-          type: string
-          description: The folder's id. Opaque.
-        space:
-          $ref: '#/components/schemas/BotFolderSpaceAnswer'
-        parentId:
-          type:
-            - string
-            - 'null'
-          description: The folder this one sits in, always of the same place. Null at the top of its place.
-        name:
-          type: string
-          description: What it is called.
-        botCount:
-          type: integer
-          minimum: 0
-          description: How many Bots the caller can see in this folder and in every folder under it.
-        canEdit:
-          type: boolean
-          description: 'Whether the caller may rename, move and delete it, and add Bots and folders in it: an admin of the organization for a library folder, and its owner for a My bots folder.'
-        createdAt:
-          type: string
-          format: date-time
-          description: When it was made.
-        updatedAt:
-          type: string
-          format: date-time
-          description: When it was last renamed or moved.
-    BotFolderPage:
-      type: object
-      required:
-        - folders
-        - canAddToLibrary
-        - nextCursor
-      properties:
-        folders:
-          type: array
-          description: Library folders first, then the caller's, each oldest first.
-          items:
-            $ref: '#/components/schemas/BotFolder'
-        canAddToLibrary:
-          type: boolean
-          description: 'Whether the caller may add folders and Bots to the Org library: an admin of the organization. The same on every page.'
         nextCursor:
           type:
             - string
@@ -68747,6 +69035,82 @@ components:
           description: Newest first.
           items:
             $ref: '#/components/schemas/BotRoutineOrTriggerRun'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotFolderSpaceAnswer:
+      type: string
+      description: 'Where a folder or a Bot sits, as the server answers it: library, the Org library; mine, My bots. A value a client doesn''t know reads as somewhere it doesn''t show.'
+      x-extensible-enum:
+        - library
+        - mine
+    BotFolder:
+      type: object
+      description: One folder, as the caller sees it. botCount and canEdit are the server's verdicts for the caller; a client shows them and never recomputes them.
+      required:
+        - id
+        - space
+        - parentId
+        - name
+        - botCount
+        - canEdit
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The folder's id. Opaque.
+        space:
+          $ref: '#/components/schemas/BotFolderSpaceAnswer'
+        parentId:
+          type:
+            - string
+            - 'null'
+          description: The folder this one sits in, always of the same place. Null at the top of its place.
+        name:
+          type: string
+          description: What it is called.
+        botCount:
+          type: integer
+          minimum: 0
+          description: How many Bots the caller can see in this folder and in every folder under it.
+        canEdit:
+          type: boolean
+          description: 'Whether the caller may rename, move and delete it, and add Bots and folders in it: an admin of the organization for a library folder, and its owner for a My bots folder.'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it was last renamed or moved.
+    BotFolderPage:
+      type: object
+      required:
+        - folders
+        - canAddToLibrary
+        - nextCursor
+      properties:
+        folders:
+          type: array
+          description: Library folders first, then the caller's, each oldest first.
+          items:
+            $ref: '#/components/schemas/BotFolder'
+        canAddToLibrary:
+          type: boolean
+          description: 'Whether the caller may add folders and Bots to the Org library: an admin of the organization. The same on every page.'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     BotFolderName:
       type: string
       minLength: 1
@@ -68835,6 +69199,37 @@ components:
           description: In the order of the Bots' ids.
           items:
             $ref: '#/components/schemas/BotPlace'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    PlaceBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - space
+        - folderId
+      properties:
+        space:
+          $ref: '#/components/schemas/BotFolderSpace'
+        folderId:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: A folder of that place to put it in. Null puts it at the top of the place.
+    BotPlaceResponse:
+      type: object
+      required:
+        - place
+      properties:
+        place:
+          $ref: '#/components/schemas/BotPlace'
     SharingLearning:
       type: object
       description: Whether someone teaches a Bot through their own conversations, and whether they get what it learned (its learned skills and memory).
@@ -69044,31 +69439,6 @@ components:
             - 'null'
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
-          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
-    PlaceBotRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - space
-        - folderId
-      properties:
-        space:
-          $ref: '#/components/schemas/BotFolderSpace'
-        folderId:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 200
-          pattern: ^[A-Za-z0-9_-]+$
-          description: A folder of that place to put it in. Null puts it at the top of the place.
-    BotPlaceResponse:
-      type: object
-      required:
-        - place
-      properties:
-        place:
-          $ref: '#/components/schemas/BotPlace'
           description: Pass as cursor for the next page. Null ends the list.
     JoinedSharedConversation:
       type: object
@@ -80536,12 +80906,6 @@ components:
                 traceId: trace_example
     BotRoutinesForbidden:
       description: Bot Admin is off for this organization (BOT_ADMIN_OFF), or the caller is not the Bot's owner, a Bot admin of it or an administrator of the organization (PERMISSION_DENIED).
-    BotFolderForbidden:
-      description: Bot admin isn't offered to the caller (BOT_ADMIN_OFF). Or only an admin of the organization adds to the Org library or changes it (PERMISSION_DENIED). Or the caller holds no role here, as Forbidden says.
-    BotSharingForbidden:
-      description: 'Bot Admin isn''t offered here (BOT_ADMIN_OFF), or the caller may not do this: only the Bot''s owner, a Bot admin of it or an admin of the organization may manage its sharing, and only a conversation''s starter may mark it private (PERMISSION_DENIED).'
-    BotUsageRefused:
-      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only the Bot''s owner, its Bot admins and the organization''s admins.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -80556,9 +80920,6 @@ components:
                 title: Bot Admin isn't available.
                 status: 403
                 detail: Bot Admin isn't available to you.
-                title: Bot admin is off.
-                status: 403
-                detail: Bot admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false
@@ -80570,16 +80931,6 @@ components:
                 title: Authorization required.
                 status: 403
                 detail: Only this Bot's owner, its Bot admins and organization admins can manage its routines.
-            library:
-            denied:
-            notAllowed:
-              value:
-                type: https://open.bot/errors/permission-denied
-                title: Permission denied.
-                status: 403
-                detail: Only an admin of this organization can change the Org library.
-                detail: Only the Bot's owner, its Bot admins and organization admins can change who it's shared with.
-                detail: Only the Bot's owner, its Bot admins and your organization's admins can see how it's used.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -80587,12 +80938,6 @@ components:
                 traceId: trace_example
     BotRoutinesBotNotFound:
       description: The Bot does not exist, or the caller can't see it, or the organization does not exist.
-    InvalidBotFolder:
-      description: The name, the place or the parent is missing or malformed, the parent is in the other place, the folder would sit in itself or a folder under it, or more than 8 deep. Or the Idempotency-Key is malformed.
-    BotSpendLimitRefused:
-      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not do this (PERMISSION_DENIED): the Bot''s owner, its Bot admins and the organization''s admins read a Bot''s spend limit, and only the organization''s admins change it.'
-    BotAuditRefused:
-      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller isn''t one of the organization''s admins (PERMISSION_DENIED): a Bot''s audit log and traces are only for super admins.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -80623,13 +80968,11 @@ components:
             $ref: '#/components/schemas/Problem'
           examples:
             completed:
-            name:
               value:
                 type: https://open.bot/errors/validation-error
                 title: Request validation failed.
                 status: 400
                 detail: This goal is complete, so it can't be switched back on.
-                detail: A name of 1 to 100 characters is required.
                 code: VALIDATION_ERROR
                 category: validation
                 retryable: false
@@ -80637,6 +80980,78 @@ components:
                 traceId: trace_example
     BotRoutineItemNotFound:
       description: The Bot does not exist or the caller can't see it, or the item does not exist or is not this Bot's.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bot-routine-not-found
+                title: Routine or trigger not found.
+                status: 404
+                detail: That routine or trigger does not exist.
+                code: BOT_ROUTINE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotFolderForbidden:
+      description: Bot admin isn't offered to the caller (BOT_ADMIN_OFF). Or only an admin of the organization adds to the Org library or changes it (PERMISSION_DENIED). Or the caller holds no role here, as Forbidden says.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            library:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin of this organization can change the Org library.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotFolder:
+      description: The name, the place or the parent is missing or malformed, the parent is in the other place, the folder would sit in itself or a folder under it, or more than 8 deep. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            name:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A name of 1 to 100 characters is required.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             parent:
               value:
                 type: https://open.bot/errors/validation-error
@@ -80658,13 +81073,6 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
-            missing:
-              value:
-                type: https://open.bot/errors/bot-routine-not-found
-                title: Routine or trigger not found.
-                status: 404
-                detail: That routine or trigger does not exist.
-                code: BOT_ROUTINE_NOT_FOUND
             folder:
               value:
                 type: https://open.bot/errors/bot-folder-not-found
@@ -80678,8 +81086,6 @@ components:
                 traceId: trace_example
     InvalidBotPlace:
       description: The place or the folder is missing or malformed, the folder is in the other place, or a Bot nobody owns was put in My bots. Or the Idempotency-Key is malformed.
-    InvalidBotRoutineChange:
-      description: 'The change or the test can''t be made: a schedule more often than every 15 minutes or not five cron fields, a time zone OpenBot doesn''t know, a per-event destination with no event key, a test already going, or a malformed field.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -80689,13 +81095,11 @@ components:
             $ref: '#/components/schemas/Problem'
           examples:
             ownerless:
-            testGoing:
               value:
                 type: https://open.bot/errors/validation-error
                 title: Request validation failed.
                 status: 400
                 detail: Nobody owns this Bot, so it can only sit in the Org library.
-                detail: Your last test of this routine is still going. Wait for it to finish.
                 code: VALIDATION_ERROR
                 category: validation
                 retryable: false
@@ -80703,6 +81107,68 @@ components:
                 traceId: trace_example
     BotOrFolderNotFound:
       description: The organization, the Bot or the folder does not exist or is not visible to the caller.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: Couldn't find that Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            folder:
+              value:
+                type: https://open.bot/errors/bot-folder-not-found
+                title: Folder not found.
+                status: 404
+                detail: Couldn't find that folder.
+                code: BOT_FOLDER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotSharingForbidden:
+      description: 'Bot Admin isn''t offered here (BOT_ADMIN_OFF), or the caller may not do this: only the Bot''s owner, a Bot admin of it or an admin of the organization may manage its sharing, and only a conversation''s starter may mark it private (PERMISSION_DENIED).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot admin is off.
+                status: 403
+                detail: Bot admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            denied:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only the Bot's owner, its Bot admins and organization admins can change who it's shared with.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     BotSharingPrincipalNotFound:
       description: The Bot isn't one the caller can see, the person or team isn't in this organization, or the organization does not exist.
       headers:
@@ -80718,20 +81184,12 @@ components:
                 type: https://open.bot/errors/bot-not-found
                 title: Bot not found.
                 status: 404
-                detail: Couldn't find that Bot.
                 detail: There is no such Bot.
                 code: BOT_NOT_FOUND
                 category: not_found
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-            folder:
-              value:
-                type: https://open.bot/errors/bot-folder-not-found
-                title: Folder not found.
-                status: 404
-                detail: Couldn't find that folder.
-                code: BOT_FOLDER_NOT_FOUND
             person:
               value:
                 type: https://open.bot/errors/person-not-found
@@ -80761,6 +81219,72 @@ components:
                 detail: This conversation was started as a private chat, so it can't be shared.
                 code: CONVERSATION_NOT_SHAREABLE
                 category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotRoutineChange:
+      description: 'The change or the test can''t be made: a schedule more often than every 15 minutes or not five cron fields, a time zone OpenBot doesn''t know, a per-event destination with no event key, a test already going, or a malformed field.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            testGoing:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Your last test of this routine is still going. Wait for it to finish.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotUsageRefused:
+      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not read this usage (PERMISSION_DENIED): only the Bot''s owner, its Bot admins and the organization''s admins.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAllowed:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only the Bot's owner, its Bot admins and your organization's admins can see how it's used.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotSpendLimitRefused:
+      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller may not do this (PERMISSION_DENIED): the Bot''s owner, its Bot admins and the organization''s admins read a Bot''s spend limit, and only the organization''s admins change it.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
             'off':
               value:
                 type: https://open.bot/errors/bot-admin-off
@@ -80773,12 +81297,42 @@ components:
                 requestId: req_example
                 traceId: trace_example
             notAdmin:
-            notAllowed:
               value:
                 type: https://open.bot/errors/permission-denied
                 title: Permission denied.
                 status: 403
                 detail: Only your organization's admins can change a Bot's spend limit.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAuditRefused:
+      description: 'Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the caller isn''t one of the organization''s admins (PERMISSION_DENIED): a Bot''s audit log and traces are only for super admins.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            'off':
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAllowed:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
                 detail: Only your organization's admins can see a Bot's audit log and traces.
                 code: PERMISSION_DENIED
                 category: permission
