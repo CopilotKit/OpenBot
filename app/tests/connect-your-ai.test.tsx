@@ -3914,9 +3914,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             );
             // Two now: the first stays the default, and says so.
             await expectSettled(() =>
-              chooser
-                .getByRole("button", { name: "Claude", exact: true })
-                .textContent(),
+              chooser.getByRole("button", { name: /^Anthropic/ }).textContent(),
             ).toContain("Default");
             await expectSettled(() =>
               page
