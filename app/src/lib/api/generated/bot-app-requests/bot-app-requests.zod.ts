@@ -268,7 +268,7 @@ export const GetBotAppRequestsResponse = zod.object({
 });
 
 /**
- * Approve everybody waiting for one app on this Bot, as one decision: the app is turned on for the organization where it isn't yet, added to the Bot, and every action that changes something is set to Ask first on this Bot. Each person uses their own account, unless the app uses one shared account for everybody. Only an organization admin may approve, because it reaches the whole organization. Everybody who asked is told it was approved. Recorded on the audit trail. A change the app can't take yet (a set-up only an admin can finish) is refused, and the requests keep waiting.
+ * Approve everybody waiting for one app on this Bot, as one decision: the app is turned on for the organization where it isn't yet, added to the Bot, and every action that changes something is set to Ask first on this Bot. Each person signs in to the app with their own account. Only an organization admin may approve, because it reaches the whole organization. Everybody who asked is told it was approved. Recorded on the audit trail. A change the app can't take yet (a set-up only an admin can finish) is refused, and the requests keep waiting.
  * @summary Approve an app request for a Bot
  */
 
