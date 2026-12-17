@@ -1249,18 +1249,62 @@ export const SUMMARY_PIECE_CHARS_PER_TOKEN: number =
   ROOM.chars_per_token_summary_piece;
 
 /**
- * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.
- * The gateway compacts with a summary asked on the same prefix only on a Messages API request, and
- * with OpenAI's own compaction item only on a Responses API request; a request on any other wire
- * (Chat Completions, which carries Gemini, Grok's Chat Completions, Bedrock's other models and every
- * OpenAI-compatible address) is sent as it came. So an engine behind the gateway steps aside for its
- * compaction only on these wires, and on any other keeps its room's hard cap, the last resort that
- * keeps every request under the model's window.
+ * THE WIRE EACH WAY OF COMPACTING IS ASKED ON IN ITS OWN SHAPE: a summary asked on the same prefix
+ * on a Messages API request, OpenAI's own compaction item on a Responses API request. Every wire the
+ * model gateway compacts on, and how, is {@link GATEWAY_COMPACTION_ON}.
  */
 export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
   same_prefix_summary: "anthropic.messages",
   openai_server: "openai.responses",
 };
+
+/**
+ * EVERY WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY ON WHICH IT COMPACTS A `compact` RULE, AND
+ * HOW, by the rule's own `compaction`.
+ *
+ * On OpenAI's Chat Completions (which carries Gemini, Grok, Groq, Mistral, DeepSeek, Bedrock's other
+ * models, every OpenAI-compatible address, and any stock AG-UI Bot whose framework speaks it), every
+ * `compact` rule compacts with a summary asked on the same prefix, Claude Code's way: the request
+ * itself, the summarization instruction its last user message, then the summary and the newest
+ * messages word for word. OpenAI's own compaction item exists only on the Responses API, so a GPT
+ * model spoken to on Chat Completions is summarized the same way, as Codex itself compacts on a
+ * provider that has no remote compaction (the summarization prompt appended to the same history and
+ * sent to the same model, codex-rs/core/src/compact.rs). FOUND IN THE HARNESS ROUND, 17 Dec 2026:
+ * the gateway compacted only on the Messages and Responses APIs, so a Bot on Chat Completions had no
+ * compaction near the window and none on a provider's "too long" refusal.
+ *
+ * A wire not named here (Responses for a rule that summarizes, Gemini's or Bedrock's own) is sent as
+ * it came: an engine behind the gateway keeps its room's hard cap there, the last resort that keeps
+ * every request under the model's window.
+ */
+export const GATEWAY_COMPACTION_ON: Readonly<
+  Record<Compaction, Readonly<Partial<Record<Wire, Compaction>>>>
+> = {
+  same_prefix_summary: {
+    "anthropic.messages": "same_prefix_summary",
+    "openai.chat": "same_prefix_summary",
+  },
+  openai_server: {
+    "openai.responses": "openai_server",
+    "openai.chat": "same_prefix_summary",
+  },
+};
+
+/**
+ * How the model gateway compacts this route's rule for a caller speaking `wire` to it
+ * ({@link GATEWAY_COMPACTION_ON}), or undefined where it doesn't.
+ */
+export function gatewayCompactionOn(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  wire: string,
+  model?: string,
+): Compaction | undefined {
+  const rule = roomRuleOf(route, model);
+  if (rule.kind !== "compact") return undefined;
+  const on: Readonly<Record<string, Compaction>> =
+    GATEWAY_COMPACTION_ON[rule.compaction];
+  return Object.hasOwn(on, wire) ? on[wire] : undefined;
+}
 
 /** Whether the model gateway compacts this route's rule for a caller speaking `wire` to it. */
 export function gatewayCompactsOn(
@@ -1268,10 +1312,7 @@ export function gatewayCompactsOn(
   wire: string,
   model?: string,
 ): boolean {
-  const rule = roomRuleOf(route, model);
-  return (
-    rule.kind === "compact" && GATEWAY_COMPACTS_ON[rule.compaction] === wire
-  );
+  return gatewayCompactionOn(route, wire, model) !== undefined;
 }
 
 /**
