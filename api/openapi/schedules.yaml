@@ -3245,6 +3245,10 @@ components:
             when skipped, and with `look`.
         look:
           $ref: "#/components/schemas/CheckInRunLook"
+        unavailable:
+          $ref: ./common.yaml#/components/schemas/LostBot
+          description: The Bot the person can no longer use, when that is why it was
+            skipped. Its sentence is `why`.
     CheckInRunLook:
       type: object
       description: The look Run now gave the person instead of starting one, the one
@@ -3530,6 +3534,13 @@ components:
           items:
             $ref: "#/components/schemas/CheckInItem"
         nextCursor: *a2
+        unavailable:
+          type: array
+          description: Open items left off the list because the person can no longer
+            use the Bot that would work on them, one entry per Bot. Present only
+            when there are any, on the first page.
+          items:
+            $ref: ./common.yaml#/components/schemas/LostBotItems
     CheckInItemResponse:
       type: object
       required:

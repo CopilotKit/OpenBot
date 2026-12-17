@@ -228,6 +228,31 @@ Deleting is soft. The Bot stops running, but its existing conversations remain r
 
 Hiding and pinning are personal roster state. Hiding removes the Bot from one person's list without disabling it for anyone else; pinning moves it into the **Pinned** section at the top of `/bots` for that person only. A Team Bot an administrator assigned to a group is always pinned for its members.
 
+## When you can no longer use a Bot
+
+You can lose a Bot someone else owns: its owner or an admin stops sharing it with you or with a
+team you're in, moves you to another team, or deletes it. OpenBot then says which Bot, why, and who
+to ask, wherever you meet it:
+
+- **In a conversation with it.** A notice above the box to write in says "Sales Bot isn't shared
+  with you any more. Ask Ana Ruiz to share it with you again.", and the box turns off. What you
+  already said stays there to read. It is said once, in that notice: a message the Bot refused
+  shows no second line of its own under it. A server too old to name the Bot still shows that
+  line, so you're never told nothing.
+- **On Tasks.** What the Bot found for you is off the list, and a line says how many items and the
+  same reason. Your other Bots' items stay. Once the Bot is shared with you again, its items come
+  back by themselves.
+- **Your Chief of Staff** keeps working with the Bots you still have, and says which one you lost.
+- **Look now and Run now** on its proactive check say the same reason.
+
+A Bot with no owner (one an admin made for everyone) says to ask an admin. To get a Bot back, ask
+the person named, or an admin, to share it with you again.
+
+The server says this on a conversation as `unavailableBot`, on the check-in items and Tasks lists as
+`unavailable`, on Run now as `unavailable`, and to a Chief of Staff as a `bot_unavailable` fact
+(api/openapi.yaml). A Bot reading your Tasks list with its Tasks list tool gets the same `unavailable`
+list, so any Bot you ask can explain what went missing and who to ask.
+
 ## Default engine
 
 A Bot made in the product with no endpoint of its own runs on OpenBot's LangGraph engine in

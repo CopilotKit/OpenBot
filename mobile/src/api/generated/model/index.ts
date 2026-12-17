@@ -761,6 +761,8 @@ export * from "./listTeamBotsParams";
 export * from "./listTeamMembersParams";
 export * from "./listTeamsParams";
 export * from "./liveChannelsUnavailableResponse";
+export * from "./lostBot";
+export * from "./lostBotItems";
 export * from "./markConversationReadRequest";
 export * from "./mcpAllowlist";
 export * from "./mcpAllowlistChange";

@@ -5,6 +5,7 @@ import type { ConversationAudience } from "./conversationAudience";
 import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationWork } from "./conversationWork";
+import type { LostBot } from "./lostBot";
 
 /**
  * A conversation between the caller and one or more Bots.
@@ -32,4 +33,6 @@ export interface Conversation {
   shared?: boolean;
   audience?: ConversationAudience;
   access?: ConversationMemberAccess;
+  /** Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot. */
+  unavailableBot?: LostBot;
 }

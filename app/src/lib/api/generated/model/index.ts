@@ -1769,6 +1769,8 @@ export * from "./listVoiceSessionsParams";
 export * from "./listWhatIfVocabularyBotsParams";
 export * from "./listWindowsComputersParams";
 export * from "./liveChannelsUnavailableResponse";
+export * from "./lostBot";
+export * from "./lostBotItems";
 export * from "./makeAiConnectionDefaultHeaders";
 export * from "./makeConnectedAccountDefaultHeaders";
 export * from "./makePersonalAiConnectionDefaultHeaders";

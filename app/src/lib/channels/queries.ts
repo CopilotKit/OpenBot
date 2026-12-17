@@ -19,6 +19,7 @@ import type {
   ConversationImportedFrom,
   ConversationSummary,
   ListConversationsMatch,
+  LostBot,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
@@ -73,6 +74,12 @@ export type AgentChannel = {
    * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
    */
   access?: string;
+  /**
+   * The conversation's Bot, when the person can no longer use it: which, why (unshared or deleted)
+   * and who to ask, said in the conversation in place of the box to write in. Absent while they can,
+   * and from a server that predates it.
+   */
+  unavailableBot?: LostBot;
 };
 
 /**

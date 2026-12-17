@@ -3917,6 +3917,14 @@ components:
           $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
         access:
           $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
+        unavailableBot:
+          $ref: './common.yaml#/components/schemas/LostBot'
+          description: >-
+            Present when the caller can no longer use the conversation's Bot:
+            it isn't shared with them any more, or it was deleted. They can
+            still read the conversation, and the Bot can't reply until its
+            owner shares it with them again. Present when the conversation is
+            read by its id, for a conversation with one Bot.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
