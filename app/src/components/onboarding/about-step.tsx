@@ -110,13 +110,13 @@ export function AboutStep({ next, back }: StepProps) {
       <div className="flex flex-col gap-6">
         <StepHeading
           lead={
-            team
-              ? editable
-                ? "Name your organization. You can invite people later."
+            !team
+              ? "Choose the name your Bots will use."
+              : editable
+                ? undefined
                 : "Choose the name your Bots will use in this organization."
-              : "Choose the name your Bots will use."
           }
-          title="Tell us about yourself"
+          title="Tell us about yourself."
         />
         <form
           className="contents"

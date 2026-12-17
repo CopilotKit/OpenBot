@@ -7,7 +7,7 @@ import { StepContinue, StepHeading, StepReveal } from "./step-content";
 const examples = [
   {
     Icon: IconInbox,
-    title: "Hand off everyday tasks",
+    title: "Hand off everyday work tasks",
     description:
       "Ask a Bot to sort your inbox, prepare a meeting brief, or draft a follow-up.",
   },
@@ -38,7 +38,7 @@ export function WelcomeContent({
     <div className="flex flex-col gap-8">
       <StepHeading
         large
-        lead="Give a Bot a task and follow its work in the same conversation."
+        lead="AI coworkers. Enterprise ready."
         title={`Welcome to ${appConfig.brand.productName}`}
       />
       <ul className="flex flex-col gap-4">

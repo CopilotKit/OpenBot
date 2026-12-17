@@ -644,7 +644,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         });
         await primary(page).click();
         await page
-          .getByRole("heading", { name: "Tell us about yourself" })
+          .getByRole("heading", { name: "Tell us about yourself." })
           .waitFor();
         const frames = await page.evaluate(
           () =>
@@ -1310,7 +1310,7 @@ describe.skipIf(!asked)("The page's Sign out", () => {
             "About you",
             "toAgree",
             "/onboarding?step=about",
-            "Tell us about yourself",
+            "Tell us about yourself.",
           ],
         ] as const)
           test(`sits clear of ${where}'s heading, ${theme} at ${window.width}, in ${engine}`, async () => {

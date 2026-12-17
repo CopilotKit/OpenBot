@@ -115,7 +115,7 @@ export function BusinessStep({ next, back }: StepProps) {
         >
           <ul className="list-disc space-y-2 pl-5 text-sm">
             <li>Run {PRODUCT} on your own infrastructure.</li>
-            <li>Get early access to Bots in Slack and Microsoft Teams.</li>
+            <li>Create Bots in Slack and Microsoft Teams.</li>
             <li>Set access rules, require approvals, and review audit logs.</li>
           </ul>
         </StepReveal>

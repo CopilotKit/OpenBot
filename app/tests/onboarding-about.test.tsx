@@ -74,7 +74,7 @@ test("the heading, and the name filled in from the person", async () => {
   const view = openOnboarding("/onboarding?step=about");
   const title = await view.findByRole("heading", {
     level: 1,
-    name: "Tell us about yourself",
+    name: "Tell us about yourself.",
   });
   expect(title.parentElement?.textContent).toContain("in this organization");
   expect((await nameField(view)).value).toBe("Maya Lopez");

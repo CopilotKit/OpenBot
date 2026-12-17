@@ -2057,14 +2057,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       }
     }, 60_000);
 
-  /*
-   * The About step as the prototype draws it: the name large at the bottom of the business card,
-   * and the fields under it in two columns, so the name's box is about half the column, never a
-   * bar across the whole of it. In both editions, and in dark too.
-   */
   for (const engine of engines)
     for (const edition of ["team", "personal"] as const)
-      test(`the business card and the name field keep the prototype's shape, ${edition}, in ${engine}`, async () => {
+      test(`About keeps the form beside the workspace preview, ${edition}, in ${engine}`, async () => {
         const server = new FakeServer("organization");
         server.edition = edition;
         const page = await open(
@@ -2077,42 +2072,27 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           "reduce",
         );
         try {
-          const field = page.getByRole("textbox", { name: "Your name" });
-          await field.waitFor();
-          const classes = await page.evaluate(() =>
-            [...document.querySelectorAll("[class]")].flatMap((element) => [
-              ...element.classList,
-            ]),
-          );
-          await page.addStyleTag({
-            content: await stylesheet([...new Set(classes)]),
+          const name = page.getByRole("textbox", { name: "Your name" });
+          const organization = page.getByRole("textbox", {
+            name: "Organization",
           });
-          const card = await page.locator("[data-business-card]").boundingBox();
-          const name = await page.locator("[data-card-name]").boundingBox();
-          const box = await field.boundingBox();
-          const column = await page
-            .getByRole("heading", { name: "Tell us about yourself" })
-            .boundingBox();
-          if (!card || !name || !box || !column) throw new Error("not drawn");
-          // The name sits in the card's lower half, not under the tile at the top.
-          expect(name.y).toBeGreaterThan(card.y + card.height / 2);
-          // The name's box takes one of two columns.
-          expect(box.width).toBeLessThanOrEqual(column.width / 2);
-          // A tile big enough to read as a logo, square with soft corners rather than a pill (below).
-          // The card on the left, flush with the heading and the fields, and narrower than them.
-          expect(Math.abs(card.x - column.x)).toBeLessThanOrEqual(1);
-          expect(Math.abs(card.width - 400)).toBeLessThanOrEqual(1);
-          await expectSettled(() =>
-            page.locator("[data-card-backdrop]").count(),
-          ).toBe(0);
-          const tile = page.locator("[data-card-logo]");
-          const size = await tile.boundingBox();
-          if (!size) throw new Error("no tile");
-          expect(size.width).toBeGreaterThanOrEqual(40);
-          const radius = await tile.evaluate((element) =>
-            Number.parseFloat(getComputedStyle(element).borderTopLeftRadius),
-          );
-          expect(radius).toBeLessThanOrEqual(size.width / 4);
+          const preview = page.locator("[data-workspace-preview]");
+          await name.fill("Taylor Morgan");
+          await preview.getByText("Taylor Morgan", { exact: true }).waitFor();
+          await style(page);
+
+          const nameBox = await name.boundingBox();
+          const previewBox = await preview.boundingBox();
+          if (!nameBox || !previewBox) throw new Error("About is not drawn");
+          expect(nameBox.x + nameBox.width).toBeLessThan(previewBox.x);
+          if (edition === "team") {
+            const organizationBox = await organization.boundingBox();
+            if (!organizationBox) throw new Error("No organization field");
+            expect(nameBox.x + nameBox.width).toBeLessThan(organizationBox.x);
+            expect(Math.abs(nameBox.y - organizationBox.y)).toBeLessThan(1);
+          } else {
+            expect(await organization.count()).toBe(0);
+          }
         } finally {
           await page.close();
         }

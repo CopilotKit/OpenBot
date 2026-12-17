@@ -211,7 +211,7 @@ test("keyboard focus follows the active setup step during rapid navigation", asy
   fireEvent.click(view.getByRole("button", { name: "Back" }));
   await atStep(view, "about");
   expect(document.activeElement).toBe(
-    view.getByRole("heading", { name: "Tell us about yourself" }),
+    view.getByRole("heading", { name: "Tell us about yourself." }),
   );
 });
 
