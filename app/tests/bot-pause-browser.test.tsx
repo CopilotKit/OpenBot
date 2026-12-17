@@ -206,6 +206,46 @@ const latePause = pause("pause-late", {
   expiresAt: "2020-01-01T00:00:00.000Z",
 });
 
+/**
+ * The Tasks list as the server lists the two pauses: each an approval, titled by the pause title
+ * rule (`pausePhrase`), opened in its conversation to answer.
+ */
+const listed = (id: string, title: string, detail: string | null) => ({
+  id: `approval:${id}`,
+  kind: "approval",
+  sourceId: id,
+  state: "needs_you",
+  speed: "today",
+  rank: 1,
+  title,
+  detail,
+  ask: "approval",
+  bots: [{ id: BOT, name: "Ledger", role: "holder" }],
+  taskId: null,
+  conversationId: CHANNEL_ID,
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: null,
+  returnedAt: null,
+  raisedAt: "2026-12-17T09:00:00.000Z",
+  updatedAt: "2026-12-17T09:00:00.000Z",
+  doneAt: null,
+});
+const CHANNEL_ID = "c1";
+const TASK_LIST = [
+  listed(
+    "pause-form",
+    "Which report?",
+    "Pick the quarter and how long the report should be.",
+  ),
+  listed(
+    "pause-confirm",
+    "Archive last quarter's drafts once the report is out?",
+    null,
+  ),
+];
+
 type Server = {
   messages: unknown[];
   requests: Record<string, unknown>[];
@@ -328,6 +368,20 @@ async function open(
         return route.fulfill({ json: conversationPage([CHANNEL]) });
       if (path === TASKS_PATH)
         return route.fulfill({ json: { tasks: [], nextCursor: null } });
+      if (path.endsWith("/task-list"))
+        return route.fulfill({
+          json: {
+            entries: TASK_LIST,
+            counts: {
+              needsYou: TASK_LIST.length,
+              beingHandled: 0,
+              done: 0,
+              now: 0,
+            },
+            unavailable: [],
+            nextCursor: null,
+          },
+        });
       if (path === CHECK_IN_ITEMS_PATH)
         return route.fulfill({ json: { checkInItems: [], nextCursor: null } });
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
@@ -713,6 +767,36 @@ describe.skipIf(!asked)("a Bot's pause as an approval", () => {
             expect(new URL(page.url()).pathname).toBe("/channel/c1");
             await styled(page);
             await shoot(page, `pause-8-opened-from-needs-you-${name}`);
+            await page.close();
+
+            /*
+             * The Needs you sheet over Conversations, from the Tasks list: each pause by its title,
+             * opened in its conversation to answer, as every approval there is.
+             */
+            page = await open(
+              engine,
+              theme,
+              window,
+              server,
+              "/needs-you-sheet",
+            );
+            const review = page.getByLabel("Review: Which report?");
+            await review.waitFor({ timeout: 15_000 });
+            expect(
+              await page
+                .getByLabel(
+                  "Review: Archive last quarter's drafts once the report is out?",
+                )
+                .count(),
+            ).toBe(1);
+            await styled(page);
+            await shoot(page, `pause-7b-needs-you-sheet-${name}`);
+            expect(await scrollsSideways(page)).toBe(false);
+            await review.click();
+            await page
+              .getByRole("form", { name: "Which report?" })
+              .waitFor({ timeout: 15_000 });
+            expect(new URL(page.url()).pathname).toBe("/channel/c1");
           } finally {
             await page.close();
           }

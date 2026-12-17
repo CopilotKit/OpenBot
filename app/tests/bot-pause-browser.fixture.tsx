@@ -17,7 +17,9 @@ import {
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { anchoredIn } from "@/components/channels/pause-anchors";
+import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { BotNeedsYou } from "@/components/needs-you/board";
+import { setNeedsYouOpen } from "@/lib/needs-you-panel";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -81,6 +83,11 @@ function Shell() {
   );
 }
 
+function NeedsYouSheet() {
+  useEffect(() => setNeedsYouOpen(true), []);
+  return <NeedsYouPanel />;
+}
+
 const root = createRootRoute({ component: Shell });
 const router = createRouter({
   routeTree: root.addChildren([
@@ -93,6 +100,12 @@ const router = createRouter({
       getParentRoute: () => root,
       path: "/channel/$channelId",
       component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      // The Needs you sheet over Conversations, open, as its row at the top of the list opens it.
+      path: "/needs-you-sheet",
+      component: NeedsYouSheet,
     }),
     createRoute({
       getParentRoute: () => root,
