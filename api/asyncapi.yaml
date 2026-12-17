@@ -2544,11 +2544,22 @@ components:
             and the run moves to the provider's named successor. Sent once,
             when the conversation moves: with `forConversation` true, later
             messages stay on the new model until the person picks a model,
-            and the note says so.
+            and the note says so. And `openbot.parts-not-loaded`, sent when a
+            part of the Bot it usually has (its standing instructions, the
+            person's memory, its skills, its apps, its computer, what it
+            knows about the person, or another of its tools) failed to load,
+            or took too long, as the run started, and the run went on without
+            it. The app draws a note above what the Bot says next, naming
+            each part and why ("Your apps didn't load, so the Bot answered
+            without them."), with a way to the screen that sets that part up,
+            and draws it again when the conversation's events are replayed.
+            Said once per part per run, before anything the Bot says; a part
+            that fails later in the same run is said in another one.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
             - openbot.model-fallback
+            - openbot.parts-not-loaded
         value:
           description: >-
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
@@ -2563,7 +2574,15 @@ components:
             retired GPT-5 Mini, so GPT-6.1 Terra answered instead."), and
             `forConversation` (true when the conversation's later messages
             stay on `to` until the person picks a model; absent from an
-            OpenBot that moves only the one turn).
+            OpenBot that moves only the one turn). For
+            `openbot.parts-not-loaded`, an object with `parts`, a list of
+            `{ part, reason }`: `part` is one of `instructions`, `memory`,
+            `skills`, `apps`, `computer`, `profile` or `tools`, and `reason`
+            is `failed` (it couldn't be read) or `slow` (it took longer than
+            the run waits). Both lists will grow: an app reads a `part` it
+            doesn't know as "another part of the Bot", and a `reason` it
+            doesn't know as `failed`. Never what the failure said, which can
+            carry what was being read.
           examples:
             - attempt: 1
               attempts: 4
@@ -2573,6 +2592,11 @@ components:
               to: claude-opus-4-8
               category: cyber
               forConversation: true
+            - parts:
+                - part: apps
+                  reason: failed
+                - part: skills
+                  reason: slow
         metadata:
           type: object
           properties:
