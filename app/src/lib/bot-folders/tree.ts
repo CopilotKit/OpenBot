@@ -74,7 +74,9 @@ export function buildBotTrees(
   };
   for (const node of nodes.values()) {
     const parent =
-      node.folder.parentId === null ? undefined : nodes.get(node.folder.parentId);
+      node.folder.parentId === null
+        ? undefined
+        : nodes.get(node.folder.parentId);
     if (parent && parent.folder.space === node.folder.space)
       parent.folders.push(node);
     else trees[node.folder.space as FolderSpace].folders.push(node);
@@ -140,7 +142,9 @@ export function foldersWithPaths(
   const out: { node: FolderNode; path: string }[] = [];
   const walk = (list: FolderNode[], prefix: string) => {
     for (const node of list) {
-      const path = prefix ? `${prefix} / ${node.folder.name}` : node.folder.name;
+      const path = prefix
+        ? `${prefix} / ${node.folder.name}`
+        : node.folder.name;
       out.push({ node, path });
       walk(node.folders, path);
     }

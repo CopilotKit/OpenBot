@@ -123,6 +123,37 @@ stopping show a card with the role before and after and ask every time, and a ro
 either. A Bot connected over AG-UI is shared and answered exactly as a built-in one. Where Bot Admin
 isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots are shared as above.
 
+## Organizing Bots in folders
+
+Where the server offers Bot Admin to you, its sidebar sorts every Bot you can use into three sections:
+
+- **Org library**: the Bots your organization's admins curate for everyone. Everybody sees it; only
+  an admin adds Bots or folders to it, or moves things around in it.
+- **My bots**: your own Bots, private until you share one. Any Bot you made that you haven't put in a
+  folder sits at the top here.
+- **Shared with me**: Bots somebody else shared with you that aren't in the Org library. This section
+  has no folders.
+
+Folders can sit inside folders, up to 8 deep. Each one shows how many Bots it holds, counting the
+folders inside it, and opens or closes with a click.
+
+- **Add something in place.** Press **+** on a section or on a folder, then **New bot here** or **New
+  folder here**. A new Bot is called "Untitled bot", opens straight away, and uses the default model
+  until you pick one. A new folder is called "New folder" and opens for renaming. The **+** on the
+  Org library and its folders shows only for admins.
+- **Rename, move or delete a folder** from its **…** menu. **Move to** lists the other folders in the
+  same section, and the top of it. **Delete** asks first. Nothing inside is deleted: its Bots and
+  folders move up into the folder above it, or to the top of the section.
+- **Move a Bot** from its **…** menu, with **Move to**. Admins can move any Bot into, around or out
+  of the Org library. You can move your own Bots between your folders in My bots.
+
+Folders only organize. A folder never shares a Bot with anyone: putting a Bot in the Org library
+doesn't change who can see or use it. To share a Bot, use its **Sharing** page.
+
+You can also ask your Bot to do any of this ("Make a Sales folder in the Org library", "Move Pipeline
+Coach into Sales"). It shows what it changed on a card in the conversation, with the folder's path
+and where things moved from and to.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the

@@ -71,7 +71,10 @@ export function botFoldersResultOf(
       ? { id: text(output.bot.id), name: text(output.bot.name) || "A Bot" }
       : undefined;
   const movedUp = isObject(output.movedUp)
-    ? { bots: count(output.movedUp.bots), folders: count(output.movedUp.folders) }
+    ? {
+        bots: count(output.movedUp.bots),
+        folders: count(output.movedUp.folders),
+      }
     : undefined;
   const change = changeViewOf(output);
   return {
@@ -95,7 +98,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   move_bot: IconFolders,
 };
 
-const iconOf = (action: string): IconLike => ACTION_ICONS[action] ?? IconFolders;
+const iconOf = (action: string): IconLike =>
+  ACTION_ICONS[action] ?? IconFolders;
 
 /** What a call asks for, before it has an answer. A folder or Bot named by id is never drawn. */
 export function askedBotFoldersTitle(args: Record<string, unknown>): string {
@@ -129,7 +133,9 @@ export function ManageBotFoldersCard({
   return (
     <AdminChangeCard
       caption={result?.folder?.path || result?.to || "Bot folders"}
-      footer={made ? <FoldersChangeBody action={action} result={result} /> : null}
+      footer={
+        made ? <FoldersChangeBody action={action} result={result} /> : null
+      }
       icon={iconOf(action)}
       message={reason}
       state={state}
@@ -227,9 +233,7 @@ function MovedRows({
         </div>
         {bots + folders > 0 && parent.length > 0 ? (
           <div>
-            <CardLabel>
-              {movedSaid(bots, folders)} moved up to
-            </CardLabel>
+            <CardLabel>{movedSaid(bots, folders)} moved up to</CardLabel>
             <CardRows className="bg-background">
               <PathRow path={parent.join(" / ")} />
             </CardRows>
@@ -249,7 +253,10 @@ function MovedRows({
       <div className="space-y-3">
         {action === "move_bot" && bot ? (
           <CardRows className="bg-background">
-            <div className="flex items-center gap-2.5 px-3 py-2.5" data-bot={bot.id}>
+            <div
+              className="flex items-center gap-2.5 px-3 py-2.5"
+              data-bot={bot.id}
+            >
               <ChannelAvatar participantIds={[bot.id]} size={24} />
               <span className="min-w-0 flex-1 truncate font-medium text-sm">
                 {bot.name}
@@ -258,7 +265,9 @@ function MovedRows({
           </CardRows>
         ) : null}
         <div>
-          <CardLabel>{action === "rename_folder" ? "Renamed" : "Moved"}</CardLabel>
+          <CardLabel>
+            {action === "rename_folder" ? "Renamed" : "Moved"}
+          </CardLabel>
           <CardRows className="bg-background">
             <PathRow path={from} was />
             <div className="flex items-center gap-2 border-border border-t px-3 py-2.5">
@@ -300,7 +309,10 @@ function PathRow({
       data-path={path}
       data-was={was ? "" : undefined}
     >
-      <IconFolder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <IconFolder
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+      />
       <Path path={path} was={was || gone} />
       {gone ? (
         <span className="ml-auto shrink-0">

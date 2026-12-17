@@ -1,4 +1,7 @@
-import { DEFAULT_BOT_ENGINE, OPENBOT_HARNESS_NAME } from "@openbot/shared/harnesses";
+import {
+  DEFAULT_BOT_ENGINE,
+  OPENBOT_HARNESS_NAME,
+} from "@openbot/shared/harnesses";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -56,7 +59,12 @@ import {
   type SpaceTree,
   type TreeBot,
 } from "@/lib/bot-folders/tree";
-import { type Failure, failureOf, failureSaid, loadFailure } from "@/lib/load-failure";
+import {
+  type Failure,
+  failureOf,
+  failureSaid,
+  loadFailure,
+} from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -128,7 +136,8 @@ const Actions = createContext<TreeActions | null>(null);
 
 function useActions(): TreeActions {
   const actions = useContext(Actions);
-  if (!actions) throw new Error("A Bot admin row is drawn outside its sidebar.");
+  if (!actions)
+    throw new Error("A Bot admin row is drawn outside its sidebar.");
   return actions;
 }
 
@@ -288,7 +297,10 @@ function BotAdminTree({
     <nav aria-label="Bot admin" className="flex min-w-0 flex-col gap-4 p-2">
       <button
         aria-current={currentBotId === undefined ? "page" : undefined}
-        className={cn(ROW, "gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium")}
+        className={cn(
+          ROW,
+          "gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium",
+        )}
         onClick={onHome}
         type="button"
       >
@@ -302,9 +314,14 @@ function BotAdminTree({
         </p>
       ) : null}
 
-      {folders.isPending || places.isPending || bots.isPending ? null : loadError.length > 0 ? (
+      {folders.isPending ||
+      places.isPending ||
+      bots.isPending ? null : loadError.length > 0 ? (
         <p className="px-2.5 text-destructive text-xs" role="alert">
-          {loadFailure(loadError, "Couldn't load your Bots. Try again in a moment.")}
+          {loadFailure(
+            loadError,
+            "Couldn't load your Bots. Try again in a moment.",
+          )}
         </p>
       ) : actions ? (
         <Actions.Provider value={actions}>
@@ -376,10 +393,16 @@ function Section({
   const headingId = `bot-admin-${space}`;
   const empty = tree.folders.length === 0 && tree.bots.length === 0;
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-0.5">
+    <section
+      aria-labelledby={headingId}
+      className="flex min-w-0 flex-col gap-0.5"
+    >
       <div className="group/row flex min-w-0 items-start gap-1 pr-1 pl-2.5">
         <div className="min-w-0 flex-1 py-1">
-          <h2 className="truncate font-semibold text-sidebar-foreground text-xs" id={headingId}>
+          <h2
+            className="truncate font-semibold text-sidebar-foreground text-xs"
+            id={headingId}
+          >
             {name}
           </h2>
           <p className="truncate text-muted-foreground text-xs">{note}</p>
@@ -391,7 +414,9 @@ function Section({
         ) : null}
       </div>
       {empty ? (
-        <p className="px-2.5 py-1 text-muted-foreground text-xs">No Bots yet.</p>
+        <p className="px-2.5 py-1 text-muted-foreground text-xs">
+          No Bots yet.
+        </p>
       ) : (
         <ul className="flex min-w-0 flex-col gap-0.5">
           {tree.folders.map((node) => (
@@ -408,7 +433,10 @@ function Section({
 
 function SharedSection({ bots }: { bots: TreeBot[] }) {
   return (
-    <section aria-labelledby="bot-admin-shared" className="flex min-w-0 flex-col gap-0.5">
+    <section
+      aria-labelledby="bot-admin-shared"
+      className="flex min-w-0 flex-col gap-0.5"
+    >
       <h2
         className="truncate px-2.5 py-1 font-semibold text-sidebar-foreground text-xs"
         id="bot-admin-shared"
@@ -430,7 +458,13 @@ function SharedSection({ bots }: { bots: TreeBot[] }) {
   );
 }
 
-function FolderBranch({ node, space }: { node: FolderNode; space: FolderSpace }) {
+function FolderBranch({
+  node,
+  space,
+}: {
+  node: FolderNode;
+  space: FolderSpace;
+}) {
   const actions = useActions();
   const { folder } = node;
   const isOpen = actions.isOpen(folder.id);
@@ -462,7 +496,10 @@ function FolderBranch({ node, space }: { node: FolderNode; space: FolderSpace })
                 !hasContents && "opacity-0",
               )}
             />
-            <IconFolder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <IconFolder
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground"
+            />
             <span className="min-w-0 flex-1 truncate">{folder.name}</span>
           </button>
         )}

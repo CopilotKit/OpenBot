@@ -8,7 +8,11 @@ import { setupServer } from "msw/node";
 import { BotAdminSidebar } from "@/components/bot-admin/bot-admin-sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { type BotSeed, botFoldersServer, type FolderSeed } from "./bot-folders-api";
+import {
+  type BotSeed,
+  botFoldersServer,
+  type FolderSeed,
+} from "./bot-folders-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
@@ -77,7 +81,11 @@ const BOTS: BotSeed[] = [
 function draw(onNewBot: (botId: string) => void = () => {}) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <BotAdminSidebar onHome={() => {}} onNewBot={onNewBot} onPickBot={() => {}} />
+      <BotAdminSidebar
+        onHome={() => {}}
+        onNewBot={onNewBot}
+        onPickBot={() => {}}
+      />
     </QueryClientProvider>,
   );
 }
@@ -96,41 +104,61 @@ test("the tree is built from the folders, where each Bot sits and the Bots the p
 
   const library = await view.findByRole("region", { name: "Org library" });
   // Nested and open: Sales inside Company, its Bot inside Sales, and the count from the server.
-  const company = within(library).getByRole("button", { name: /^Company, 1 Bot$/ });
+  const company = within(library).getByRole("button", {
+    name: /^Company, 1 Bot$/,
+  });
   expect(company.getAttribute("aria-expanded")).toBe("true");
   const sales = within(library).getByRole("button", { name: /^Sales, 1 Bot$/ });
   expect(
-    within(company.closest("li") as HTMLElement).getByRole("button", { name: /^Sales, / }),
+    within(company.closest("li") as HTMLElement).getByRole("button", {
+      name: /^Sales, /,
+    }),
   ).toBe(sales);
   expect(
-    within(sales.closest("li") as HTMLElement).getByRole("button", { name: "Sales Helper" }),
+    within(sales.closest("li") as HTMLElement).getByRole("button", {
+      name: "Sales Helper",
+    }),
   ).toBeTruthy();
-  expect(within(library).getByRole("button", { name: "Handbook" })).toBeTruthy();
+  expect(
+    within(library).getByRole("button", { name: "Handbook" }),
+  ).toBeTruthy();
   // A member adds nothing to the Org library: no + on it or on any of its folders.
   for (const name of ["Org library", "Company", "Sales"])
     expect(view.queryByRole("button", { name: ADD(name) })).toBeNull();
 
   const mine = view.getByRole("region", { name: "My bots" });
-  const side = within(mine).getByRole("button", { name: /^Side projects, 1 Bot$/ });
+  const side = within(mine).getByRole("button", {
+    name: /^Side projects, 1 Bot$/,
+  });
   expect(
-    within(side.closest("li") as HTMLElement).getByRole("button", { name: "Draft Writer" }),
+    within(side.closest("li") as HTMLElement).getByRole("button", {
+      name: "Draft Writer",
+    }),
   ).toBeTruthy();
   expect(within(mine).getByRole("button", { name: "Notes Bot" })).toBeTruthy();
   for (const name of ["My bots", "Side projects"])
-    expect(view.getByRole("button", { name: ADD(name) }).getAttribute("aria-haspopup")).toBe(
-      "menu",
-    );
+    expect(
+      view
+        .getByRole("button", { name: ADD(name) })
+        .getAttribute("aria-haspopup"),
+    ).toBe("menu");
 
   // Only the Bot that is neither theirs nor in the library.
   const shared = view.getByRole("region", { name: "Shared with me" });
-  expect(within(shared).getAllByRole("button").map((button) => button.textContent)).toEqual([
-    "Teammate Bot",
-  ]);
+  expect(
+    within(shared)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Teammate Bot"]);
 
   // Every page of each list was read, two to a page.
   const paths = fake.requests.map((request) => request.path);
-  expect(paths).toContain("/api/v2/organizations/default/bot-folders?limit=100&cursor=2");
-  expect(paths).toContain("/api/v2/organizations/default/bot-places?limit=100&cursor=2");
+  expect(paths).toContain(
+    "/api/v2/organizations/default/bot-folders?limit=100&cursor=2",
+  );
+  expect(paths).toContain(
+    "/api/v2/organizations/default/bot-places?limit=100&cursor=2",
+  );
 });
 
 test("New bot here makes a Bot, puts it in that folder, and hands it over", async () => {
@@ -145,9 +173,13 @@ test("New bot here makes a Bot, puts it in that folder, and hands it over", asyn
   const view = draw((botId) => opened.push(botId));
   const user = userEvent.setup({ document });
 
-  await user.click(await view.findByRole("button", { name: ADD("Side projects") }));
+  await user.click(
+    await view.findByRole("button", { name: ADD("Side projects") }),
+  );
   const menu = await view.findByRole("menu");
-  await user.click(within(menu).getByRole("menuitem", { name: "New bot here" }));
+  await user.click(
+    within(menu).getByRole("menuitem", { name: "New bot here" }),
+  );
 
   await waitFor(() => expect(opened).toEqual(["bot_new_1"]));
   const writes = fake.requests.filter((request) => request.method !== "GET");
@@ -155,7 +187,10 @@ test("New bot here makes a Bot, puts it in that folder, and hands it over", asyn
     "POST /api/v2/organizations/default/bots",
     "PUT /api/v2/organizations/default/bot-places/bot_new_1",
   ]);
-  expect(writes[0]?.body).toMatchObject({ name: "Untitled bot", visibility: "private" });
+  expect(writes[0]?.body).toMatchObject({
+    name: "Untitled bot",
+    visibility: "private",
+  });
   // No model: it follows the default.
   expect(writes[0]?.body).not.toHaveProperty("defaultModel");
   expect(writes[1]?.body).toEqual({ space: "mine", folderId: "bfd_side" });
@@ -180,24 +215,36 @@ test("an admin's New folder here in the Org library makes the folder and names i
   const view = draw();
   const user = userEvent.setup({ document });
 
-  await user.click(await view.findByRole("button", { name: ADD("Org library") }));
+  await user.click(
+    await view.findByRole("button", { name: ADD("Org library") }),
+  );
   const menu = await view.findByRole("menu");
-  await user.click(within(menu).getByRole("menuitem", { name: "New folder here" }));
+  await user.click(
+    within(menu).getByRole("menuitem", { name: "New folder here" }),
+  );
 
   const field = await view.findByRole("textbox", { name: "Folder name" });
   await user.clear(field);
   await user.type(field, "Handbooks{Enter}");
 
   const library = view.getByRole("region", { name: "Org library" });
-  expect(await within(library).findByRole("button", { name: /^Handbooks, 0 Bots$/ })).toBeTruthy();
+  expect(
+    await within(library).findByRole("button", { name: /^Handbooks, 0 Bots$/ }),
+  ).toBeTruthy();
   const writes = fake.requests.filter((request) => request.method !== "GET");
-  expect(writes.map((request) => [request.method, request.path, request.body])).toEqual([
+  expect(
+    writes.map((request) => [request.method, request.path, request.body]),
+  ).toEqual([
     [
       "POST",
       "/api/v2/organizations/default/bot-folders",
       { name: "New folder", space: "library" },
     ],
-    ["PATCH", "/api/v2/organizations/default/bot-folders/bfd_new_1", { name: "Handbooks" }],
+    [
+      "PATCH",
+      "/api/v2/organizations/default/bot-folders/bfd_new_1",
+      { name: "Handbooks" },
+    ],
   ]);
 });
 
@@ -218,5 +265,7 @@ test("outside Bot admin the sidebar draws nothing and asks for no folders", asyn
   );
   await settleReactWork();
   expect(view.container.innerHTML).toBe("");
-  expect(fake.requests.some((request) => request.path.includes("/bot-"))).toBe(false);
+  expect(fake.requests.some((request) => request.path.includes("/bot-"))).toBe(
+    false,
+  );
 });
