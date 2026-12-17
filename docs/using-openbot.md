@@ -770,6 +770,31 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Look after your organization's Bots (Bot admin)
+
+Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
+admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
+otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
+many are active, how many conversations they ran in against the 30 days before, and how many people
+used them. Each Bot's row shows who it is shared with (its owner first, then teams and people; hold
+the pointer over one for their name), its conversations, and whether it is **Active** (used in the
+last 30 days), **New** (made in the last 30 days and not used yet) or **Quiet**. Somebody else's
+private Bot is listed for an admin but doesn't open.
+
+Press a Bot to open it on its **Overview**: its instructions, then what is set on it in groups
+(Behavior, Access, More), each row saying what it is and its current answer and opening the page that
+changes it. **Model** opens the Bot's default model, for every new conversation and routine, and the
+models people may switch to in a conversation, which is every model OpenBot offers for now. The other
+tabs are **Instructions & skills**, **Routines & triggers** (its routines and proactivity),
+**Connectors** (its apps and approvals), **Sharing** and **Activity**. Each tab has its own address,
+so you can link to it. **Open chat** starts a conversation with the Bot, and the close button goes
+back to Bot admin.
+
+With Bot admin, a link to one of a Bot's own pages (its Overview, Settings, Skills, Routines,
+Proactivity, Apps, Approvals, Sharing or Activity) opens the matching tab in Bot admin, if you set
+that Bot up. Anybody else it is shared with keeps the Bot's own page, as everyone does where Bot admin
+isn't offered.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
