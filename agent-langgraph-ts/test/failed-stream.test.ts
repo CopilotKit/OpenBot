@@ -104,9 +104,13 @@ test("A conversation too long for the model, said part way as response.failed, e
   );
   const last = ending(result.events);
   assert.equal(last.type, "RUN_ERROR", "the run says it ended, and why");
+  // The engine makes no room of its own: it ends with the provider's refusal, its own words and
+  // status, as a stock AG-UI Bot's run does, and the room in front of every Bot reads them as too
+  // long and makes room or says why it can't (errors.ts `ContextTooLongError`).
+  assert.equal(last.code, "OPENBOT_MODEL_REFUSED");
   assert.match(
-    String(last.code),
-    /^OPENBOT_MODEL_(MESSAGE_TOO_LONG|WINDOW_TOO_SMALL)$/,
+    String(last.message),
+    /^Error code: 400 - Your input exceeds the context window of this model\./,
   );
 });
 

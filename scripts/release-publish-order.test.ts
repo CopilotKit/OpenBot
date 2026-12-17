@@ -332,9 +332,10 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
     ),
     // Only a newer push, or a person's full-ci or release-blocker label, replaces the run in
     // progress; anything else on the same commit waits for it (scripts/workflow-concurrency.test.ts).
-    // release-blocker replaces it, so the blocking run starts over at once.
+    // release-blocker replaces it, so the blocking run starts over at once. A newer push to
+    // harness-cc replaces the run in progress there; main's runs are never cancelled.
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))",
+      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc')",
     ),
   });
 });

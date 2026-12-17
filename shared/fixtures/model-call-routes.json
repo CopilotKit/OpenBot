@@ -22,6 +22,14 @@
       "route": "chatgpt-plan"
     },
     {
+      "name": "Sign in with ChatGPT on OpenBot Desktop, called at OpenAI's API",
+      "sign_in": "chatgpt-sign-in",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-6.1-sol",
+      "route": "chatgpt-sign-in",
+      "min_cacheable_tokens": 1024
+    },
+    {
       "name": "Anthropic API key, default address",
       "provider": "anthropic",
       "model": "claude-opus-5-5",
@@ -296,7 +304,15 @@
       "base_url": "https://openrouter.ai/api/v1",
       "model": "google/gemini-3.8-flash",
       "route": "openrouter-gemini",
-      "min_cacheable_tokens": 4096
+      "min_cacheable_tokens": 4096,
+      "marks_apply": false
+    },
+    {
+      "name": "Gemini behind a LiteLLM proxy: no mark, which LiteLLM would turn into a paid explicit cache",
+      "base_url": "https://llm.example.com/v1",
+      "model": "gemini-3.8-flash",
+      "route": "compat-gemini",
+      "marks_apply": false
     },
     {
       "name": "GPT behind OpenRouter",
@@ -653,6 +669,18 @@
       "drop": ["temperature", "top_p"]
     },
     {
+      "name": "Sign in with ChatGPT takes none, even at reasoning effort none",
+      "model": "gpt-5.2",
+      "route": "chatgpt-sign-in",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
       "name": "A Gemini model",
       "model": "gemini-3.8-flash",
       "sent": { "temperature": 0.7, "top_k": 40 },
@@ -833,6 +861,44 @@
         "cache_read_input_tokens": null,
         "cache_write_input_tokens": null,
         "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Anthropic, a stream's last message_delta with adaptive thinking: the thinking part of the output is counted",
+      "source": "claude-opus-5-5 with thinking {type: adaptive}, effort high, streamed through the model gateway, 2026-12-16: the final message_delta's usage, as sent; platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost names usage.output_tokens_details.thinking_tokens (read 2026-12-16)",
+      "route": "anthropic-api",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 89,
+        "cache_read_input_tokens": 7332,
+        "output_tokens": 284,
+        "output_tokens_details": { "thinking_tokens": 161 }
+      },
+      "expect": {
+        "input_tokens": 4,
+        "output_tokens": 284,
+        "cache_read_input_tokens": 7332,
+        "cache_write_input_tokens": 89,
+        "reasoning_tokens": 161
+      }
+    },
+    {
+      "name": "Claude plan sign-in: the same Messages answer, its thinking counted the same way",
+      "source": "the Claude plan route speaks Anthropic's Messages API (shape anthropic); platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost (read 2026-12-16)",
+      "route": "claude-plan",
+      "usage": {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 7421,
+        "cache_creation_input_tokens": 376,
+        "output_tokens": 310,
+        "output_tokens_details": { "thinking_tokens": 0 }
+      },
+      "expect": {
+        "input_tokens": 2,
+        "output_tokens": 310,
+        "cache_read_input_tokens": 7421,
+        "cache_write_input_tokens": 376,
+        "reasoning_tokens": 0
       }
     },
     {
@@ -1079,6 +1145,25 @@
         "prompt_tokens_details": {
           "cached_tokens": 7117
         },
+        "cache_creation_input_tokens": 930
+      },
+      "expect": {
+        "input_tokens": 3,
+        "output_tokens": 22,
+        "cache_read_input_tokens": 7117,
+        "cache_write_input_tokens": 930,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Claude on Databricks, reading: its top-level cache_read_input_tokens is a hit, not a miss",
+      "source": "docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference: usage cache_read_input_tokens 'Number of input tokens read from the prompt cache' and cache_creation_input_tokens 'Number of input tokens written to the prompt cache', 'Returned as a top-level usage field for Databricks-hosted Claude endpoints when caching is active'; no prompt_tokens_details (read 2026-12-15)",
+      "route": "compat-claude",
+      "usage": {
+        "prompt_tokens": 8050,
+        "completion_tokens": 22,
+        "total_tokens": 8072,
+        "cache_read_input_tokens": 7117,
         "cache_creation_input_tokens": 930
       },
       "expect": {
