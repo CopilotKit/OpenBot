@@ -60,8 +60,8 @@ export const PRIVATE_COMPUTER = {
  * Read and Write, each with one level (Allowed, Ask first or Off); then the apps people asked for
  * it from chat; then the Bot's own computer.
  *
- * Self-contained, so Bot admin's Bot page mounts it as its Connectors tab (slice 1) and the route
- * `/bots/$agentId/connectors` draws it on its own until then. A level is the server's answer: the
+ * Self-contained: Bot admin's Bot page mounts it as its Connectors tab, and the route
+ * `/bots/$agentId/connectors` draws it for anybody who reads the Bot without setting it up. A level is the server's answer: the
  * row's count and every action's level are drawn from it, never worked out here.
  */
 export function ConnectorsTab({

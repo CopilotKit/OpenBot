@@ -30,11 +30,17 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const WIDTHS = { narrow: 768, desktop: 1440 } as const;
+/** Each screen, and words it draws once its reads are in. */
 const VIEWS = {
   home: "Support desk",
   overview: "Answer from the help centre first.",
   model: "Answer from the help centre first.",
+  spend: "Answer from the help centre first.",
+  skills: "refund-requests",
   routines: "Weekly ticket digest",
+  connectors: "Zendesk",
+  sharing: "Shared with",
+  activity: "Audit log",
 } as const;
 type View = keyof typeof VIEWS;
 
@@ -114,8 +120,12 @@ const PRIMITIVES = [
   join(COMPONENTS, "layout", "page-shell.tsx"),
   join(COMPONENTS, "layout", "page-parts.tsx"),
   join(COMPONENTS, "bot-profile", "default-model.tsx"),
-  ...readdirSync(join(COMPONENTS, "bot-admin")).map((file) =>
-    join(COMPONENTS, "bot-admin", file),
+  // Every component Bot admin's screens mount, folders included (sharing/, instructions-skills/).
+  ...["bot-admin", "bot-connectors", "bot-profile"].flatMap((folder) =>
+    readdirSync(join(COMPONENTS, folder), { recursive: true })
+      .map(String)
+      .filter((file) => file.endsWith(".tsx"))
+      .map((file) => join(COMPONENTS, folder, file)),
   ),
 ].flatMap((path) =>
   existsSync(path) ? readFileSync(path, "utf8").split(/[\s"'`]+/) : [],
@@ -198,9 +208,14 @@ async function open(
   await page.goto(`${ORIGIN}/?view=${view}`);
   try {
     await page.getByText(VIEWS[view]).first().waitFor();
-    if (view === "home") await page.getByText("1,284").waitFor();
-    if (view === "overview" || view === "model")
+    if (view === "home") await page.getByText("1,284").first().waitFor();
+    if (view === "overview" || view === "model" || view === "spend") {
       await page.getByText("Claude Sonnet 4.5", { exact: false }).waitFor();
+      // Every row's answer is in: the last ones to arrive are Sharing's and the audit log's.
+      await page.locator("[data-row=sharing] [data-slot=row-value]").waitFor();
+      await page.locator("[data-row=audit] [data-slot=row-value]").waitFor();
+      await page.locator("[data-spend-row]").waitFor();
+    }
   } catch (error) {
     const drawn = await page.evaluate(
       () =>
@@ -237,9 +252,49 @@ async function open(
 /** Open the Model row's popover and wait for it to rest. */
 async function openModel(page: Page) {
   await page.getByRole("button", { name: /^Model/ }).click();
-  await page.getByText("Allowed models").waitFor();
+  await page.getByText("Allowed models").first().waitFor();
   await page.mouse.move(0, 0);
   await settled(page);
+}
+
+/** Open the Spend row's limit form and wait for it to rest. */
+async function openSpend(page: Page) {
+  await page.locator("[data-spend-row]").click();
+  await page.getByLabel("Monthly limit").waitFor();
+  await page.mouse.move(0, 0);
+  await settled(page);
+}
+
+/** The popover a view opens before it is looked at. */
+async function opened(page: Page, view: View) {
+  if (view === "model") await openModel(page);
+  if (view === "spend") await openSpend(page);
+}
+
+/**
+ * Every address the screen asked for that the fixture didn't answer. A screenshot of a screen
+ * short of an answer shows "Couldn't load" where the real one shows the thing (as slice 1's did),
+ * so none is allowed.
+ */
+function unansweredOn(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    ...((window as unknown as { unanswered?: Set<string> }).unanswered ?? []),
+  ]);
+}
+
+/** Each Overview row's answer, by row, as drawn. */
+function rowValues(page: Page): Promise<Record<string, string>> {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll("[data-row]")].map((row) => [
+        row.getAttribute("data-row"),
+        [
+          row.querySelector("[data-slot=row-note]")?.textContent ?? "",
+          row.querySelector("[data-slot=row-value]")?.textContent ?? "",
+        ].join(" | "),
+      ]),
+    ),
+  );
 }
 
 /**
@@ -279,12 +334,152 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
         for (const view of Object.keys(VIEWS) as View[]) {
           const page = await open(browser, view, width);
           try {
-            if (view === "model") await openModel(page);
+            await opened(page, view);
             expect({
               browser: name,
               view,
               ...(await pastTheWindow(page)),
-            }).toEqual({ browser: name, view, scrolls: false, out: [] });
+              unanswered: await unansweredOn(page),
+            }).toEqual({
+              browser: name,
+              view,
+              scrolls: false,
+              out: [],
+              unanswered: [],
+            });
+            // Nothing on any screen says it couldn't load.
+            expect({
+              view,
+              failed: await page
+                .getByText(/Couldn't load|Couldn’t load/)
+                .allTextContents(),
+            }).toEqual({ view, failed: [] });
+
+            if (view === "home") {
+              // The owner on the app's blue, everybody else opaque, so no face shows through the
+              // one it overlaps (light and dark: the fills are tokens).
+              const faces = await page.evaluate(() => {
+                // Any CSS color as the screen paints it: through a canvas, so oklch reads too.
+                const canvas = document.createElement("canvas");
+                canvas.width = 1;
+                canvas.height = 1;
+                const paint = canvas.getContext("2d", {
+                  willReadFrequently: true,
+                });
+                const painted = (color: string) => {
+                  if (!paint) return { luminance: 0, alpha: 0 };
+                  paint.clearRect(0, 0, 1, 1);
+                  paint.fillStyle = color;
+                  paint.fillRect(0, 0, 1, 1);
+                  const [r = 0, g = 0, b = 0, a = 0] = paint.getImageData(
+                    0,
+                    0,
+                    1,
+                    1,
+                  ).data;
+                  const linear = (v: number) => {
+                    const c = v / 255;
+                    return c <= 0.04045
+                      ? c / 12.92
+                      : ((c + 0.055) / 1.055) ** 2.4;
+                  };
+                  return {
+                    luminance:
+                      0.2126 * linear(r) +
+                      0.7152 * linear(g) +
+                      0.0722 * linear(b),
+                    alpha: a / 255,
+                  };
+                };
+                const pageFill =
+                  document.querySelector("[data-page]")?.parentElement;
+                const ground = painted(
+                  pageFill
+                    ? getComputedStyle(pageFill).backgroundColor
+                    : "white",
+                ).luminance;
+                return [
+                  ...document.querySelectorAll(
+                    "[data-participant] [data-slot=avatar]",
+                  ),
+                ].map((face) => {
+                  const fill = getComputedStyle(face).backgroundColor;
+                  const { luminance, alpha } = painted(fill);
+                  const [light, dark] = [
+                    Math.max(luminance, ground),
+                    Math.min(luminance, ground),
+                  ];
+                  return {
+                    owner:
+                      face
+                        .closest("[data-participant]")
+                        ?.getAttribute("data-participant") === "owner",
+                    fill,
+                    opaque: alpha === 1,
+                    // WCAG's contrast ratio of the face against the page.
+                    standsOut:
+                      Math.round(((light + 0.05) / (dark + 0.05)) * 10) / 10 >=
+                      3,
+                  };
+                });
+              });
+              expect(faces.length).toBeGreaterThan(0);
+              // Every face opaque, and at least 3:1 against the page (WCAG's for a graphic), so
+              // no face vanishes into it on light.
+              for (const face of faces)
+                expect(face).toMatchObject({ opaque: true, standsOut: true });
+              const owners = new Set(
+                faces.filter((f) => f.owner).map((f) => f.fill),
+              );
+              const others = new Set(
+                faces.filter((f) => !f.owner).map((f) => f.fill),
+              );
+              expect(owners.size).toBe(1);
+              expect([...others].some((fill) => owners.has(fill))).toBe(false);
+              // The organization admin sees each Bot's spend, from the organization's usage.
+              const support = page.getByRole("row", { name: /Support desk/ });
+              expect(
+                await support.locator("[data-cell=spend]").textContent(),
+              ).toBe("$412.50");
+              // The requests waiting on the Bots the admin looks after.
+              expect(
+                await page.getByRole("heading", { name: "Requests" }).count(),
+              ).toBe(1);
+            }
+
+            if (view === "overview") {
+              // Each row says what its own slice's answer says (the fixture's answers are the API's
+              // shapes): Skills from determined/ and learned/, Routines & triggers from the Bot's
+              // routines and triggers, Connectors from its apps' actions, Private computer from the
+              // Bot, Sharing from who it is shared with, Audit from the audit log's retention.
+              expect(await rowValues(page)).toMatchObject({
+                skills: "What it knows how to do. | 2 determined · 3 learned",
+                routines: "1 paused | 2 routines · 1 trigger",
+                connectors: "2 actions ask first | 2 apps",
+                computer: "One per person, only for this Bot. | On",
+                sharing:
+                  "Conversations private · Learning shared | 1 team, 2 people",
+                audit: "Only visible to super admins. | Kept 1 year",
+              });
+              // The Model row says how many models people may switch to.
+              expect(
+                await page
+                  .getByRole("button", { name: /^Model/ })
+                  .textContent(),
+              ).toContain("2 models allowed");
+              // Spend past 85% of its limit draws amber, as the server says (`near`).
+              const spend = page.locator("[data-spend-row]");
+              expect(await spend.getAttribute("data-spend-state")).toBe("near");
+              expect(await spend.textContent()).toContain("$44.00 of $50.00");
+              // Instructions open INSTRUCTIONS.md on Instructions & skills.
+              expect(
+                await page
+                  .locator("[data-row=instructions]")
+                  .getAttribute("href"),
+              ).toBe(
+                `/bot-admin/support/skills?file=determined%2FINSTRUCTIONS.md`,
+              );
+            }
 
             if (view === "home") {
               // Four faces then +N, on the Bot with seven on it.
@@ -346,7 +541,7 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               });
             }
 
-            if (view === "model") {
+            if (view === "model" || view === "spend") {
               const popover = await page
                 .locator("[data-slot=popover-content]")
                 .boundingBox();
@@ -355,12 +550,23 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
                   popover.x >= 0 &&
                   popover.x + popover.width <= width,
               ).toBe(true);
-              // Allowed models read-only until they can be chosen.
+            }
+
+            if (view === "model") {
+              // The Bot's own Allowed models, chosen here: only the two ticked, the default
+              // always among them.
               expect(
                 await page
                   .getByRole("radio", { name: "Only specific models" })
-                  .isDisabled(),
+                  .isChecked(),
               ).toBe(true);
+              expect(
+                await page
+                  .getByRole("checkbox", { name: /^Allow / })
+                  .evaluateAll((boxes) =>
+                    boxes.map((box) => box.getAttribute("aria-checked")),
+                  ),
+              ).toEqual(["true", "true", "false"]);
             }
           } finally {
             await page.close();
@@ -381,13 +587,13 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
             for (const view of Object.keys(VIEWS) as View[]) {
               const page = await open(browser, view, width, theme);
               try {
-                if (view === "model") await openModel(page);
+                await opened(page, view);
                 await page.screenshot({
                   path: join(
                     shots,
                     `bot-admin-${name}-${label}-${theme}-${view}.png`,
                   ),
-                  fullPage: view !== "model",
+                  fullPage: view !== "model" && view !== "spend",
                 });
               } finally {
                 await page.close();

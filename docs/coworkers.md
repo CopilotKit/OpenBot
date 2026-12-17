@@ -172,9 +172,10 @@ Folders can sit inside folders, up to 8 deep. Each one shows how many Bots it ho
 folders inside it, and opens or closes with a click.
 
 - **Add something in place.** Press **+** on a section or on a folder, then **New bot here** or **New
-  folder here**. A new Bot is called "Untitled bot", opens straight away, and uses the default model
-  until you pick one. A new folder is called "New folder" and opens for renaming. The **+** on the
-  Org library and its folders shows only for admins.
+  folder here**. A new Bot is called "Untitled bot", is private to you, and opens on its **Sharing**
+  tab, so you choose who can use it. It uses the default model until you pick one. A new folder is
+  called "New folder" and opens for renaming. The **+** on the Org library and its folders shows
+  only for admins.
 - **Rename, move or delete a folder** from its **…** menu. **Move to** lists the other folders in the
   same section, and the top of it. **Delete** asks first. Nothing inside is deleted: its Bots and
   folders move up into the folder above it, or to the top of the section.
@@ -182,7 +183,8 @@ folders inside it, and opens or closes with a click.
   of the Org library. You can move your own Bots between your folders in My bots.
 
 Folders only organize. A folder never shares a Bot with anyone: putting a Bot in the Org library
-doesn't change who can see or use it. To share a Bot, use its **Sharing** page.
+doesn't change who can see or use it, and nor does making a Bot in a folder there. To share a Bot,
+use its **Sharing** tab.
 
 You can also ask your Bot to do any of this ("Make a Sales folder in the Org library", "Move Pipeline
 Coach into Sales"). It shows what it changed on a card in the conversation, with the folder's path
