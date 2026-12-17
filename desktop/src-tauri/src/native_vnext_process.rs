@@ -1,0 +1,283 @@
+//! Direct native sidecar ownership for the macOS Self-Contained launcher.
+//!
+//! The caller supplies a manifest-verified executable and an installation-private directory.
+//! This module does not read credentials, adopt processes, or turn an HTTP response into a lease
+//! on an origin. A connection is returned only after the held child accepted that exact socket.
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const INTERVAL: Duration = Duration::from_millis(25);
+const POLL_SOCKET: Duration = Duration::from_millis(250);
+const INVENTORY_TIMEOUT: Duration = Duration::from_secs(2);
+const STOP_GRACE: Duration = Duration::from_secs(1);
+
+/// A direct invocation prepared by the signed-resource and installation-root validator.
+pub struct Launch<'a> {
+    pub executable: &'a Path,
+    pub directory: &'a Path,
+    pub args: &'a [OsString],
+    pub env: &'a [(OsString, OsString)],
+    pub port: u16,
+    pub health_path: &'a str,
+    pub timeout: Duration,
+}
+
+/// Ownership lasts only as long as this process holds a live child handle.
+pub struct OwnedChild {
+    child: Child,
+    address: SocketAddrV4,
+}
+
+impl OwnedChild {
+    pub fn launch(spec: Launch<'_>) -> io::Result<Self> {
+        validate_launch(&spec)?;
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, spec.port);
+        let reservation = TcpListener::bind(address)?;
+        let deadline = Instant::now() + spec.timeout;
+        let mut command = Command::new(spec.executable);
+        command
+            .args(spec.args)
+            .current_dir(spec.directory)
+            .env_clear()
+            .envs(spec.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        // A port can be taken between release and bind. Validate the actual accepted connection
+        // before issuing even the public health request.
+        drop(reservation);
+        let mut owned = Self {
+            child: command.spawn()?,
+            address,
+        };
+        loop {
+            let mut stream = owned.open_owned_connection(deadline)?;
+            if fixed_health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
+                owned.assert_running()?;
+                return Ok(owned);
+            }
+            pause_until(deadline)?;
+        }
+    }
+
+    /// Every sensitive request needs a newly verified socket, or must reuse this verified socket.
+    /// This check does not authorize a later browser navigation to the same port.
+    pub fn open_owned_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
+        loop {
+            self.assert_running()?;
+            let timeout = remaining(deadline)?.min(POLL_SOCKET);
+            match TcpStream::connect_timeout(&self.address.into(), timeout) {
+                Ok(stream) => {
+                    let client = stream.local_addr()?;
+                    let expected = format!("n{}->{client}", self.address);
+                    let literal_listener = format!("n{}", self.address);
+                    while let Ok(timeout) = remaining(deadline) {
+                        self.assert_running()?;
+                        let sockets = tcp_names(self.child.id(), self.address.port(), timeout)?;
+                        if sockets.lines().any(|line| line == expected)
+                            && sockets.lines().any(|line| line == literal_listener)
+                        {
+                            self.assert_running()?;
+                            return Ok(stream);
+                        }
+                        // An attacker that wins the gap after reservation can keep this stream
+                        // open indefinitely. Its HTTP response will never be read.
+                        pause_until(deadline)?;
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    pause_until(deadline)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn assert_running(&mut self) -> io::Result<()> {
+        if self.child.try_wait()?.is_some() {
+            Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "native sidecar exited",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Stop only our direct child. Subprocess graphs and cross-session recovery require separate
+    /// ownership records and are outside this local handle's authority.
+    pub fn stop(&mut self) -> io::Result<()> {
+        if self.child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        // This is a direct, unreaped child. A zombie retains its PID until this handle waits.
+        let result = unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM) };
+        if result != 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
+        }
+        if !wait_for_exit(&mut self.child, STOP_GRACE)? {
+            match self.child.kill() {
+                Err(error) if error.kind() != io::ErrorKind::InvalidInput => return Err(error),
+                _ => (),
+            }
+            if !wait_for_exit(&mut self.child, STOP_GRACE)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "native sidecar did not exit",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+fn validate_launch(spec: &Launch<'_>) -> io::Result<()> {
+    if spec.port == 0
+        || spec.timeout.is_zero()
+        || spec.timeout > Duration::from_secs(120)
+        || !spec.health_path.starts_with('/')
+        || !spec.health_path.bytes().all(|byte| byte.is_ascii_graphic())
+        || !spec.executable.is_absolute()
+        || spec.executable.canonicalize()? != spec.executable
+        || !spec.executable.is_file()
+        || !spec.directory.is_absolute()
+        || spec.directory.canonicalize()? != spec.directory
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid native launch configuration",
+        ));
+    }
+    let directory = spec.directory.metadata()?;
+    if !directory.is_dir()
+        || directory.permissions().mode() & 0o077 != 0
+        || directory.uid() != unsafe { libc::geteuid() }
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "native sidecar requires a private owned directory",
+        ));
+    }
+    Ok(())
+}
+
+fn tcp_names(pid: u32, port: u16, timeout: Duration) -> io::Result<String> {
+    let mut lsof = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &pid.to_string(),
+            &format!("-iTCP:{port}"),
+            "-Fn",
+        ])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if !wait_for_exit(&mut lsof, timeout.min(INVENTORY_TIMEOUT))? {
+        let _ = lsof.kill();
+        let _ = lsof.wait();
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "native socket ownership check timed out",
+        ));
+    }
+    let status = lsof.wait()?;
+    let mut names = String::new();
+    if let Some(output) = lsof.stdout.take() {
+        output.take(32768).read_to_string(&mut names)?;
+    }
+    if !status.success() {
+        if status.code() == Some(1) && names.is_empty() {
+            return Ok(names);
+        }
+        return Err(io::Error::other(
+            "native socket ownership inspection failed",
+        ));
+    }
+    // The PID selector is required even though only this child PID was requested.
+    if names
+        .lines()
+        .next()
+        .is_some_and(|line| line != format!("p{pid}"))
+    {
+        return Err(io::Error::other(
+            "native socket ownership output did not identify the child",
+        ));
+    }
+    Ok(names)
+}
+
+fn fixed_health_check(stream: &mut TcpStream, path: &str, deadline: Instant) -> io::Result<bool> {
+    stream.set_write_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut prefix = [0; 13];
+    let mut count = 0;
+    while count < prefix.len() {
+        stream.set_read_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
+        let read = stream.read(&mut prefix[count..])?;
+        if read == 0 {
+            return Ok(false);
+        }
+        count += read;
+    }
+    Ok(&prefix == b"HTTP/1.1 200 " || &prefix == b"HTTP/1.0 200 ")
+}
+
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let duration = deadline.saturating_duration_since(Instant::now());
+    if duration.is_zero() {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "native sidecar did not become ready",
+        ))
+    } else {
+        Ok(duration)
+    }
+}
+
+fn pause_until(deadline: Instant) -> io::Result<()> {
+    thread::sleep(remaining(deadline)?.min(INTERVAL));
+    Ok(())
+}
+
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    while child.try_wait()?.is_none() {
+        if pause_until(deadline).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "native_vnext_process_tests.rs"]
+mod tests;
