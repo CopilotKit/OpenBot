@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { runSourceLabel } from "@/lib/routines/run-source";
 import type { BotRoutineRecord, BotRoutineRunRecord } from "./queries";
 
@@ -128,32 +129,31 @@ export function summary(item: BotRoutineRecord): string {
   return `${when}${condition}${what ? `: ${what}` : ""}.`;
 }
 
-/** "Dec 7": a day, in the viewer's own calendar. */
+/** "Dec 7": a day, in the viewer's own calendar, never broken inside. */
 export function dayWords(iso: string, timeZone?: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(iso));
+  return formatDate(
+    iso,
+    { month: "short", day: "numeric", ...(timeZone ? { timeZone } : {}) },
+    "en-US",
+  );
 }
 
-/** "Mon Dec 14, 8:00 AM": a time to come, with its day. */
+/**
+ * "Mon Dec 14, 8:00 AM": a time to come, with its day. Neither the day nor the time breaks inside;
+ * a narrow column breaks only after the comma between them.
+ */
 export function nextWords(iso: string, timeZone?: string): string {
-  const at = new Date(iso);
   const options = timeZone ? { timeZone } : {};
-  const day = new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    ...options,
-  })
-    .format(at)
-    .replace(",", "");
-  const time = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    ...options,
-  }).format(at);
+  const day = formatDate(
+    iso,
+    { weekday: "short", month: "short", day: "numeric", ...options },
+    "en-US",
+  ).replace(",", "");
+  const time = formatTime(
+    iso,
+    { hour: "numeric", minute: "2-digit", ...options },
+    "en-US",
+  );
   return `${day}, ${time}`;
 }
 

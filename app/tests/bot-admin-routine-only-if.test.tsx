@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NO_BREAK } from "@openbot/shared/time-text";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -378,7 +379,8 @@ test("a run its condition skipped says why on the status line", async () => {
   const row = rowOf(await view.findByText(MADE.item.name));
   const line = row.querySelector("[data-status-line]")?.textContent ?? "";
   // The prototype's words: "Skipped Dec 11, the condition was no", with the rule it failed.
-  expect(line).toStartWith("Skipped Dec 11, the condition was no");
+  // The day never breaks inside (@openbot/shared/time-text).
+  expect(line).toStartWith(`Skipped Dec${NO_BREAK}11, the condition was no`);
   expect(line).toContain("redline");
 });
 

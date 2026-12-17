@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NO_BREAK } from "@openbot/shared/time-text";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -157,7 +158,8 @@ test("the list, a pause waiting and done, a refusal and a run history read as Ro
     "trigger",
   ]);
   expect(rows[0]?.textContent).toContain(
-    "Last ran Dec 7 · Next run Mon Dec 14, 8:00 AM · Set up by Maya Chen",
+    // Dates and times never break inside (@openbot/shared/time-text).
+    `Last ran Dec${NO_BREAK}7 · Next run Mon${NO_BREAK}Dec${NO_BREAK}14, 8:00${NO_BREAK}AM · Set up by Maya Chen`,
   );
   expect(rows[2]?.getAttribute("data-item-state")).toBe("paused");
   // Opens the Bot's Routines, with the link every settings card uses.

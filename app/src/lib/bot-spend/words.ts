@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { usd } from "@/lib/bot-usage/words";
 
 /**
@@ -43,16 +44,14 @@ export function limitWords(limitUsd: number | null): string {
   return limitUsd === null ? "No limit" : `${usd(limitUsd)} a month`;
 }
 
-const RESET_DAY = new Intl.DateTimeFormat("en-US", {
-  month: "long",
-  day: "numeric",
-  timeZone: "UTC",
-});
+const RESET_DAY = dateTimeFormat(
+  { month: "long", day: "numeric", timeZone: "UTC" },
+  "en-US",
+);
 
-/** "January 1": the day the month's spend counts from nothing again (UTC). */
+/** "January 1": the day the month's spend counts from nothing again (UTC), never broken inside. */
 export function resetDay(resetsAt: string): string {
-  const at = new Date(resetsAt);
-  return Number.isNaN(at.getTime()) ? "" : RESET_DAY.format(at);
+  return RESET_DAY.format(resetsAt);
 }
 
 /**

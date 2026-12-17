@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { statusInk } from "@/components/ui/status-tint";
+import { BotConnectorLevelChangeLevel } from "@/lib/api/generated/model";
 import type { ActionLevel } from "@/lib/bot-connectors/queries";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,12 @@ export const LEVELS: Record<
 };
 
 const ORDER: ActionLevel[] = ["allowed", "ask", "off"];
+
+/**
+ * The level a change sends to put an action back to the one a newly added app gives it
+ * (setBotConnectorLevels' `default`): Reset to default.
+ */
+export const RESET_LEVEL = BotConnectorLevelChangeLevel.default;
 
 /**
  * How a level is drawn on its control: Allowed plain, Ask first in `warning` (something waits on the
@@ -57,7 +64,7 @@ export function LevelMenu({
   name: string;
   level: ActionLevel;
   disabled?: boolean;
-  onPick: (level: ActionLevel | "default") => void;
+  onPick: (level: ActionLevel | typeof RESET_LEVEL) => void;
   /**
    * The level a newly added app gives this action, where it differs from the one it has now: the
    * menu then offers "Reset to default" under the three levels. Absent where it would change nothing.
@@ -111,7 +118,7 @@ export function LevelMenu({
             <DropdownMenuItem
               className="items-start py-1.5"
               data-reset
-              onClick={() => onPick("default")}
+              onClick={() => onPick(RESET_LEVEL)}
             >
               <span className="flex flex-col">
                 <span>Reset to default</span>

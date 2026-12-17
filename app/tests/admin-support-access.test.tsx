@@ -24,6 +24,7 @@ import {
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { deploymentBody } from "./admin-settings-api";
+import { recordStorageWrites } from "./refused-storage";
 import {
   ACCESS_OFF,
   ACCESS_ON,
@@ -346,6 +347,36 @@ test("a session that ends by itself (turned off, run out) takes the tab to the e
   expect(
     view.queryByRole("complementary", { name: "Support session" }),
   ).toBeNull();
+});
+
+test("support access's page reads again on a timer only while access is on", () => {
+  // polling-pinned.test.ts: a read on a timer polls only while something moves. While access is
+  // on, its grant runs out on a clock; while it is off nothing moves.
+  const interval = supportAccessQueryOptions().refetchInterval as (query: {
+    state: { data?: unknown };
+  }) => number | false;
+  expect(interval({ state: { data: ACCESS_OFF } })).toBe(false);
+  expect(interval({ state: { data: ACCESS_ON } })).toBeGreaterThan(0);
+});
+
+test("a tab writes its support session to storage only when that changes", async () => {
+  // local-storage-writes.test.ts: browser storage is written only when something changes. The bar
+  // notes the session live on every answer, and the entry is noted on every load that carries it.
+  const writes = recordStorageWrites("sessionStorage");
+  session = SESSION_BODY;
+  noteSupportEntry();
+  noteSupportEntry();
+  const view = await draw(SupportSessionBanner);
+  await view.findByRole("complementary", { name: "Support session" });
+  await queryClient.invalidateQueries({ queryKey: ["support-access"] });
+  await settleReactWork();
+  noteSupportSessionLive();
+  noteSupportEntry();
+  expect(
+    writes
+      .filter(([key]) => key === "openbot.support-session")
+      .map(([, value]) => value),
+  ).toEqual(["entered", "live"]);
 });
 
 test("a link that carries the entry by mistake ends nothing: no session, no ended page", async () => {

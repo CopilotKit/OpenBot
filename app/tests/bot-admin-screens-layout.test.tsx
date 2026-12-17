@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { marksPlugin } from "./marks-plugin";
@@ -348,12 +350,12 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               unanswered: [],
             });
             // Nothing on any screen says it couldn't load.
-            expect({
+            await expectSettled(async () => ({
               view,
               failed: await page
                 .getByText(/Couldn't load|Couldn’t load/)
                 .allTextContents(),
-            }).toEqual({ view, failed: [] });
+            })).toEqual({ view, failed: [] });
 
             if (view === "home") {
               // The owner on the app's blue, everybody else opaque, so no face shows through the
@@ -438,12 +440,12 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               expect([...others].some((fill) => owners.has(fill))).toBe(false);
               // The organization admin sees each Bot's spend, from the organization's usage.
               const support = page.getByRole("row", { name: /Support desk/ });
-              expect(
-                await support.locator("[data-cell=spend]").textContent(),
+              await expectSettled(() =>
+                support.locator("[data-cell=spend]").textContent(),
               ).toBe("$412.50");
               // The requests waiting on the Bots the admin looks after.
-              expect(
-                await page.getByRole("heading", { name: "Requests" }).count(),
+              await expectSettled(() =>
+                page.getByRole("heading", { name: "Requests" }).count(),
               ).toBe(1);
             }
 
@@ -462,20 +464,20 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
                 audit: "Only visible to super admins. | Kept 1 year",
               });
               // The Model row says how many models people may switch to.
-              expect(
-                await page
-                  .getByRole("button", { name: /^Model/ })
-                  .textContent(),
+              await expectSettled(() =>
+                page.getByRole("button", { name: /^Model/ }).textContent(),
               ).toContain("2 models allowed");
               // Spend past 85% of its limit draws amber, as the server says (`near`).
               const spend = page.locator("[data-spend-row]");
-              expect(await spend.getAttribute("data-spend-state")).toBe("near");
-              expect(await spend.textContent()).toContain("$44.00 of $50.00");
+              await expectSettled(() =>
+                spend.getAttribute("data-spend-state"),
+              ).toBe("near");
+              await expectSettled(() => spend.textContent()).toContain(
+                "$44.00 of $50.00",
+              );
               // Instructions open INSTRUCTIONS.md on Instructions & skills.
-              expect(
-                await page
-                  .locator("[data-row=instructions]")
-                  .getAttribute("href"),
+              await expectSettled(() =>
+                page.locator("[data-row=instructions]").getAttribute("href"),
               ).toBe(
                 `/bot-admin/support/skills?file=determined%2FINSTRUCTIONS.md`,
               );
@@ -484,15 +486,19 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
             if (view === "home") {
               // Four faces then +N, on the Bot with seven on it.
               const row = page.getByRole("row", { name: /Support desk/ });
-              expect(await row.getByText("+3").isVisible()).toBe(true);
+              await expectSettled(() => row.getByText("+3").isVisible()).toBe(
+                true,
+              );
               // Somebody else's private Bot is listed, and opens nothing.
               const payroll = page.getByRole("row", {
                 name: /Private to its owner/,
               });
-              expect(await payroll.getByRole("link").count()).toBe(0);
+              await expectSettled(() => payroll.getByRole("link").count()).toBe(
+                0,
+              );
               // Every other Bot opens.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("link", { name: /Support desk|Sales notes/ })
                   .count(),
               ).toBeGreaterThanOrEqual(2);
@@ -500,22 +506,23 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
 
             if (view === "overview" || view === "model") {
               // Open chat and the close button sit on the title's line, inside the window.
-              const title = await page
-                .getByRole("heading", { level: 1 })
-                .boundingBox();
-              const close = await page
-                // A router link drawn as a Button, which says it is a button (ui/button.tsx).
-                .getByRole("button", {
-                  name: "Close this Bot and go back to Bot admin",
-                })
-                .boundingBox();
+              const title = await steadyBox(
+                page.getByRole("heading", { level: 1 }),
+              );
+              const close = await steadyBox(
+                page
+                  // A router link drawn as a Button, which says it is a button (ui/button.tsx).
+                  .getByRole("button", {
+                    name: "Close this Bot and go back to Bot admin",
+                  }),
+              );
               expect(title && close).toBeTruthy();
               if (title && close) {
                 expect(close.x + close.width).toBeLessThanOrEqual(width);
                 expect(Math.abs(close.y - title.y)).toBeLessThan(24);
               }
               // Six tabs, Overview the one open.
-              expect(await page.getByRole("tab").count()).toBe(6);
+              await expectSettled(() => page.getByRole("tab").count()).toBe(6);
               // The first thing drawn sits 32px under the tabs, as on every tabbed page (the
               // layout skill's rhythm), not 80px under an empty wrapper.
               const gap = await page.evaluate(() => {
@@ -542,9 +549,9 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
             }
 
             if (view === "model" || view === "spend") {
-              const popover = await page
-                .locator("[data-slot=popover-content]")
-                .boundingBox();
+              const popover = await steadyBox(
+                page.locator("[data-slot=popover-content]"),
+              );
               expect(
                 popover !== null &&
                   popover.x >= 0 &&
@@ -555,8 +562,8 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
             if (view === "model") {
               // The Bot's own Allowed models, chosen here: only the two ticked, the default
               // always among them.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("radio", { name: "Only specific models" })
                   .isChecked(),
               ).toBe(true);

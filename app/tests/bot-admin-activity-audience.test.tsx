@@ -21,8 +21,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * Who sees a Bot's Activity tab in Bot admin: its owner, its Bot admins and the organization's
- * admins, as the server's `viewerAccess` says (server/src/bot-admin/roles.ts: `canSeeAudit` is an
- * organization admin's). Anybody else is not shown the tab, and its address opens the Overview.
+ * admins, as the server's `viewerAccess` says (`canSeeAudit`, which the server gives an
+ * organization's admins too). Anybody else is not shown the tab, and its address opens the Overview.
  *
  * getBot is answered over HTTP, as the server answers it for each of the four people, and the tab
  * list and the tab's own address are both read through the app's real code.

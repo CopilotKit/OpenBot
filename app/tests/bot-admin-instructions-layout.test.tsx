@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { getGetModelCatalogueResponseMock } from "@/lib/api/generated/models/models.msw";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
@@ -449,8 +450,8 @@ describe.skipIf(!asked)(
                   const scene = screen.path.split("/").pop() ?? "";
                   const calls = CALLS.filter((call) => call.scene === scene);
                   // Every call that ran or was refused is a card; every waiting one an approval.
-                  expect(
-                    await page.locator("[data-settings-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-settings-card]").count(),
                   ).toBeGreaterThanOrEqual(
                     calls.filter((call) => call.state !== "waiting").length,
                   );

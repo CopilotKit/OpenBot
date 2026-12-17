@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
@@ -356,13 +358,13 @@ describe.skipIf(!asked)("home's model picker with a Bot chosen", () => {
                 ),
               });
             }
-            expect(
-              await models.locator("[data-slot=model-name]").allTextContents(),
+            await expectSettled(() =>
+              models.locator("[data-slot=model-name]").allTextContents(),
             ).toEqual(["GPT-6 Sol", "GPT-4.1"]);
             expect(catalogueReads).toContain(BOT.id);
-            const popup = await page
-              .locator("[data-slot=combobox-content]")
-              .boundingBox();
+            const popup = await steadyBox(
+              page.locator("[data-slot=combobox-content]"),
+            );
             expect(popup).not.toBeNull();
             if (popup) {
               expect(popup.x).toBeGreaterThanOrEqual(-0.5);
