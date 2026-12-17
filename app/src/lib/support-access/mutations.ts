@@ -11,7 +11,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
-import { supportAccessKeys } from "./queries";
+import { noticeBotAdminOff, supportAccessKeys } from "./queries";
 import { forgetSupportSession } from "./session-memory";
 
 const FALLBACK = "Couldn't change support access. Try again in a moment.";
@@ -32,6 +32,7 @@ export function turnOnSupportAccessMutationOptions(queryClient: QueryClient) {
         queryClient.invalidateQueries({ queryKey: supportAccessKeys.access() }),
       );
     },
+    onError: noticeBotAdminOff,
   });
 }
 
@@ -50,6 +51,7 @@ export function turnOffSupportAccessMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: supportAccessKeys.access() }),
+    onError: noticeBotAdminOff,
   });
 }
 

@@ -7,6 +7,8 @@ import {
 } from "@/lib/api/generated/support-access/support-access";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
+import { queryClient } from "@/query-client";
 import { supportSessionRemembered } from "./session-memory";
 
 export type { SupportAccess, SupportSession };
@@ -27,12 +29,30 @@ export function supportAccessQueryOptions() {
     queryKey: supportAccessKeys.access(),
     refetchInterval: () => pollJitter(30_000),
     refetchIntervalInBackground: false,
-    queryFn: ({ signal }): Promise<SupportAccess> =>
-      getSupportAccess(organizationId(), {
-        signal,
-        fallback: "Couldn't load support access.",
-      }),
+    queryFn: async ({ signal }): Promise<SupportAccess> => {
+      try {
+        return await getSupportAccess(organizationId(), {
+          signal,
+          fallback: "Couldn't load support access.",
+        });
+      } catch (error) {
+        noticeBotAdminOff(error);
+        throw error;
+      }
+    },
   });
+}
+
+/** The prefix of Bot Admin's gate read (`useBotAdmin`), every organization's. */
+const BOT_ADMIN_GATE = ["deployment", "bot-admin"] as const;
+
+/**
+ * Bot Admin was switched off for this organization while the tab was open (403 BOT_ADMIN_OFF): its
+ * gate is read again, so every Bot Admin screen and entry goes at once, not after its minute is up.
+ */
+export function noticeBotAdminOff(error: unknown): void {
+  if (error instanceof ClientError && error.code === "BOT_ADMIN_OFF")
+    inBackground(queryClient.invalidateQueries({ queryKey: BOT_ADMIN_GATE }));
 }
 
 /** How often a tab in a support session asks whether it still is, while it is shown. */
@@ -63,6 +83,7 @@ export function supportSessionQueryOptions() {
           fallback: "Couldn't check the support session.",
         });
       } catch (error) {
+        noticeBotAdminOff(error);
         if (error instanceof ClientError && endsNothing(error)) return null;
         throw error;
       }

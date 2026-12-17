@@ -139,6 +139,11 @@ function serving() {
     if (path === `${ORG}/deployment`)
       return json(200, { ...deploymentBody(), botAdmin });
     if (path === ACCESS) {
+      if (!botAdmin)
+        return json(
+          403,
+          problem(403, "BOT_ADMIN_OFF", "Bot Admin isn't offered here."),
+        );
       if (accessRefused)
         return json(
           403,
@@ -282,6 +287,18 @@ test("Admin lists Support access only where Bot Admin is offered, and the page a
   await settleReactWork();
   expect(off.queryByText("/admin/support-access")).toBeNull();
   expect(asked.some((one) => one.path === ACCESS)).toBeFalse();
+});
+
+test("Bot Admin switched off while the page is open reads the gate again, and the page goes", async () => {
+  const view = await draw(SupportAccessPage);
+  await view.findByRole("radiogroup");
+  const gateReads = () =>
+    asked.filter((one) => one.path === `${ORG}/deployment`).length;
+  const before = gateReads();
+  botAdmin = false;
+  await queryClient.invalidateQueries({ queryKey: ["support-access"] });
+  await waitFor(() => expect(gateReads()).toBeGreaterThan(before));
+  await waitFor(() => expect(view.queryByRole("radiogroup")).toBeNull());
 });
 
 test("a tab nobody entered from never asks for a support session", async () => {
