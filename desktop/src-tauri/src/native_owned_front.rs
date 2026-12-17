@@ -1,0 +1,533 @@
+//! The browser origin for a verified native Self-Contained OpenBot.
+//!
+//! The shell holds this listener for as long as a webview can trust its origin. Stop removes
+//! the attached child and revokes its browser session while the same listener keeps the port.
+
+use crate::native_vnext_process::OwnedChild;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use bytes::Bytes;
+use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Full, Limited};
+use hyper::body::{Frame, Incoming};
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode, Uri};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use sha2::{Digest, Sha256};
+use socket2::{Domain, Protocol, Socket, Type};
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::TcpListener as AsyncListener;
+use tokio::sync::{watch, Semaphore};
+use zeroize::Zeroizing;
+
+const CODES_PATH: &str = "/api/install/codes";
+const ENTRY_PATH: &str = "/api/install/enter";
+const INSTALL_HEADER: &str = "x-openbot-install-token";
+const CODE_TTL: Duration = Duration::from_secs(55);
+const SESSION_TTL: Duration = Duration::from_secs(900);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
+
+type Body = UnsyncBoxBody<Bytes, hyper::Error>;
+
+pub struct NativeOwnedFront {
+    shared: Arc<Front>,
+    runtime: Option<tokio::runtime::Runtime>,
+    // Keep the origin reserved even if the accept task ends before the shell drops this front.
+    _reservation: TcpListener,
+}
+
+struct Front {
+    host: HeaderValue,
+    origin: reqwest::Url,
+    cookie_name: String,
+    run: Mutex<Option<Arc<Run>>>,
+}
+
+struct Run {
+    child: Arc<Mutex<OwnedChild>>,
+    install_token: Zeroizing<String>,
+    stopped: watch::Sender<bool>,
+    pending: Mutex<Option<Entry>>,
+    session: Mutex<Option<([u8; 32], Instant)>>,
+}
+
+struct Entry {
+    uri: Uri,
+    destination: HeaderValue,
+    expires: Instant,
+}
+
+impl NativeOwnedFront {
+    pub fn reserve() -> io::Result<Self> {
+        // std's SO_REUSEADDR would allow a duplicate loopback bind on macOS.
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
+        socket.listen(64)?;
+        socket.set_nonblocking(true)?;
+        let reservation = TcpListener::from(socket);
+        let address = reservation.local_addr()?;
+        let host = HeaderValue::from_str(&address.to_string()).map_err(io::Error::other)?;
+        let origin = reqwest::Url::parse(&format!("http://{address}")).map_err(io::Error::other)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("openbot-native-front")
+            .enable_all()
+            .build()?;
+        let listener = {
+            let _runtime = runtime.enter();
+            AsyncListener::from_std(reservation.try_clone()?)?
+        };
+        let shared = Arc::new(Front {
+            host,
+            origin,
+            cookie_name: format!(
+                "openbot_native_{}",
+                URL_SAFE_NO_PAD.encode(rand::random::<[u8; 12]>())
+            ),
+            run: Mutex::new(None),
+        });
+        runtime.spawn(serve(listener, shared.clone()));
+        Ok(Self {
+            shared,
+            runtime: Some(runtime),
+            _reservation: reservation,
+        })
+    }
+
+    pub fn origin(&self) -> &str {
+        self.shared.origin.as_str().trim_end_matches('/')
+    }
+
+    pub fn attach(&self, child: Arc<Mutex<OwnedChild>>, install_token: &str) -> io::Result<()> {
+        if install_token.is_empty() || HeaderValue::from_str(install_token).is_err() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid native installation token",
+            ));
+        }
+        let mut attached = self.shared.run.lock().unwrap();
+        if attached.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "native front already attached",
+            ));
+        }
+        *attached = Some(Arc::new(Run {
+            child,
+            install_token: Zeroizing::new(install_token.to_owned()),
+            stopped: watch::channel(false).0,
+            pending: Mutex::new(None),
+            session: Mutex::new(None),
+        }));
+        Ok(())
+    }
+
+    pub fn detach(&self) {
+        if let Some(run) = self.shared.run.lock().unwrap().take() {
+            run.stopped.send_replace(true);
+            run.pending.lock().unwrap().take();
+            run.session.lock().unwrap().take();
+        }
+    }
+
+    /// Called by the shell, never by an HTTP caller. The window gets a one-time URL.
+    pub async fn issue_entry(&self, destination: &str) -> io::Result<reqwest::Url> {
+        if !local_destination(destination) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid native entry destination",
+            ));
+        }
+        let destination_header = HeaderValue::from_str(destination).map_err(io::Error::other)?;
+        let run = self
+            .shared
+            .run
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(inactive)?;
+        let issued_at = Instant::now();
+        let request = Request::post(CODES_PATH)
+            .body(full(Bytes::new()))
+            .map_err(io::Error::other)?;
+        let response = send(&self.shared, &run, request, true).await?;
+        if response.status() != StatusCode::CREATED {
+            return Err(io::Error::other(
+                "owned OpenBot refused an installation code",
+            ));
+        }
+        let code_body = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            Limited::new(response.into_body(), 2048).collect(),
+        )
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .to_bytes();
+        #[derive(serde::Deserialize)]
+        struct Issued {
+            code: String,
+        }
+        let code = Zeroizing::new(
+            serde_json::from_slice::<Issued>(&code_body)
+                .map_err(|_| {
+                    io::Error::other("owned OpenBot returned an invalid installation code")
+                })?
+                .code,
+        );
+        if code.len() != 43
+            || !URL_SAFE_NO_PAD
+                .decode(code.as_bytes())
+                .is_ok_and(|bytes| bytes.len() == 32)
+        {
+            return Err(io::Error::other(
+                "owned OpenBot returned an invalid installation code",
+            ));
+        }
+        let mut url = self.shared.origin.clone();
+        url.set_path(ENTRY_PATH);
+        url.query_pairs_mut()
+            .append_pair("code", &code)
+            .append_pair("to", destination);
+        let uri = format!("{}?{}", url.path(), url.query().unwrap())
+            .parse()
+            .map_err(io::Error::other)?;
+        let mut pending = run.pending.lock().unwrap();
+        run.require_active()?;
+        *pending = Some(Entry {
+            uri,
+            destination: destination_header,
+            expires: issued_at + CODE_TTL,
+        });
+        Ok(url)
+    }
+}
+
+impl Drop for NativeOwnedFront {
+    fn drop(&mut self) {
+        self.detach();
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+impl Run {
+    fn require_active(&self) -> io::Result<()> {
+        if *self.stopped.borrow() {
+            Err(inactive())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+async fn serve(listener: AsyncListener, front: Arc<Front>) {
+    let limit = Arc::new(Semaphore::new(64));
+    while let Ok((stream, _)) = listener.accept().await {
+        let Ok(permit) = limit.clone().try_acquire_owned() else {
+            continue;
+        };
+        let front = front.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _ =
+                hyper::server::conn::http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(10))
+                    .serve_connection(
+                        TokioIo::new(stream),
+                        hyper::service::service_fn(move |request| {
+                            let front = front.clone();
+                            async move {
+                                Ok::<_, std::convert::Infallible>(handle(&front, request).await)
+                            }
+                        }),
+                    )
+                    .await;
+        });
+    }
+}
+
+async fn handle(front: &Front, request: Request<Incoming>) -> Response<Body> {
+    if request.headers().get_all(header::HOST).iter().count() != 1
+        || request.headers().get(header::HOST) != Some(&front.host)
+    {
+        return refuse(StatusCode::MISDIRECTED_REQUEST);
+    }
+    if request.uri().scheme().is_some()
+        || request.uri().authority().is_some()
+        || !local_destination(request.uri().path())
+        || !same_origin(front, &request)
+    {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    let Some(run) = front.run.lock().unwrap().clone() else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    if request.uri().path() == ENTRY_PATH && request.method() == Method::GET {
+        return enter(front, &run, request).await;
+    }
+    let path = request.uri().path();
+    if path == "/api/install"
+        || path.starts_with("/api/install/")
+        || !has_session(front, &run, request.headers())
+    {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    if request.headers().contains_key(header::UPGRADE) {
+        return refuse(StatusCode::NOT_IMPLEMENTED);
+    }
+    let protected =
+        path == "/api" || path.starts_with("/api/") || path.starts_with("/.well-known/");
+    let response = send(front, &run, request.map(stream_body), protected).await;
+    let Ok(response) = response else {
+        return refuse(StatusCode::BAD_GATEWAY);
+    };
+    let (mut parts, body) = response.into_parts();
+    strip_headers(&mut parts.headers, false);
+    if let Some(location) = parts.headers.get(header::LOCATION) {
+        let Ok(location) = location.to_str() else {
+            return refuse(StatusCode::BAD_GATEWAY);
+        };
+        if !local_destination(location) {
+            return refuse(StatusCode::BAD_GATEWAY);
+        }
+    }
+    no_store(&mut parts.headers);
+    Response::from_parts(parts, stream_body(body))
+}
+
+async fn enter(front: &Front, run: &Run, request: Request<Incoming>) -> Response<Body> {
+    let entry = {
+        let mut pending = run.pending.lock().unwrap();
+        if !pending
+            .as_ref()
+            .is_some_and(|entry| entry.expires > Instant::now() && &entry.uri == request.uri())
+        {
+            return refuse(StatusCode::FORBIDDEN);
+        }
+        pending.take().unwrap()
+    };
+    let upstream = Request::get(entry.uri).body(full(Bytes::new())).unwrap();
+    let Ok(response) = send(front, run, upstream, false).await else {
+        return refuse(StatusCode::BAD_GATEWAY);
+    };
+    if response.status() != StatusCode::SEE_OTHER
+        || response.headers().get(header::LOCATION) != Some(&entry.destination)
+    {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    let key = Zeroizing::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
+    let mut session = run.session.lock().unwrap();
+    if run.require_active().is_err() {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    *session = Some((
+        Sha256::digest(key.as_bytes()).into(),
+        Instant::now() + SESSION_TTL,
+    ));
+    let mut response = refuse(StatusCode::SEE_OTHER);
+    let headers = response.headers_mut();
+    headers.insert(header::LOCATION, entry.destination);
+    let lifetime = SESSION_TTL.as_secs();
+    let mut cookie = HeaderValue::from_str(&format!(
+        "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={lifetime}",
+        front.cookie_name, &*key
+    ))
+    .unwrap();
+    cookie.set_sensitive(true);
+    headers.append(header::SET_COOKIE, cookie);
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!(
+            "openbot_install_entered=1; Path=/; SameSite=Lax; Max-Age={lifetime}"
+        ))
+        .unwrap(),
+    );
+    response
+}
+
+async fn send(
+    front: &Front,
+    run: &Run,
+    mut request: Request<Body>,
+    protected: bool,
+) -> io::Result<Response<Incoming>> {
+    let child = run.child.clone();
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    let mut stopped = run.stopped.subscribe();
+    run.require_active()?;
+    tokio::select! {
+        biased;
+        _ = stopped.changed() => Err(inactive()),
+        response = async {
+            let stream = tokio::task::spawn_blocking(move || {
+                let stream = child.lock().unwrap().open_owned_connection(deadline)?;
+                stream.set_nonblocking(true)?;
+                tokio::net::TcpStream::from_std(stream)
+            }).await.map_err(io::Error::other)??;
+            let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+                .await.map_err(io::Error::other)?;
+            let mut stopped = run.stopped.subscribe();
+            run.require_active()?;
+            tokio::spawn(async move {
+                tokio::select! {
+                    biased;
+                    _ = stopped.changed() => (),
+                    _ = connection => (),
+                }
+            });
+            let headers = request.headers_mut();
+            strip_headers(headers, true);
+            headers.insert(header::HOST, front.host.clone());
+            headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+            if protected {
+                let mut token = HeaderValue::from_str(&run.install_token).map_err(io::Error::other)?;
+                token.set_sensitive(true);
+                headers.insert(INSTALL_HEADER, token);
+            }
+            sender.send_request(request).await.map_err(io::Error::other)
+        } => response,
+    }
+}
+
+fn same_origin(front: &Front, request: &Request<Incoming>) -> bool {
+    let origin = request.headers().get_all(header::ORIGIN);
+    let mut origins = origin.iter();
+    let origin = origins.next();
+    if origins.next().is_some()
+        || origin.is_some_and(|value| value != front.origin.as_str().trim_end_matches('/'))
+    {
+        return false;
+    }
+    let fetch = HeaderName::from_static("sec-fetch-site");
+    let mut site = request.headers().get_all(fetch).iter();
+    let value = site.next().map(HeaderValue::as_bytes);
+    let read = matches!(*request.method(), Method::GET | Method::HEAD);
+    site.next().is_none()
+        && match value {
+            Some(b"same-origin") => true,
+            Some(b"none") => read,
+            None => read || origin.is_some(),
+            _ => false,
+        }
+}
+
+fn has_session(front: &Front, run: &Run, headers: &HeaderMap) -> bool {
+    let mut cookies = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|cookie| cookie.trim().split_once('='))
+        .filter(|(name, _)| *name == front.cookie_name);
+    let Some((_, key)) = cookies.next() else {
+        return false;
+    };
+    if cookies.next().is_some() || key.len() != 43 {
+        return false;
+    }
+    let digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+    run.session
+        .lock()
+        .unwrap()
+        .is_some_and(|(valid, expiry)| expiry > Instant::now() && valid == digest)
+}
+
+fn local_destination(value: &str) -> bool {
+    value.starts_with('/')
+        && !value.starts_with("//")
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'\\')
+}
+
+fn strip_headers(headers: &mut HeaderMap, request: bool) {
+    let named_hops: Vec<HeaderName> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|name| HeaderName::from_bytes(name.trim().as_bytes()).ok())
+        .collect();
+    for name in named_hops {
+        headers.remove(name);
+    }
+    let names: Vec<_> = headers
+        .keys()
+        .filter(|name| {
+            let name = name.as_str();
+            matches!(
+                name,
+                "connection"
+                    | "keep-alive"
+                    | "proxy-authenticate"
+                    | "proxy-authorization"
+                    | "proxy-connection"
+                    | "te"
+                    | "trailer"
+                    | "transfer-encoding"
+                    | "upgrade"
+            ) || if request {
+                matches!(
+                    name,
+                    "authorization"
+                        | "cookie"
+                        | "referer"
+                        | "forwarded"
+                        | "x-real-ip"
+                        | "x-original-url"
+                        | "x-rewrite-url"
+                        | INSTALL_HEADER
+                ) || name.starts_with("x-forwarded-")
+                    || name.starts_with("x-openbot-desktop-")
+            } else {
+                matches!(name, "set-cookie" | "refresh" | "clear-site-data")
+                    || name.starts_with("access-control-")
+            }
+        })
+        .cloned()
+        .collect();
+    for name in names {
+        headers.remove(name);
+    }
+}
+
+fn stream_body(body: Incoming) -> Body {
+    body.map_frame(|frame| {
+        frame
+            .into_data()
+            .map_or_else(|_| Frame::data(Bytes::new()), Frame::data)
+    })
+    .boxed_unsync()
+}
+
+fn full(bytes: Bytes) -> Body {
+    Full::new(bytes)
+        .map_err(|error| match error {})
+        .boxed_unsync()
+}
+
+fn no_store(headers: &mut HeaderMap) {
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+}
+
+fn refuse(status: StatusCode) -> Response<Body> {
+    let mut response = Response::new(full(Bytes::new()));
+    *response.status_mut() = status;
+    no_store(response.headers_mut());
+    response
+}
+
+fn inactive() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotConnected,
+        "native OpenBot front is inactive",
+    )
+}

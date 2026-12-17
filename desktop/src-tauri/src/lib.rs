@@ -41,6 +41,8 @@ pub mod move_to_cloud;
 pub mod native_alert;
 pub mod native_operator_license;
 #[cfg(target_os = "macos")]
+pub mod native_owned_front;
+#[cfg(target_os = "macos")]
 pub mod native_vnext_process;
 pub mod netavark_rules;
 pub mod onepassword;
