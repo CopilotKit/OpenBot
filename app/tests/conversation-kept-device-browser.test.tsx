@@ -536,14 +536,24 @@ function keptOnDevice(page: Page): Promise<Record<string, string>> {
 }
 
 /**
- * Once this browser's copy of a conversation holds `text`, and the index lists that copy. The app
- * writes the copy, then the index after it, in one queue (kept-transcripts.ts): a test that starts
- * counting writes once the copy is there would otherwise count the index's write still on its way.
+ * Once this browser's copy of a conversation holds `text`, and the index lists that very copy, by
+ * its signature (kept-transcripts.ts, `signatureOf`). The app writes the copy, then the index after
+ * it, in one queue: a test that starts counting writes once the copy is there would otherwise count
+ * the index's write still on its way.
  */
 async function keptHolds(page: Page, key: string, text: string) {
   // Looked at in the page until it does; a copy never written meets the test's own timeout.
   await page.waitForFunction(
     async ([name, key, text, indexKey]) => {
+      // The app's own signature of what it wrote: its length and an FNV-1a hash.
+      const signatureOf = (body: string) => {
+        let hash = 0x811c9dc5;
+        for (let at = 0; at < body.length; at += 1) {
+          hash ^= body.charCodeAt(at);
+          hash = Math.imul(hash, 0x01000193);
+        }
+        return `${body.length}:${(hash >>> 0).toString(36)}`;
+      };
       const database = await new Promise<IDBDatabase | null>((resolve) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => resolve(request.result);
@@ -564,17 +574,19 @@ async function keptHolds(page: Page, key: string, text: string) {
       database.close();
       if (typeof value !== "string" || !value.includes(text)) return false;
       if (typeof index !== "string") return false;
-      // The index's entry for this copy, measured as the copy now is (`characters`).
+      // The index's entry for this copy, signed as the copy now is: a copy of another length, or of
+      // the same length and other content, is not the one it lists.
       const threadId = key.split(":").pop();
       const entries = (
         JSON.parse(index) as {
-          entries?: { threadId?: string; characters?: number }[];
+          entries?: { threadId?: string; signature?: string }[];
         }
       ).entries;
+      const signature = signatureOf(value);
       return (
         entries?.some(
           (entry) =>
-            entry.threadId === threadId && entry.characters === value.length,
+            entry.threadId === threadId && entry.signature === signature,
         ) === true
       );
     },
@@ -617,19 +629,86 @@ function openedDaysAgo(page: Page, threadId: string, days: number) {
   );
 }
 
-type Write = { key: string; kind: "put" | "delete" | "clear" };
+/**
+ * How long the page writes nothing to the device before the first open's saving counts as over.
+ * The app keeps a conversation at rest each time what it shows changes (channel-chat.tsx), so a
+ * first open can save twice when a part of it (its settled steps) comes in after its history.
+ */
+const SETTLED_MS = 1_000;
+
+/**
+ * Every write the page makes to the device, from the moment it loads, and the time of the last one
+ * (`performance.now()`), so the test can tell when the first open's saving is over (`writesSettle`).
+ */
+async function noteWritesFromLoad(page: Page) {
+  await page.addInitScript(() => {
+    const noted = window as unknown as {
+      lastWriteAt: number;
+      writesFromLoad: { key: string; kind: string; at: number }[];
+    };
+    noted.lastWriteAt = 0;
+    noted.writesFromLoad = [];
+    const note = (key: string, kind: string) => {
+      noted.lastWriteAt = performance.now();
+      noted.writesFromLoad.push({
+        key,
+        kind,
+        at: Math.round(noted.lastWriteAt),
+      });
+    };
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      note(String(key), "put");
+      return put.call(this, value, key);
+    };
+    const remove = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function (key: IDBValidKey) {
+      note(String(key), "delete");
+      return remove.call(this, key);
+    };
+  });
+}
+
+/** Once the page has written nothing to the device for {@link SETTLED_MS}. */
+async function writesSettle(page: Page) {
+  await page.waitForFunction(
+    (settledMs) =>
+      performance.now() -
+        (window as unknown as { lastWriteAt: number }).lastWriteAt >=
+      settledMs,
+    SETTLED_MS,
+    { polling: 100, timeout: 30_000 },
+  );
+}
+
+type Write = {
+  key: string;
+  kind: "put" | "delete" | "clear";
+  /** What an index write wrote, so a write that should not be there says what it was. */
+  value?: string;
+};
 
 /** Every write the page makes from now on to IndexedDB, and to `localStorage`. */
 async function countWrites(page: Page) {
   await page.evaluate(() => {
-    const seen: { key: string; kind: string }[] = [];
+    const seen: { key: string; kind: string; value?: string }[] = [];
     (window as unknown as { writes: typeof seen }).writes = seen;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (
       value: unknown,
       key?: IDBValidKey,
     ) {
-      seen.push({ key: String(key), kind: "put" });
+      // The index is small: what it said is kept with its write. A copy is only named.
+      seen.push({
+        key: String(key),
+        kind: "put",
+        ...(String(key).endsWith(":conversations") && typeof value === "string"
+          ? { value }
+          : {}),
+      });
       return put.call(this, value, key);
     };
     const remove = IDBObjectStore.prototype.delete;
@@ -679,12 +758,29 @@ describe.skipIf(!asked)("a recent conversation on this device", () => {
       });
       const page = await context.newPage();
       page.on("pageerror", (error) => console.error(error));
+      await noteWritesFromLoad(page);
       try {
         // First open: nothing kept, so it waits on its read, and is kept once it is in.
         await page.goto(`${origin()}/channel/plan-conversation`);
         const firstDrawn = await drawnAt(page, PLAN_LAST_ANSWER);
         await keptHolds(page, PLAN_KEY, PLAN_LAST_ANSWER);
         await shoot(page, "plan-first-open", engine);
+        /*
+         * And its saving over: a first open whose settled steps come in after its history is kept at
+         * rest twice, and the second save's index write, after its copy, would land in the window
+         * below. FOUND IN WEBKIT CI on PR 4255 (run 50147685613): one index write counted while the
+         * answer streamed, with no copy written beside it. Said in the log either way.
+         */
+        await writesSettle(page);
+        console.log(
+          `[${engine}] writes as it first opened: ${JSON.stringify(
+            await page.evaluate(
+              () =>
+                (window as unknown as { writesFromLoad: unknown })
+                  .writesFromLoad,
+            ),
+          )}`,
+        );
 
         // The person asks, and the answer streams in: nothing is written while it streams.
         const writes = await countWrites(page);
