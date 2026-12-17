@@ -31,6 +31,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -117,7 +119,11 @@ async function open(
     viewport: window,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {

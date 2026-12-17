@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -28,16 +29,10 @@ import { FileHeader } from "./file-viewer";
 /** The chip every file of determined/ carries. */
 export const DETERMINED_SCOPE = "Determined · applies to everyone";
 
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-});
-
-/** "Dec 7", or nothing for a time that isn't one. */
+/** "Dec 7", never broken inside, or nothing for a time that isn't one. */
 function day(iso: string | null | undefined): string | null {
   if (!iso) return null;
-  const time = new Date(iso);
-  return Number.isFinite(time.getTime()) ? dayFormat.format(time) : null;
+  return formatDate(iso, { month: "short", day: "numeric" }) || null;
 }
 
 /** "edited by Maya Chen Dec 7", from whoever and whenever the server knows. */

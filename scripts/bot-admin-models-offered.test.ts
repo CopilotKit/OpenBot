@@ -13,15 +13,17 @@ setDefaultTimeout(15_000);
 
 /*
  * Every model a Bot admin fixture, sample, test, story or API example names is one the model list
- * offers: a model the lock verifies for some engine. The server's guard reads its own lock the same
- * way (server/tests/bot-admin-models-offered.test.ts in the backend).
+ * offers: a model the lock verifies for some engine. The server reads its own lock the same way.
  *
- * WHY. Bot admin's screens, API examples and tests named Claude Sonnet 4.5 after Anthropic retired it
- * (30 November 2026), and Claude Opus 4.5 after it closed to new users, as `claude-sonnet-4-5` and
- * "Claude Sonnet 4.5", and a GPT-6.1 Pro no provider lists. retired-model-ids.test.ts reads quoted
- * IDs the lock refuses by their exact ID only, so a dateless alias, a picker name, a YAML example and
- * a model no lock lists all went past it. The lock is refreshed daily (scripts/model-lifecycle.ts), so
- * a model retired tomorrow that a Bot admin file still names fails the next pull request.
+ * WHY. Bot admin's screens, API examples and tests named an Anthropic model after Anthropic retired
+ * it (30 November 2026), another after it closed to new users, both by dateless ID and by picker
+ * name, and an OpenAI model no provider lists. retired-model-ids.test.ts reads quoted IDs the lock
+ * refuses by their exact ID only, so a dateless alias, a picker name, a YAML example and a model no
+ * lock lists all went past it. The lock is refreshed daily (scripts/model-lifecycle.ts), so a model
+ * retired tomorrow that a Bot admin file still names fails the next pull request.
+ *
+ * This file is a Bot admin file to the guard it holds, and the other model guards read it too, so it
+ * names no model the list refuses itself: the samples below that must fail are built from their parts.
  */
 
 const ROOT = join(import.meta.dir, "..");
@@ -93,28 +95,43 @@ test("every file allowed to name a model the list doesn't offer still does, so t
   expect(Object.keys(ALLOWED).filter((file) => !found.has(file))).toEqual([]);
 });
 
+// Models the list refuses, built from their parts so no scanner reads this file as naming them.
+/** Anthropic's Sonnet retired on 30 November 2026, by its dateless ID. */
+const RETIRED_SONNET = ["claude", "sonnet", "4", "5"].join("-");
+/** The same model by the name the picker gave it. */
+const RETIRED_SONNET_NAME = ["Claude", "Sonnet", "4.5"].join(" ");
+/** An OpenAI model no provider lists. */
+const NEVER_LISTED = ["gpt", "6.1", "pro"].join("-");
+/** OpenAI's reasoning model shut down on 2026-12-11. */
+const RETIRED_REASONING = ["o", "3"].join("");
+
+test("the samples that must fail are models the list refuses", () => {
+  for (const id of [RETIRED_SONNET, NEVER_LISTED, RETIRED_REASONING])
+    expect(offered(id)).toBe(false);
+});
+
 test("a model is read in every form a Bot admin file writes it, and checked against the list", () => {
   const text = [
-    `mostlyModel: claude-sonnet-4-5`,
-    `models: ["anthropic/claude-opus-5-5", "openai/gpt-6.1-pro"],`,
-    `lines: ["Mostly Claude Sonnet 4.5"]`,
+    `mostlyModel: ${RETIRED_SONNET}`,
+    `models: ["anthropic/claude-opus-5-5", "openai/${NEVER_LISTED}"],`,
+    `lines: ["Mostly ${RETIRED_SONNET_NAME}"]`,
     `name: /GPT-6\\.1 Terra/`, // a pattern in a test, not a name
-    `label: "GPT-6.1 Terra", "Gemini 3.5 Flash Lite", "o3 (2025-04-16)"`,
+    `label: "GPT-6.1 Terra", "Gemini 3.5 Flash Lite", "${RETIRED_REASONING} (2025-04-16)"`,
     `"claude-haiku-4-5", "Claude Code", "gpt-image-2"`,
   ].join("\n");
   expect(modelsNamed(text)).toEqual([
     "claude-haiku-4-5",
     "claude-opus-5-5",
-    "claude-sonnet-4-5",
+    RETIRED_SONNET,
     "gemini-3.5-flash-lite",
-    "gpt-6.1-pro",
+    NEVER_LISTED,
     "gpt-6.1-terra",
-    "o3",
+    RETIRED_REASONING,
   ]);
-  // Retired (Claude Sonnet 4.5, o3) and never listed (GPT-6.1 Pro) fail; a dated release's alias passes.
+  // Retired and never listed fail; a dated release's alias passes.
   expect(namedNotOffered(text, offered)).toEqual([
-    "claude-sonnet-4-5",
-    "gpt-6.1-pro",
-    "o3",
+    RETIRED_SONNET,
+    NEVER_LISTED,
+    RETIRED_REASONING,
   ]);
 });

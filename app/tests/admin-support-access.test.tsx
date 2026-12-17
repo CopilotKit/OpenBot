@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { memoryStorage } from "@openbot/shared/browser-storage";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -346,6 +347,58 @@ test("a session that ends by itself (turned off, run out) takes the tab to the e
   expect(
     view.queryByRole("complementary", { name: "Support session" }),
   ).toBeNull();
+});
+
+test("support access's page reads again on a timer only while access is on", () => {
+  // polling-pinned.test.ts: a read on a timer polls only while something moves. While access is
+  // on, its grant runs out on a clock; while it is off nothing moves.
+  const interval = supportAccessQueryOptions().refetchInterval as (query: {
+    state: { data?: typeof ACCESS_ON };
+  }) => number | false;
+  expect(interval({ state: { data: ACCESS_OFF } })).toBe(false);
+  expect(interval({ state: { data: ACCESS_ON } })).toBeGreaterThan(0);
+});
+
+test("a tab writes its support session to storage only when that changes", async () => {
+  // local-storage-writes.test.ts: browser storage is written only when something changes. The bar
+  // notes the session live on every answer, and the entry is noted on every load that carries it.
+  // The tab's sessionStorage, counting its writes: a Storage held in memory, as browser-storage.ts
+  // gives a page whose browser refuses its own, with each setItem written down.
+  const held = memoryStorage();
+  const written: string[] = [];
+  const counted = {
+    get length() {
+      return held.length;
+    },
+    key: (index: number) => held.key(index),
+    getItem: (key: string) => held.getItem(key),
+    setItem: (key: string, value: string) => {
+      if (key === "openbot.support-session") written.push(value);
+      held.setItem(key, value);
+    },
+    removeItem: (key: string) => held.removeItem(key),
+    clear: () => held.clear(),
+  };
+  const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+  Object.defineProperty(window, "sessionStorage", {
+    configurable: true,
+    get: () => counted,
+  });
+  try {
+    session = SESSION_BODY;
+    noteSupportEntry();
+    noteSupportEntry();
+    const view = await draw(SupportSessionBanner);
+    await view.findByRole("complementary", { name: "Support session" });
+    await queryClient.invalidateQueries({ queryKey: ["support-access"] });
+    await settleReactWork();
+    noteSupportSessionLive();
+    noteSupportEntry();
+    expect(written).toEqual(["entered", "live"]);
+  } finally {
+    if (own) Object.defineProperty(window, "sessionStorage", own);
+    else delete (window as { sessionStorage?: Storage }).sessionStorage;
+  }
 });
 
 test("a link that carries the entry by mistake ends nothing: no session, no ended page", async () => {

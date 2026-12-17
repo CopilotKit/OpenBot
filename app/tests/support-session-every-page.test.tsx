@@ -75,6 +75,9 @@ function answer(path: string): Response {
         hostedSignIn: true,
         ssoConfigured: false,
         ssoRequired: false,
+        // Support sessions come with Bot admin (an organization offered it is the only one support
+        // can enter), so its pages are walked as well, open, rather than sent elsewhere.
+        botAdmin: true,
       }),
     );
   if (path === "/api/v2/people/me/organizations")

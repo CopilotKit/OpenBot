@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
+import { NO_BREAK } from "@openbot/shared/time-text";
 import type { BotRoutineRecord } from "@/lib/bot-routines/queries";
-import { midSentence, statusLine, summary } from "@/lib/bot-routines/words";
+import {
+  dayWords,
+  midSentence,
+  nextWords,
+  statusLine,
+  summary,
+} from "@/lib/bot-routines/words";
 
 /**
  * Bot Admin's Routines & triggers puts the server's own phrases (when, the condition, what it does,
@@ -65,7 +72,7 @@ test("a run's reason follows its day: after a comma in the prototype's words, af
       }),
       "America/Los_Angeles",
     ),
-  ).toBe("Skipped Dec 11, the condition was no · Listening");
+  ).toBe(`Skipped Dec${NO_BREAK}11, the condition was no · Listening`);
   expect(
     statusLine(
       item({
@@ -77,7 +84,17 @@ test("a run's reason follows its day: after a comma in the prototype's words, af
       }),
       "America/Los_Angeles",
     ),
-  ).toBe("Failed Dec 12 · Gmail needs reconnecting");
+  ).toBe(`Failed Dec${NO_BREAK}12 · Gmail needs reconnecting`);
+});
+
+test("a day and a time never break inside: a narrow column breaks only between them", () => {
+  // As time-text.ts writes every date and time on a screen (app/tests/time-text.test.ts).
+  expect(dayWords("2026-12-07T17:00:00.000Z", "America/Los_Angeles")).toBe(
+    `Dec${NO_BREAK}7`,
+  );
+  expect(nextWords("2026-12-14T16:00:00.000Z", "America/Los_Angeles")).toBe(
+    `Mon${NO_BREAK}Dec${NO_BREAK}14, 8:00${NO_BREAK}AM`,
+  );
 });
 
 test("a sentence of what it does keeps every name as written", () => {

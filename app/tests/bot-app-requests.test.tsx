@@ -369,7 +369,7 @@ test("Decline opens a note, posts it, and the decided line says everybody who as
   ).toContain("Use Confluence instead.");
   // Nothing left waiting: the empty row says so.
   expect(
-    view.container.querySelector('[data-slot="requests-empty"]'),
+    view.container.querySelector('[data-row="requests-empty"]'),
   ).not.toBeNull();
 });
 

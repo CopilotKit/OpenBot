@@ -62283,6 +62283,7 @@ components:
           $ref: '#/components/schemas/BotLearnedSource'
     EditBotLearnedSkillRequest:
       type: object
+      additionalProperties: false
       required:
         - files
       properties:
@@ -62293,6 +62294,7 @@ components:
           description: The files to replace, each by its path in the skill.
           items:
             type: object
+            additionalProperties: false
             required:
               - path
               - text

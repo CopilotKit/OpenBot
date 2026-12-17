@@ -39,6 +39,7 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
 import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
 import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
@@ -67,6 +68,7 @@ import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
 import { ADDED_RESULT } from "./settings-tool-cards-shared-conversations.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
+import { SUPPORT_CALLS } from "./settings-tool-cards-support.calls";
 import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -811,6 +813,8 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     })),
     ...ACTIVITY_CALLS.map((call) => ({ ...call, state: "done" })),
     ...BOT_FOLDERS_CALLS,
+    ...BOT_ADMIN_INSTRUCTIONS_CALLS,
+    ...SUPPORT_CALLS,
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]

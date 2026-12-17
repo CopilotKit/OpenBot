@@ -1,4 +1,5 @@
 import { botAuditSentence } from "@openbot/shared/audit-words";
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import type {
   BotAuditEntry,
   BotRunTrace,
@@ -73,20 +74,21 @@ export function traceMeta(trace: BotRunTrace, now = new Date()): string {
 export function whenWords(iso: string, now = new Date()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const time = formatTime(at, { hour: "numeric", minute: "2-digit" }, "en-US");
   const day = (date: Date) => date.toDateString();
   if (day(at) === day(now)) return `Today ${time}`;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (day(at) === day(yesterday)) return `Yesterday ${time}`;
-  return `${at.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  })}, ${time}`;
+  return `${formatDate(
+    at,
+    {
+      month: "short",
+      day: "numeric",
+      ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    },
+    "en-US",
+  )}, ${time}`;
 }
 
 /** A step's kind in words, as the prototype labels it. */

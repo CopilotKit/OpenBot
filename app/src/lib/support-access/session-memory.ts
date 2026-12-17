@@ -30,7 +30,9 @@ function read(): SupportSessionMemory {
   }
 }
 
+/** Written only when it changes: the bar notes `live` on every answer the server gives. */
 function write(value: "entered" | "live" | null): void {
+  if (read() === value) return;
   try {
     if (value === null) sessionStore().removeItem(KEY);
     else sessionStore().setItem(KEY, value);

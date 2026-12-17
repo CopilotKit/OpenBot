@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { getListBotRoutinesAndTriggersResponseMock } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
 import type {
   BotRoutineOrTrigger,
@@ -293,7 +294,7 @@ const SCREENS: Screen[] = [
           name: `Run history of ${name}`,
         });
         await history.getByText(own).waitFor();
-        expect(await history.getByText(other).count()).toBe(0);
+        await expectSettled(() => history.getByText(other).count()).toBe(0);
       }
     },
   },
@@ -457,9 +458,9 @@ describe.skipIf(!asked)("Bot Admin's Routines & triggers, and its card", () => {
                 outside: [],
               });
               if (screen.name === "bot-admin-routines-cards")
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  CALLS.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(CALLS.filter((call) => call.state !== "waiting").length);
             } finally {
               await page.close();
             }

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
@@ -273,8 +274,8 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             await restyle(page);
             await shot("open");
             // Only what the server returned for this conversation.
-            expect(
-              await models.locator("[data-slot=model-name]").allTextContents(),
+            await expectSettled(() =>
+              models.locator("[data-slot=model-name]").allTextContents(),
             ).toEqual(["GPT-6 Sol", "GPT-5.5"]);
             expect(catalogueReads).toEqual([CONVERSATION]);
 
@@ -288,7 +289,7 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             await restyle(page);
             await shot("refused");
             // The toast keeps to the window.
-            const box = await said.boundingBox();
+            const box = await steadyBox(said);
             expect(box).not.toBeNull();
             if (box) {
               expect(box.x).toBeGreaterThanOrEqual(-0.5);
@@ -300,8 +301,8 @@ describe.skipIf(!asked)("a Bot conversation's model picker", () => {
             step = "opening the picker again";
             await page.getByRole("combobox", { name: /^Model:/ }).click();
             await models.getByRole("option").first().waitFor();
-            expect(
-              await models.locator("[data-slot=model-name]").allTextContents(),
+            await expectSettled(() =>
+              models.locator("[data-slot=model-name]").allTextContents(),
             ).toEqual(["GPT-5.5"]);
             expect(
               await page.evaluate(
