@@ -1519,6 +1519,13 @@ export const DecideConversationApprovalResponse = zod
           .describe(
             "When the Bot stops taking an answer. After it, the approval can only be denied.",
           ),
+        afterMessageId: zod
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "The conversation's last message when the Bot paused, so a screen draws the pause right after it, answered or not. Missing when the server doesn't know it.",
+          ),
       })
       .optional()
       .describe(
@@ -2148,6 +2155,13 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "When the Bot stops taking an answer. After it, the approval can only be denied.",
+                    ),
+                  afterMessageId: zod
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe(
+                      "The conversation's last message when the Bot paused, so a screen draws the pause right after it, answered or not. Missing when the server doesn't know it.",
                     ),
                 })
                 .optional()

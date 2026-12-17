@@ -42601,6 +42601,10 @@ components:
           type: string
           format: date-time
           description: When the Bot stops taking an answer. After it, the approval can only be denied.
+        afterMessageId:
+          type: string
+          minLength: 1
+          description: The conversation's last message when the Bot paused, so a screen draws the pause right after it, answered or not. Missing when the server doesn't know it.
     Approval:
       type: object
       description: One action a Bot asked a person about before running it.
