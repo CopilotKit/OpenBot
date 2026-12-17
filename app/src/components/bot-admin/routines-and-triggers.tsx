@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
+import { OnlyIfMenu } from "@/components/bot-admin/only-if-menu";
 import {
   PostsInMenu,
   TestRoutineButton,
@@ -473,9 +474,39 @@ function Details({
     : startsOnEvent(item)
       ? eventPhrase(item.when)
       : item.when;
+  // Only if, for a routine an app event starts: the condition in words, how it's checked, and Change.
+  const onlyIf: [string, ReactNode][] =
+    detail && startedBy
+      ? [
+          [
+            "Only if",
+            <span
+              className="flex flex-wrap items-start justify-between gap-2"
+              key="only-if"
+            >
+              <span className="flex min-w-0 flex-col" data-only-if="">
+                <span className="break-words">
+                  {detail.onlyIf?.words ?? "Every event"}
+                </span>
+                {detail.onlyIf ? (
+                  <span
+                    className="text-muted-foreground text-xs"
+                    data-checked-by={detail.onlyIf.checkedBy}
+                  >
+                    {detail.onlyIf.checkedByWords}
+                  </span>
+                ) : null}
+              </span>
+              <OnlyIfMenu botId={botId} routine={detail} />
+            </span>,
+          ],
+        ]
+      : item.onlyIf
+        ? [["Only if", item.onlyIf]]
+        : [];
   const rows: [string, ReactNode][] = [
     [startedBy || startsOnEvent(item) ? "When" : "Runs", when],
-    ...(item.onlyIf ? [["Only if", item.onlyIf] as [string, string]] : []),
+    ...onlyIf,
     ...(does ? [["Then", does] as [string, string]] : []),
     ...(item.partOf ? [["Part of", item.partOf.name] as [string, string]] : []),
     ...(detail ? [["Bot", RUNS_AS_BOT] as [string, string]] : []),

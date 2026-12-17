@@ -101,8 +101,13 @@ export function RoutineTestResult({
         <AlertTitle>{testedWhen(test)}</AlertTitle>
         <AlertDescription className="flex flex-col gap-1">
           {test.input ? <span>{test.input}</span> : null}
-          {test.gate.words ? <span>{test.gate.words}</span> : null}
-          <span>{previewWords(test)}</span>
+          {test.gate.words ? (
+            <span data-gate={test.gate.answer}>{test.gate.words}</span>
+          ) : null}
+          {/* Its condition said no: it stopped there, so nothing was posted, not even a preview. */}
+          {test.status === "succeeded" ? (
+            <span>{previewWords(test)}</span>
+          ) : null}
           {simulated ? <span data-simulated-writes="">{simulated}</span> : null}
           <OpenConversation id={test.conversationId} />
         </AlertDescription>

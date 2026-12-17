@@ -527,6 +527,36 @@ A Bot can set one up when asked, with `build_bot_routine`: list the events the B
 and make a trigger from one of them. Making one asks on the approval card every time, showing the
 routine, paused, and what starts it.
 
+### Run it only for some events: Only if (Bot Admin)
+
+A routine an app event starts can have a condition, so it runs only for the events that meet it:
+"Only if the subject contains redline". Each event is checked before its run starts; one that doesn't
+meet it is a skipped run, and nothing else happens: no conversation, nothing the Bot reads.
+
+1. Open the routine on **Routines & triggers**. **Only if** sits under **When**, and reads "Every
+   event" until you set one.
+2. Press **Change** beside it, and choose how it's checked:
+   - **A rule** (the default): a field of the event, how it compares (contains, is, starts with, is
+     one of, is set, and their opposites) and a value, such as **subject** contains **redline**.
+     Add up to 10 rules; every one must match. Case is ignored, and a field inside another is
+     written with a dot, such as **sender.email**. A rule is exact and costs nothing.
+   - **Let the Bot decide**, for a condition a rule can't say, such as "the email is about a
+     contract". The Bot gives one quick yes or no on the event alone, before the run, and apart from
+     it. If it can't answer within 5 seconds, the event doesn't run, and the run says so.
+3. Press **Save**. Saving asks on the approval card every time, showing the condition before and
+   after. **Remove condition** runs it on every event again.
+
+**Only if** then says the condition in words, with how it's checked beneath. The status line and the
+run history mark a skipped run Skipped, with why ("the condition was no: the subject doesn't contain
+redline"); one the Bot couldn't check is marked Failed, and doesn't count toward the fatigue rule.
+**Test** checks the condition on your newest item first, and the result gives its answer: yes and it
+ran, or no and a real run would stop there.
+
+A routine on a schedule has no Only if: it runs every time it's due, and its instruction can say
+what to do when there's nothing to act on. A Bot can set or remove the condition when asked, with
+`build_bot_routine`'s change, on the same approval card. Moving a Bot to another server keeps its
+routines' conditions.
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the

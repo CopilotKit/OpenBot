@@ -283,9 +283,73 @@ export const EVENT_CALLS: Call[] = [
   },
 ];
 
+/** The Gmail trigger with its Only if set: a rule on the event, as `updateBotRoutine` answers it. */
+export const WITH_ONLY_IF: BotRoutineDetail = {
+  ...FROM_EVENT,
+  item: { ...FROM_EVENT.item, onlyIf: 'Subject contains "redline"' },
+  onlyIf: {
+    words: 'Subject contains "redline"',
+    checkedBy: "rule",
+    checkedByWords: "Checked by a rule. Exact, and costs nothing.",
+    rules: [{ field: "subject", operator: "contains", value: "redline" }],
+  },
+};
+
+export const ONLY_IF_CHANGE = {
+  summary: `Change when "${FROM_EVENT.item.name}" on Sales desk runs`,
+  before: { routine: FROM_EVENT },
+  after: { routine: WITH_ONLY_IF },
+  changes: [
+    {
+      label: "Only if",
+      before: "None",
+      after: 'Subject contains "redline" (checked by a rule)',
+    },
+  ],
+  bot: SALES_DESK,
+};
+
+const ONLY_IF_ARGS = {
+  action: "change",
+  botId: BOT,
+  routineId: FROM_EVENT.item.id,
+  onlyIf: {
+    checkedBy: "rule",
+    rules: [{ field: "subject", operator: "contains", value: "redline" }],
+  },
+};
+
+/**
+ * An Only if set on the Gmail trigger: waiting on the person, with the condition before and after,
+ * then saved, the routine showing it. A conversation of its own.
+ */
+export const ONLY_IF_CALLS: Call[] = [
+  {
+    id: "call-build-routine-only-if-waiting",
+    ask: "Only run the email routine when the subject says redline.",
+    tool: "build_bot_routine",
+    args: ONLY_IF_ARGS,
+    change: ONLY_IF_CHANGE,
+    state: "waiting",
+  },
+  {
+    id: "call-build-routine-only-if-done",
+    ask: "Yes.",
+    tool: "build_bot_routine",
+    args: ONLY_IF_ARGS,
+    state: "done",
+    result: ranResult({
+      botId: BOT,
+      screens: ROUTINES,
+      routine: WITH_ONLY_IF,
+      ...ONLY_IF_CHANGE,
+    }),
+  },
+];
+
 /** The approvals waiting, as the approvals inbox serves them. */
 export function waitingRequests(): unknown[] {
-  return [...CALLS, ...EVENT_CALLS]
+  return [...CALLS, ...EVENT_CALLS, ...ONLY_IF_CALLS]
     .filter((call) => call.state === "waiting")
     .map((call) => ({
       id: `approval-${call.id}`,

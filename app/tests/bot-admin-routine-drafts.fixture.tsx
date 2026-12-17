@@ -20,6 +20,7 @@ import {
   CALLS,
   type Call,
   EVENT_CALLS,
+  ONLY_IF_CALLS,
 } from "./settings-tool-cards-build-bot-routine.calls";
 
 /**
@@ -105,6 +106,11 @@ const router = createRouter({
       getParentRoute: () => rootRoute,
       path: "/conversation/build-bot-routine-events",
       component: () => <Cards calls={EVENT_CALLS} />,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/conversation/build-bot-routine-only-if",
+      component: () => <Cards calls={ONLY_IF_CALLS} />,
     }),
   ]),
 });
