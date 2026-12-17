@@ -18,6 +18,7 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { BotPauses } from "@/components/approvals/inline-approval";
+import { anchoredIn } from "@/components/channels/pause-anchors";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
   ANSWER_PROMPT,
@@ -4808,7 +4809,10 @@ export function ChannelChat({
                  * same card as any approval, where the turn ended. A pause about a tool call is
                  * drawn at that call instead.
                  */}
-                <BotPauses threadId={channel.threadId} />
+                <BotPauses
+                  anchored={anchoredIn(transcript)}
+                  threadId={channel.threadId}
+                />
                 {/*
                  * The same, from a server that doesn't hold a Bot's pause: answered from this page,
                  * as the next run's `resume`. A pause the server holds is marked as its own and is

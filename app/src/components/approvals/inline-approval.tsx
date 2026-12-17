@@ -113,10 +113,11 @@ const TONE: Record<ApprovalDecision, Tone> = {
  * conversation those were all elsewhere and its answered lines never showed. The conversation's own
  * list reaches back past them. Where both hold a request, the inbox's copy is the newer.
  */
-function useRequestsHere(): ApprovalRequest[] {
+function useRequestsHere(thread?: string): ApprovalRequest[] {
   const inbox = useQuery(approvalQueueOptions());
-  // The conversation this is drawn in, where it is drawn in one.
-  const threadId = useCopilotChatConfiguration()?.threadId;
+  // The conversation this is drawn in, where it is drawn in one, or the one named.
+  const configured = useCopilotChatConfiguration()?.threadId;
+  const threadId = thread ?? configured;
   const here = useQuery({
     ...conversationApprovalsQueryOptions(threadId ?? ""),
     enabled: Boolean(threadId),
@@ -550,14 +551,25 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * Answered here, its card folds into the answer and stays while the server carries the conversation
  * on; once that turn is over (`completed`), the Bot's reply says what came of it.
  */
-export function BotPauses({ threadId }: { threadId: string }) {
-  const requests = useRequestsHere();
+export function BotPauses({
+  threadId,
+  anchored = () => false,
+}: {
+  threadId: string;
+  /**
+   * Whether the transcript holds the message a pause names (`afterMessageId`): it draws that pause
+   * there, answered or not (`AnchoredPauses`), and this leaves it alone.
+   */
+  anchored?: (afterMessageId: string | undefined) => boolean;
+}) {
+  const requests = useRequestsHere(threadId);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const asked = requests.filter(
     (request) =>
       request.interrupt &&
       !request.action.toolCallId &&
-      request.action.threadId === threadId,
+      request.action.threadId === threadId &&
+      !anchored(request.interrupt.afterMessageId),
   );
   const waiting = asked.filter((request) => request.status === "pending");
   useEffect(() => {
@@ -580,6 +592,38 @@ export function BotPauses({ threadId }: { threadId: string }) {
           key={request.id}
           requestId={request.id}
         />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The conversation's pauses that name the message they followed (`afterMessageId`), waiting or
+ * answered, for the transcript to draw each right after that message (`pauseRowsOf`), as an answered
+ * tool approval stays at its call. Read from the conversation's own approvals, which keep the ones
+ * already decided, so a pause answered before the page was opened is still drawn, folded with its
+ * answer.
+ */
+export function useAnchoredPauses(
+  threadId: string | undefined,
+): { id: string; afterMessageId: string }[] {
+  const requests = useRequestsHere(threadId);
+  if (!threadId) return [];
+  return requests.flatMap((request) =>
+    request.interrupt?.afterMessageId &&
+    !request.action.toolCallId &&
+    request.action.threadId === threadId
+      ? [{ id: request.id, afterMessageId: request.interrupt.afterMessageId }]
+      : [],
+  );
+}
+
+/** The pauses drawn under one row of the transcript, in the order they were asked. */
+export function AnchoredPauses({ ids }: { ids: readonly string[] }) {
+  return (
+    <div className="flex flex-col gap-2" data-slot="bot-pauses">
+      {ids.map((id) => (
+        <InlineApproval fallback={null} key={id} requestId={id} />
       ))}
     </div>
   );

@@ -119,9 +119,10 @@ beforeAll(() => {
           new NativeResponse(null, { status: 404 })
         );
       }
+      // The inbox lists what waits; the conversation's own list keeps what was decided too.
       const inbox = approvalInboxResponse(url.pathname, {
         enabled: true,
-        requests,
+        requests: requests.filter((request) => request.status === "pending"),
         questions: [],
       });
       if (inbox) return inbox;
@@ -547,6 +548,71 @@ test("opened again, the pause is drawn again from the server's list", async () =
   const again = mounting();
   const card = await cardIn(again);
   expect(card.getByRole("form", { name: "Which report?" })).toBeTruthy();
+});
+
+/** The Bot's message the run ended on when it paused, and the turn the conversation went on with. */
+const asking = {
+  id: "a-ask",
+  role: "assistant",
+  content: "I can start the report once I know which quarter it covers.",
+} satisfies Message;
+const wentOn = [
+  { id: "u2", role: "user", content: "Thanks. Now draft the cover note." },
+  { id: "a-done", role: "assistant", content: "Here is the cover note." },
+] satisfies Message[];
+
+/** Where a drawn pause sits: the transcript row it is drawn in. */
+const rowOf = (element: Element | null) =>
+  element?.closest("[data-message-id]")?.getAttribute("data-message-id");
+
+test("a waiting pause sits right after the message it followed, and only there", async () => {
+  reset();
+  messages = [ask, asking];
+  interrupts = [held(reportForm.id, "input_required", "pause-form")];
+  requests = [
+    pauseApproval("pause-form", { ...reportForm, afterMessageId: "a-ask" }),
+  ];
+  const view = mounting();
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(rowOf(card)).toBe("a-ask");
+  expect(
+    view.getAllByRole("region", { name: "Waiting for your approval" }),
+  ).toHaveLength(1);
+});
+
+test("opened again after it was answered, a pause stays folded where it was asked", async () => {
+  reset();
+  // The conversation went on after the answer; the pause is long decided.
+  messages = [ask, asking, ...wentOn];
+  requests = [
+    {
+      ...pauseApproval("pause-form", {
+        ...reportForm,
+        afterMessageId: "a-ask",
+      }),
+      status: "completed",
+      decision: "allow_once",
+      decidedAt: "2026-12-17T09:02:00.000Z",
+      completedAt: "2026-12-17T09:03:00.000Z",
+    },
+  ];
+  const view = mounting();
+  await view.findByText("Here is the cover note.");
+  await waitFor(() =>
+    expect(
+      view.container.querySelectorAll('[data-slot="decision-card"]'),
+    ).toHaveLength(1),
+  );
+  const drawn = view.container.querySelector('[data-slot="decision-card"]');
+  // Under the message it followed, not at the end of the conversation.
+  expect(rowOf(drawn)).toBe("a-ask");
+  // Answered: folded, nothing left to answer.
+  expect(
+    view.queryByRole("region", { name: "Waiting for your approval" }),
+  ).toBeNull();
+  expect(drawn?.querySelectorAll('input[type="radio"]')).toHaveLength(0);
 });
 
 test("a server that doesn't hold the pause still gets the notice that answers it from here", async () => {

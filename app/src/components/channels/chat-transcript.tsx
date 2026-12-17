@@ -52,7 +52,12 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  AnchoredPauses,
+  InlineApproval,
+  useAnchoredPauses,
+} from "@/components/approvals/inline-approval";
+import { pauseRowsOf } from "@/components/channels/pause-anchors";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import {
   BrowserWaitContext,
@@ -3825,6 +3830,31 @@ export function ChatTranscript({
     close();
   }
   /*
+   * A Bot's pauses that name the message they followed, waiting or answered, under the row that
+   * draws that message (`pauseRowsOf`): the line its turn's work folded into, or the subtask list it
+   * joined, where it was drawn in one.
+   */
+  const anchoredPauses = useAnchoredPauses(threadId);
+  const pausesUnder = pauseRowsOf(
+    messages,
+    items,
+    (item) => {
+      if (folds.inside.has(item.id))
+        for (const work of folds.at.values())
+          if (work.rows.some((row) => row.item.id === item.id)) return work.id;
+      if (inSubtaskList.has(item.id))
+        for (const [first, list] of subtaskLists)
+          if (
+            list.kind === "tools" &&
+            item.kind === "tools" &&
+            item.steps.every((step) => list.steps.includes(step))
+          )
+            return first;
+      return item.id;
+    },
+    anchoredPauses,
+  );
+  /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
    * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
@@ -4713,6 +4743,11 @@ export function ChatTranscript({
               threadId={threadId}
             />
           ) : null}
+          {pausesUnder.has(work.id) ? (
+            <div className="mt-2">
+              <AnchoredPauses ids={pausesUnder.get(work.id) ?? []} />
+            </div>
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
@@ -4793,6 +4828,12 @@ export function ChatTranscript({
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
             />
+          </div>
+        ) : null}
+        {pausesUnder.has(item.id) ? (
+          // Inside the row it follows, as the refusal above is, for the same reason.
+          <div className="mt-2">
+            <AnchoredPauses ids={pausesUnder.get(item.id) ?? []} />
           </div>
         ) : null}
       </MessageScrollerItem>
