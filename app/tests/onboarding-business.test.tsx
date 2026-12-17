@@ -97,6 +97,7 @@ test("the Business offer keeps the workspace with the prism behind it", async ()
   expect(workspace.closest("[inert]")).not.toBeNull();
   expect(workspace.textContent).toContain("Your first app");
   expect(workspace.textContent).toContain("Activity");
+  expect(workspace.textContent).not.toContain("Your OpenBot, so far");
   expect(workspace.textContent).not.toContain("OpenBot for Business");
   const light = workspace.querySelector(
     "[data-business-art] canvas",

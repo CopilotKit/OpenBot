@@ -82,22 +82,19 @@ export function WorkspacePreview({
       className={cn(
         "absolute inset-0 flex flex-col gap-4 overflow-hidden",
         backdrop
-          ? "pt-10 pl-12 xl:pt-14 xl:pl-16"
+          ? "pt-20 pl-12 xl:pt-24 xl:pl-16"
           : "onboarding-preview-backdrop pt-6 pl-8 xl:pl-10",
       )}
       data-workspace-preview=""
     >
       {backdrop}
-      <p
-        className={cn(
-          "relative text-sm text-muted-foreground",
-          backdrop ? "w-fit rounded-md bg-background px-2 py-1" : "pr-24",
-        )}
-      >
-        {example
-          ? `What your ${product} does (an example)`
-          : `Your ${product}, so far`}
-      </p>
+      {!backdrop && (
+        <p className="pr-24 text-sm text-muted-foreground">
+          {example
+            ? `What your ${product} does (an example)`
+            : `Your ${product}, so far`}
+        </p>
+      )}
       {/* Maintain the cropped app window on the desktop half, even as the parent gets narrower. */}
       <Card className="relative flex w-[108%] min-w-lg flex-1 flex-col overflow-hidden rounded-none rounded-tl-lg border-r-0 border-b-0">
         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
