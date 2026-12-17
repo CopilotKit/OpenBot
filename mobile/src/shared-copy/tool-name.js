@@ -7219,6 +7219,8 @@ function settingsAsk(tool, args, target) {
       }[String(asked)] ?? "change support access";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
+    case "manage_bot_model_gateway":
+      return modelGatewayAsk(asked, botNamed(target));
     case "manage_bot_sharing": {
       const bot = botNamed(target) || "a Bot";
       return asked === "set_for" ? `change someone's sharing on ${bot}` : `change ${bot === "a Bot" ? "a Bot's" : `${bot}'s`} sharing`;
@@ -7608,6 +7610,17 @@ function shareBotAsk(action, name) {
       return `stop pinning ${bot} on a team's Bots lists`;
     default:
       return `change who can use ${bot}`;
+  }
+}
+function modelGatewayAsk(action, name) {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "turn_on":
+      return `let ${bot} use this OpenBot's models`;
+    case "turn_off":
+      return `stop ${bot} using this OpenBot's models`;
+    default:
+      return `change whether ${bot} uses this OpenBot's models`;
   }
 }
 var INTERNAL_ARGS = new Set([

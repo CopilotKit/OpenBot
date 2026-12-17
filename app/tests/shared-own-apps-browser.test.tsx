@@ -1,14 +1,15 @@
-import { afterAll, describe, expect } from "bun:test";
+import { afterAll, describe } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { ME_PATH, meBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -330,17 +331,15 @@ describe.skipIf(!asked)(
         test(`Marcus reads his own answer with Share with the chat and Keep to me, and nobody's card but his, in ${engine}, ${theme}`, async () => {
           const page = await open(engine, theme, MARCUS);
           await page.getByText("the venue moved to Pier 9.").waitFor();
-          expect(
-            await page
-              .getByRole("button", { name: "Share with the chat" })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Share with the chat" }).count(),
           ).toBe(1);
-          expect(
-            await page.getByRole("button", { name: "Keep to me" }).count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Keep to me" }).count(),
           ).toBe(1);
           // Priya's connect card is hers alone.
-          expect(
-            await page.getByText(/Connect your own Google Calendar/).count(),
+          await expectSettled(() =>
+            page.getByText(/Connect your own Google Calendar/).count(),
           ).toBe(0);
           await shoot(page, `asker-marcus-${engine}-${theme}`);
         }, 60_000);
@@ -352,7 +351,7 @@ describe.skipIf(!asked)(
               "Ada answered Marcus Lee from their own Gmail. Only Marcus Lee sees it.",
             )
             .waitFor();
-          expect(await page.getByText("Pier 9").count()).toBe(0);
+          await expectSettled(() => page.getByText("Pier 9").count()).toBe(0);
           await page
             .getByText(/Connect your own Google Calendar account/)
             .waitFor();
