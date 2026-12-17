@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CHILD_PORT: &str = "OPENBOT_NATIVE_TEST_CHILD_PORT";
+const CHILD_SECONDARY_PORT: &str = "OPENBOT_NATIVE_TEST_CHILD_SECONDARY_PORT";
+const CHILD_OUTBOUND_PORT: &str = "OPENBOT_NATIVE_TEST_CHILD_OUTBOUND_PORT";
 
 struct PrivateRoot(PathBuf);
 
@@ -35,6 +37,15 @@ fn fixture_listens_until_terminated() {
         return;
     };
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
+    if let Ok(port) = std::env::var(CHILD_SECONDARY_PORT) {
+        let secondary =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
+        thread::spawn(move || serve_fixture(secondary));
+    }
+    serve_fixture(listener);
+}
+
+fn serve_fixture(listener: TcpListener) {
     for stream in listener.incoming() {
         let mut stream = stream.unwrap();
         let mut request = [0; 1024];
@@ -44,6 +55,115 @@ fn fixture_listens_until_terminated() {
                 .unwrap();
         }
     }
+}
+
+#[test]
+fn recorder_secondary_listener_is_verified_before_use() {
+    let root = PrivateRoot::new();
+    let primary = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let secondary = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let primary_port = primary.local_addr().unwrap().port();
+    let secondary_address = secondary.local_addr().unwrap();
+    drop(primary);
+    drop(secondary);
+    let mut owner = start_fixture_at(&root, primary_port, Some(secondary_address.port())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    assert_eq!(
+        owner
+            .open_owned_secondary_connection(deadline)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotConnected
+    );
+    let foreign = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let foreign_port = foreign.local_addr().unwrap().port();
+    let observer = thread::spawn(move || {
+        let (mut stream, _) = foreign.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+    });
+    assert_eq!(
+        owner
+            .register_secondary_listener(foreign_port, Instant::now() + Duration::from_secs(1))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    observer.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    owner
+        .register_secondary_listener(secondary_address.port(), deadline)
+        .unwrap();
+    let stream = owner.open_owned_secondary_connection(deadline).unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), secondary_address);
+    owner.stop().unwrap();
+}
+
+#[test]
+fn fixture_outbound_peer() {
+    let Ok(port) = std::env::var(CHILD_OUTBOUND_PORT) else {
+        return;
+    };
+    let mut stream =
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(8)))
+        .unwrap();
+    let _ = stream.read(&mut [0]);
+}
+
+#[test]
+fn recorder_outbound_peer_requires_the_exact_live_child_connection() {
+    let front = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    front.set_nonblocking(true).unwrap();
+    let SocketAddr::V4(address) = front.local_addr().unwrap() else {
+        unreachable!()
+    };
+    let module = module_path!().split_once("::").unwrap().1;
+    let mut owner = OwnedChild {
+        child: Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::fixture_outbound_peer")])
+            .env_clear()
+            .env(CHILD_OUTBOUND_PORT, address.port().to_string())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+        address,
+        secondary_address: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let (accepted, peer) = loop {
+        match front.accept() {
+            Ok(connection) => break connection,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                pause_until(deadline).unwrap()
+            }
+            Err(error) => panic!("could not accept the child: {error}"),
+        }
+    };
+    let local = accepted.local_addr().unwrap();
+    owner.verify_outbound_peer(peer, local, deadline).unwrap();
+    let foreign = TcpStream::connect(local).unwrap();
+    let (_, peer_of_foreign) = front.accept().unwrap();
+    assert_ne!(peer_of_foreign, peer);
+    assert_eq!(
+        owner
+            .verify_outbound_peer(peer_of_foreign, local, deadline)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    drop(foreign);
+    owner.stop().unwrap();
+    assert_eq!(
+        owner
+            .verify_outbound_peer(peer, local, deadline)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::ConnectionAborted
+    );
 }
 
 #[test]
@@ -92,6 +212,7 @@ fn foreign_peer_winning_the_bind_race_never_receives_a_readiness_request() {
     let mut owner = OwnedChild {
         child: Command::new("/bin/sleep").arg("30").spawn().unwrap(),
         address,
+        secondary_address: None,
     };
     let result = owner.open_owned_connection(Instant::now() + Duration::from_secs(2));
     assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::TimedOut));
@@ -182,7 +303,19 @@ fn packaged_rustfs_passes_owned_readiness_and_reaps() {
 }
 
 fn start_fixture(root: &PrivateRoot, port: u16) -> io::Result<OwnedChild> {
+    start_fixture_at(root, port, None)
+}
+
+fn start_fixture_at(
+    root: &PrivateRoot,
+    port: u16,
+    secondary: Option<u16>,
+) -> io::Result<OwnedChild> {
     let module = module_path!().split_once("::").unwrap().1;
+    let mut env = vec![(CHILD_PORT.into(), port.to_string().into())];
+    if let Some(secondary) = secondary {
+        env.push((CHILD_SECONDARY_PORT.into(), secondary.to_string().into()));
+    }
     OwnedChild::launch(Launch {
         executable: &std::env::current_exe()?.canonicalize()?,
         directory: &root.0,
@@ -191,7 +324,7 @@ fn start_fixture(root: &PrivateRoot, port: u16) -> io::Result<OwnedChild> {
             format!("{module}::fixture_listens_until_terminated").into(),
             "--nocapture".into(),
         ],
-        env: &[(CHILD_PORT.into(), port.to_string().into())],
+        env: &env,
         port,
         health_path: "/health",
         timeout: Duration::from_secs(5),

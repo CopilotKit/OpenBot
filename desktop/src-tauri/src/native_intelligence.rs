@@ -1,5 +1,8 @@
 //! The verified Self-Contained adapter owns only its direct PostgreSQL and Intelligence children.
 
+#[path = "native_recorder.rs"]
+pub(super) mod recorder;
+
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
     native_openbot::OpenBot,
@@ -14,6 +17,7 @@ use openbot_desktop_lib::{
     problem::Problem,
     quiet, vault,
 };
+use recorder::{RecorderEndpoint, RecorderRelay};
 use serde_json::{json, Value};
 use std::{
     ffi::{OsStr, OsString},
@@ -23,7 +27,7 @@ use std::{
     os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -44,7 +48,8 @@ pub(super) fn free_port() -> Result<u16, Problem> {
 
 pub(super) struct Intelligence {
     openbot: Option<OpenBot>,
-    api: OwnedChild,
+    recorder: Option<RecorderRelay>,
+    api: Arc<Mutex<OwnedChild>>,
     postgres: Postgres,
     _lock: File,
     report: Report,
@@ -54,6 +59,20 @@ pub(super) struct Intelligence {
 
 impl Intelligence {
     pub(super) fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        Self::launch_selected(profile, root, false)
+    }
+
+    pub(super) fn launch_with_recorder(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+        let marker = profile.verified_resource("computer-vm/recorder-runtime", false)?;
+        if profile.provider_name() != "embedded-postgres"
+            || fs::read(marker).map_err(lifecycle)? != b"recorder-vnext-trajectory-v1\n"
+        {
+            return Err(lifecycle("Unsupported native Recorder profile."));
+        }
+        Self::launch_selected(profile, root, true)
+    }
+
+    fn launch_selected(profile: &Profile, root: &Path, recorder: bool) -> Result<Self, Problem> {
         let id = installation_id(root, profile)?.ok_or_else(|| {
             Problem::refusal("Prepare the native installation before importing a license.")
         })?;
@@ -144,6 +163,12 @@ impl Intelligence {
             return Err(lifecycle("Unsafe native Intelligence object directory."));
         }
         let port = free_port()?;
+        let capture_port = recorder.then(free_port).transpose()?;
+        if capture_port == Some(port) {
+            return Err(lifecycle(
+                "Could not reserve distinct native Intelligence ports.",
+            ));
+        }
         let origin = format!("http://127.0.0.1:{port}");
         let mut env = vec![
             pair("PATH", "/usr/bin:/bin"),
@@ -155,7 +180,10 @@ impl Intelligence {
             pair("INTELLIGENCE_SCALE_ENABLED", "false"),
             pair("APP_API_WORKER_CHILD_BUN_PATH", &bun),
             pair("APP_API_STOP_BUDGET_MS", "60000"),
-            pair("APP_API_SOCKETS_ENABLED", "false"),
+            pair(
+                "APP_API_SOCKETS_ENABLED",
+                if recorder { "true" } else { "false" },
+            ),
             pair("APP_DASHBOARD_ENABLED", "false"),
             pair("AUTH_COOKIE_SECURE", "false"),
             pair("AUTH_TRUST_HOST", "true"),
@@ -167,6 +195,14 @@ impl Intelligence {
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
         ];
+        if let Some(capture_port) = capture_port {
+            env.extend([
+                pair("APP_API_SOCKET_PORT", capture_port.to_string()),
+                pair("LEARNING_RUNTIME_ENABLED", "true"),
+                pair("LEARNING_ENABLED", "true"),
+                pair("APP_API_LEARNING_MODEL_CONFIGURED", "false"),
+            ]);
+        }
         // Use the native verifier's restricted capability. The temporary environment is
         // private to this launch and never stored in the installation or under OpenBot's env.
         let mut credentials = Command::new(&api_path);
@@ -188,6 +224,14 @@ impl Intelligence {
         .map_err(|error| lifecycle(format!("Owned Intelligence listener: {error}")))?;
         drop(env);
         prove_active_entitlement(&mut api, &key, &license.organization_id)?;
+        if let Some(capture_port) = capture_port {
+            api.register_secondary_listener(capture_port, Instant::now() + Duration::from_secs(15))
+                .map_err(lifecycle)?;
+        }
+        let api = Arc::new(Mutex::new(api));
+        let recorder = recorder
+            .then(|| RecorderRelay::start(api.clone()).map_err(lifecycle))
+            .transpose()?;
         let report = Report {
             outcome: Outcome::Completed,
             stack: Some(Stack {
@@ -218,6 +262,7 @@ impl Intelligence {
         };
         Ok(Self {
             openbot: None,
+            recorder,
             api,
             postgres,
             _lock: lock,
@@ -228,8 +273,16 @@ impl Intelligence {
     }
 
     pub(super) fn report(&mut self) -> Result<Report, Problem> {
-        prove_active_entitlement(&mut self.api, &self.project_key, &self.organization)?;
+        prove_active_entitlement(
+            &mut self.api.lock().unwrap(),
+            &self.project_key,
+            &self.organization,
+        )?;
         Ok(self.report.clone())
+    }
+
+    pub(super) fn recorder_endpoint(&self) -> Option<RecorderEndpoint> {
+        self.recorder.as_ref().map(RecorderRelay::endpoint)
     }
 
     pub(super) fn stop(&mut self) -> Result<Report, Problem> {
@@ -237,7 +290,8 @@ impl Intelligence {
             openbot.stop()?;
             self.openbot.take();
         }
-        self.api.stop().map_err(lifecycle)?;
+        self.recorder.take();
+        self.api.lock().unwrap().stop().map_err(lifecycle)?;
         self.postgres.stop()?;
         let mut report = self.report.clone();
         report.readiness = Readiness::Stopped;

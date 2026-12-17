@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -34,6 +34,7 @@ pub struct Launch<'a> {
 pub struct OwnedChild {
     child: Child,
     address: SocketAddrV4,
+    secondary_address: Option<SocketAddrV4>,
 }
 
 impl OwnedChild {
@@ -66,6 +67,7 @@ impl OwnedChild {
         let mut owned = Self {
             child: command.spawn()?,
             address,
+            secondary_address: None,
         };
         let registration = register(owned.child.id(), deadline)?;
         loop {
@@ -81,19 +83,66 @@ impl OwnedChild {
     /// Every sensitive request needs a newly verified socket, or must reuse this verified socket.
     /// This check does not authorize a later browser navigation to the same port.
     pub fn open_owned_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
+        self.connect_owned(self.address, deadline)
+    }
+
+    /// Register a second literal loopback listener only after verifying that this child owns it.
+    pub fn register_secondary_listener(&mut self, port: u16, deadline: Instant) -> io::Result<()> {
+        if port == 0 || port == self.address.port() || self.secondary_address.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid secondary native listener",
+            ));
+        }
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        self.connect_owned(address, deadline)?;
+        self.secondary_address = Some(address);
+        Ok(())
+    }
+
+    /// Verify each socket independently, even after the secondary listener has been registered.
+    pub fn open_owned_secondary_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
+        let address = self.secondary_address.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotConnected, "no secondary native listener")
+        })?;
+        self.connect_owned(address, deadline)
+    }
+
+    /// Confirm that this child opened the exact connection a local listener already accepted.
+    pub fn verify_outbound_peer(
+        &mut self,
+        peer: SocketAddr,
+        local: SocketAddr,
+        deadline: Instant,
+    ) -> io::Result<()> {
+        let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        };
+        if *peer.ip() != Ipv4Addr::LOCALHOST || *local.ip() != Ipv4Addr::LOCALHOST {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.assert_running()?;
+        let expected = format!("n{peer}->{local}");
+        let sockets = tcp_names(self.child.id(), peer.port(), remaining(deadline)?)?;
+        if !sockets.lines().any(|line| line == expected) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.assert_running()
+    }
+
+    fn connect_owned(&mut self, address: SocketAddrV4, deadline: Instant) -> io::Result<TcpStream> {
         loop {
             self.assert_running()?;
             let timeout = remaining(deadline)?.min(POLL_SOCKET);
-            match TcpStream::connect_timeout(&self.address.into(), timeout) {
+            match TcpStream::connect_timeout(&address.into(), timeout) {
                 Ok(stream) => {
                     let client = stream.local_addr()?;
-                    let expected = format!("n{}->{client}", self.address);
-                    let literal_listener = format!("n{}", self.address);
+                    let expected = format!("n{address}->{client}");
+                    let literal_listener = format!("n{address}");
                     let candidate_deadline = deadline.min(Instant::now() + VERIFY_CONNECTION);
                     while let Ok(timeout) = remaining(candidate_deadline) {
                         self.assert_running()?;
-                        let sockets = match tcp_names(self.child.id(), self.address.port(), timeout)
-                        {
+                        let sockets = match tcp_names(self.child.id(), address.port(), timeout) {
                             Ok(sockets) => sockets,
                             Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
                             Err(error) => return Err(error),
