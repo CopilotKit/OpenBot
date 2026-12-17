@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { engineCapabilities } from "../agent-langgraph-ts/src/capabilities.ts";
 
 setDefaultTimeout(15_000);
 
@@ -113,4 +114,15 @@ test("OpenBot's Claude Agent SDK harness declares what it does, as any Bot can",
   expect(
     firstColumn(section("Capabilities your endpoint can declare")),
   ).toContain("openbot.searchesOwnTools");
+});
+
+test("OpenBot's own engine starts calls early only by declaring it, as any Bot can", () => {
+  // The engine never answers a call to OpenBot's tools itself, so it says so the way any Bot does,
+  // and OpenBot gives it no early start any other way.
+  expect(engineCapabilities().custom).toMatchObject({
+    "openbot.clientExecutedTools": { version: 1 },
+  });
+  expect(
+    firstColumn(section("Capabilities your endpoint can declare")),
+  ).toContain("openbot.clientExecutedTools");
 });
