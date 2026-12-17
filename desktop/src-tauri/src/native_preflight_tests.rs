@@ -23,7 +23,7 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
         let command = bin.join(engine);
         fs::write(
             &command,
-            "#!/usr/bin/ruby\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'), 'a') { |log| log.puts ([$PROGRAM_NAME] + ARGV).join(' ') }\nexit 1\n",
+            "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'), 'a') { |log| log.puts ([$PROGRAM_NAME] + ARGV).join(' ') }\nexit 1\n",
         )
         .unwrap();
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
