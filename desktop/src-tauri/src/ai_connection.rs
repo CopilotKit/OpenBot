@@ -1030,15 +1030,21 @@ mod tests {
         assert_eq!(record()["accessToken"], "sk-ant-oat01-synthetic-third");
 
         // Off the plan: taken back, at a change in the app and at a Start on another connection.
-        // Settling goes on to the Bot's container, which this folder has none of, and fails there;
-        // the sign-in is taken back before that, whatever happens to the Bot.
+        // Settling goes on to the Bot's container, through an engine connection that isn't there,
+        // so it fails there on every machine, with or without a container engine running (on Linux
+        // CI Docker runs, and removing a Bot that isn't there would succeed). The sign-in is taken
+        // back before that, whatever happens to the Bot.
+        let nowhere = Address::new(
+            crate::engine::Engine::Podman,
+            Some("openbot-test-no-such-connection".into()),
+        );
         let to_a_key = Change {
             provider: "anthropic".into(),
             login: "api-key".into(),
             model: None,
             endpoint_host: None,
         };
-        assert!(settle(&engine, &root, &to_a_key).is_err());
+        assert!(settle(&nowhere, &root, &to_a_key).is_err());
         assert_eq!(record(), serde_json::json!({}));
         hand_over_claude_sign_in_at_start(&root, &on_the_plan).unwrap();
         let on_a_key = ModelCredential::Anthropic {
