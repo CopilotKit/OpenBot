@@ -31,7 +31,9 @@ dashes show your progress through the screens that apply to you.
    **Continue**, or write and send your own task. OpenBot opens the new conversation with the Bot
    at work.
 
-You can sign out during setup and resume where you left off.
+When you move between setup screens with the keyboard, focus follows the new screen. On OpenBot
+Cloud, **Back** from the agreement returns focus to **Get started**. You can sign out during setup
+and resume where you left off.
 
 ## Home
 

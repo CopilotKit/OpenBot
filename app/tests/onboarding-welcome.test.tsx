@@ -106,6 +106,9 @@ test("Get started reveals the unchecked agreement with the same example", async 
   expect(view.queryByRole("checkbox")).toBeNull();
   const preview = view.container.querySelector("[data-workspace-preview]");
   fireEvent.click(await view.findByRole("button", { name: "Get started" }));
+  expect(document.activeElement).toBe(
+    await view.findByRole("heading", { name: "Before you get started" }),
+  );
   const box = await view.findByRole("checkbox");
   expect(box.getAttribute("aria-checked")).toBe("false");
   expect(view.container.querySelector("[data-workspace-preview]")).toBe(
@@ -114,6 +117,9 @@ test("Get started reveals the unchecked agreement with the same example", async 
   await view.findByText(PROMISE);
   fireEvent.click(box);
   fireEvent.click(view.getByRole("button", { name: "Back" }));
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: "Get started" }),
+  );
   fireEvent.click(await view.findByRole("button", { name: "Get started" }));
   expect((await view.findByRole("checkbox")).getAttribute("aria-checked")).toBe(
     "false",
@@ -205,4 +211,5 @@ test("Get started is usable on the first frame with motion enabled", async () =>
   const view = open("/onboarding?step=welcome", "never");
   const button = await view.findByRole("button", { name: "Get started" });
   expect(button.closest("[inert]")).toBeNull();
+  expect(button.closest('[style*="opacity: 0"]')).toBeNull();
 });

@@ -15,7 +15,7 @@ import {
   STEP_LEAVING,
   Stage,
 } from "@/components/onboarding/stage";
-import { StepHeading, StepReveal } from "@/components/onboarding/step-content";
+import { StepHeading } from "@/components/onboarding/step-content";
 import { WelcomeContent } from "@/components/onboarding/welcome-content";
 import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
 import { Button } from "@/components/ui/button";
@@ -93,6 +93,9 @@ function TermsScreen() {
   // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
   const [showAgreement, setShowAgreement] = React.useState(false);
   const [pressed, setPressed] = React.useState(false);
+  const startButton = React.useRef<HTMLButtonElement>(null);
+  const agreementHeading = React.useRef<HTMLHeadingElement>(null);
+  const moved = React.useRef(false);
 
   const agreed = terms.data?.acceptanceNeeded === false;
   const leaving = agreed && pressed;
@@ -133,6 +136,11 @@ function TermsScreen() {
     firstAnswer.current = Boolean(terms.data.accepted);
   const changed = firstAnswer.current ?? false;
   const welcome = !changed && !showAgreement && !terms.isError;
+  React.useLayoutEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    (welcome ? startButton : agreementHeading).current?.focus();
+  }, [welcome]);
 
   if (terms.isPending || (agreed && !pressed)) return null;
 
@@ -185,6 +193,7 @@ function TermsScreen() {
         {!changed && !failed && (
           <Button
             onClick={() => {
+              moved.current = true;
               setAgreedTo(null);
               accept.reset();
               setShowAgreement(false);
@@ -225,15 +234,22 @@ function TermsScreen() {
     >
       <Stage panel={changed ? null : <WorkspacePreview example />}>
         {welcome ? (
-          <WelcomeContent onStart={() => setShowAgreement(true)} />
+          <WelcomeContent
+            onStart={() => {
+              moved.current = true;
+              setShowAgreement(true);
+            }}
+            startRef={startButton}
+          />
         ) : (
           <div className="flex flex-col gap-6">
             <StepHeading
+              headingRef={agreementHeading}
               title={
                 changed ? "The terms have changed" : "Before you get started"
               }
             />
-            <StepReveal delay={0.1}>{card}</StepReveal>
+            {card}
             {!changed && !failed && (
               <p className="text-sm text-muted-foreground">
                 We'll never sell your data or use it for training purposes.

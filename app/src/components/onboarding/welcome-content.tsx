@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { IconApps, IconClock, IconInbox } from "@/components/icons";
 import { ItemMedia } from "@/components/ui/item";
 import { appConfig } from "@/lib/generated/application-config";
@@ -27,9 +28,11 @@ const examples = [
 export function WelcomeContent({
   onStart,
   dataLocation,
+  startRef,
 }: {
   onStart: () => void;
   dataLocation?: string;
+  startRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <div className="flex flex-col gap-8">
@@ -58,15 +61,14 @@ export function WelcomeContent({
           </li>
         ))}
       </ul>
-      <StepReveal
-        className="flex flex-wrap items-center gap-x-4 gap-y-2"
-        delay={0.36}
-      >
-        <StepContinue onClick={onStart}>Get started</StepContinue>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <StepContinue onClick={onStart} ref={startRef}>
+          Get started
+        </StepContinue>
         {dataLocation && (
           <p className="text-sm text-muted-foreground">{dataLocation}</p>
         )}
-      </StepReveal>
+      </div>
     </div>
   );
 }

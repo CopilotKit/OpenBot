@@ -257,20 +257,12 @@ const REVEAL_IN = { opacity: 1, y: 0, filter: "blur(0px)" };
 const REVEAL_NEXT_MS = 700;
 
 /**
- * A screen of onboarding (a step, and the terms before the first step) leaves in 0.3s, rising 8px
- * into a 4px blur, and the next comes in over 0.5s from 12px below: the prototype's.
+ * The terms screen fades out once consent has been saved.
  */
 export const STEP_FADE_MS = 300;
-export const STEP_ENTER_S = 0.5;
 export const STEP_LEAVING = {
   opacity: 0,
   y: -8,
-  scale: 0.985,
-  filter: "blur(4px)",
-};
-export const STEP_COMING = {
-  opacity: 0,
-  y: 12,
   scale: 0.985,
   filter: "blur(4px)",
 };

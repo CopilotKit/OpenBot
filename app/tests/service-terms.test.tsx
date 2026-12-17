@@ -494,6 +494,38 @@ describe.concurrent("where agreeing to the terms goes on to", () => {
 describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
   endWaitsAfterAll();
   for (const engine of engines)
+    test(`keyboard focus follows Welcome and the agreement, in ${engine}`, async () => {
+      const page = await open(
+        "/",
+        new FakeServer("toAgree"),
+        engine,
+        "dark",
+        PHONE,
+        "no-preference",
+      );
+      try {
+        await heading(page, "Welcome to OpenBot");
+        const start = page.getByRole("button", { name: "Get started" });
+        await start.focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(() => page.locator(":focus").textContent()).toBe(
+          "Before you get started",
+        );
+        await page.keyboard.press("Tab");
+        await expectSettled(() =>
+          agree(page).evaluate((box) => box === document.activeElement),
+        ).toBe(true);
+        await page.getByRole("button", { name: "Back" }).focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(() =>
+          start.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
     test(`a new person agrees before anything else, then onboarding follows, in ${engine}`, async () => {
       const server = new FakeServer("toAgree");
       const page = await open("/settings", server, engine, "light", WIDE);

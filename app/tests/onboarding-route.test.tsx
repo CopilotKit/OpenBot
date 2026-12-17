@@ -28,6 +28,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
+import { atStep, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -195,6 +196,23 @@ test("browser Back goes to the step before, not out of onboarding", async () => 
   await onStep(view, "apps");
   act(() => view.history.back());
   await onStep(view, "about");
+});
+
+test("keyboard focus follows the active setup step during rapid navigation", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=about", { motion: true });
+  const next = await view.findByRole("button", { name: "Continue" });
+  next.focus();
+  fireEvent.click(next);
+  await atStep(view, "apps");
+  const heading = view.getByRole("heading", { level: 1 });
+  expect(heading.closest('[data-onboarding-step="apps"]')).not.toBeNull();
+  expect(document.activeElement).toBe(heading);
+  fireEvent.click(view.getByRole("button", { name: "Back" }));
+  await atStep(view, "about");
+  expect(document.activeElement).toBe(
+    view.getByRole("heading", { name: "Tell us about yourself" }),
+  );
 });
 
 test("a reload stays on the step in the address", async () => {

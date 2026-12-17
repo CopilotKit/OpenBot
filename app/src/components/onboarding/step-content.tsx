@@ -1,5 +1,5 @@
 import { motion, useReducedMotionConfig } from "motion/react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { IconArrowRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -36,10 +36,12 @@ export function StepHeading({
   title,
   lead,
   large = false,
+  headingRef,
 }: {
   title: string;
   lead?: string;
   large?: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <StepReveal
@@ -48,7 +50,7 @@ export function StepHeading({
         large ? "text-3xl sm:text-4xl" : "text-2xl",
       )}
     >
-      <h1 className="inline font-medium">
+      <h1 className="inline font-medium" ref={headingRef} tabIndex={-1}>
         {title}
         {lead && !/[.?!]$/.test(title) && <span aria-hidden>.</span>}
       </h1>

@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
@@ -16,16 +16,7 @@ import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { SetupContext } from "@/components/onboarding/setup-context";
-import {
-  FollowSystemMotion,
-  SETTLE_EASE,
-  STEP_COMING,
-  STEP_ENTER_S,
-  STEP_FADE_MS,
-  STEP_HERE,
-  STEP_LEAVING,
-  Stage,
-} from "@/components/onboarding/stage";
+import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { useSetupActivity } from "@/components/onboarding/use-setup-activity";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
@@ -262,6 +253,16 @@ function OnboardingSteps({
   const saved = reachable(stepForNumber(me.data?.onboarding?.step));
   const current: StepId = asked ?? saved ?? ids[0] ?? "about";
   const next = search.next;
+  const previous = React.useRef(current);
+  const activeScreen = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (previous.current === current) return;
+    previous.current = current;
+    const screen = activeScreen.current;
+    const heading = screen?.querySelector<HTMLElement>('h1[tabindex="-1"]');
+    // First task has its own timed introduction. Focus its frame until the greeting appears.
+    (heading ?? screen)?.focus();
+  }, [current]);
 
   React.useEffect(() => {
     if (asked !== undefined && asked === search.step) return;
@@ -383,13 +384,6 @@ function OnboardingSteps({
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >
-        {/*
-         * ONE STEP AT A TIME, AS IN THE PROTOTYPE: the step on screen fades out, then the next
-         * comes in. Never a cut, and never two at once. With "reduce motion" the change is at once.
-         *
-         * The first step comes in too. Not `initial={false}`: that would stop every animation
-         * inside the first step as well, and its heading would be drawn whole, not word by word.
-         */}
         <SetupContext.Provider
           value={{
             step: current,
@@ -401,29 +395,17 @@ function OnboardingSteps({
             confirmNotifications: () => setNotificationsConfirmed(true),
           }}
         >
-          <AnimatePresence mode="wait">
-            <motion.div
-              animate={{
-                ...STEP_HERE,
-                transition: reduced
-                  ? { duration: 0 }
-                  : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
-              }}
-              className="flex flex-1 flex-col"
-              data-onboarding-step={current}
-              exit={{
-                ...STEP_LEAVING,
-                transition: reduced
-                  ? { duration: 0 }
-                  : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
-              }}
-              inert={leaving}
-              initial={STEP_COMING}
-              key={current}
-            >
-              {screen}
-            </motion.div>
-          </AnimatePresence>
+          {/* Swap screens with the URL. Motion inside the new step can play without holding focus or Back on the previous step. */}
+          <div
+            className="flex flex-1 flex-col"
+            data-onboarding-step={current}
+            inert={leaving}
+            key={current}
+            ref={activeScreen}
+            tabIndex={-1}
+          >
+            {screen}
+          </div>
         </SetupContext.Provider>
         {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
         <PageSignOut />
