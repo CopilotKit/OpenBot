@@ -20,8 +20,6 @@ import type {
 import type {
   AddBotConnectorHeaders,
   BotConnector,
-  BotConnectorAccountConflictResponse,
-  BotConnectorAccountInput,
   BotConnectorConflictResponse,
   BotConnectorInput,
   BotConnectorLevelsInput,
@@ -37,7 +35,6 @@ import type {
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
-  UpdateBotConnectorAccountHeaders,
   UpdateBotConnectorLevelsHeaders,
 } from "../model";
 
@@ -911,175 +908,6 @@ export const useUpdateBotConnectorLevels = <
 > => {
   return useMutation(
     getUpdateBotConnectorLevelsMutationOptions(options),
-    queryClient,
-  );
-};
-export const getUpdateBotConnectorAccountUrl = (
-  organizationId: string,
-  botId: string,
-  appId: string,
-) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/connectors/${encodeURIComponent(String(appId))}/account`;
-};
-
-/**
- * Pick, for this Bot only, whether its calls to the app use each person's own account or the account the organization connected for everybody, or follow the organization's setting again. The change holds from the Bot's very next call. Shared needs a shared account the organization has connected. Only the Bot's owner, a Bot admin or an organization admin may change it. Recorded on the audit trail, before and after.
- * @summary Pick whose account a Bot uses for an app
- */
-export const updateBotConnectorAccount = async (
-  organizationId: string,
-  botId: string,
-  appId: string,
-  botConnectorAccountInput: BotConnectorAccountInput,
-  headers: UpdateBotConnectorAccountHeaders,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<BotConnector> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<BotConnector>(
-    getUpdateBotConnectorAccountUrl(organizationId, botId, appId),
-    {
-      ...options,
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(botConnectorAccountInput),
-    },
-  );
-};
-
-export const getUpdateBotConnectorAccountMutationKey = () =>
-  ["updateBotConnectorAccount"] as const;
-
-export const getUpdateBotConnectorAccountMutationOptions = <
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotConnectorsForbiddenResponse
-    | BotConnectorNotFoundResponse
-    | BotConnectorAccountConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateBotConnectorAccount>>,
-    TError,
-    UpdateBotConnectorAccountMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiRequest>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateBotConnectorAccount>>,
-  TError,
-  UpdateBotConnectorAccountMutationVariables,
-  TContext
-> => {
-  const mutationKey = getUpdateBotConnectorAccountMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateBotConnectorAccount>>,
-    UpdateBotConnectorAccountMutationVariables
-  > = (props) => {
-    const { organizationId, botId, appId, data, headers } = props ?? {};
-
-    return updateBotConnectorAccount(
-      organizationId,
-      botId,
-      appId,
-      data,
-      headers,
-      requestOptions,
-    );
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type UpdateBotConnectorAccountMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateBotConnectorAccount>>
->;
-export type UpdateBotConnectorAccountMutationBody = BotConnectorAccountInput;
-export type UpdateBotConnectorAccountMutationError =
-  | InvalidRequestResponse
-  | UnauthenticatedResponse
-  | BotConnectorsForbiddenResponse
-  | BotConnectorNotFoundResponse
-  | BotConnectorAccountConflictResponse
-  | TooManyRequestsResponse
-  | ServerErrorResponse
-  | UnexpectedErrorResponse;
-export type UpdateBotConnectorAccountMutationVariables = {
-  organizationId: string;
-  botId: string;
-  appId: string;
-  data: BotConnectorAccountInput;
-  headers: UpdateBotConnectorAccountHeaders;
-};
-
-/**
- * @summary Pick whose account a Bot uses for an app
- */
-export const useUpdateBotConnectorAccount = <
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotConnectorsForbiddenResponse
-    | BotConnectorNotFoundResponse
-    | BotConnectorAccountConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateBotConnectorAccount>>,
-      TError,
-      UpdateBotConnectorAccountMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateBotConnectorAccount>>,
-  TError,
-  UpdateBotConnectorAccountMutationVariables,
-  TContext
-> => {
-  return useMutation(
-    getUpdateBotConnectorAccountMutationOptions(options),
     queryClient,
   );
 };

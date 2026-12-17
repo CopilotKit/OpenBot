@@ -79,16 +79,8 @@ export const ListBotConnectorsResponse = zod.object({
           .object({
             mode: zod
               .string()
-              .describe("The account this Bot's calls to the app use now."),
-            chosen: zod
-              .boolean()
               .describe(
-                "This Bot picked its account mode. False while it follows the organization's setting.",
-              ),
-            organizationMode: zod
-              .string()
-              .describe(
-                "The organization's setting for the app, which a Bot that hasn't picked follows.",
+                "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
               ),
             setUpBy: zod
               .union([
@@ -102,9 +94,7 @@ export const ListBotConnectorsResponse = zod.object({
                 "Who connected the shared account, where it is shared and that is known. Null otherwise.",
               ),
           })
-          .describe(
-            "Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.",
-          ),
+          .describe("Whose account the app's actions use."),
         counts: zod
           .object({
             total: zod
@@ -194,16 +184,8 @@ export const AddBotConnectorResponse = zod
       .object({
         mode: zod
           .string()
-          .describe("The account this Bot's calls to the app use now."),
-        chosen: zod
-          .boolean()
           .describe(
-            "This Bot picked its account mode. False while it follows the organization's setting.",
-          ),
-        organizationMode: zod
-          .string()
-          .describe(
-            "The organization's setting for the app, which a Bot that hasn't picked follows.",
+            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
           ),
         setUpBy: zod
           .union([
@@ -217,9 +199,7 @@ export const AddBotConnectorResponse = zod
             "Who connected the shared account, where it is shared and that is known. Null otherwise.",
           ),
       })
-      .describe(
-        "Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.",
-      ),
+      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(addBotConnectorResponseOneCountsTotalMin),
@@ -352,16 +332,8 @@ export const GetBotConnectorResponse = zod
       .object({
         mode: zod
           .string()
-          .describe("The account this Bot's calls to the app use now."),
-        chosen: zod
-          .boolean()
           .describe(
-            "This Bot picked its account mode. False while it follows the organization's setting.",
-          ),
-        organizationMode: zod
-          .string()
-          .describe(
-            "The organization's setting for the app, which a Bot that hasn't picked follows.",
+            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
           ),
         setUpBy: zod
           .union([
@@ -375,9 +347,7 @@ export const GetBotConnectorResponse = zod
             "Who connected the shared account, where it is shared and that is known. Null otherwise.",
           ),
       })
-      .describe(
-        "Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.",
-      ),
+      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(getBotConnectorResponseOneCountsTotalMin),
@@ -546,16 +516,8 @@ export const UpdateBotConnectorLevelsResponse = zod
       .object({
         mode: zod
           .string()
-          .describe("The account this Bot's calls to the app use now."),
-        chosen: zod
-          .boolean()
           .describe(
-            "This Bot picked its account mode. False while it follows the organization's setting.",
-          ),
-        organizationMode: zod
-          .string()
-          .describe(
-            "The organization's setting for the app, which a Bot that hasn't picked follows.",
+            "personal: each person's own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don't know as personal.",
           ),
         setUpBy: zod
           .union([
@@ -569,9 +531,7 @@ export const UpdateBotConnectorLevelsResponse = zod
             "Who connected the shared account, where it is shared and that is known. Null otherwise.",
           ),
       })
-      .describe(
-        "Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.",
-      ),
+      .describe("Whose account the app's actions use."),
     counts: zod
       .object({
         total: zod.int().min(updateBotConnectorLevelsResponseOneCountsTotalMin),
@@ -579,188 +539,6 @@ export const UpdateBotConnectorLevelsResponse = zod
         askFirst: zod
           .int()
           .min(updateBotConnectorLevelsResponseOneCountsAskFirstMin),
-      })
-      .describe(
-        "How many of the app's actions the Bot may use: total actions the app offers, on (allowed or ask), and askFirst (ask) among them, with the organization's own level applied.",
-      ),
-  })
-  .describe("One app on a Bot, without its actions.")
-  .and(
-    zod.object({
-      actions: zod
-        .array(
-          zod
-            .object({
-              action: zod
-                .string()
-                .min(1)
-                .describe(
-                  "The action's name in the app, such as GMAIL_SEND_EMAIL.",
-                ),
-              ref: zod
-                .string()
-                .min(1)
-                .describe(
-                  "The action as approval rules name it, <app id>/<action name>.",
-                ),
-              description: zod
-                .string()
-                .describe("What the action does, in the app's own words."),
-              group: zod
-                .string()
-                .describe(
-                  "Read: the action only reads. Write: it changes something, sends or deletes. Read a value you don't know as write.",
-                ),
-              level: zod
-                .string()
-                .describe(
-                  "A level as the server answers it. Read a value you don't know as off.",
-                ),
-              defaultLevel: zod
-                .string()
-                .describe(
-                  "The level OpenBot gives this action when its app is newly added to a Bot: reads and ordinary changes allowed; sending, sharing, publishing, paying and sign-in or security changes ask; deleting off.",
-                ),
-              chosen: zod
-                .boolean()
-                .describe(
-                  "A level is set for this action on this Bot. False for an action whose level carries on from before Bot Admin: allowed where the Bot was given the action, off where it wasn't. Nothing a Bot already does changes until somebody sets a level.",
-                ),
-              organizationLevel: zod
-                .union([
-                  zod
-                    .string()
-                    .describe(
-                      "A level as the server answers it. Read a value you don't know as off.",
-                    ),
-                  zod.null(),
-                ])
-                .describe(
-                  "What an admin set for this action for every Bot, where it is ask or off. Null where the organization leaves it to each Bot.",
-                ),
-              effectiveLevel: zod
-                .string()
-                .describe(
-                  "A level as the server answers it. Read a value you don't know as off.",
-                ),
-            })
-            .describe("One action of an app, as a Bot has it."),
-        )
-        .describe("Reads first, then writes, each in the app's own order."),
-      canChange: zod
-        .boolean()
-        .describe(
-          "The caller may change the levels: the Bot's owner, a Bot admin or an organization admin.",
-        ),
-    }),
-  )
-  .describe("One app on a Bot, with every action it offers now.");
-
-/**
- * Pick, for this Bot only, whether its calls to the app use each person's own account or the account the organization connected for everybody, or follow the organization's setting again. The change holds from the Bot's very next call. Shared needs a shared account the organization has connected. Only the Bot's owner, a Bot admin or an organization admin may change it. Recorded on the audit trail, before and after.
- * @summary Pick whose account a Bot uses for an app
- */
-
-export const updateBotConnectorAccountPathBotIdRegExp = new RegExp("\\S");
-export const updateBotConnectorAccountPathAppIdMax = 200;
-
-export const updateBotConnectorAccountPathAppIdRegExp = new RegExp("\\S");
-
-export const UpdateBotConnectorAccountParams = zod.object({
-  organizationId: zod
-    .string()
-    .min(1)
-    .describe(
-      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
-    ),
-  botId: zod
-    .string()
-    .min(1)
-    .regex(updateBotConnectorAccountPathBotIdRegExp)
-    .describe("The Bot's id."),
-  appId: zod
-    .string()
-    .min(1)
-    .max(updateBotConnectorAccountPathAppIdMax)
-    .regex(updateBotConnectorAccountPathAppIdRegExp)
-    .describe(
-      "The app's id, as listApps answers it. Percent-encode it in the path.",
-    ),
-});
-
-export const updateBotConnectorAccountHeaderIdempotencyKeyMax = 128;
-
-export const UpdateBotConnectorAccountHeader = zod.object({
-  "Idempotency-Key": zod
-    .string()
-    .min(1)
-    .max(updateBotConnectorAccountHeaderIdempotencyKeyMax)
-    .describe(
-      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
-    ),
-});
-
-export const UpdateBotConnectorAccountBody = zod.object({
-  mode: zod
-    .enum(["personal", "shared", "default"])
-    .describe(
-      "personal: each person uses their own account on this Bot. shared: this Bot uses the account the organization connected for everybody. default: follow the organization's setting again.",
-    ),
-});
-
-export const updateBotConnectorAccountResponseOneCountsTotalMin = 0;
-
-export const updateBotConnectorAccountResponseOneCountsOnMin = 0;
-
-export const updateBotConnectorAccountResponseOneCountsAskFirstMin = 0;
-
-export const UpdateBotConnectorAccountResponse = zod
-  .object({
-    appId: zod.string().min(1),
-    title: zod.string().describe("The app's own name, such as HubSpot."),
-    logo: zod.string().nullable(),
-    description: zod
-      .string()
-      .describe("What the app is, in a line. Empty where nothing is known."),
-    account: zod
-      .object({
-        mode: zod
-          .string()
-          .describe("The account this Bot's calls to the app use now."),
-        chosen: zod
-          .boolean()
-          .describe(
-            "This Bot picked its account mode. False while it follows the organization's setting.",
-          ),
-        organizationMode: zod
-          .string()
-          .describe(
-            "The organization's setting for the app, which a Bot that hasn't picked follows.",
-          ),
-        setUpBy: zod
-          .union([
-            zod.object({
-              id: zod.string().min(1),
-              name: zod.string(),
-            }),
-            zod.null(),
-          ])
-          .describe(
-            "Who connected the shared account, where it is shared and that is known. Null otherwise.",
-          ),
-      })
-      .describe(
-        "Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.",
-      ),
-    counts: zod
-      .object({
-        total: zod
-          .int()
-          .min(updateBotConnectorAccountResponseOneCountsTotalMin),
-        on: zod.int().min(updateBotConnectorAccountResponseOneCountsOnMin),
-        askFirst: zod
-          .int()
-          .min(updateBotConnectorAccountResponseOneCountsAskFirstMin),
       })
       .describe(
         "How many of the app's actions the Bot may use: total actions the app offers, on (allowed or ask), and askFirst (ask) among them, with the organization's own level applied.",

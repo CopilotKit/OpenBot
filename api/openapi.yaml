@@ -10523,66 +10523,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/account:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-      - $ref: '#/components/parameters/AppId'
-    put:
-      tags:
-        - Bot connectors
-      operationId: updateBotConnectorAccount
-      summary: Pick whose account a Bot uses for an app
-      description: Pick, for this Bot only, whether its calls to the app use each person's own account or the account the organization connected for everybody, or follow the organization's setting again. The change holds from the Bot's very next call. Shared needs a shared account the organization has connected. Only the Bot's owner, a Bot admin or an organization admin may change it. Recorded on the audit trail, before and after.
-      security:
-        - webSession: []
-        - appOAuth:
-            - bot-grants:write
-        - apiKey: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BotConnectorAccountInput'
-            examples:
-              shared:
-                summary: This Bot uses the organization's shared account.
-                value:
-                  mode: shared
-      responses:
-        '200':
-          description: The connector, as the Bot has it now.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BotConnector'
-              examples:
-                hubspot:
-                  $ref: '#/components/examples/BotConnectorExample'
-        '400':
-          $ref: '#/components/responses/InvalidRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotConnectorsForbidden'
-        '404':
-          $ref: '#/components/responses/BotConnectorNotFound'
-        '409':
-          $ref: '#/components/responses/BotConnectorAccountConflict'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/app-access-requests:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -46708,13 +46648,6 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
-    BotConnectorAccountMode:
-      type: string
-      description: 'personal: each person''s own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don''t know as personal.'
-      x-extensible-enum:
-        - personal
-        - shared
-        - none
     BotConnectorPerson:
       type: object
       required:
@@ -46728,22 +46661,18 @@ components:
           type: string
     BotConnectorAccount:
       type: object
-      description: Whose account the app's actions use on this Bot. Each Bot may pick; a Bot that hasn't picked follows the organization's setting for the app.
+      description: Whose account the app's actions use.
       required:
         - mode
-        - chosen
-        - organizationMode
         - setUpBy
       properties:
         mode:
-          description: The account this Bot's calls to the app use now.
-          $ref: '#/components/schemas/BotConnectorAccountMode'
-        chosen:
-          type: boolean
-          description: This Bot picked its account mode. False while it follows the organization's setting.
-        organizationMode:
-          description: The organization's setting for the app, which a Bot that hasn't picked follows.
-          $ref: '#/components/schemas/BotConnectorAccountMode'
+          type: string
+          description: 'personal: each person''s own account. shared: one account the organization connected for everybody. none: the app needs no account. Read a value you don''t know as personal.'
+          x-extensible-enum:
+            - personal
+            - shared
+            - none
         setUpBy:
           description: Who connected the shared account, where it is shared and that is known. Null otherwise.
           oneOf:
@@ -46926,19 +46855,6 @@ components:
           maxItems: 500
           items:
             $ref: '#/components/schemas/BotConnectorLevelChange'
-    BotConnectorAccountInput:
-      type: object
-      additionalProperties: false
-      required:
-        - mode
-      properties:
-        mode:
-          type: string
-          description: 'personal: each person uses their own account on this Bot. shared: this Bot uses the account the organization connected for everybody. default: follow the organization''s setting again.'
-          enum:
-            - personal
-            - shared
-            - default
     AppAccessRequestPage:
       type: object
       required:
@@ -67976,7 +67892,7 @@ components:
             botAdminOff:
               value:
                 type: https://open.bot/errors/bot-admin-off
-                title: Bot Admin isn't on here.
+                title: Bot Admin isn't available.
                 status: 403
                 detail: Bot Admin isn't available to you.
                 code: BOT_ADMIN_OFF
@@ -68066,27 +67982,6 @@ components:
                 detail: HubSpot has no action called HUBSPOT_FLY.
                 code: INVALID_REQUEST
                 category: validation
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    BotConnectorAccountConflict:
-      description: 'The account can''t be picked: shared was asked for and the organization hasn''t connected a shared account for the app, the app needs no account, or the request repeats an Idempotency-Key with a different body.'
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            noSharedAccount:
-              value:
-                type: https://open.bot/errors/shared-account-missing
-                title: No shared account.
-                status: 409
-                detail: Nobody has connected a shared HubSpot account for this organization yet.
-                code: SHARED_ACCOUNT_MISSING
-                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -77282,8 +77177,6 @@ components:
             description: Read and draft email
             account:
               mode: personal
-              chosen: false
-              organizationMode: personal
               setUpBy: null
             counts:
               total: 5
@@ -77295,8 +77188,6 @@ components:
             description: Call recordings and transcripts
             account:
               mode: shared
-              chosen: true
-              organizationMode: personal
               setUpBy:
                 id: user_maya
                 name: Maya Chen
@@ -77313,8 +77204,6 @@ components:
         description: Read and draft email
         account:
           mode: personal
-          chosen: false
-          organizationMode: personal
           setUpBy: null
         counts:
           total: 3
