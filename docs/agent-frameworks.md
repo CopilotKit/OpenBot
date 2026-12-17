@@ -21,15 +21,20 @@ Every run starts `messages` with a system message with the id `standing-role:<bo
 Bot is, the same in every conversation.
 
 The conversation's instructions come at the front of the person's first message, between
-`<conversation_instructions>` and `</conversation_instructions>`: OpenBot's working rules, your
-organization's instructions for every Bot, the Bot's role, and the person's own, each only when
-there are some. They are said again only on a message where they changed, with a line saying they
-replace the earlier ones. Claude Code sends its CLAUDE.md files the same way, in the first user
-message rather than the system prompt. Your framework owns your agent's system prompt, and OpenBot's
-rules play the part of a CLAUDE.md file. Every adapter hands the person's message to its model, so a
-Bot whose adapter drops system messages still gets its rules, role and instructions. The
-organization's and the person's instructions also still come as the AG-UI context entries
-`OpenBot organization instructions` and `OpenBot person instructions`.
+`<conversation_instructions>` and `</conversation_instructions>`: your organization's instructions
+for every Bot, the Bot's role, and the person's own, each only when there are some. They are said
+again only on a message where they changed, with a line saying they replace the earlier ones. Every
+adapter hands the person's message to its model, so a Bot whose adapter drops system messages still
+gets its role and instructions. The organization's and the person's instructions also still come as
+the AG-UI context entries `OpenBot organization instructions` and `OpenBot person instructions`.
+
+OpenBot's working rules come in a user message of their own just before the person's first message,
+between `<openbot_working_rules>` and `</openbot_working_rules>`, and again only before a message
+where they changed. Claude Code sends its CLAUDE.md files the same way, as a block of their own in the
+first user message rather than in the system prompt. Your framework owns your agent's system prompt,
+and OpenBot's rules play the part of a CLAUDE.md file. They are kept apart from the person's message
+so it stays short: some adapters fail on a long first message. An adapter that hands its model only
+the newest message never passes them on, so hand your model the whole conversation if you can.
 
 The guidance on the apps and tools the Bot may use, when it has any, comes on the person's message,
 after their words, between `<your_tools>` and `</your_tools>`. It is said on the first message of
