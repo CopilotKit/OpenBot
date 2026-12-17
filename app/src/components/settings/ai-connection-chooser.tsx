@@ -399,6 +399,37 @@ function loginLabel(login: AiConnectionLogin): string {
   }
 }
 
+const ONBOARDING_PROVIDER_NAMES: Partial<Record<AiConnectionProvider, string>> =
+  {
+    openai: "ChatGPT",
+    anthropic: "Claude",
+    google: "Gemini",
+  };
+
+function onboardingProviderName(provider: AiProvider): string {
+  return ONBOARDING_PROVIDER_NAMES[provider.id] ?? provider.name;
+}
+
+function onboardingMethod(provider: AiProvider, login: AiConnectionLogin) {
+  switch (login) {
+    case "plan":
+      return {
+        title: `Sign in with your ${signInWords(provider.id, login)}`,
+        description: "Your Bots run within your plan’s usage limits.",
+      };
+    case "oauth":
+      return {
+        title: `Sign in with your ${onboardingProviderName(provider)} account`,
+        description: "Approve access so your Bots can use your account.",
+      };
+    default:
+      return {
+        title: loginLabel(login),
+        description: "API usage is billed to your developer account.",
+      };
+  }
+}
+
 const NO_SIGN_INS: readonly string[] = [];
 
 /** The ways in this chooser offers for a provider. */
@@ -1200,16 +1231,7 @@ export function ChooseConnection({
 
   /** One provider's row: in the list, or alone once it is chosen. */
   function renderRow(row: AiProvider) {
-    const name = onboarding
-      ? ((
-          {
-            openai: "ChatGPT",
-            anthropic: "Claude",
-            xai: "Grok",
-            google: "Gemini",
-          } as Record<string, string>
-        )[row.id] ?? row.name)
-      : row.name;
+    const name = onboarding ? onboardingProviderName(row) : row.name;
     if (onboarding && provider) {
       return (
         <Item className="p-0" key={row.id} size="sm">
@@ -1391,21 +1413,19 @@ export function ChooseConnection({
 
         {onboarding && provider && !login && logins.length > 0 ? (
           <section
-            aria-labelledby="ai-connection-method"
-            className="flex flex-col gap-4"
+            aria-label="Choose how to connect"
+            className="grid auto-rows-fr gap-3"
           >
-            <h3 className="font-medium text-base" id="ai-connection-method">
-              Choose how to connect
-            </h3>
-            <div className="grid auto-rows-fr gap-3">
-              {logins.map((option) => (
+            {logins.map((option) => {
+              const method = onboardingMethod(provider, option);
+              return (
                 <Item
                   className="text-left"
                   key={option}
                   render={
                     <button
                       aria-describedby={`ai-method-description-${option}`}
-                      aria-label={loginLabel(option)}
+                      aria-label={method.title}
                       onClick={() => chooseLogin(option)}
                       type="button"
                     />
@@ -1414,21 +1434,20 @@ export function ChooseConnection({
                   variant="outline"
                 >
                   <ItemContent>
-                    <ItemTitle>{loginLabel(option)}</ItemTitle>
+                    <ItemTitle>{method.title}</ItemTitle>
                     <ItemDescription id={`ai-method-description-${option}`}>
-                      {option === "plan"
-                        ? `Use your ${signInWords(provider.id, option)}. Approve access so your Bots can run with this plan, subject to its usage limits.`
-                        : option === "oauth"
-                          ? `Approve access with your ${provider.name} account so your Bots can run tasks.`
-                          : "Use a key from your developer account. Usage follows the provider’s API billing."}
+                      {method.description}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
+                    <IconChevronRight
+                      aria-hidden
+                      className="size-4 text-muted-foreground"
+                    />
                   </ItemActions>
                 </Item>
-              ))}
-            </div>
+              );
+            })}
           </section>
         ) : null}
         {provider && login && confirmingShare ? (
@@ -1864,6 +1883,11 @@ function SignInButton({
   provider: AiProvider;
   retryCode: boolean;
 }) {
+  const name = primary
+    ? onboardingProviderName(provider)
+    : chatGptPlan
+      ? "ChatGPT"
+      : provider.name;
   return (
     <Button
       disabled={busy || disabled}
@@ -1883,7 +1907,7 @@ function SignInButton({
         ? "Starting…"
         : retryCode
           ? "Get a new code"
-          : `Sign in with ${chatGptPlan ? "ChatGPT" : provider.name}`}
+          : `Sign in with ${name}`}
     </Button>
   );
 }

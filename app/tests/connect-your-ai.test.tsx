@@ -1174,6 +1174,7 @@ const chooserOf = (page: Page) =>
   page.locator("[data-ai-scope], [data-ai-chooser]").first();
 
 /** Your AI's sentence, its heading. */
+const SIGN_IN_WITH_PLAN = /^Sign in with your (ChatGPT|Claude) plan$/;
 const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
 
 /**
@@ -1804,9 +1805,20 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .getByRole("button", { name: "ChatGPT", exact: true })
           .click();
         await chooser.getByRole("button", { name: /^Everyone/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        const methods = chooser.getByRole("region", {
+          name: "Choose how to connect",
+        });
+        const plan = methods.getByRole("button", {
+          exact: true,
+          name: "Sign in with your ChatGPT plan",
+        });
+        await methods
+          .getByText("Your Bots run within your plan’s usage limits.")
+          .waitFor();
+        await methods
+          .getByText("API usage is billed to your developer account.")
+          .waitFor();
+        await plan.click();
         const confirm = chooser.getByRole("button", {
           name: "Connect for everyone",
         });
@@ -1873,9 +1885,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           chooser.getByRole("button", { name: "OpenAI", exact: true }).count(),
         ).toBe(0);
         await chooser.getByRole("button", { name: "Use an API key" }).waitFor();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
           .waitFor();
@@ -2338,9 +2348,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         // could take the sign-in's redirect and answers nothing it is asked: ChatGPT signs in as
         // it does there today, with a code, never the address paste, and still finishes.
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
           .click();
@@ -2378,9 +2386,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^Anthropic/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByText(
             "Anthropic opens in your browser. It finishes on its own once you approve.",
@@ -2388,7 +2394,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .waitFor();
         await shoot(page, "desktop-claude", engine, "light", WIDE);
         await chooser
-          .getByRole("button", { name: "Sign in with Anthropic", exact: true })
+          .getByRole("button", { name: "Sign in with Claude", exact: true })
           .click();
         await chooser
           .getByText("Waiting for you to approve it in your browser…")
@@ -2453,11 +2459,9 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^Anthropic/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
-          name: "Sign in with Anthropic",
+          name: "Sign in with Claude",
           exact: true,
         });
         await signIn.click();
@@ -2494,9 +2498,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // The browser first, with none of the paste's warnings: its last page loads here.
         await chooser
           .getByText(
@@ -2573,9 +2575,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         // The code, the other way: its steps, and the browser offered back below it.
         await chooser.getByRole("button", { name: "Change" }).click();
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with a code instead" })
           .click();
@@ -2685,11 +2685,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           const chooser = chooserOf(page);
           await chooser.getByRole("button", { name: /^Anthropic/ }).click();
           await chooser
-            .getByRole("button", { name: /^Sign in with my plan/ })
+            .getByRole("button", { name: SIGN_IN_WITH_PLAN })
             .click();
           await chooser
             .getByRole("button", {
-              name: "Sign in with Anthropic",
+              name: "Sign in with Claude",
               exact: true,
             })
             .click();
@@ -2739,9 +2739,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with ChatGPT",
           exact: true,
@@ -2827,12 +2825,12 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
               await heading(page, YOUR_AI);
               const chooser = chooserOf(page);
               for (const [row, button, name] of [
-                [/^Anthropic/, "Sign in with Anthropic", "claude"],
+                [/^Anthropic/, "Sign in with Claude", "claude"],
                 [/^OpenAI/, "Sign in with ChatGPT", "chatgpt"],
               ] as const) {
                 await chooser.getByRole("button", { name: row }).click();
                 await chooser
-                  .getByRole("button", { name: /^Sign in with my plan/ })
+                  .getByRole("button", { name: SIGN_IN_WITH_PLAN })
                   .click();
                 const signIn = chooser.getByRole("button", {
                   name: button,
@@ -3213,9 +3211,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // The code comes first; copying the address is the other way, below it.
         await expectSettled(() =>
           chooser.getByText("This site can't be reached").count(),
@@ -3416,9 +3412,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         // First: the setting ChatGPT needs, and the link straight to it. No page that won't load.
         for (const step of [
           "Turn on device code sign-in",
@@ -3538,9 +3532,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = page.locator("[data-ai-chooser]");
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
           .click();
@@ -3649,9 +3641,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
         // ChatGPT's code: copied as shown, and the button says so.
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
           .click();
@@ -3674,7 +3664,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Back" }).click();
         await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser
-          .getByRole("button", { name: "Sign in", exact: true })
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
           .click();
         await chooser
           .getByRole("button", { name: "Sign in with Grok", exact: true })
@@ -3709,9 +3702,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with ChatGPT",
           exact: true,
@@ -3769,9 +3760,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         // And back: the code is one press away, the address steps gone.
         await chooser.getByRole("button", { name: "Change" }).click();
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
         await chooser
           .getByRole("button", { name: "Copy an address instead" })
           .click();
@@ -3881,7 +3870,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser.getByRole("button", { name: "Use an API key" }).waitFor();
         await chooser
-          .getByRole("button", { name: "Sign in", exact: true })
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
           .click();
         await chooser
           .getByRole("button", { name: "Sign in with Grok", exact: true })
@@ -4072,7 +4064,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const chooser = chooserOf(page);
         await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser
-          .getByRole("button", { name: "Sign in", exact: true })
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
           .click();
         const signIn = chooser.getByRole("button", {
           name: "Sign in with Grok",
@@ -4102,7 +4097,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: "Change" }).click();
         await chooser.getByRole("button", { name: /^Grok/ }).click();
         await chooser
-          .getByRole("button", { name: "Sign in", exact: true })
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
           .click();
         await signIn.click();
         await page.waitForFunction(
@@ -4462,7 +4460,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
               await row(/^OpenAI/);
               await chooser
-                .getByRole("button", { name: /^Sign in with my plan/ })
+                .getByRole("button", { name: SIGN_IN_WITH_PLAN })
                 .click();
               await look("sign-in-chatgpt");
               const chatGpt = chooser.getByRole("button", {
@@ -4502,10 +4500,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
               await row(/^Anthropic/);
               await chooser
-                .getByRole("button", { name: /^Sign in with my plan/ })
+                .getByRole("button", { name: SIGN_IN_WITH_PLAN })
                 .click();
               await chooser
-                .getByRole("button", { name: "Sign in with Anthropic" })
+                .getByRole("button", { name: "Sign in with Claude" })
                 .click();
               await chooser.getByLabel("Code from your browser").waitFor();
               await look("sign-in-claude-code");
@@ -4528,7 +4526,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
 
               await row(/^Grok/);
               await chooser
-                .getByRole("button", { name: "Sign in", exact: true })
+                .getByRole("button", {
+                  name: "Sign in with your Grok account",
+                  exact: true,
+                })
                 .click();
               await chooser
                 .getByRole("button", { name: "Sign in with Grok" })
