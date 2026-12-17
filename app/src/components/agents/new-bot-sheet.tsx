@@ -1383,7 +1383,13 @@ function EveryAppList({
               key={server.id}
             >
               <PluginLogo logo={server.logo} />
-              <span className="min-w-0 truncate font-medium">
+              {/* The app's name keeps its room; Routines' example gives way first on a phone. */}
+              <span
+                className={cn(
+                  "min-w-0 truncate font-medium",
+                  server.id === ALWAYS_ON_APP && "shrink-0",
+                )}
+              >
                 {server.title}
               </span>
               {server.id === ALWAYS_ON_APP ? <RoutinesAppHint /> : null}
