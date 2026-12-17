@@ -22,6 +22,7 @@ import { addBotConnectorMutationOptions } from "@/lib/bot-connectors/mutations";
 import { botConnectorsQueryOptions } from "@/lib/bot-connectors/queries";
 import { failureOf, failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import type { ConnectorsPlace } from "./place";
 
 /** More apps than this, and the list gets a search above it. */
 const SEARCH_FROM = 8;
@@ -34,7 +35,14 @@ const SEARCH_FROM = 8;
  * A list of rows with a search, as Apps and Admin's apps are, in place of a picker: each row carries
  * the app's mark and what it is, and adding is one press.
  */
-export function AddConnector({ agent }: { agent: AgentProfile }) {
+export function AddConnector({
+  agent,
+  place = "bots",
+}: {
+  agent: AgentProfile;
+  /** Where the Connectors it came from are drawn, and goes back to. */
+  place?: ConnectorsPlace;
+}) {
   const navigate = useNavigate();
   const apps = useQuery(appsQueryOptions());
   const onBot = useQuery(botConnectorsQueryOptions(agent.id));
@@ -96,11 +104,17 @@ export function AddConnector({ agent }: { agent: AgentProfile }) {
                     { botId: agent.id, appId: app.id },
                     {
                       onSuccess: (connector) =>
-                        void navigate({
-                          to: "/bots/$agentId/connectors",
-                          params: { agentId: agent.id },
-                          search: { open: connector.appId },
-                        }),
+                        void (place === "bot-admin"
+                          ? navigate({
+                              to: "/bot-admin/$botId/connectors",
+                              params: { botId: agent.id },
+                              search: { open: connector.appId },
+                            })
+                          : navigate({
+                              to: "/bots/$agentId/connectors",
+                              params: { agentId: agent.id },
+                              search: { open: connector.appId },
+                            })),
                     },
                   )
                 }

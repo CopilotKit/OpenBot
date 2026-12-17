@@ -47,6 +47,7 @@ import { toolInWords } from "@/lib/plugins/tool-words";
 import { queryClient } from "@/query-client";
 import { BotAppRequestsSection } from "./app-requests";
 import { LevelBadge, LevelMenu } from "./levels";
+import type { ConnectorsPlace } from "./place";
 
 /** Atai's words for the Bot's own computer, on the switch that drives `Bot.isolated`. */
 export const PRIVATE_COMPUTER = {
@@ -67,10 +68,13 @@ export const PRIVATE_COMPUTER = {
 export function ConnectorsTab({
   agent,
   open,
+  place = "bots",
 }: {
   agent: AgentProfile;
   /** An app to show open, as after Add connector. */
   open?: string;
+  /** Where the tab is drawn, which is where Add connector opens. */
+  place?: ConnectorsPlace;
 }) {
   const connectors = useQuery(botConnectorsQueryOptions(agent.id));
   const [opened, setOpened] = useState<ReadonlySet<string>>(
@@ -86,10 +90,17 @@ export function ConnectorsTab({
   const add = agent.canManage ? (
     <Button
       render={
-        <Link
-          params={{ agentId: agent.id }}
-          to="/bots/$agentId/connectors/new"
-        />
+        place === "bot-admin" ? (
+          <Link
+            params={{ botId: agent.id }}
+            to="/bot-admin/$botId/connectors/new"
+          />
+        ) : (
+          <Link
+            params={{ agentId: agent.id }}
+            to="/bots/$agentId/connectors/new"
+          />
+        )
       }
       size="sm"
       variant="outline"

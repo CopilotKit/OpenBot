@@ -50,7 +50,7 @@ export function BotAdminConnectorsTab({
 }) {
   return (
     <>
-      <ConnectorsTab agent={agent} open={open} />
+      <ConnectorsTab agent={agent} open={open} place="bot-admin" />
       <AppsSections agent={agent} />
       <PageSection
         description="Choose which actions this Bot can take without asking first."

@@ -31,6 +31,10 @@
       "partOf": "bot_admin_bot",
       "why": "The Connectors tab of a Bot in Bot admin: its apps and when it asks first."
     },
+    "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one app put on the Bot."
+    },
     "_authed/_app/bot-admin.$botId.index.tsx": {
       "screen": "bot_admin_bot"
     },

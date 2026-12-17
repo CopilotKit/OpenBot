@@ -191,6 +191,7 @@ import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_
 import { Route as AuthedSettingsPersonalSkillsNewRouteImport } from './routes/_authed/settings/_personal/skills_.new'
 import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_authed/settings/_personal/vault_.new'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
+import { Route as AuthedAppBotAdminBotIdConnectorsNewRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors_.new'
 import { Route as AuthedAppBotsAgentIdConnectorsNewRouteImport } from './routes/_authed/_app/bots.$agentId.connectors_.new'
 import { Route as AuthedAppBotsAgentIdProactivityLearnedRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.learned'
 import { Route as AuthedAppBotsAgentIdProactivityReportsToRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.reports-to'
@@ -1202,6 +1203,12 @@ const AuthedSettingsProvidersProviderChangeRoute =
     path: '/providers/$provider/change',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedAppBotAdminBotIdConnectorsNewRoute =
+  AuthedAppBotAdminBotIdConnectorsNewRouteImport.update({
+    id: '/connectors_/new',
+    path: '/connectors/new',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
 const AuthedAppBotsAgentIdConnectorsNewRoute =
   AuthedAppBotsAgentIdConnectorsNewRouteImport.update({
     id: '/bots/$agentId/connectors_/new',
@@ -1467,6 +1474,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/bot-admin/$botId/connectors/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
   '/bots/$agentId/connectors/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
   '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
@@ -1658,6 +1666,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
   '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
   '/chief-of-staff/settings': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/bot-admin/$botId/connectors/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
   '/bots/$agentId/connectors/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
   '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
@@ -1857,6 +1866,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
   '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
   '/_authed/_app/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/_authed/_app/bot-admin/$botId/connectors_/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
   '/_authed/_app/bots/$agentId/connectors_/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
   '/_authed/_app/bots/$agentId/proactivity_/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
   '/_authed/_app/bots/$agentId/proactivity_/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
@@ -2054,6 +2064,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/'
     | '/bots/templates/'
     | '/chief-of-staff/settings/'
+    | '/bot-admin/$botId/connectors/new'
     | '/bots/$agentId/connectors/new'
     | '/bots/$agentId/proactivity/learned'
     | '/bots/$agentId/proactivity/reports-to'
@@ -2245,6 +2256,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId'
     | '/bots/templates'
     | '/chief-of-staff/settings'
+    | '/bot-admin/$botId/connectors/new'
     | '/bots/$agentId/connectors/new'
     | '/bots/$agentId/proactivity/learned'
     | '/bots/$agentId/proactivity/reports-to'
@@ -2443,6 +2455,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/'
     | '/_authed/_app/bots/templates/'
     | '/_authed/_app/chief-of-staff/settings/'
+    | '/_authed/_app/bot-admin/$botId/connectors_/new'
     | '/_authed/_app/bots/$agentId/connectors_/new'
     | '/_authed/_app/bots/$agentId/proactivity_/learned'
     | '/_authed/_app/bots/$agentId/proactivity_/reports-to'
@@ -3746,6 +3759,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersProviderChangeRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/_app/bot-admin/$botId/connectors_/new': {
+      id: '/_authed/_app/bot-admin/$botId/connectors_/new'
+      path: '/connectors/new'
+      fullPath: '/bot-admin/$botId/connectors/new'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdConnectorsNewRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
     '/_authed/_app/bots/$agentId/connectors_/new': {
       id: '/_authed/_app/bots/$agentId/connectors_/new'
       path: '/bots/$agentId/connectors/new'
@@ -4075,6 +4095,7 @@ interface AuthedAppBotAdminBotIdRouteChildren {
   AuthedAppBotAdminBotIdSharingRoute: typeof AuthedAppBotAdminBotIdSharingRoute
   AuthedAppBotAdminBotIdSkillsRoute: typeof AuthedAppBotAdminBotIdSkillsRoute
   AuthedAppBotAdminBotIdIndexRoute: typeof AuthedAppBotAdminBotIdIndexRoute
+  AuthedAppBotAdminBotIdConnectorsNewRoute: typeof AuthedAppBotAdminBotIdConnectorsNewRoute
 }
 
 const AuthedAppBotAdminBotIdRouteChildren: AuthedAppBotAdminBotIdRouteChildren =
@@ -4086,6 +4107,8 @@ const AuthedAppBotAdminBotIdRouteChildren: AuthedAppBotAdminBotIdRouteChildren =
     AuthedAppBotAdminBotIdSharingRoute: AuthedAppBotAdminBotIdSharingRoute,
     AuthedAppBotAdminBotIdSkillsRoute: AuthedAppBotAdminBotIdSkillsRoute,
     AuthedAppBotAdminBotIdIndexRoute: AuthedAppBotAdminBotIdIndexRoute,
+    AuthedAppBotAdminBotIdConnectorsNewRoute:
+      AuthedAppBotAdminBotIdConnectorsNewRoute,
   }
 
 const AuthedAppBotAdminBotIdRouteWithChildren =
