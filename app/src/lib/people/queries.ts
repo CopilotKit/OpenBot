@@ -28,6 +28,11 @@ export type Person = {
    * `INITIAL_ADMIN_EMAILS` and should not try to work it out from anything else.
    */
   configuredAdmin: boolean;
+  /**
+   * The AI providers they signed in to for this organization with their own account, which removing
+   * them ends. Undefined where the server doesn't say (an older server), which is not known, not none.
+   */
+  organizationAiSignIns?: string[];
 };
 
 /**

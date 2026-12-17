@@ -78,8 +78,11 @@ let refusal: string | null = null;
 let severalOrganizations = false;
 /** Which of the person's organizations they are working in, where there are several. */
 let activeOrganization = "default";
+/** The AI providers each person signed in to for the organization, as the server lists them. */
+let aiSignIns: Record<string, string[]> = {};
 
 beforeEach(() => {
+  aiSignIns = {};
   removed.clear();
   writes.length = 0;
   refusal = null;
@@ -125,6 +128,9 @@ beforeEach(() => {
         people: everybody.map((one) => ({
           ...personBody(one),
           revoked: removed.has(one.id),
+          ...(one.id in aiSignIns
+            ? { organizationAiSignIns: aiSignIns[one.id] }
+            : {}),
         })),
         nextCursor: null,
       });
@@ -293,6 +299,48 @@ test("the INITIAL_ADMIN_EMAILS line shows in the first organization only", async
   } finally {
     setCurrentOrganization("default");
   }
+});
+
+/*
+ * Removing somebody ends the ChatGPT, Claude and Grok sign-ins they made for the organization with
+ * their own account, at the provider too where it allows. The question names them before the admin
+ * confirms, from what the server lists on the person, and says nothing where they hold none or the
+ * server doesn't say.
+ */
+test("Remove names the AI sign-ins that removing the person ends", async () => {
+  severalOrganizations = true;
+  aiSignIns = { sam: ["openai", "xai"], lee: [] };
+  const view = await draw();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove Sam Ortiz" }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Remove Sam Ortiz from Acme Freight?",
+  });
+  expect(within(dialog).getByTestId("ai-sign-ins-ending").textContent).toBe(
+    "Their ChatGPT and Grok sign-ins for Acme Freight will end.",
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  // None held: nothing is said.
+  fireEvent.click(view.getByRole("button", { name: "Remove lee@acme.test" }));
+  const asked = await view.findByRole("dialog", {
+    name: "Remove lee@acme.test from Acme Freight?",
+  });
+  expect(within(asked).queryByTestId("ai-sign-ins-ending")).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+test("a server that doesn't list AI sign-ins leaves the question as it was", async () => {
+  const view = await draw();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove Sam Ortiz" }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Remove Sam Ortiz from OpenBot?",
+  });
+  expect(within(dialog).queryByTestId("ai-sign-ins-ending")).toBeNull();
 });
 
 test("a removal the server refuses is said in the dialog, and the person stays", async () => {

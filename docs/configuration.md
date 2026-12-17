@@ -413,6 +413,10 @@ the provider's published way to revoke it. If the provider doesn't answer, the p
 signed out of OpenBot straight away, and OpenBot keeps asking, with a growing wait, for about four
 days. Once the provider confirms, or OpenBot gives up, nothing of the sign-in is kept.
 
+A sign-in an admin makes for the organization is their own ChatGPT, Claude or Grok account, so it
+ends when they leave. Before an admin removes somebody in Admin → People, the question names the
+sign-ins that removing them ends, such as "Their ChatGPT sign-in for Acme will end."
+
 Claude doesn't offer a way for another app to end a sign-in, so OpenBot can only delete its own
 copy. To end it on Claude's side too, open claude.ai, go to Settings → Claude Code and remove the
 token with the trash can icon, or sign out of all sessions there.

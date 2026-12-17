@@ -243,6 +243,9 @@ describe.skipIf(!asked)(
                 "They keep their account and any other organization they're in.",
               );
               expect(seen.text).not.toContain("their own organization");
+              expect(seen.text).toContain(
+                "Their Claude, ChatGPT, and Grok sign-ins for Acme Freight will end.",
+              );
             }
             await page.close();
           }, 60_000);

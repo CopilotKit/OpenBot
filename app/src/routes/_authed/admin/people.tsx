@@ -471,6 +471,34 @@ function CreateWindowsComputerDialog({
   );
 }
 
+/** What a person calls the account each AI sign-in is to, by the server's provider id. */
+const AI_SIGN_IN_ACCOUNTS: Record<string, string> = {
+  openai: "ChatGPT",
+  anthropic: "Claude",
+  xai: "Grok",
+};
+
+/**
+ * The AI sign-ins removing somebody ends (the server's `organizationAiSignIns`): their own ChatGPT,
+ * Claude or Grok account, signed in for the organization. Nothing where they have none, or where the
+ * server doesn't say.
+ */
+function aiSignInsEnding(providers: string[] | undefined, where: string) {
+  if (!providers || providers.length === 0) return null;
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(
+    providers.map((provider) => AI_SIGN_IN_ACCOUNTS[provider] ?? provider),
+  );
+  return (
+    <p
+      className="text-muted-foreground text-sm"
+      data-testid="ai-sign-ins-ending"
+    >
+      Their {names} {providers.length === 1 ? "sign-in" : "sign-ins"} for{" "}
+      {where} will end.
+    </p>
+  );
+}
+
 /**
  * Asks before removing somebody's access, naming them and saying what ends, and then removes it.
  * A refusal stays in the dialog. Where everybody has an organization of their own (`organization`
@@ -525,6 +553,10 @@ function RemovePersonDialog({
               keep their record and history, and Restore lets them sign in
               again.
             </DialogDescription>
+          )}
+          {aiSignInsEnding(
+            person.organizationAiSignIns,
+            organization ?? "OpenBot",
           )}
         </DialogHeader>
         {remove.error ? (
