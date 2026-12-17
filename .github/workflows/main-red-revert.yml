@@ -65,6 +65,7 @@ jobs:
           sparse-checkout: |
             scripts/main-red-revert.ts
             scripts/timed-out.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false

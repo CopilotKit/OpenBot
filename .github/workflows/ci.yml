@@ -2097,6 +2097,7 @@ jobs:
             .github/actions/stop-on-failure
             scripts/watched-on-pull.ts
             scripts/main-is-green.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false

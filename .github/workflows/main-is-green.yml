@@ -54,6 +54,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/main-is-green.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false

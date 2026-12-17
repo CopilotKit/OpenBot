@@ -44,6 +44,7 @@ import { readFileSync } from "node:fs";
 import { rateLimitWait } from "./fetch-retry";
 import { GH, RATE_LIMITED } from "./gh";
 import { NotPublished, published } from "./release-images";
+import { isNewer, newest } from "./run-order";
 
 // The one rule for a rate limit's wait, kept in scripts/fetch-retry.ts with the `fetch` side's.
 export { rateLimitWait };
@@ -186,8 +187,7 @@ export function stale(
     // from the dispatch beside it.
     if (run.conclusion === "action_required") continue;
     const seen = latest.get(run.head_sha);
-    if (!seen || run.created_at > seen.created_at)
-      latest.set(run.head_sha, run);
+    if (!seen || isNewer(run, seen)) latest.set(run.head_sha, run);
   }
   const out: { pull: Pull; run: Run }[] = [];
   for (const pull of pulls) {
@@ -219,9 +219,7 @@ export function stale(
  * later). `runs` are that workflow's runs for the head.
  */
 export function upgradeToRunAgain(runs: Run[]): Run | undefined {
-  const latest = [...runs].sort((a, b) =>
-    b.created_at.localeCompare(a.created_at),
-  )[0];
+  const latest = newest(runs);
   if (
     latest?.status === "completed" &&
     latest.conclusion === "failure" &&

@@ -53,6 +53,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/release-freeze.ts
+            scripts/run-order.ts
             scripts/release-images.ts
             scripts/fetch-retry.ts
             scripts/gh.ts
