@@ -85,6 +85,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
     "acorn": "8.19.0",
+    "chart.js": "4.6.3",
     "happy-dom": "^20.11.2",
     "msw": "2.15.0",
     "tailwindcss": "^4.3.3",
