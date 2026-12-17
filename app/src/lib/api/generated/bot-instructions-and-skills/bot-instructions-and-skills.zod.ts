@@ -761,6 +761,11 @@ export const GetBotModelsParams = zod.object({
     .describe("The Bot's id."),
 });
 
+export const getBotModelsResponseModelsItemMax = 200;
+
+export const getBotModelsResponseModelsItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
 export const getBotModelsResponseModelsMax = 200;
 
 export const GetBotModelsResponse = zod
@@ -770,7 +775,7 @@ export const GetBotModelsResponse = zod
       .string()
       .nullable()
       .describe(
-        "The model its new conversations, routines and triggers start on, as the model catalogue names it. Null when it follows the organization's default.",
+        "The model its new conversations, routines and triggers start on, as provider/model, the way the organization's model allowlist and team model lists name models (from the catalogue's provider and a model's id, getModelCatalogue). Null when it follows the organization's default.",
       ),
     allowed: zod
       .string()
@@ -778,10 +783,19 @@ export const GetBotModelsResponse = zod
         "Which models people may switch to, as an answer: all or some. A client reads a value it doesn't know as some.",
       ),
     models: zod
-      .array(zod.string())
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(getBotModelsResponseModelsItemMax)
+          .regex(getBotModelsResponseModelsItemRegExp)
+          .describe(
+            "A model, as provider/model: the organization's model allowlist names models this way, from the catalogue's provider and a model's id (getModelCatalogue).",
+          ),
+      )
       .max(getBotModelsResponseModelsMax)
       .describe(
-        "The models people may switch to when allowed is some, as the model catalogue names them, the default among them. Empty when allowed is all.",
+        "The models people may switch to when allowed is some, as provider/model like the organization's model allowlist, the default among them. Empty when allowed is all.",
       ),
     chosenHere: zod
       .boolean()
@@ -824,9 +838,11 @@ export const ReplaceBotModelsHeader = zod.object({
     ),
 });
 
-export const replaceBotModelsBodyModelsItemMax = 500;
+export const replaceBotModelsBodyModelsItemMax = 200;
 
-export const replaceBotModelsBodyModelsItemRegExp = new RegExp("\\S");
+export const replaceBotModelsBodyModelsItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
 export const replaceBotModelsBodyModelsMax = 200;
 
 export const ReplaceBotModelsBody = zod.object({
@@ -841,15 +857,23 @@ export const ReplaceBotModelsBody = zod.object({
         .string()
         .min(1)
         .max(replaceBotModelsBodyModelsItemMax)
-        .regex(replaceBotModelsBodyModelsItemRegExp),
+        .regex(replaceBotModelsBodyModelsItemRegExp)
+        .describe(
+          "A model, as provider/model: the organization's model allowlist names models this way, from the catalogue's provider and a model's id (getModelCatalogue).",
+        ),
     )
     .max(replaceBotModelsBodyModelsMax)
     .optional()
     .describe(
-      "The models people may switch to, as the model catalogue names them, when allowed is some. Ignored when allowed is all.",
+      "The models people may switch to when allowed is some, as provider/model like the organization's model allowlist (from the catalogue's provider and a model's id). Ignored when allowed is all.",
     ),
 });
 
+export const replaceBotModelsResponseModelsItemMax = 200;
+
+export const replaceBotModelsResponseModelsItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
 export const replaceBotModelsResponseModelsMax = 200;
 
 export const ReplaceBotModelsResponse = zod
@@ -859,7 +883,7 @@ export const ReplaceBotModelsResponse = zod
       .string()
       .nullable()
       .describe(
-        "The model its new conversations, routines and triggers start on, as the model catalogue names it. Null when it follows the organization's default.",
+        "The model its new conversations, routines and triggers start on, as provider/model, the way the organization's model allowlist and team model lists name models (from the catalogue's provider and a model's id, getModelCatalogue). Null when it follows the organization's default.",
       ),
     allowed: zod
       .string()
@@ -867,10 +891,19 @@ export const ReplaceBotModelsResponse = zod
         "Which models people may switch to, as an answer: all or some. A client reads a value it doesn't know as some.",
       ),
     models: zod
-      .array(zod.string())
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(replaceBotModelsResponseModelsItemMax)
+          .regex(replaceBotModelsResponseModelsItemRegExp)
+          .describe(
+            "A model, as provider/model: the organization's model allowlist names models this way, from the catalogue's provider and a model's id (getModelCatalogue).",
+          ),
+      )
       .max(replaceBotModelsResponseModelsMax)
       .describe(
-        "The models people may switch to when allowed is some, as the model catalogue names them, the default among them. Empty when allowed is all.",
+        "The models people may switch to when allowed is some, as provider/model like the organization's model allowlist, the default among them. Empty when allowed is all.",
       ),
     chosenHere: zod
       .boolean()
