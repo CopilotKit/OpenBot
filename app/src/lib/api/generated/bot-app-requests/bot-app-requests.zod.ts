@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for a Bot
  */
 
@@ -612,7 +612,7 @@ export const DeclineBotAppRequestResponse = zod.object({
 });
 
 /**
- * Return the app requests waiting on every Bot the caller manages, for Bot Admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+ * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for every Bot you manage
  */
 

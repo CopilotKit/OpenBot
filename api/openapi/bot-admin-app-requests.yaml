@@ -1,6 +1,6 @@
-# Bot app requests (Bot Admin): the people asking for an app a Bot doesn't have, grouped by app,
+# Bot app requests (Bot admin): the people asking for an app a Bot doesn't have, grouped by app,
 # for the Bot's owner, its Bot admins and the organization's admins to review on the Bot's
-# Connectors tab and on Bot Admin home.
+# Connectors tab and on Bot admin home.
 #
 # These are the app access requests a person files from a conversation (Request access on the card a
 # Bot puts up for an app it can't use) or from the Bot's Apps page, read per Bot and grouped: one row
@@ -9,7 +9,7 @@
 # organization admin approves, because approving reaches the whole organization. The Bot's owner and
 # its Bot admins may decline. Everybody who asked is told the outcome, with the reviewer's note.
 #
-# Bot Admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and app
+# Bot admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and app
 # access requests behave exactly as the App access requests operations describe.
 #
 # One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
@@ -29,7 +29,7 @@ paths:
         approved or declined in the last 30 days, newest first, at most 20.
         Only the Bot's owner, a Bot admin or an organization admin may read
         them. Each group says whether the caller may approve or decline it.
-        Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+        Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -203,11 +203,11 @@ paths:
       summary: Read the app requests for every Bot you manage
       description: >-
         Return the app requests waiting on every Bot the caller manages, for
-        Bot Admin home: all of the organization's Bots for an organization
+        Bot admin home: all of the organization's Bots for an organization
         admin, and otherwise the Bots the caller owns or is a Bot admin of.
         One group per Bot and app, oldest first, at most 100, with how many
         groups wait in all; and the groups decided in the last 30 days, newest
-        first, at most 20. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+        first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -438,7 +438,7 @@ components:
   responses:
     BotAppRequestsForbidden:
       description: >-
-        Bot Admin isn't on for this organization, or the caller may not do
+        Bot admin isn't on for this organization, or the caller may not do
         this: only the Bot's owner, a Bot admin or an organization admin reads
         and declines a Bot's app requests, and only an organization admin
         approves one.
@@ -453,9 +453,9 @@ components:
             botAdminOff:
               value:
                 type: https://open.bot/errors/bot-admin-off
-                title: Bot Admin isn't on here.
+                title: Bot admin isn't available.
                 status: 403
-                detail: Bot Admin isn't available to you.
+                detail: Bot admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false

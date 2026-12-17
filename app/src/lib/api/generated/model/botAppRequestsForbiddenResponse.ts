@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Bot Admin isn't on for this organization, or the caller may not do this: only the Bot's owner, a Bot admin or an organization admin reads and declines a Bot's app requests, and only an organization admin approves one.
+ * Bot admin isn't on for this organization, or the caller may not do this: only the Bot's owner, a Bot admin or an organization admin reads and declines a Bot's app requests, and only an organization admin approves one.
  */
 export type BotAppRequestsForbiddenResponse = Problem;

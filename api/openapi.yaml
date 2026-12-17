@@ -78,7 +78,7 @@ tags:
   - name: App access requests
     description: A person asking an administrator to turn an app on, give it to a Bot, or connect its shared account.
   - name: Bot app requests
-    description: 'Bot Admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot''s owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot Admin is on for.'
+    description: 'Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot''s owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for.'
   - name: Components
     description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read.
   - name: Skills
@@ -10534,7 +10534,7 @@ paths:
         - Bot app requests
       operationId: getBotAppRequests
       summary: Read the app requests for a Bot
-      description: Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot Admin's gate this is 403 BOT_ADMIN_OFF.
+      description: Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -10699,7 +10699,7 @@ paths:
         - Bot app requests
       operationId: getBotAdminAppRequests
       summary: Read the app requests for every Bot you manage
-      description: 'Return the app requests waiting on every Bot the caller manages, for Bot Admin home: all of the organization''s Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot Admin''s gate this is 403 BOT_ADMIN_OFF.'
+      description: 'Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization''s Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin''s gate this is 403 BOT_ADMIN_OFF.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -68378,7 +68378,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     BotAppRequestsForbidden:
-      description: 'Bot Admin isn''t on for this organization, or the caller may not do this: only the Bot''s owner, a Bot admin or an organization admin reads and declines a Bot''s app requests, and only an organization admin approves one.'
+      description: 'Bot admin isn''t on for this organization, or the caller may not do this: only the Bot''s owner, a Bot admin or an organization admin reads and declines a Bot''s app requests, and only an organization admin approves one.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -68390,9 +68390,9 @@ components:
             botAdminOff:
               value:
                 type: https://open.bot/errors/bot-admin-off
-                title: Bot Admin isn't on here.
+                title: Bot admin isn't available.
                 status: 403
-                detail: Bot Admin isn't available to you.
+                detail: Bot admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false
