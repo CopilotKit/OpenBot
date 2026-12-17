@@ -68,6 +68,8 @@ const answerNotes: unknown[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
+    // These setup fixtures model the existing container-backed app.
+    if (command === "native_operator_license_status") return Promise.resolve(null);
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
     // What the window tells the log when an answer reaches it: not a step either.

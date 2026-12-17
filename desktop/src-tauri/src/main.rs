@@ -21,6 +21,7 @@ mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
 mod native_lifecycle;
+mod native_operator_license_commands;
 mod native_vnext;
 mod notice;
 mod outside_links;
@@ -30,6 +31,8 @@ mod zoom;
 
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_lifecycle_tests;
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod native_operator_license_ipc_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_preflight_tests;
 #[cfg(test)]
@@ -17293,6 +17296,8 @@ fn main() {
             local_eval_update_step,
             setup_heartbeat,
             page_error,
+            native_operator_license_commands::native_operator_license_status,
+            native_operator_license_commands::native_operator_license_import,
             local_eval_terms,
             connect_copilotkit_apps,
             connect_local_eval,

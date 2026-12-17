@@ -14,6 +14,7 @@ use std::{
 use zeroize::Zeroizing;
 
 const VAULT_NAME: &str = "NATIVE_OPERATOR_LICENSE";
+const ORGANIZATION_BINDING: &str = "NATIVE_OPERATOR_ORGANIZATION";
 const TOKEN_LIMIT: usize = 16_384;
 const RESPONSE_LIMIT: usize = 4_096;
 const VERIFICATION_LIMIT: Duration = Duration::from_secs(10);
@@ -86,7 +87,7 @@ impl Verifier {
         let Verification::Valid { org_id, expires_at } = self.verify(token)? else {
             return Err(credential_refused());
         };
-        require_org(expected_org, &org_id)?;
+        require_bound_org(root, expected_org, &org_id)?;
         if let Some(previous) = vault::recall(root, VAULT_NAME)?.map(Zeroizing::new) {
             match self.verify(bounded_token(&previous)?)? {
                 Verification::Valid {
@@ -102,6 +103,9 @@ impl Verifier {
                 Verification::Invalid => return Err(credential_refused()),
             }
         }
+        // Save scope before the active token. If the latter write fails, retrying with
+        // a license issued to the same organization remains possible.
+        vault::remember(root, ORGANIZATION_BINDING, &org_id)?;
         vault::remember(root, VAULT_NAME, token)?;
         Ok(Status::Valid { expires_at })
     }
@@ -114,11 +118,11 @@ impl Verifier {
         };
         match self.verify(bounded_token(&token)?)? {
             Verification::Valid { org_id, expires_at } => {
-                require_org(expected_org, &org_id)?;
+                require_bound_org(root, expected_org, &org_id)?;
                 Ok(Status::Valid { expires_at })
             }
             Verification::Expired { org_id, expires_at } => {
-                require_org(expected_org, &org_id)?;
+                require_bound_org(root, expected_org, &org_id)?;
                 Ok(Status::Expired { expires_at })
             }
             Verification::Invalid => Err(credential_refused()),
@@ -137,7 +141,7 @@ impl Verifier {
         else {
             return Err(credential_refused());
         };
-        require_org(expected_org, &org_id)?;
+        require_bound_org(root, expected_org, &org_id)?;
         Ok(VerifiedLicense {
             organization_id: org_id,
             expires_at,
@@ -210,6 +214,11 @@ fn require_org(expected: Option<&str>, found: &str) -> Result<(), Problem> {
         ));
     }
     Ok(())
+}
+
+fn require_bound_org(root: &Path, expected: Option<&str>, found: &str) -> Result<(), Problem> {
+    require_org(expected, found)?;
+    require_org(vault::recall(root, ORGANIZATION_BINDING)?.as_deref(), found)
 }
 
 fn credential_refused() -> Problem {

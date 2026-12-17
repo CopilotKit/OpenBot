@@ -41,6 +41,7 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
+import { NativeOperatorLicense } from "./NativeOperatorLicense";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
   asProblem,
@@ -1795,7 +1796,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * screen, with the version accepted here.
    */
   if (!running && step === "account") {
-    return (
+    const legacyAccount = (
       <main>
         <CopilotKitAccount
           root={root.trim()}
@@ -1853,6 +1854,19 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           }
         />
       </main>
+    );
+    return (
+      <NativeOperatorLicense
+        preparation={preparation?.status}
+        failure={displayedFailure}
+        onRetry={() => void beginLocalInstall()}
+        onContinue={() => {
+          setSteps([]);
+          setStep("model");
+        }}
+      >
+        {legacyAccount}
+      </NativeOperatorLicense>
     );
   }
 
