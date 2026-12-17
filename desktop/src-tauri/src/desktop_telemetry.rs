@@ -145,15 +145,9 @@ fn fresh_runtime_env(emitter: &telemetry::Telemetry) -> BTreeMap<String, String>
 }
 
 pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    // Settings' Share usage data, as it was left. Off is the environment opt-out by another name.
-    let shared = app
-        .path()
-        .app_config_dir()
-        .map(|directory| usage_data::saved(&directory))
-        .unwrap_or(true);
-    usage_data::set_off(!shared);
-    open_then_launch(
+    launch_with_saved_choice(
         app,
+        app.path().app_config_dir().ok(),
         app.path()
             .app_local_data_dir()
             .ok()
@@ -162,8 +156,29 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             std::env::var("COPILOTKIT_TELEMETRY_URL")
                 .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
         ),
+        telemetry::EnvOverride::Process,
+    );
+}
+
+/// `open_then_launch`, sharing as `sharing` says only while Settings' Share usage data, as it was
+/// left in `settings` (`usage_data::saved`), is on. Off is the environment opt-out by another name.
+fn launch_with_saved_choice<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    settings: Option<std::path::PathBuf>,
+    data_dir: Option<std::path::PathBuf>,
+    endpoint: Option<String>,
+    sharing: telemetry::EnvOverride,
+) {
+    let shared = settings
+        .map(|directory| usage_data::saved(&directory))
+        .unwrap_or(true);
+    usage_data::set_off(!shared);
+    open_then_launch(
+        app,
+        data_dir,
+        endpoint,
         if shared {
-            telemetry::EnvOverride::Process
+            sharing
         } else {
             telemetry::EnvOverride::Disabled
         },
@@ -357,6 +372,23 @@ pub(crate) fn initialize_for_test<R: tauri::Runtime>(
     data_dir: std::path::PathBuf,
 ) {
     open_then_launch(app, Some(data_dir), None, telemetry::EnvOverride::Enabled);
+}
+
+/// `initialize` as the app runs it, reading Settings' saved choice from `settings`, in `data_dir`
+/// and sending nowhere: for tests of a launch.
+#[cfg(test)]
+pub(crate) fn initialize_with_settings_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    settings: std::path::PathBuf,
+    data_dir: std::path::PathBuf,
+) {
+    launch_with_saved_choice(
+        app,
+        Some(settings),
+        Some(data_dir),
+        None,
+        telemetry::EnvOverride::Enabled,
+    );
 }
 
 /**

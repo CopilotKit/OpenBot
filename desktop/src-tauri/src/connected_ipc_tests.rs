@@ -830,6 +830,58 @@ mod connected_ipc {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    /**
+    A saved Share usage data choice that can't be read counts as off: a person who turned sharing
+    off, whose `usage-data.json` is then unreadable or corrupt, gets no installation id at the next
+    launch and no welcome page, though no usage data is saved. A missing file is a new installation,
+    which shares by default (above).
+    */
+    #[test]
+    fn a_saved_choice_that_cannot_be_read_shares_nothing_and_opens_no_welcome_page() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::a_saved_choice_that_cannot_be_read_shares_nothing_and_opens_no_welcome_page",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let (_browser, opened) = noting_browser();
+        let settings = temp_root("openbot-welcome-unreadable-settings");
+        let file = settings.join(openbot_desktop_lib::usage_data::FILE);
+        openbot_desktop_lib::usage_data::save(&settings, false).unwrap();
+        for (unreadable, case) in [
+            (false, "a corrupt saved opt-out"),
+            (true, "a saved choice that can't be read"),
+        ] {
+            let _ = std::fs::remove_file(&file);
+            if unreadable {
+                std::fs::create_dir_all(&file).unwrap();
+            } else {
+                std::fs::write(&file, "{\"share\": fal").unwrap();
+            }
+            openbot_desktop_lib::usage_data::set_off(false);
+            let data = temp_root("openbot-welcome-unreadable");
+            let shell = Connected::new();
+            shell.handle().manage(desktop_telemetry::WelcomePageForTest);
+            desktop_telemetry::initialize_with_settings_for_test(
+                shell.handle(),
+                settings.clone(),
+                data.clone(),
+            );
+            assert_eq!(
+                desktop_telemetry::installation_id(shell.handle()),
+                None,
+                "{case}: no id"
+            );
+            assert!(openbot_desktop_lib::usage_data::off(), "{case}: off");
+            assert!(opened.lock().unwrap().is_empty(), "{case}: no page");
+            drop(shell);
+            let _ = std::fs::remove_dir_all(&file);
+            let _ = std::fs::remove_dir_all(&data);
+        }
+        let _ = std::fs::remove_dir_all(&settings);
+    }
+
     /// A launch on an installation that already has its usage data opens no welcome page: the
     /// first launch after an update, on the state an earlier version saved. Nor does a launch whose
     /// setup already ended with a connection, though it finds no usage data saved.
