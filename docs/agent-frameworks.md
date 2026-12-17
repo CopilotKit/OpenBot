@@ -132,6 +132,17 @@ request, as Claude Code stops auto-compacting when it thrashes, and tells the pe
 and what to do: ask for smaller pieces, turn off apps the Bot doesn't need, or choose a model with
 more room. No retry follows it.
 
+If your endpoint calls its model through OpenBot's model gateway (the address and token in
+`forwardedProps.openbotModelRoute`), the gateway compacts a long conversation near the model's
+window, on Chat Completions as on Anthropic's Messages API (and OpenAI's models on the Responses
+API, the way Codex does). On Chat Completions and the Messages API it asks the same model for a
+summary on the request itself, the way Claude Code does, then sends the summary and the newest
+messages word for word, and every later request only adds to that. Your endpoint keeps sending its whole
+history; nothing about it changes. Where the provider refuses a request as too long, the gateway
+compacts and sends it again once. If that compaction fails, the call ends with an error that starts
+`Prompt is too long · automatic compaction failed:` and names the cause, as Claude Code ends a turn;
+nothing is cut out of the conversation instead.
+
 ### Tools that load by name
 
 OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,
