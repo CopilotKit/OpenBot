@@ -6129,8 +6129,9 @@ async fn start_stack<R: tauri::Runtime>(
             })
             .await;
             ask_status_window_to_read(&status_app);
-            return started
-                .map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
+            return started.map_err(|error| {
+                Problem::with("Native OpenBot Start failed.", error.to_string())
+            })?;
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Err(native_lifecycle::enrollment_blocker(profile, &root));
