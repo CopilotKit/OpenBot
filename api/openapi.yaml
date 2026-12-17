@@ -37780,25 +37780,6 @@ paths:
       responses:
         '200':
           description: One page of folders.
-  /api/v2/organizations/{organizationId}/bots/{botId}/routine-events:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-    get:
-      tags:
-        - Bot routine events
-      operationId: listBotRoutineEvents
-      x-openbot-singleton: true
-      summary: List the app events that can start one of a Bot's routines
-      description: 'Bot Admin. The events each of this Bot''s connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can''t start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else''s, so an app the caller hasn''t connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).'
-      security:
-        - webSession: []
-        - appOAuth:
-            - routines:read
-        - apiKey: []
-      responses:
-        '200':
-          description: The apps and their events.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -37811,10 +37792,6 @@ paths:
               examples:
                 lastPage:
                   $ref: '#/components/examples/BotFolderPageLast'
-                $ref: '#/components/schemas/BotRoutineEventCatalogue'
-              examples:
-                answer:
-                  $ref: '#/components/examples/BotRoutineEventCatalogueExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -37823,9 +37800,6 @@ paths:
           $ref: '#/components/responses/BotFolderForbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutinesBotNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -37842,20 +37816,6 @@ paths:
         - webSession: []
         - appOAuth:
             - bots:write
-  /api/v2/organizations/{organizationId}/bots/{botId}/routine-triggers:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-      - $ref: '#/components/parameters/BotId'
-    post:
-      tags:
-        - Bot routine events
-      operationId: createBotRoutineTrigger
-      summary: Make a routine of a Bot that an app event starts
-      description: 'Bot Admin. Make a routine of this Bot that runs each time one of its connected apps sends the event chosen (listBotRoutineEvents), paused, so it can be tested before it is switched on (resumeBotRoutineOrTrigger). The routine is the caller''s: it listens on the caller''s own account of the app, never anybody else''s, runs as them, and its runs post where destination says, by default a new conversation for each event titled from the event. Each event starts one run, and only events that arrive after it is switched on: nothing from before. A repeat of the same event never runs twice. A person''s routines take at most 30 events an hour and 720 a day; one over that, or one that arrives when the app is no longer on for the Bot, is a skipped run that says why. Refused when the app is not on for the Bot, the caller hasn''t connected it, or it doesn''t send that event. Only this Bot''s owner, a Bot admin of it or an administrator of the organization may ask. Recorded on the audit trail. A repeated request with the same Idempotency-Key and body returns the first answer.'
-      security:
-        - webSession: []
-        - appOAuth:
-            - routines:write
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -37888,19 +37848,6 @@ paths:
               schema:
                 type: string
               example: /api/v2/organizations/default/bot-folders/bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
-              $ref: '#/components/schemas/BotRoutineTriggerRequest'
-            examples:
-              request:
-                value:
-                  appId: gmail
-                  eventType: GMAIL_NEW_GMAIL_MESSAGE
-                  instruction: If the email is from a customer, summarize what they need and draft a reply.
-      responses:
-        '201':
-          description: The routine, made paused.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
           content:
@@ -37918,18 +37865,6 @@ paths:
           $ref: '#/components/responses/BotFolderForbidden'
         '404':
           $ref: '#/components/responses/BotFolderNotFound'
-                $ref: '#/components/schemas/BotRoutineDetailResponse'
-              examples:
-                made:
-                  $ref: '#/components/examples/BotRoutineTriggerDetailExample'
-        '400':
-          $ref: '#/components/responses/InvalidBotRoutineTrigger'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/BotRoutinesForbidden'
-        '404':
-          $ref: '#/components/responses/BotRoutinesBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -38459,6 +38394,111 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationAudienceConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bot routine events
+      operationId: listBotRoutineEvents
+      x-openbot-singleton: true
+      summary: List the app events that can start one of a Bot's routines
+      description: 'Bot Admin. The events each of this Bot''s connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can''t start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else''s, so an app the caller hasn''t connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The apps and their events.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineEventCatalogue'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotRoutineEventCatalogueExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutinesBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-triggers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Bot routine events
+      operationId: createBotRoutineTrigger
+      summary: Make a routine of a Bot that an app event starts
+      description: 'Bot Admin. Make a routine of this Bot that runs each time one of its connected apps sends the event chosen (listBotRoutineEvents), paused, so it can be tested before it is switched on (resumeBotRoutineOrTrigger). The routine is the caller''s: it listens on the caller''s own account of the app, never anybody else''s, runs as them, and its runs post where destination says, by default a new conversation for each event titled from the event. Each event starts one run, and only events that arrive after it is switched on: nothing from before. A repeat of the same event never runs twice. A person''s routines take at most 30 events an hour and 720 a day; one over that, or one that arrives when the app is no longer on for the Bot, is a skipped run that says why. Refused when the app is not on for the Bot, the caller hasn''t connected it, or it doesn''t send that event. Only this Bot''s owner, a Bot admin of it or an administrator of the organization may ask. Recorded on the audit trail. A repeated request with the same Idempotency-Key and body returns the first answer.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotRoutineTriggerRequest'
+            examples:
+              request:
+                value:
+                  appId: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  instruction: If the email is from a customer, summarize what they need and draft a reply.
+      responses:
+        '201':
+          description: The routine, made paused.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRoutineDetailResponse'
+              examples:
+                made:
+                  $ref: '#/components/examples/BotRoutineTriggerDetailExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotRoutineTrigger'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRoutinesForbidden'
+        '404':
+          $ref: '#/components/responses/BotRoutinesBotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -69535,7 +69575,6 @@ components:
       properties:
         private:
           type: boolean
-    BotRoutineDraftRequest:
     BotRoutineEventType:
       type: object
       required:
@@ -81203,8 +81242,6 @@ components:
                 traceId: trace_example
     BotFolderForbidden:
       description: Bot admin isn't offered to the caller (BOT_ADMIN_OFF). Or only an admin of the organization adds to the Org library or changes it (PERMISSION_DENIED). Or the caller holds no role here, as Forbidden says.
-    InvalidBotRoutineTrigger:
-      description: 'The routine can''t be made: the app isn''t on for the Bot or every action of it is Off, the caller hasn''t connected it, it doesn''t send that event, connected apps aren''t set up here, or a malformed field.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -81246,13 +81283,11 @@ components:
             $ref: '#/components/schemas/Problem'
           examples:
             name:
-            notConnected:
               value:
                 type: https://open.bot/errors/validation-error
                 title: Request validation failed.
                 status: 400
                 detail: A name of 1 to 100 characters is required.
-                detail: Connect Gmail under Apps first. A routine listens on your own account, never anybody else's.
                 code: VALIDATION_ERROR
                 category: validation
                 retryable: false
@@ -81425,6 +81460,27 @@ components:
                 detail: This conversation was started as a private chat, so it can't be shared.
                 code: CONVERSATION_NOT_SHAREABLE
                 category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotRoutineTrigger:
+      description: 'The routine can''t be made: the app isn''t on for the Bot or every action of it is Off, the caller hasn''t connected it, it doesn''t send that event, connected apps aren''t set up here, or a malformed field.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Connect Gmail under Apps first. A routine listens on your own account, never anybody else's.
+                code: VALIDATION_ERROR
+                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
