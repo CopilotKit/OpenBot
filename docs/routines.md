@@ -466,11 +466,11 @@ its instructions, skills and apps), and **Posts in**, with **Change**. Change of
 for each run's answer:
 
 - **Same conversation every run**: one conversation with you, which every run adds to.
-- **New conversation each run**: a new conversation each time, titled from a template.
+- **New conversation each run**: a fresh one each time, titled from a template.
   "{routine} · {date}" is the default; {routine} is the routine's name and {date} the run's date.
 - **One conversation per event**: runs about the same thing share a conversation. The **Event key**
-  picks which one, from the event that started the run, such as "{deal.id}". A new key starts a new
-  conversation, titled from the template, such as "Deal: {deal.name}".
+  picks which one, from the event that started the run, such as "{deal.id}". A new key gets a
+  conversation of its own, titled from the template, such as "Deal: {deal.name}".
 
 **Test** runs the routine now, as you, with your own accounts. Its output goes only to you, in a
 conversation of your own, and nothing is posted where its runs post. Before it runs, a warning says
