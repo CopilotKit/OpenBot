@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * OpenDots' Bots badge sits on the icon's top-right corner, as an icon's badge does, inside the

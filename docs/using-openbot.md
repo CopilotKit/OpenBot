@@ -261,6 +261,30 @@ and nothing is refused.
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
+## Where keys go
+
+Where you add a key, token or secret depends on what uses it. An API key a service gave you never
+goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
+into a conversation.
+
+- **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
+  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
+  its key when it asks for one.
+- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
+  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
+  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
+  can give a server a key, because every Bot in the organization would use it, so ask an admin. A
+  service with no MCP server has no place for its key in OpenBot yet.
+- **Your AI provider's key**, to run your Bots on your own account: Settings, under **AI providers**,
+  then **Use an API key**. Where your company runs OpenBot itself, an admin adds it in Admin, under
+  **Vault**, as a credential of type **Model** (see [When your AI can't answer](#when-your-ai-cant-answer)).
+- **A website login** goes in your **Vault**, when a Bot signs in to a site and you tick **Save to
+  Vault**. In the team edition the Vault holds website logins only; it is not the place for a
+  service's API key, and nothing saved there reaches an app.
+- **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
+  keys**, then **Create key**.
+
 ## View or download a file in a conversation
 
 A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
@@ -598,12 +622,14 @@ minutes.
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
-- **Switch organization.** Where you belong to more than one organization, the menu under your name
-  shows the one you're working in. Choose it to see the others and switch. Your own organization is
-  **Personal**. If it has a name of its own, such as your company's, it shows beside it:
-  **Personal · Acme**. That's the name the sign-in page and your organization's settings use
-  for it too. An organization you're added to shows the next time you open this list, without
-  signing out.
+
+### Switch organization
+
+Where you belong to more than one organization, the menu under your name shows the one you're
+working in. Choose it to see the others and switch. Your own organization is **Personal**. If it has
+a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
+the sign-in page and your organization's settings use for it too. An organization you're added to
+shows the next time you open this list, without signing out.
 
 ## Report a bug
 
@@ -772,6 +798,10 @@ Your recent conversations, the 20 at the top of your list and any you opened in 
 kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
 Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
 device removes what it kept, and a deleted conversation never opens from it.
+
+OpenBot keeps no password of its own. To change your password, change it on the account you use to
+get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
+Bots is another thing: it's in your Vault.
 
 ## Delete your account
 

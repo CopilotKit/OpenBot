@@ -58,7 +58,7 @@ import {
   sendConversationMessage,
   stopConversationRun,
 } from "../src/api/generated/conversations/conversations";
-import type { Approval } from "../src/api/generated/model";
+import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import {
   approvalCard,
@@ -68,6 +68,7 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -82,6 +83,7 @@ import {
   cn,
   DecisionCard,
   Icon,
+  IconButton,
   KeyboardBar,
   Message,
   MessageDay,
@@ -124,6 +126,7 @@ import {
   IconPlug,
   IconRadar,
   IconTool,
+  IconUserPlus,
   IconWorld,
 } from "../src/icons";
 import {
@@ -165,6 +168,8 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
+import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { originLine, sentFrom } from "../src/turn-origin-line";
@@ -460,17 +465,48 @@ export default function ConversationScreen() {
 /**
  * A conversation: its own screen on a phone, and on a big screen (iPhone Duo open) also the pane beside
  * the Chats list (`inPane`), where there is no way back to draw and the route's own header is the list's.
+ *
+ * A shared conversation opens as one (../src/shared-conversation/) for a person the server offers them to; to anyone
+ * else it is a plain group, as the web app opens it. Both read the conversation under one key, so choosing reads
+ * nothing twice.
  */
-export function Conversation({
+export function Conversation(props: {
+  channelId: string;
+  agentId?: string;
+  draft?: string;
+  inPane?: boolean;
+}) {
+  const { data: session } = authClient.useSession();
+  const offered = useSharedOffered(Boolean(session));
+  const conversation = useLoad(
+    queries.conversation(props.channelId ?? ""),
+    Boolean(session && props.channelId),
+  ).data?.conversation;
+  if (conversation && opensAs(conversation, offered) === "shared")
+    return (
+      <SharedConversation
+        channelId={props.channelId}
+        conversation={conversation}
+        me={session?.user.id}
+        inPane={props.inPane}
+      />
+    );
+  return <PlainConversation {...props} offered={offered} />;
+}
+
+function PlainConversation({
   channelId,
   agentId: requestedAgentId,
   draft,
   inPane = false,
+  offered,
 }: {
   channelId: string;
   agentId?: string;
   draft?: string;
   inPane?: boolean;
+  /** Shared conversations are offered to the person: a chat with one Bot offers Add people. */
+  offered: boolean;
 }) {
   const { data: session, isPending } = authClient.useSession();
   const [agentId, setAgentId] = useState("");
@@ -531,8 +567,13 @@ export function Conversation({
           : (conversation.botIds[0] ?? ""),
       );
   }, [conversation, agentId, requestedAgentId]);
-  // Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot.
-  const isGroup = (conversation?.botIds.length ?? 0) > 1;
+  /*
+   * Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot. So is a
+   * shared conversation shown to a person it isn't offered to, one Bot or more, as the web app opens it.
+   */
+  const isGroup = conversation
+    ? opensAs(conversation, false) === "group"
+    : false;
   const person = session?.user.id;
   // The newest page: read whole the first time, then brought up to date as the socket says it moved, a run's end among
   // it, never on a timer, asking only for what was said since (../src/newest-messages.ts).
@@ -1247,6 +1288,12 @@ export function Conversation({
       orbRef={headerOrb}
     />
   ) : null;
+  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
+  const aTasksOwn = Boolean(
+    queryClient
+      .getQueryData<Task[]>(queries.tasks().queryKey)
+      ?.some((task) => task.conversationId === channelId),
+  );
   // The Bot at work here, owed a reply, or Continue on its way: OpenBot's note on a stopped run offers nothing then.
   const continueBusy = continuing || working || owed;
   const canSend = Boolean(conversation?.active && (agentId || isGroup));
@@ -1522,6 +1569,25 @@ export function Conversation({
         </Animated.View>
         <HidingHeader shown={hiding.shown} back={!inPane}>
           {heading}
+          {/*
+           * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams
+           * start a group chat from a one-to-one chat; this one stays private. Only for a person the server offers
+           * shared conversations to, and not on a task's own conversation, as the web app's.
+           */}
+          {offered && conversation && !isGroup && !aTasksOwn ? (
+            <View className="absolute right-4">
+              <IconButton
+                icon={IconUserPlus}
+                label="Add people"
+                onPress={() =>
+                  router.push({
+                    pathname: "/new-conversation",
+                    params: { from: channelId },
+                  })
+                }
+              />
+            </View>
+          ) : null}
         </HidingHeader>
       </SideSafe>
     </Screen>
@@ -2153,34 +2219,7 @@ const ApprovalHere = memo(function ApprovalHere({
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      {card.stacked ? (
-        // A routine's Run now, as the web card and Needs you show it: what happens, then what the
-        // run does and where it posts, each label over its value.
-        <View className="gap-2">
-          {card.lead ? (
-            <Text className="text-sm leading-5">{card.lead}</Text>
-          ) : null}
-          {card.lines.map((line) => (
-            <View key={line.label} className="gap-0.5">
-              <Text variant="caption" tone="muted">
-                {line.label}
-              </Text>
-              <Text className="text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : card.lines.length ? (
-        <View className="gap-1">
-          {card.lines.map((line) => (
-            <View key={line.label} className="flex-row gap-3">
-              <Text tone="muted" className="w-20 text-sm leading-5">
-                {line.label}
-              </Text>
-              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      <ApprovalLines card={card} />
     </DecisionCard>
   );
 });
