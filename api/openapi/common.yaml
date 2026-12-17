@@ -168,6 +168,7 @@ servers:
     description: An OpenBot server on this machine (the default local port).
 tags:
   - { name: Bots, description: "The Bots a person can see: their own, those shared with them, the ones an administrator assigned them, and the ones that come with OpenBot." }
+  - { name: Bot admin, description: "Bot admin: where the people who administer Bots set them up, share them and see how they are used. Only where the organization has it (the deployment's botAdmin)." }
   - { name: Team Bots, description: "Bots their owners published to the team, or to named people and directory groups, and the ones an administrator assigned to a group. Each person's conversations with a Team Bot are private to them." }
   - { name: Reactions, description: "The reactions a Bot leaves on a person's message in place of a line of its own, when the message only needs an acknowledgement." }
   - { name: Audit events, description: "The audit trail: what people and Bots did in the organization, and what its policy refused, newest first. Only an administrator can read it. It is read-only: events are written by what they record, never through the API." }
@@ -745,6 +746,7 @@ paths:
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
   /api/v2/organizations/{organizationId}/token-usage: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage' }
   /api/v2/organizations/{organizationId}/token-usage/export: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage~1export' }
+  /api/v2/organizations/{organizationId}/bot-admin/summary: { $ref: './bot-admin-home.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-admin~1summary' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1set-up' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1coverage' }
