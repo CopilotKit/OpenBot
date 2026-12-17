@@ -364,7 +364,9 @@ describe.skipIf(!asked)("a Bot's Sharing tab in Bot Admin", () => {
             expect(await measured(page)).toEqual({ sideways: false, cut: [] });
             // The owner's row is locked, and the count reads as people say it.
             await expectSettled(() =>
-              page.getByRole("button", { name: /Remove access for Maya/ }).count(),
+              page
+                .getByRole("button", { name: /Remove access for Maya/ })
+                .count(),
             ).toBe(0);
             await expectSettled(() =>
               page.getByText("1 team, 1 person").count(),

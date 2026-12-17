@@ -29,8 +29,8 @@ export const supportAccessKeys = {
 export function supportAccessQueryOptions() {
   return queryOptions({
     queryKey: supportAccessKeys.access(),
-    refetchInterval: (query) =>
-      query.state.data?.state === "on" ? pollJitter(30_000) : false,
+    refetchInterval: (query: { state: { data?: SupportAccess } }) =>
+      readAgainIn(query.state.data),
     refetchIntervalInBackground: false,
     queryFn: async ({ signal }): Promise<SupportAccess> => {
       try {
@@ -44,6 +44,11 @@ export function supportAccessQueryOptions() {
       }
     },
   });
+}
+
+/** When to read support access again: half a minute while it is on, never while it is off. */
+function readAgainIn(access: SupportAccess | undefined): number | false {
+  return access?.state === "on" ? pollJitter(30_000) : false;
 }
 
 /** The prefix of Bot admin's gate read (`useBotAdmin`), every organization's. */

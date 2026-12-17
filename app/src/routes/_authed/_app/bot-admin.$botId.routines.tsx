@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotAdminBotPage } from "@/components/bot-admin/bot-page";
-import { BotAdminRoutinesTab } from "@/components/bot-admin/tabs";
+import { BotAdminRoutinesTab } from "@/components/bot-admin/routines-tab";
 
 /**
  * A Bot's Routines & triggers tab in Bot Admin: everything that starts it on its own, whoever set it

@@ -353,7 +353,7 @@ test("support access's page reads again on a timer only while access is on", () 
   // polling-pinned.test.ts: a read on a timer polls only while something moves. While access is
   // on, its grant runs out on a clock; while it is off nothing moves.
   const interval = supportAccessQueryOptions().refetchInterval as (query: {
-    state: { data?: typeof ACCESS_ON };
+    state: { data?: unknown };
   }) => number | false;
   expect(interval({ state: { data: ACCESS_OFF } })).toBe(false);
   expect(interval({ state: { data: ACCESS_ON } })).toBeGreaterThan(0);
