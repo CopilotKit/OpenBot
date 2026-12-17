@@ -64,10 +64,11 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
     }
 
     expected := make(chan int, 1)
+    linkedReady := make(chan struct{})
     admitted := make(chan struct{})
     controlStatus := make(chan error, 1)
     go func() {
-        controlStatus <- readControl(ctx, control, expected, admitted)
+        controlStatus <- readControl(ctx, control, expected, linkedReady, admitted, out)
         cancel()
     }()
     var pid int
@@ -89,12 +90,13 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
         if _, err := fmt.Fprintln(out, "LINKED"); err != nil {
             return fmt.Errorf("signal verified QEMU link: %w", err)
         }
+        close(linkedReady)
         return nil
     }
     return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve, linked))
 }
 
-func readControl(ctx context.Context, control io.Reader, expected chan<- int, admitted chan<- struct{}) error {
+func readControl(ctx context.Context, control io.Reader, expected chan<- int, linkedReady <-chan struct{}, admitted chan<- struct{}, out io.Writer) error {
     lines := bufio.NewScanner(control)
     lines.Buffer(make([]byte, 1024), 1024)
     state := "expect"
@@ -118,7 +120,18 @@ func readControl(ctx context.Context, control io.Reader, expected chan<- int, ad
             if message.PID != 0 {
                 return fmt.Errorf("invalid QEMU admission")
             }
+            select {
+            case <-linkedReady:
+            case <-ctx.Done():
+                return ctx.Err()
+            }
+            if err := ctx.Err(); err != nil {
+                return err
+            }
             close(admitted)
+            if _, err := fmt.Fprintln(out, "ADMITTED"); err != nil {
+                return fmt.Errorf("signal active QEMU admission: %w", err)
+            }
             state = "stop"
         case "stop":
             if message.PID != 0 {

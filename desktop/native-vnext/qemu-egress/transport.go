@@ -85,6 +85,8 @@ func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, d
     }()
     readErr := readFrames(link, endpoint, admission)
     cancel()
+    // A terminal read does not release a backpressured writer.
+    _ = link.Close()
     network.Close()
     open.wait()
     network.Wait()
@@ -151,6 +153,8 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
         }
         return
     }
+    ctx, cancel := context.WithCancel(ctx)
+    defer cancel()
     upstream, err := dial(ctx, netip.AddrPortFrom(destination, tuple.LocalPort))
     if err != nil {
         // Do not complete the guest handshake when the real destination failed.
@@ -171,13 +175,19 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
     finished := make(chan struct{})
     go func() {
         defer close(finished)
-        _, _ = io.Copy(upstream, guest)
+        if _, err := io.Copy(upstream, guest); err != nil {
+            cancel()
+            return
+        }
         if half, ok := upstream.(interface{ CloseWrite() error }); ok {
             _ = half.CloseWrite()
         }
     }()
-    _, _ = io.Copy(guest, upstream)
-    _ = guest.CloseWrite()
+    if _, err := io.Copy(guest, upstream); err != nil {
+        cancel()
+    } else {
+        _ = guest.CloseWrite()
+    }
     <-finished
 }
 
