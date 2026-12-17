@@ -365,9 +365,10 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
             );
             await page.getByRole("button", { name: "Send message" }).click();
             // In place, never a toast: which Bot, why and who to ask, where she would have written.
-            const notice = page
-              .getByRole("status")
-              .filter({ hasText: "Pipeline Bot isn't available to you" });
+            // Named by its Bot, so a screen reader says which Bot it is about.
+            const notice = page.getByRole("status", {
+              name: "Pipeline Bot isn't available to you",
+            });
             await notice.waitFor({ timeout: 15_000 });
             await style(page);
             // Long enough for three of the control read's seconds to have gone by.
@@ -475,7 +476,7 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
         ).toBe(true);
         await still(page);
         await expectSettled(() =>
-          page.locator('[data-slot="lost-bot"]').count(),
+          page.getByRole("status", { name: /Pipeline Bot/ }).count(),
         ).toBe(0);
         await expectSettled(() => stopped.count()).toBe(1);
       } finally {

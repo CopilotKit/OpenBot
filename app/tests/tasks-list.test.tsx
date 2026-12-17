@@ -715,10 +715,10 @@ test("the Tasks tab names a Bot the person can no longer use, why and who to ask
   const view = await draw(
     <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
   );
-  const notice = await view.findByText(
-    "2 items from Sales Bot are off your list",
-  );
-  const card = notice.closest("[data-slot=unavailable-bot]") as HTMLElement;
+  // Named by its Bot, so a screen reader says which Bot it is about.
+  const card = await view.findByRole("status", {
+    name: "2 items from Sales Bot are off your list",
+  });
   expect(card.getAttribute("data-reason")).toBe("unshared");
   expect(within(card).getByText(SENTENCE)).toBeTruthy();
   expect(view.getByText("Reply to Sam about the spec")).toBeTruthy();
