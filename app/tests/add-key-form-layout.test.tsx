@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -209,19 +210,20 @@ describe.skipIf(!asked)("the Vault's Add key form", () => {
             await page.getByRole("option").first().waitFor();
             await styled(page);
             await shoot(page, `providers-${at}.png`);
-            expect(await page.getByRole("option").allTextContents()).toEqual([
-              "OpenAI",
-              "Anthropic",
-            ]);
+            await expectSettled(() =>
+              page.getByRole("option").allTextContents(),
+            ).toEqual(["OpenAI", "Anthropic"]);
             await page.keyboard.press("Escape");
 
             // No type to choose, so no connector key, and no name to make up.
-            expect(await page.getByRole("combobox").count()).toBe(1);
-            expect(
-              await page.getByRole("combobox", { name: "Type" }).count(),
+            await expectSettled(() => page.getByRole("combobox").count()).toBe(
+              1,
+            );
+            await expectSettled(() =>
+              page.getByRole("combobox", { name: "Type" }).count(),
             ).toBe(0);
-            expect(
-              await page.getByRole("textbox", { name: "Key ID" }).count(),
+            await expectSettled(() =>
+              page.getByRole("textbox", { name: "Key ID" }).count(),
             ).toBe(0);
 
             await page.getByLabel("Secret").fill("sk-only-a-model-key");
