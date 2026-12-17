@@ -35,7 +35,7 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+To start a new conversation, press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
 OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
 bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
 Home greets you and holds the message box.
